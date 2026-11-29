@@ -17,8 +17,6 @@ namespace HvacAiCadAddin.Commands
     /// </summary>
     public class HvacQuantityTakeoffCommand
     {
-        private const int MaxReportedLayers = 10;
-
         [CommandMethod("HVACQTO", CommandFlags.UsePickSet)]
         public void CreateQuantityTakeoff()
         {
@@ -27,14 +25,11 @@ namespace HvacAiCadAddin.Commands
                 return;
 
             Editor editor = document.Editor;
+            Action<string> log = text => editor.WriteMessage("{0}", text);
             PromptSelectionResult selection = editor.SelectImplied();
             if (selection.Status != PromptStatus.OK || selection.Value == null || selection.Value.Count == 0)
             {
-                SelectionFilter filter = new SelectionFilter(new[]
-                {
-                    new TypedValue((int)DxfCode.Start, "INSERT,LINE,LWPOLYLINE,POLYLINE,SPLINE,ARC")
-                });
-                selection = editor.GetSelection(filter);
+                selection = editor.GetSelection(TakeoffReader.Filter());
                 if (selection.Status != PromptStatus.OK)
                     return;
             }
@@ -47,102 +42,98 @@ namespace HvacAiCadAddin.Commands
                 options = form.Options;
             }
 
-            string workbookPath;
-            if (TestMode.Enabled)
-            {
-                workbookPath = TestMode.OutputPath("HVAC_Quantity_Takeoff.xml");
-            }
-            else
-            {
-                PromptSaveFileOptions saveOptions = new PromptSaveFileOptions(
-                    "\nSave HVAC quantity workbook")
-                {
-                    Filter = "Excel XML Workbook (*.xml)|*.xml",
-                    DialogCaption = "Save HVAC quantity takeoff",
-                    InitialFileName = "HVAC_Quantity_Takeoff.xml"
-                };
-                PromptFileNameResult file = editor.GetFileNameForSave(saveOptions);
-                if (file.Status != PromptStatus.OK)
-                    return;
-                workbookPath = file.StringResult;
-            }
+            string workbookPath = TakeoffRun.AskWorkbookPath(editor, TakeoffRun.DefaultFileName);
+            if (workbookPath == null)
+                return;
 
-            var blocks = new List<TakeoffBlockInput>();
-            var curves = new List<TakeoffCurveInput>();
-            int skippedFittingCount = 0;
-
+            TakeoffReading reading;
             Database database = document.Database;
             using (Transaction transaction = database.TransactionManager.StartTransaction())
             {
-                foreach (SelectedObject selected in selection.Value)
-                {
-                    if (selected == null || selected.ObjectId.IsNull)
-                        continue;
-
-                    Entity entity = transaction.GetObject(selected.ObjectId, OpenMode.ForRead) as Entity;
-                    if (entity == null || entity is Table)
-                        continue;
-
-                    BlockReference block = entity as BlockReference;
-                    if (block != null)
-                    {
-                        blocks.Add(ReadBlock(block, transaction));
-                        continue;
-                    }
-
-                    // Fittings drawn by HVACDUCT/HVACDUCTALIGN are not taken off
-                    // (user decision) and are not reported as unexported curves.
-                    if (IsGeneratedFitting(entity))
-                    {
-                        skippedFittingCount++;
-                        continue;
-                    }
-
-                    double length;
-                    if (entity is Line)
-                        length = ((Line)entity).Length;
-                    else if (entity is Polyline)
-                        length = ((Polyline)entity).Length;
-                    else if (entity is Polyline2d || entity is Polyline3d || entity is Spline || entity is Arc)
-                        length = GetCurveLength(entity);
-                    else
-                        continue;
-
-                    // HVACNORM size tags (pipes kept on another office's layer, single-line ducts).
-                    curves.Add(new TakeoffCurveInput(entity.Layer, length) { Tag = NormWriter.ReadTag(entity) });
-                }
+                reading = TakeoffReader.Read(transaction, selection.Value.GetObjectIds());
                 transaction.Commit();
             }
 
-            TakeoffResult result = TakeoffAggregator.Aggregate(blocks, curves, options);
-            try
+            TakeoffResult result = TakeoffAggregator.Aggregate(reading.Blocks, reading.Curves, options);
+            string error;
+            if (!TakeoffRun.Export(workbookPath, result, out error))
             {
-                TakeoffWorkbookWriter.Write(workbookPath, result);
-            }
-            catch (System.Exception exception)
-            {
-                editor.WriteMessage("\nCould not write workbook: {0}", exception.Message);
+                log(string.Format("\nCould not write workbook: {0}", error));
                 return;
             }
 
-            editor.WriteMessage(
-                "\nHVAC takeoff saved: {0}\nEquipment rows: {1}; duct sizes: {2}; copper rows: {3}; uPVC rows: {4}; steel rows: {5}; other pipe rows: {6}",
-                workbookPath, result.EquipmentRows.Count, result.DuctSizeRows.Count,
-                result.CopperRows.Count, result.UpvcRows.Count, result.SteelRows.Count, result.OtherRows.Count);
-            if (result.TaggedCurveCount > 0)
-                editor.WriteMessage("\nCurves sized by HVACNORM tags: {0}", result.TaggedCurveCount);
-            editor.WriteMessage("\nCurves not exported: {0}", result.NotExportedCurveCount);
-            if (result.NotExportedLayers.Count > 0)
+            TakeoffRun.Report(workbookPath, result, options, reading.SkippedFittings, log);
+        }
+    }
+
+    /// <summary>What HVACQTO reads from the selected objects: blocks, curves and the generated fittings it skips.</summary>
+    internal sealed class TakeoffReading
+    {
+        internal readonly List<TakeoffBlockInput> Blocks = new List<TakeoffBlockInput>();
+        internal readonly List<TakeoffCurveInput> Curves = new List<TakeoffCurveInput>();
+        /// <summary>Fittings drawn by HVACDUCT/HVACDUCTALIGN (HVACAI_FITTING): not taken off and not reported.</summary>
+        internal int SkippedFittings;
+    }
+
+    // Reads the takeoff input from drawing objects, shared by HVACQTO and the AI bridge (export_boq).
+    internal static class TakeoffReader
+    {
+        // Registered xdata application on fittings drawn by the duct commands
+        // (see AGENTS.md, "Drafting commands").
+        private const string FittingXDataApp = "HVACAI_FITTING";
+
+        /// <summary>The object types HVACQTO asks for when nothing is preselected.</summary>
+        internal static SelectionFilter Filter()
+        {
+            return new SelectionFilter(new[]
             {
-                editor.WriteMessage(" (layers: {0})",
-                    string.Join(", ", result.NotExportedLayers.Take(MaxReportedLayers)));
+                new TypedValue((int)DxfCode.Start, "INSERT,LINE,LWPOLYLINE,POLYLINE,SPLINE,ARC")
+            });
+        }
+
+        /// <summary>Blocks and curve lengths of the objects; tables and other types are ignored.</summary>
+        internal static TakeoffReading Read(Transaction transaction, IEnumerable<ObjectId> ids)
+        {
+            TakeoffReading reading = new TakeoffReading();
+            foreach (ObjectId id in ids)
+            {
+                if (id.IsNull)
+                    continue;
+
+                Entity entity = transaction.GetObject(id, OpenMode.ForRead) as Entity;
+                if (entity == null || entity is Table)
+                    continue;
+
+                BlockReference block = entity as BlockReference;
+                if (block != null)
+                {
+                    reading.Blocks.Add(ReadBlock(block, transaction));
+                    continue;
+                }
+
+                // Fittings drawn by HVACDUCT/HVACDUCTALIGN are not taken off
+                // (user decision) and are not reported as unexported curves.
+                if (IsGeneratedFitting(entity))
+                {
+                    reading.SkippedFittings++;
+                    continue;
+                }
+
+                double length;
+                if (entity is Line)
+                    length = ((Line)entity).Length;
+                else if (entity is Polyline)
+                    length = ((Polyline)entity).Length;
+                else if (entity is Polyline2d || entity is Polyline3d || entity is Spline || entity is Arc)
+                    length = GetCurveLength(entity);
+                else
+                    continue;
+
+                // HVACNORM size tags (pipes kept on another office's layer, single-line ducts).
+                reading.Curves.Add(new TakeoffCurveInput(entity.Layer, length) { Tag = NormWriter.ReadTag(entity) });
             }
-            if (skippedFittingCount > 0)
-                editor.WriteMessage("\nGenerated duct fittings skipped: {0}", skippedFittingCount);
-            editor.WriteMessage("\nHVAC_PUMP blocks excluded: {0}", result.ExcludedPumpBlockCount);
-            editor.WriteMessage("\nDucts below the first band: {0}", result.DuctsBelowFirstBandCount);
-            editor.WriteMessage("\nContingency factor: {0}; shaft rows added: {1}",
-                TakeoffClassifier.FormatNumber(options.ContingencyFactor), options.ShaftPipes.Count);
+
+            return reading;
         }
 
         private static TakeoffBlockInput ReadBlock(BlockReference block, Transaction transaction)
@@ -181,10 +172,6 @@ namespace HvacAiCadAddin.Commands
             return definition == null ? "(unknown block)" : definition.Name;
         }
 
-        // Registered xdata application on fittings drawn by the duct commands
-        // (see AGENTS.md, "Drafting commands").
-        private const string FittingXDataApp = "HVACAI_FITTING";
-
         private static bool IsGeneratedFitting(Entity entity)
         {
             using (ResultBuffer data = entity.GetXDataForApplication(FittingXDataApp))
@@ -207,6 +194,72 @@ namespace HvacAiCadAddin.Commands
             {
                 return 0;
             }
+        }
+    }
+
+    // Writes and reports the HVACQTO workbook, shared by HVACQTO and the AI bridge (export_boq).
+    internal static class TakeoffRun
+    {
+        internal const string DefaultFileName = "HVAC_Quantity_Takeoff.xml";
+        private const int MaxReportedLayers = 10;
+
+        /// <summary>
+        /// The CAD's Save dialog for the workbook (on the command line when FILEDIA is 0); null when cancelled.
+        /// In test mode the file goes to HVACAI_TEST_WORK without asking. Must run in a command.
+        /// </summary>
+        internal static string AskWorkbookPath(Editor editor, string initialFileName)
+        {
+            if (TestMode.Enabled)
+                return TestMode.OutputPath(DefaultFileName);
+
+            PromptSaveFileOptions saveOptions = new PromptSaveFileOptions(
+                "\nSave HVAC quantity workbook")
+            {
+                Filter = "Excel XML Workbook (*.xml)|*.xml",
+                DialogCaption = "Save HVAC quantity takeoff",
+                InitialFileName = initialFileName
+            };
+            PromptFileNameResult file = editor.GetFileNameForSave(saveOptions);
+            return file.Status == PromptStatus.OK ? file.StringResult : null;
+        }
+
+        /// <summary>Writes the workbook; false with the reason when the file cannot be written (open in Excel?).</summary>
+        internal static bool Export(string path, TakeoffResult result, out string error)
+        {
+            try
+            {
+                TakeoffWorkbookWriter.Write(path, result);
+                error = null;
+                return true;
+            }
+            catch (System.Exception exception)
+            {
+                error = exception.Message;
+                return false;
+            }
+        }
+
+        /// <summary>The summary HVACQTO prints after saving.</summary>
+        internal static void Report(string path, TakeoffResult result, TakeoffOptions options, int skippedFittings, Action<string> log)
+        {
+            log(string.Format(
+                "\nHVAC takeoff saved: {0}\nEquipment rows: {1}; duct sizes: {2}; copper rows: {3}; uPVC rows: {4}; steel rows: {5}; other pipe rows: {6}",
+                path, result.EquipmentRows.Count, result.DuctSizeRows.Count,
+                result.CopperRows.Count, result.UpvcRows.Count, result.SteelRows.Count, result.OtherRows.Count));
+            if (result.TaggedCurveCount > 0)
+                log(string.Format("\nCurves sized by HVACNORM tags: {0}", result.TaggedCurveCount));
+            log(string.Format("\nCurves not exported: {0}", result.NotExportedCurveCount));
+            if (result.NotExportedLayers.Count > 0)
+            {
+                log(string.Format(" (layers: {0})",
+                    string.Join(", ", result.NotExportedLayers.Take(MaxReportedLayers))));
+            }
+            if (skippedFittings > 0)
+                log(string.Format("\nGenerated duct fittings skipped: {0}", skippedFittings));
+            log(string.Format("\nHVAC_PUMP blocks excluded: {0}", result.ExcludedPumpBlockCount));
+            log(string.Format("\nDucts below the first band: {0}", result.DuctsBelowFirstBandCount));
+            log(string.Format("\nContingency factor: {0}; shaft rows added: {1}",
+                TakeoffClassifier.FormatNumber(options.ContingencyFactor), options.ShaftPipes.Count));
         }
     }
 }

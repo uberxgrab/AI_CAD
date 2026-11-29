@@ -10,6 +10,61 @@ using HvacAiCadAddin.Takeoff;
 namespace HvacAiCadAddin.Commands
 {
     /// <summary>
+    /// Reads and writes the remembered HVACQTO values in %APPDATA%\HvacAiCadAddin\HVACQTO.settings (test mode:
+    /// defaults or HVACAI_TEST_SETTINGS, never written). The AI bridge reads them as its base values but never saves.
+    /// </summary>
+    internal static class TakeoffSettingsStore
+    {
+        private static string SettingsPath
+        {
+            get
+            {
+                return Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    "HvacAiCadAddin", "HVACQTO.settings");
+            }
+        }
+
+        internal static TakeoffOptions Load()
+        {
+            if (TestMode.Enabled)
+                return TestMode.LoadSettings("HVACQTO.settings", TakeoffOptions.Deserialize, TakeoffOptions.CreateDefault());
+
+            try
+            {
+                if (File.Exists(SettingsPath))
+                    return TakeoffOptions.Deserialize(File.ReadAllText(SettingsPath));
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+            return TakeoffOptions.CreateDefault();
+        }
+
+        internal static void Save(TakeoffOptions options)
+        {
+            if (TestMode.Enabled)
+                return;
+
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath));
+                File.WriteAllText(SettingsPath, options.Serialize());
+            }
+            catch (IOException)
+            {
+                // Remembering values is a convenience; the takeoff itself still runs.
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+    }
+
+    /// <summary>
     /// Asks for the contingency factor, the duct sheet gauge bands and the shaft risers that the
     /// drawing does not show. The last accepted values are remembered between runs.
     /// </summary>
@@ -32,7 +87,7 @@ namespace HvacAiCadAddin.Commands
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterParent;
 
-            TakeoffOptions last = LoadLastOptions();
+            TakeoffOptions last = TakeoffSettingsStore.Load();
 
             Label factorLabel = new Label
             {
@@ -99,54 +154,6 @@ namespace HvacAiCadAddin.Commands
         }
 
         public TakeoffOptions Options { get; private set; }
-
-        private static string SettingsPath
-        {
-            get
-            {
-                return Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                    "HvacAiCadAddin", "HVACQTO.settings");
-            }
-        }
-
-        private static TakeoffOptions LoadLastOptions()
-        {
-            if (TestMode.Enabled)
-                return TestMode.LoadSettings("HVACQTO.settings", TakeoffOptions.Deserialize, TakeoffOptions.CreateDefault());
-
-            try
-            {
-                if (File.Exists(SettingsPath))
-                    return TakeoffOptions.Deserialize(File.ReadAllText(SettingsPath));
-            }
-            catch (IOException)
-            {
-            }
-            catch (UnauthorizedAccessException)
-            {
-            }
-            return TakeoffOptions.CreateDefault();
-        }
-
-        private static void SaveOptions(TakeoffOptions options)
-        {
-            if (TestMode.Enabled)
-                return;
-
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath));
-                File.WriteAllText(SettingsPath, options.Serialize());
-            }
-            catch (IOException)
-            {
-                // Remembering values is a convenience; the takeoff itself still runs.
-            }
-            catch (UnauthorizedAccessException)
-            {
-            }
-        }
 
         private static void ConfigureGrid(DataGridView grid)
         {
@@ -244,7 +251,7 @@ namespace HvacAiCadAddin.Commands
                 return;
             }
 
-            SaveOptions(options);
+            TakeoffSettingsStore.Save(options);
             Options = options;
             DialogResult = DialogResult.OK;
         }

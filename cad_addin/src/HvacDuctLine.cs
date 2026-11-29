@@ -20,6 +20,7 @@ namespace HvacAiCadAddin.Commands
     // HVACDUCT RouteSolver (elbows, transitions; branches start with a tap on the main's side wall). The
     // result is previewed (green ducts, cyan fittings, red runs that do not fit, yellow reported points)
     // and written on Yes in one undo group; the single lines are erased or kept without their size tag.
+    // The steps without UI are in DuctLineOperation, which the AI bridge calls too (docs/PHASE2_PLAN.md).
     public class HvacDuctLineCommand
     {
         [CommandMethod("HVACDUCTLINE", CommandFlags.UsePickSet)]
@@ -43,12 +44,9 @@ namespace HvacAiCadAddin.Commands
         {
             Database db = document.Database;
             Editor editor = document.Editor;
+            Action<string> log = text => editor.WriteMessage("{0}", text);
 
             // 1. The single lines of one system.
-            SelectionFilter filter = new SelectionFilter(new[]
-            {
-                new TypedValue((int)DxfCode.Start, "LINE,LWPOLYLINE,POLYLINE,ARC,SPLINE")
-            });
             PromptSelectionResult selection = editor.SelectImplied();
             if (selection.Status != PromptStatus.OK || selection.Value == null || selection.Value.Count == 0)
             {
@@ -56,16 +54,77 @@ namespace HvacAiCadAddin.Commands
                 {
                     MessageForAdding = "\nSelect the single-line ducts of one system: "
                 };
-                selection = editor.GetSelection(options, filter);
+                selection = editor.GetSelection(options, DuctLineOperation.CurveFilter());
                 if (selection.Status != PromptStatus.OK)
                     return;
             }
 
+            Dictionary<int, ObjectId> curveIds;
+            List<DuctLineCurve> curves = DuctLineOperation.ReadCurves(db, selection.Value.GetObjectIds(), out curveIds);
+            if (curves.Count == 0)
+            {
+                log("\nNo lines or polylines were selected.");
+                return;
+            }
+
+            PromptPointResult rootPick = editor.GetPoint("\nPick the start of the network (the fan / AHU end): ");
+            if (rootPick.Status != PromptStatus.OK)
+                return;
+            Point3d rootWcs = rootPick.Value.TransformBy(editor.CurrentUserCoordinateSystem);
+
+            // 2. Template catalogue (sizes, layers) and the dialog.
+            string templatePath = TemplateLocator.GetTemplatePath(editor, false);
+            TemplateCatalog catalog = DuctLineOperation.ReadCatalog(templatePath, log);
+            List<string> layers = DuctLineOperation.DuctLayers(db, catalog);
+
+            DuctLineOptions options2;
+            using (DuctLineForm form = new DuctLineForm(layers, DuctLineOperation.SelectionSummary(curves)))
+            {
+                if (DialogHost.ShowModal(form) != System.Windows.Forms.DialogResult.OK)
+                    return;
+                options2 = form.Options;
+            }
+
+            DuctLineSettings settings = DuctLineOperation.Settings(options2);
+
+            // 3. Plan.
+            DuctLinePlan plan = DuctLineOperation.Plan(curves, new Vec2(rootWcs.X, rootWcs.Y), settings, log);
+            if (!plan.Ok)
+                return;
+
+            // 4. Preview and confirm.
+            if (DuctLineOperation.Confirm(editor, plan, settings.Fittings) != ConfirmAnswer.Yes)
+            {
+                log("\nNothing was drawn.");
+                return;
+            }
+
+            // 5. Write.
+            DuctLineOperation.Write(db, plan, options2, templatePath, catalog, settings.Fittings, curveIds, log);
+        }
+    }
+
+    // The HVACDUCTLINE steps without dialogs or prompts, shared by the command and the AI bridge. Messages go to
+    // the log callback. Write must run in the command that owns the undo group.
+    internal static class DuctLineOperation
+    {
+        /// <summary>The curve types HVACDUCTLINE reads.</summary>
+        internal static SelectionFilter CurveFilter()
+        {
+            return new SelectionFilter(new[]
+            {
+                new TypedValue((int)DxfCode.Start, "LINE,LWPOLYLINE,POLYLINE,ARC,SPLINE")
+            });
+        }
+
+        /// <summary>The single lines among the objects (others are skipped), with each curve's object.</summary>
+        internal static List<DuctLineCurve> ReadCurves(Database db, IEnumerable<ObjectId> ids, out Dictionary<int, ObjectId> curveIds)
+        {
             List<DuctLineCurve> curves = new List<DuctLineCurve>();
-            Dictionary<int, ObjectId> curveIds = new Dictionary<int, ObjectId>();
+            curveIds = new Dictionary<int, ObjectId>();
             using (Transaction transaction = db.TransactionManager.StartOpenCloseTransaction())
             {
-                foreach (ObjectId id in selection.Value.GetObjectIds())
+                foreach (ObjectId id in ids)
                 {
                     Entity entity = transaction.GetObject(id, OpenMode.ForRead) as Entity;
                     if (entity == null)
@@ -80,28 +139,24 @@ namespace HvacAiCadAddin.Commands
                 transaction.Commit();
             }
 
-            if (curves.Count == 0)
-            {
-                editor.WriteMessage("\nNo lines or polylines were selected.");
-                return;
-            }
+            return curves;
+        }
 
-            PromptPointResult rootPick = editor.GetPoint("\nPick the start of the network (the fan / AHU end): ");
-            if (rootPick.Status != PromptStatus.OK)
-                return;
-            Point3d rootWcs = rootPick.Value.TransformBy(editor.CurrentUserCoordinateSystem);
+        /// <summary>The template's duct sizes and layers, or null (no template, or it cannot be read: logged).</summary>
+        internal static TemplateCatalog ReadCatalog(string templatePath, Action<string> log)
+        {
+            if (templatePath == null)
+                return null;
+            string catalogError;
+            TemplateCatalog catalog = TemplateCatalog.Read(templatePath, out catalogError);
+            if (catalog == null)
+                log("\n" + catalogError);
+            return catalog;
+        }
 
-            // 2. Template catalogue (sizes, layers) and the dialog.
-            string templatePath = TemplateLocator.GetTemplatePath(editor, false);
-            TemplateCatalog catalog = null;
-            if (templatePath != null)
-            {
-                string catalogError;
-                catalog = TemplateCatalog.Read(templatePath, out catalogError);
-                if (catalog == null)
-                    editor.WriteMessage("\n" + catalogError);
-            }
-
+        /// <summary>The duct layers of the drawing and the template, sorted.</summary>
+        internal static List<string> DuctLayers(Database db, TemplateCatalog catalog)
+        {
             List<string> layers = DuctBlockLibrary.ListDuctLayers(db);
             if (catalog != null)
             {
@@ -113,89 +168,64 @@ namespace HvacAiCadAddin.Commands
             }
 
             layers.Sort(StringComparer.OrdinalIgnoreCase);
+            return layers;
+        }
+
+        /// <summary>"n lines selected, m with an HVACNORM size tag (systems ...)."</summary>
+        internal static string SelectionSummary(List<DuctLineCurve> curves)
+        {
             int tagged = curves.Count(c => c.Size != null);
             string systems = string.Join(", ", curves.Where(c => c.System.Length > 0).Select(c => c.System.ToUpperInvariant()).Distinct());
-            string summary = string.Format(CultureInfo.InvariantCulture,
+            return string.Format(CultureInfo.InvariantCulture,
                 "{0} lines selected, {1} with an HVACNORM size tag{2}.", curves.Count, tagged,
                 systems.Length > 0 ? " (systems " + systems + ")" : "");
+        }
 
-            DuctLineOptions options2;
-            using (DuctLineForm form = new DuctLineForm(layers, summary))
-            {
-                if (DialogHost.ShowModal(form) != System.Windows.Forms.DialogResult.OK)
-                    return;
-                options2 = form.Options;
-            }
-
+        /// <summary>Planner settings from the dialog options (validate them first with DuctLineOptions.IsValid).</summary>
+        internal static DuctLineSettings Settings(DuctLineOptions options)
+        {
             DuctSize defaultSize;
-            options2.TryGetSize(out defaultSize);
-            DuctLineSettings settings = new DuctLineSettings
+            options.TryGetSize(out defaultSize);
+            return new DuctLineSettings
             {
-                WeldTolerance = options2.WeldTolerance,
+                WeldTolerance = options.WeldTolerance,
                 DefaultSize = defaultSize,
                 Fittings = DuctSettingsStore.Load().Fittings
             };
+        }
 
-            // 3. Plan.
-            DuctLinePlan plan = DuctLinePlanner.Plan(curves, new Vec2(rootWcs.X, rootWcs.Y), settings);
+        /// <summary>Plans the network from the root point. Reports, and the error when the plan is not Ok, are logged.</summary>
+        internal static DuctLinePlan Plan(List<DuctLineCurve> curves, Vec2 root, DuctLineSettings settings, Action<string> log)
+        {
+            DuctLinePlan plan = DuctLinePlanner.Plan(curves, root, settings);
             foreach (string report in plan.Reports.Distinct().Take(15))
-                editor.WriteMessage("\n  " + report);
+                log("\n  " + report);
             if (!plan.Ok)
             {
-                editor.WriteMessage("\n" + plan.Error);
-                return;
+                log("\n" + plan.Error);
+                return plan;
             }
 
             if (plan.UntaggedCurves > 0)
-                editor.WriteMessage("\n{0} lines have no size tag and use {1}.", plan.UntaggedCurves, defaultSize.Label);
-            Func<DuctLineRun, string> layerOf = run =>
-                DuctLinePlanner.LayerForSystem(run.Group) ?? options2.Layer;
-
-            // 4. Preview and confirm.
-            if (!Confirm(editor, plan, settings.Fittings))
-            {
-                editor.WriteMessage("\nNothing was drawn.");
-                return;
-            }
-
-            // 5. Write.
-            TemplateSource template = null;
-            string error;
-            if (templatePath != null)
-                template = TemplateSource.TryOpen(templatePath, out error);
-            try
-            {
-                DuctLineWriteSummary written = DuctLineWriter.Write(db, plan, layerOf, template,
-                    catalog == null ? null : catalog.Sizes, settings.Fittings, curveIds, options2.EraseLines);
-                foreach (string note in written.Notes.Distinct().Take(10))
-                    editor.WriteMessage("\n  " + note);
-                foreach (string problem in written.Errors.Distinct())
-                    editor.WriteMessage("\n  Not drawn: " + problem);
-                editor.WriteMessage("\nHVACDUCTLINE: {0} runs, {1} ducts, {2} elbows/transitions, {3} taps; single lines {4}.",
-                    written.Runs, written.Ducts, written.Fittings, written.Taps,
-                    options2.EraseLines
-                        ? written.LinesErased + " erased"
-                        : "kept (" + written.TagsCleared + " size tags removed so HVACQTO counts only the blocks)");
-            }
-            finally
-            {
-                if (template != null)
-                    template.Dispose();
-            }
+                log(string.Format("\n{0} lines have no size tag and use {1}.", plan.UntaggedCurves, settings.DefaultSize.Label));
+            return plan;
         }
 
-        private static bool Confirm(Editor editor, DuctLinePlan plan, FittingSettings fittingSettings)
+        /// <summary>Preview of the ducts and fittings (runs that do not fit in red), then Yes/No.</summary>
+        internal static ConfirmAnswer Confirm(Editor editor, DuctLinePlan plan, FittingSettings fittingSettings)
         {
-            int ducts = 0;
-            int fittings = 0;
-            int failed = 0;
-            using (PipeTransients preview = new PipeTransients())
+            int failed = plan.Runs.Count(run => !run.Ok);
+            int ducts = plan.Runs.Where(run => run.Ok).Sum(run => run.Result.Straights.Count(s => s.Length > 1e-6));
+            int fittings = plan.Runs.Where(run => run.Ok).Sum(run => run.Result.Fittings.Count);
+            string message = string.Format(CultureInfo.InvariantCulture,
+                "\n{0} runs: {1} ducts, {2} elbows/transitions, {3} tees; {4} runs do not fit (red). Draw them? [Yes/No] <Yes>: ",
+                plan.Runs.Count - failed, ducts, fittings, plan.Tees, failed);
+            return ProposalConfirm.Ask(editor, message, preview =>
             {
                 foreach (DuctLineRun run in plan.Runs)
                 {
                     if (!run.Ok)
                     {
-                        failed++;
                         preview.AddPolyline(run.Points, run.Elevation, 1, 0);
                         continue;
                     }
@@ -206,14 +236,10 @@ namespace HvacAiCadAddin.Commands
                             continue;
                         preview.AddOutline(FittingShapes.Straight(straight.Start, straight.Direction, straight.Length,
                             straight.Size.Width), run.Elevation, 3, 0);
-                        ducts++;
                     }
 
                     foreach (RouteFitting fitting in run.Result.Fittings)
-                    {
                         preview.AddOutline(fitting.Shape, run.Elevation, 4, 0);
-                        fittings++;
-                    }
 
                     if (run.StartsWithTap)
                     {
@@ -224,17 +250,41 @@ namespace HvacAiCadAddin.Commands
 
                 foreach (Vec2 point in plan.ReportPoints)
                     preview.AddCircle(point, 400, 0, 2);
+            });
+        }
 
-                PromptKeywordOptions confirm = new PromptKeywordOptions(string.Format(CultureInfo.InvariantCulture,
-                    "\n{0} runs: {1} ducts, {2} elbows/transitions, {3} tees; {4} runs do not fit (red). Draw them? [Yes/No] <Yes>: ",
-                    plan.Runs.Count - failed, ducts, fittings, plan.Tees, failed));
-                confirm.Keywords.Add("Yes");
-                confirm.Keywords.Add("No");
-                confirm.Keywords.Default = "Yes";
-                confirm.AllowNone = true;
-                PromptResult answer = editor.GetKeywords(confirm);
-                return answer.Status == PromptStatus.None
-                    || (answer.Status == PromptStatus.OK && answer.StringResult == "Yes");
+        /// <summary>
+        /// Writes the plan: blocks and fittings on the system's layer (else options.Layer), sizes imported or
+        /// cloned from the template; the single lines erased or kept without their size tag.
+        /// </summary>
+        internal static DuctLineWriteSummary Write(Database db, DuctLinePlan plan, DuctLineOptions options, string templatePath,
+            TemplateCatalog catalog, FittingSettings fittings, Dictionary<int, ObjectId> curveIds, Action<string> log)
+        {
+            Func<DuctLineRun, string> layerOf = run =>
+                DuctLinePlanner.LayerForSystem(run.Group) ?? options.Layer;
+            TemplateSource template = null;
+            string error;
+            if (templatePath != null)
+                template = TemplateSource.TryOpen(templatePath, out error);
+            try
+            {
+                DuctLineWriteSummary written = DuctLineWriter.Write(db, plan, layerOf, template,
+                    catalog == null ? null : catalog.Sizes, fittings, curveIds, options.EraseLines);
+                foreach (string note in written.Notes.Distinct().Take(10))
+                    log("\n  " + note);
+                foreach (string problem in written.Errors.Distinct())
+                    log("\n  Not drawn: " + problem);
+                log(string.Format("\nHVACDUCTLINE: {0} runs, {1} ducts, {2} elbows/transitions, {3} taps; single lines {4}.",
+                    written.Runs, written.Ducts, written.Fittings, written.Taps,
+                    options.EraseLines
+                        ? written.LinesErased + " erased"
+                        : "kept (" + written.TagsCleared + " size tags removed so HVACQTO counts only the blocks)"));
+                return written;
+            }
+            finally
+            {
+                if (template != null)
+                    template.Dispose();
             }
         }
     }
