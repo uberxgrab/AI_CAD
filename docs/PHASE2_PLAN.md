@@ -2,8 +2,8 @@
 
 Lập ngày 29/11/2026 theo quyết định A6 của người dùng. **Đã duyệt ngày 29/11/2026, làm MVP trước**
 (cầu nối + `propose_norm`, `propose_ductline`, `export_boq`), rồi mới đến phòng → tải → dàn lạnh →
-tuyến. Các câu trả lời của người dùng nằm ở mục 8; các mục dưới đã sửa theo đó. **Bước 1 và 2 xong
-29/11** (xem "Tiến độ" cuối mục 7); bước 3 trở đi chưa làm.
+tuyến. Các câu trả lời của người dùng nằm ở mục 8; các mục dưới đã sửa theo đó. **Bước 1, 2 và 3 xong
+29/11** (xem "Tiến độ" cuối mục 7); bước 4 trở đi chưa làm.
 Bản này chi tiết
 hoá mục "Phase 2" trong `docs/AI_MCP_PLAN.md` và chọn **cách B** ở mục 4.1.7 của
 `docs/SESSION_HANDOFF.md`: `HVACNORM`, `HVACDUCTLINE` và `HVACQTO` thành tool chạy trên **bản vẽ
@@ -436,6 +436,56 @@ trả lời được.
     Hàm `hello` của add-in chạy trên luồng pipe, nên tên bản vẽ phải được lưu sẵn từ luồng chính.
   - Chưa kiểm: build ZWCAD (máy PC không có ZWCAD). Lõi chỉ dùng .NET 4.8 (`System.IO.Pipes`,
     `System.Security.AccessControl`), không có `#if ZWCAD`; hai file mới tự vào bản ZWCAD qua `ZwMap.targets`.
+- **Bước 3 xong (29/11, máy PC).** Lệnh và bộ điều phối, chưa có tool đề xuất nào:
+  - File mới `cad_addin/src/HvacAiBridge.cs`: lệnh `HVACAIBRIDGE` `[Start/Stop/Status/Autostart]` (Start mở pipe, ghi
+    file phiên, móc bộ điều phối; Stop gỡ cả ba và xoá file phiên; `QuitWillStart` và `Terminate` cũng Stop), lệnh ẩn
+    `HVACAIRUN` (`UsePickSet | NoHistory`), `HvacAiExtension : IExtensionApplication` (autostart, mặc định tắt, lưu ở
+    `%APPDATA%\HvacAiCadAddin\HVACAIBRIDGE.settings`; TestMode không đọc/ghi file này), bộ điều phối, tool đọc.
+  - `BridgeCore.cs` thêm phần không phụ thuộc CAD: `BridgeToolKind.Immediate`, `BridgeQueue.Lookup`, bảng tool
+    `BridgeTools.CreateTable` (`cad_drawing_info`, `cad_selection`, `cad_tagged`, `cad_result`), `BridgeChecks`
+    (`no_document` → `document_changed` → `nothing_selected`, so tên file không phân biệt hoa thường), `BridgeExecution`
+    (mỗi yêu cầu kết thúc đúng một lần), `BridgeReplay`, `BridgeJsonWriter`, mô hình và JSON của tool đọc, `BridgeSettings`,
+    `BridgePaths.Home` (biến `HVACAI_BRIDGE_HOME` thay `%LOCALAPPDATA%\HvacAiCad`, dùng cho test).
+  - Tool đọc: `cad_drawing_info` (CAD, version, tên bản vẽ, `INSUNITS`, `EXTMIN/EXTMAX`, layer với số đối tượng
+    model space và khoá/tắt/đóng băng, số đối tượng theo app `HVACAI_*`); `cad_selection` (số theo loại DXF và layer,
+    bbox, `source`; `snapshot=true` ghi `selection.dxf` bằng `NormExchange.WriteSnapshot` và `handles.json` (handle
+    snapshot → handle bản vẽ) vào `work\bridge\<id>\`, trả đường dẫn đầy đủ vì chỉ Python cục bộ đọc); `cad_tagged`
+    (`kind` + `region` [x1,y1,x2,y2] lọc theo tâm extents + `limit` mặc định 2000; mỗi app quen được đọc thành
+    `room`/`load`/`unit`/`odu`/`riser`/`draft`, `HVACAI_PIPE`/`_DUCT` để nguyên trong `xdata`; nhãn phòng bị bỏ).
+  - Đã kiểm (AutoCAD 2021): build 0 lỗi, 0 cảnh báo; `BridgeCoreTests` 553 × 3 = 1 659 qua (thêm `ReadToolTests.cs`);
+    `run-core-tests.ps1` 92 178 qua (10 project); Python 82 qua; scripted 13 tình huống 87/87; mới
+    `tests/BridgeCoreTests/Acad/run-replay.ps1` 128/128 qua trên bản sao `MEP_DWT_3.dwg`: `_Replay` với pickfirst
+    trống và có 2 đối tượng (qua `sssetfirst`), mọi mã lỗi kiểm tra trước khi chạy, `test_confirm` qua đường lệnh với
+    `HVACAI_TEST_ANSWER=no`, log JSONL; rồi `_Serve` với một client pipe thật (Python thư viện chuẩn): hello, tool đọc,
+    `test_confirm` (`yes`), `cad_result`, dòng hỏng, file phiên có lúc chạy và bị xoá sau Stop. Không có gì ghi vào
+    `%LOCALAPPDATA%`/`%APPDATA%` của người dùng.
+  - Lựa chọn khi kế hoạch chưa nói rõ:
+    - Idle chỉ chạy sau khi CAD xử lý thông điệp cửa sổ, nên thêm một timer WinForms 250 ms trên luồng chính gọi cùng hàm
+      điều phối (cùng điều kiện CMDACTIVE = 0 và `IsQuiescent`); không có nó, yêu cầu đến lúc người dùng không động chuột
+      sẽ phải chờ.
+    - `cad_result` là tool loại `Immediate`: hub trả lời ngay trên luồng pipe (`ack` vị trí 0 rồi `result`), không vào
+      hàng, không cần document, để đọc được kết quả khi một yêu cầu khác đang chờ Yes/No. Kết quả của chính
+      `cad_result` không được giữ (để không đẩy 64 kết quả thật ra ngoài), nhưng vẫn ghi log. `cad_sessions` để phía
+      Python (chỉ đọc file phiên + `hello`).
+    - Vùng chọn: `SelectImplied` trước, nếu không có thì bản sao từ `ImpliedSelectionChanged`; kết quả `cad_selection` ghi
+      `source` (`pickfirst` / `implied_cache`) để biết khi thử tay cách nào chạy được trong Idle.
+    - Chưa có tool lệnh thật ở bước 3, nên thêm `test_confirm` **chỉ trong TestMode** (hỏi Yes/No, không đổi bản vẽ) để
+      kiểm đường `HVACAIRUN`. Bảng tool thật chỉ có 4 tool đọc.
+    - `_Replay` và `_Serve` là lựa chọn ẩn, chỉ có khi `HVACAI_TEST=1`. `_Serve <giây>` (không có trong kế hoạch) chạy
+      yêu cầu của bridge thật ngay trong lệnh, vì accoreconsole không có vòng Idle; nhờ đó kiểm được pipe thật với
+      client thật. `HVACAIBRIDGE` có `UsePickSet` để replay đọc được pickfirst; gõ nó khi đang chọn thì vùng chọn bị bỏ
+      sau lệnh (như mọi lệnh `UsePickSet`).
+    - Bảo mật phía add-in: `numbers_only` bỏ tên bản vẽ, tên block, tên phòng/tầng/riser và chuỗi xdata (handle 1005
+      giữ); tên layer vẫn gửi như tool Phase 1. `normal`/`redact` gửi chữ, Python che theo `redact`.
+    - JSON kết quả của tool đọc dựng bằng `BridgeJsonWriter` (gọn, số theo invariant culture, NaN → null); thông điệp
+      giao thức vẫn là DataContract.
+    - `addin_version` = `build <giờ ghi DLL, UTC>` (add-in không có số phiên bản assembly).
+  - Chưa kiểm (chỉ thử tay được): đường Idle/timer trong AutoCAD thật, `SelectImplied` ngoài lệnh và bản sao
+    `ImpliedSelectionChanged`, `SendStringToExecute("_.HVACAIRUN ")` và hạn 5 s, autostart, `QuitWillStart`. Build ZWCAD và
+    mọi API trên ZWCAD (máy Admin); chưa thêm mục test `tests/Zw` (thuộc bước 7, suite `bridge`).
+  - Để bước 4: `propose_norm`, `propose_ductline`, `export_boq` (C# `BridgeHandlers.cs` + Python `aitools/bridge.py`,
+    `aitools/cad_tools.py`), `test_bridge.py`, các tình huống replay trong `tests/Scripted`. Client Python nên tôn trọng
+    `HVACAI_BRIDGE_HOME` như add-in.
 
 **Tổng: khoảng 6,5 session**, trong đó MVP (bước 1–5) là 4,5. Con số này lớn hơn ước tính "2 session"
 trước đây, vì phạm vi nay gồm 7 tool đề xuất, phần tách logic và test trên hai CAD.

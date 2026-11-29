@@ -159,6 +159,12 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
     v1, hàng đợi, log JSONL, file phiên; `BridgePipeServer.cs`: pipe `HvacAiCad-<pid>` chỉ cho user hiện tại) và
     `tests/BridgeCoreTests` (1 161 kiểm tra, có vòng pipe thật; `--fake-server` cho test Python). Chưa có lệnh
     nào dùng nó: `HVACAIBRIDGE`/`HVACAIRUN` là bước 3, nên chưa có gì để thử tay trong CAD.
+  - **Phase 2 bước 3 xong (29/11, máy PC):** `cad_addin/src/HvacAiBridge.cs`: lệnh `HVACAIBRIDGE`
+    `[Start/Stop/Status/Autostart]` (pipe + file phiên + bộ điều phối Idle/timer 250 ms), lệnh ẩn `HVACAIRUN`, autostart
+    (mặc định tắt), các tool đọc `cad_drawing_info`, `cad_selection` (có `snapshot`), `cad_tagged`, `cad_result`, log
+    JSONL; `_Replay`/`_Serve` chỉ trong TestMode. Kiểm headless trên AutoCAD 2021 (`tests/BridgeCoreTests/Acad/run-replay.ps1`
+    128/128, có client pipe thật); đường Idle trong AutoCAD thật chưa thử tay. Chưa có client Python (bước 4). Chi tiết và
+    các lựa chọn ở `docs/PHASE2_PLAN.md`, "Tiến độ".
 - `main.py --cad-status` (29/11): `cad_addin/python_bridge.py` nay tìm DLL managed ở
   `bin\x64\Debug\net48`, `bin\Debug\net48` và `bin\Zw\Debug\net48`, báo giờ sửa của từng file;
   bỏ trường `objectarx_sdk`. Chỉ đọc file, không nạp hay mở CAD.
@@ -223,8 +229,9 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
    chọn gì thì **tool từ chối** (`nothing_selected`) và AI nhắc người dùng chọn trước, CAD không
    hỏi chọn; (5) thiết lập AI truyền vào **không** lưu thành giá trị nhớ của dialog. Bước 1 (tách
    logic khỏi UI cho Norm, DuctLine, QTO) và bước 2 (`BridgeCore`, `BridgePipeServer`,
-   `tests/BridgeCoreTests`) xong 29/11. Việc tiếp: bước 3 (`HVACAIBRIDGE`/`HVACAIRUN`, Idle, tool đọc,
-   log, `_Replay`). Máy `Admin`: build bản ZWCAD và chạy `tests\run-core-tests.ps1 -Only Bridge`.
+   `tests/BridgeCoreTests`) và bước 3 (`HVACAIBRIDGE`/`HVACAIRUN`, Idle, tool đọc, log, `_Replay`) xong
+   29/11. Việc tiếp: bước 4 (`propose_norm`, `propose_ductline`, `export_boq`, client Python, `test_bridge.py`).
+   Máy `Admin`: build bản ZWCAD và chạy `tests\run-core-tests.ps1 -Only Bridge`.
 7. ~~Chọn cách bọc `HVACNORM`, `HVACDUCTLINE`, `HVACQTO` thành tool cho host~~ **Đã chốt 29/11
    (A7): cách B**, qua cầu nối Phase 2 trên bản vẽ đang mở; người dùng tự chọn điểm gốc ống
    gió, preview và Yes/No ở trong CAD. Cách A (`process_drawing` chạy accoreconsole headless
@@ -259,6 +266,9 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 2a. **Sau Phase 2 bước 1 (29/11):** thử tay lại `HVACNORM`, `HVACDUCTLINE`, `HVACQTO` trên AutoCAD 2021 (mã
    đã tách, hành vi phải như cũ; chỉ có kiểm tra bằng script). Máy `Admin`: build bản ZWCAD và chạy
    `tests\Zw\run-zw-tests.ps1 -Suite all` (máy `PC` không có ZWCAD).
+2a'. **Sau Phase 2 bước 3 (29/11):** thử tay `HVACAIBRIDGE` trên AutoCAD 2021: Start, Status (pipe, file phiên trong
+   `%LOCALAPPDATA%\HvacAiCad\bridge\sessions`), Stop (file phiên mất), Autostart On rồi mở lại AutoCAD. Chưa có client
+   Python cho tới bước 4, nên phần nhận yêu cầu qua Idle chỉ thử được khi có client (xem báo cáo bước 3).
 2b. **Commit:** phần `mep_map` / `HVACNORM` / `HVACDUCTLINE` / tag `HVACQTO` của 23–24/11 đã được
    commit (`d36fbff`) và đã lên `origin/main`. Không còn file nào của đợt đó chưa commit.
 2c. **Giới hạn của chuỗi mới, chưa sửa:**
