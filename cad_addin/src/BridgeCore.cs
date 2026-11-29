@@ -626,7 +626,12 @@ namespace HvacAiCadAddin.Bridge
         /// <summary>Runs in Idle without a command: no prompt, no change to the drawing.</summary>
         Read,
         /// <summary>Runs inside HVACAIRUN: prompts, preview, Yes/No, one undo group.</summary>
-        Command
+        Command,
+        /// <summary>
+        /// Answered by the hub on the pipe thread, never queued and never touching CAD (cad_result: it must answer
+        /// while another request waits for the user's Yes/No). The replies are ack with position 0, then the result.
+        /// </summary>
+        Immediate
     }
 
     /// <summary>One entry of the fixed tool table. Args are parsed (second pass) and validated when the request arrives.</summary>
@@ -643,6 +648,20 @@ namespace HvacAiCadAddin.Bridge
         public bool NeedsSelection { get; private set; }
 
         internal Func<string, object> ParseArgs { get; private set; }
+
+        /// <summary>The answer of an Immediate tool: the result data JSON (a BridgeException becomes its error).</summary>
+        internal Func<BridgeHub, object, string> Answer { get; private set; }
+
+        /// <summary>An Immediate tool (see <see cref="BridgeToolKind.Immediate"/>); it never needs a selection.</summary>
+        public static BridgeToolSpec CreateImmediate<TArgs>(string name, Func<BridgeHub, TArgs, string> answer,
+            Func<TArgs, string> validate = null) where TArgs : class, new()
+        {
+            if (answer == null)
+                throw new ArgumentNullException("answer");
+            BridgeToolSpec spec = Create(name, BridgeToolKind.Immediate, false, validate);
+            spec.Answer = (hub, args) => answer(hub, (TArgs)args);
+            return spec;
+        }
 
         /// <summary>
         /// A tool whose args are read as <typeparamref name="TArgs"/>. Missing args are a new TArgs (the defaults).
@@ -742,6 +761,34 @@ namespace HvacAiCadAddin.Bridge
         public int Pid { get; set; }
         public string AddinVersion { get; set; }
         public string Drawing { get; set; }
+    }
+
+    /// <summary>What the queue knows about one request id (for cad_result).</summary>
+    public sealed class BridgeLookup
+    {
+        public const string Queued = "queued";
+        public const string Running = "running";
+        public const string Done = "done";
+        public const string Unknown = "unknown";
+
+        public BridgeLookup(string state, int position, string tool, string finalLine)
+        {
+            State = state;
+            Position = position;
+            Tool = tool;
+            FinalLine = finalLine;
+        }
+
+        public string State { get; private set; }
+
+        /// <summary>1-based position among the waiting requests when queued, otherwise 0.</summary>
+        public int Position { get; private set; }
+
+        /// <summary>The tool of a queued or running request.</summary>
+        public string Tool { get; private set; }
+
+        /// <summary>The final result or error line of a finished request.</summary>
+        public string FinalLine { get; private set; }
     }
 
     // ---- Queue ----------------------------------------------------------------------------------------------
@@ -897,6 +944,28 @@ namespace HvacAiCadAddin.Bridge
         public DateTime UtcNow()
         {
             return utcNow();
+        }
+
+        /// <summary>Where a request is now: queued (with its position), running, done (with its final line) or unknown.</summary>
+        public BridgeLookup Lookup(string id)
+        {
+            lock (gate)
+            {
+                if (running != null && string.Equals(running.Id, id, StringComparison.Ordinal))
+                    return new BridgeLookup(BridgeLookup.Running, 0, running.Tool.Name, null);
+                int position = 1;
+                foreach (BridgeWork work in waiting)
+                {
+                    if (string.Equals(work.Id, id, StringComparison.Ordinal))
+                        return new BridgeLookup(BridgeLookup.Queued, position, work.Tool.Name, null);
+                    position++;
+                }
+
+                string finalLine;
+                if (id != null && finals.TryGetValue(id, out finalLine))
+                    return new BridgeLookup(BridgeLookup.Done, 0, null, finalLine);
+                return new BridgeLookup(BridgeLookup.Unknown, 0, null, null);
+            }
         }
 
         private BridgeWork Find(string id)
@@ -1143,6 +1212,12 @@ namespace HvacAiCadAddin.Bridge
                 return;
             }
 
+            if (tool.Kind == BridgeToolKind.Immediate)
+            {
+                AnswerImmediately(tool, id, args, rawArgs, sink);
+                return;
+            }
+
             BridgeWork work = new BridgeWork
             {
                 Id = id,
@@ -1169,6 +1244,43 @@ namespace HvacAiCadAddin.Bridge
             }
 
             SafeSend(sink, BridgeMessages.Ack(id, position));
+        }
+
+        // An Immediate tool: ack (position 0) and its result on this thread. Its final line is not kept, so the 64 kept
+        // results of real requests are not pushed out by cad_result calls.
+        private void AnswerImmediately(BridgeToolSpec tool, string id, object args, string rawArgs, IBridgeReplySink sink)
+        {
+            DateTime received = Queue.UtcNow();
+            SafeSend(sink, BridgeMessages.Ack(id, 0));
+            string line;
+            string status = "ok";
+            string message = null;
+            try
+            {
+                line = BridgeMessages.Result(id, tool.Answer(this, args));
+                if (Encoding.UTF8.GetByteCount(line) + 1 > BridgeProtocol.MaxLineBytes)
+                {
+                    status = BridgeErrorCodes.Failed;
+                    message = "The result is larger than the protocol limit of " +
+                        BridgeProtocol.MaxLineBytes.ToString(CultureInfo.InvariantCulture) + " bytes.";
+                    line = BridgeMessages.Error(id, status, message);
+                }
+            }
+            catch (BridgeException ex)
+            {
+                status = BridgeErrorCodes.IsKnown(ex.Code) ? ex.Code : BridgeErrorCodes.Failed;
+                message = ex.Message;
+                line = BridgeMessages.Error(id, status, message);
+            }
+            catch (Exception ex)
+            {
+                status = BridgeErrorCodes.Failed;
+                message = ex.GetType().Name + ": " + ex.Message;
+                line = BridgeMessages.Error(id, status, message);
+            }
+
+            SafeSend(sink, line);
+            WriteLog(id, tool.Name, rawArgs, status, message, null, received, received);
         }
 
         private static string CheckEnvelope(BridgeEnvelope envelope)
@@ -1472,13 +1584,34 @@ namespace HvacAiCadAddin.Bridge
 
     public static class BridgePaths
     {
-        /// <summary>%LOCALAPPDATA%\HvacAiCad\bridge (shared with the Python side).</summary>
-        public static string Root
+        /// <summary>
+        /// Replaces %LOCALAPPDATA%\HvacAiCad for the bridge's sessions, log and work files when set (tests use it, so
+        /// they never write into the user's folders; the Python client honours the same variable).
+        /// </summary>
+        public const string HomeVariable = "HVACAI_BRIDGE_HOME";
+
+        /// <summary>%LOCALAPPDATA%\HvacAiCad, or the folder in HVACAI_BRIDGE_HOME.</summary>
+        public static string Home
         {
             get
             {
-                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HvacAiCad", "bridge");
+                string over = Environment.GetEnvironmentVariable(HomeVariable);
+                if (!string.IsNullOrWhiteSpace(over))
+                    return Path.GetFullPath(over.Trim());
+                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HvacAiCad");
             }
+        }
+
+        /// <summary>%LOCALAPPDATA%\HvacAiCad\bridge (shared with the Python side).</summary>
+        public static string Root
+        {
+            get { return Path.Combine(Home, "bridge"); }
+        }
+
+        /// <summary>%LOCALAPPDATA%\HvacAiCad\work\bridge: snapshots of cad_selection, one folder per request id.</summary>
+        public static string WorkDirectory
+        {
+            get { return Path.Combine(Home, "work", "bridge"); }
         }
 
         public static string SessionsDirectory
@@ -1489,6 +1622,1006 @@ namespace HvacAiCadAddin.Bridge
         public static string LogDirectory
         {
             get { return Path.Combine(Root, "log"); }
+        }
+    }
+
+    // ---- Settings (HVACAIBRIDGE.settings) -------------------------------------------------------------------
+
+    /// <summary>
+    /// The remembered HVACAIBRIDGE options (%APPDATA%\HvacAiCadAddin\HVACAIBRIDGE.settings): only autostart, off by
+    /// default (decision 29/11: the bridge is started by hand). Unknown lines are ignored.
+    /// </summary>
+    public sealed class BridgeSettings
+    {
+        public const string FileName = "HVACAIBRIDGE.settings";
+
+        public bool Autostart { get; set; }
+
+        public static BridgeSettings CreateDefault()
+        {
+            return new BridgeSettings { Autostart = false };
+        }
+
+        public string Serialize()
+        {
+            return "autostart=" + (Autostart ? "1" : "0") + "\r\n";
+        }
+
+        public static BridgeSettings Deserialize(string text)
+        {
+            BridgeSettings settings = CreateDefault();
+            foreach (string raw in (text ?? "").Split('\n'))
+            {
+                int equals = raw.IndexOf('=');
+                if (equals <= 0)
+                    continue;
+                string key = raw.Substring(0, equals).Trim();
+                string value = raw.Substring(equals + 1).Trim();
+                if (!string.Equals(key, "autostart", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (value == "1" || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase) || string.Equals(value, "on", StringComparison.OrdinalIgnoreCase))
+                    settings.Autostart = true;
+                else if (value == "0" || string.Equals(value, "false", StringComparison.OrdinalIgnoreCase) || string.Equals(value, "off", StringComparison.OrdinalIgnoreCase))
+                    settings.Autostart = false;
+            }
+
+            return settings;
+        }
+    }
+
+    // ---- JSON writer for result data ------------------------------------------------------------------------
+
+    /// <summary>
+    /// Compact JSON for result data whose shape follows the drawing (the read tools). The protocol messages stay
+    /// DataContract types; this only builds the "data" value. Numbers are written invariantly ("R"), NaN and infinity
+    /// become null, strings are escaped (quote, backslash, control characters, U+2028/U+2029), so the text is always
+    /// one line. Misuse (a value without a name inside an object, an unclosed container) throws.
+    /// </summary>
+    public sealed class BridgeJsonWriter
+    {
+        private readonly StringBuilder text = new StringBuilder();
+        private readonly Stack<Frame> frames = new Stack<Frame>();
+        private bool afterName;
+
+        public BridgeJsonWriter BeginObject()
+        {
+            BeforeValue();
+            text.Append('{');
+            frames.Push(new Frame { IsObject = true });
+            return this;
+        }
+
+        public BridgeJsonWriter EndObject()
+        {
+            return End(true, '}');
+        }
+
+        public BridgeJsonWriter BeginArray()
+        {
+            BeforeValue();
+            text.Append('[');
+            frames.Push(new Frame { IsObject = false });
+            return this;
+        }
+
+        public BridgeJsonWriter EndArray()
+        {
+            return End(false, ']');
+        }
+
+        public BridgeJsonWriter Name(string name)
+        {
+            if (frames.Count == 0 || !frames.Peek().IsObject || afterName)
+                throw new InvalidOperationException("A name is only valid inside an object, before its value.");
+            Frame frame = frames.Peek();
+            if (frame.HasItem)
+                text.Append(',');
+            frame.HasItem = true;
+            AppendString(name ?? "");
+            text.Append(':');
+            afterName = true;
+            return this;
+        }
+
+        public BridgeJsonWriter String(string value)
+        {
+            BeforeValue();
+            if (value == null)
+                text.Append("null");
+            else
+                AppendString(value);
+            return this;
+        }
+
+        public BridgeJsonWriter Number(double value)
+        {
+            BeforeValue();
+            if (double.IsNaN(value) || double.IsInfinity(value))
+                text.Append("null");
+            else
+                text.Append(value.ToString("R", CultureInfo.InvariantCulture));
+            return this;
+        }
+
+        public BridgeJsonWriter Number(long value)
+        {
+            BeforeValue();
+            text.Append(value.ToString(CultureInfo.InvariantCulture));
+            return this;
+        }
+
+        public BridgeJsonWriter Bool(bool value)
+        {
+            BeforeValue();
+            text.Append(value ? "true" : "false");
+            return this;
+        }
+
+        public BridgeJsonWriter Null()
+        {
+            BeforeValue();
+            text.Append("null");
+            return this;
+        }
+
+        /// <summary>Writes a JSON value that is already text (for example a stored result line).</summary>
+        public BridgeJsonWriter Raw(string json)
+        {
+            if (!BridgeJson.IsSingleValue(json) || json.IndexOf('\n') >= 0 || json.IndexOf('\r') >= 0)
+                throw new ArgumentException("Not one JSON value on one line.", "json");
+            BeforeValue();
+            text.Append(json.Trim());
+            return this;
+        }
+
+        public BridgeJsonWriter Prop(string name, string value)
+        {
+            return Name(name).String(value);
+        }
+
+        public BridgeJsonWriter Prop(string name, double value)
+        {
+            return Name(name).Number(value);
+        }
+
+        public BridgeJsonWriter Prop(string name, long value)
+        {
+            return Name(name).Number(value);
+        }
+
+        public BridgeJsonWriter Prop(string name, bool value)
+        {
+            return Name(name).Bool(value);
+        }
+
+        public BridgeJsonWriter PropRaw(string name, string json)
+        {
+            return Name(name).Raw(json);
+        }
+
+        /// <summary>An array of two or more numbers, e.g. a point.</summary>
+        public BridgeJsonWriter Numbers(params double[] values)
+        {
+            BeginArray();
+            foreach (double value in values)
+                Number(value);
+            return EndArray();
+        }
+
+        /// <summary>{"name": count, ...} in the dictionary's order.</summary>
+        public BridgeJsonWriter Counts(IEnumerable<KeyValuePair<string, int>> counts)
+        {
+            BeginObject();
+            foreach (KeyValuePair<string, int> pair in counts)
+                Prop(pair.Key, (long)pair.Value);
+            return EndObject();
+        }
+
+        /// <summary>The finished JSON. Throws when a container is still open.</summary>
+        public override string ToString()
+        {
+            if (frames.Count != 0 || afterName || text.Length == 0)
+                throw new InvalidOperationException("The JSON value is not complete.");
+            return text.ToString();
+        }
+
+        private BridgeJsonWriter End(bool isObject, char close)
+        {
+            if (frames.Count == 0 || frames.Peek().IsObject != isObject || afterName)
+                throw new InvalidOperationException("Unbalanced JSON container.");
+            frames.Pop();
+            text.Append(close);
+            return this;
+        }
+
+        private void BeforeValue()
+        {
+            if (afterName)
+            {
+                afterName = false;
+                return;
+            }
+
+            if (frames.Count == 0)
+            {
+                if (text.Length > 0)
+                    throw new InvalidOperationException("The JSON value is already complete.");
+                return;
+            }
+
+            Frame frame = frames.Peek();
+            if (frame.IsObject)
+                throw new InvalidOperationException("A value inside an object needs a name.");
+            if (frame.HasItem)
+                text.Append(',');
+            frame.HasItem = true;
+        }
+
+        private void AppendString(string value)
+        {
+            text.Append('"');
+            foreach (char c in value)
+            {
+                switch (c)
+                {
+                    case '"': text.Append("\\\""); break;
+                    case '\\': text.Append("\\\\"); break;
+                    case '\n': text.Append("\\n"); break;
+                    case '\r': text.Append("\\r"); break;
+                    case '\t': text.Append("\\t"); break;
+                    case '\u2028': text.Append("\\u2028"); break;
+                    case '\u2029': text.Append("\\u2029"); break;
+                    default:
+                        if (c < ' ')
+                            text.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                        else
+                            text.Append(c);
+                        break;
+                }
+            }
+
+            text.Append('"');
+        }
+
+        private sealed class Frame
+        {
+            public bool IsObject;
+            public bool HasItem;
+        }
+    }
+
+    // ---- Read tools: names, args, table ---------------------------------------------------------------------
+
+    public static class BridgeToolNames
+    {
+        public const string DrawingInfo = "cad_drawing_info";
+        public const string Selection = "cad_selection";
+        public const string Tagged = "cad_tagged";
+        public const string Result = "cad_result";
+
+        /// <summary>Test mode only (HVACAI_TEST=1): a command tool that asks Yes/No in HVACAIRUN and changes nothing.</summary>
+        public const string TestConfirm = "test_confirm";
+    }
+
+    [DataContract]
+    public sealed class BridgeNoArgs
+    {
+    }
+
+    [DataContract]
+    public sealed class BridgeSelectionArgs
+    {
+        /// <summary>Also write a DXF snapshot of the selection with handles.json into work\bridge\&lt;id&gt;\.</summary>
+        [DataMember(Name = "snapshot", EmitDefaultValue = false)] public bool Snapshot;
+    }
+
+    [DataContract]
+    public sealed class BridgeTaggedArgs
+    {
+        [DataMember(Name = "kind", EmitDefaultValue = false)] public string Kind;
+
+        /// <summary>Optional [x1, y1, x2, y2]: only objects whose extents centre lies inside.</summary>
+        [DataMember(Name = "region", EmitDefaultValue = false)] public double[] Region;
+
+        /// <summary>At most this many items (default 2000, at most 20000); the result says when it was cut.</summary>
+        [DataMember(Name = "limit", EmitDefaultValue = false)] public int? Limit;
+
+        public int EffectiveLimit
+        {
+            get { return Limit ?? BridgeTools.DefaultTaggedLimit; }
+        }
+    }
+
+    [DataContract]
+    public sealed class BridgeResultArgs
+    {
+        [DataMember(Name = "id", EmitDefaultValue = false)] public string Id;
+    }
+
+    /// <summary>The fixed tool table of the add-in (docs/PHASE2_PLAN.md, section 3) as far as it is built.</summary>
+    public static class BridgeTools
+    {
+        public const int DefaultTaggedLimit = 2000;
+        public const int MaxTaggedLimit = 20000;
+
+        /// <summary>
+        /// The read tools of step 3 (cad_drawing_info, cad_selection, cad_tagged; cad_result is answered by the hub),
+        /// plus test_confirm when <paramref name="includeTestTools"/> (test mode). cad_sessions is a Python-side tool
+        /// (it reads the session files), so it is not here. The proposals (propose_*, export_boq) come in step 4.
+        /// </summary>
+        public static BridgeToolSpec[] CreateTable(bool includeTestTools)
+        {
+            List<BridgeToolSpec> table = new List<BridgeToolSpec>
+            {
+                BridgeToolSpec.Create<BridgeNoArgs>(BridgeToolNames.DrawingInfo, BridgeToolKind.Read, false),
+                BridgeToolSpec.Create<BridgeSelectionArgs>(BridgeToolNames.Selection, BridgeToolKind.Read, true),
+                BridgeToolSpec.Create<BridgeTaggedArgs>(BridgeToolNames.Tagged, BridgeToolKind.Read, false, CheckTagged),
+                BridgeToolSpec.CreateImmediate<BridgeResultArgs>(BridgeToolNames.Result, (hub, args) => ResultData(hub, args.Id), CheckResult)
+            };
+            if (includeTestTools)
+                table.Add(BridgeToolSpec.Create<BridgeNoArgs>(BridgeToolNames.TestConfirm, BridgeToolKind.Command, true));
+            return table.ToArray();
+        }
+
+        public static string CheckTagged(BridgeTaggedArgs args)
+        {
+            if (string.IsNullOrEmpty(args.Kind))
+                return "cad_tagged needs a kind: " + string.Join(", ", BridgeTaggedKinds.All) + ".";
+            if (BridgeTaggedKinds.AppsOf(args.Kind) == null)
+                return "Unknown kind \"" + (args.Kind.Length > 40 ? args.Kind.Substring(0, 40) : args.Kind) + "\" (" +
+                    string.Join(", ", BridgeTaggedKinds.All) + ").";
+            if (args.Region != null)
+            {
+                if (args.Region.Length != 4)
+                    return "region must be [x1, y1, x2, y2].";
+                foreach (double value in args.Region)
+                {
+                    if (double.IsNaN(value) || double.IsInfinity(value))
+                        return "region must hold four finite numbers.";
+                }
+            }
+
+            if (args.Limit.HasValue && (args.Limit.Value < 1 || args.Limit.Value > MaxTaggedLimit))
+                return "limit must be 1 to " + MaxTaggedLimit.ToString(CultureInfo.InvariantCulture) + ".";
+            return null;
+        }
+
+        public static string CheckResult(BridgeResultArgs args)
+        {
+            return BridgeProtocol.IsValidId(args.Id) ? null : "cad_result needs the id of an earlier request.";
+        }
+
+        /// <summary>
+        /// cad_result: {"id", "state": queued|running|done|unknown, "position" and "tool" while queued, "tool" while
+        /// running, "final": the request's final result or error line when done}. "unknown" also covers a request
+        /// whose final line was pushed out (only the last 64 are kept) or that this CAD session never received.
+        /// </summary>
+        public static string ResultData(BridgeHub hub, string id)
+        {
+            BridgeLookup lookup = hub.Queue.Lookup(id);
+            BridgeJsonWriter json = new BridgeJsonWriter().BeginObject().Prop("id", id).Prop("state", lookup.State);
+            if (lookup.State == BridgeLookup.Queued)
+                json.Prop("position", (long)lookup.Position).Prop("tool", lookup.Tool);
+            else if (lookup.State == BridgeLookup.Running)
+                json.Prop("tool", lookup.Tool);
+            else if (lookup.State == BridgeLookup.Done)
+                json.PropRaw("final", lookup.FinalLine);
+            return json.EndObject().ToString();
+        }
+    }
+
+    // ---- Checks before a request runs -----------------------------------------------------------------------
+
+    /// <summary>Why a request is refused before it runs.</summary>
+    public sealed class BridgeRefusal
+    {
+        public BridgeRefusal(string code, string message)
+        {
+            Code = code;
+            Message = message;
+        }
+
+        public string Code { get; private set; }
+        public string Message { get; private set; }
+    }
+
+    /// <summary>
+    /// The checks the CAD dispatcher makes on the main thread before it runs or hands over a request, in this order:
+    /// no_document, document_changed (expect_drawing is not the active drawing; file names, case-insensitive),
+    /// nothing_selected (a tool that needs the pickfirst set while it is empty). They run before anything is queued
+    /// to HVACAIRUN, so a refused request never shows a prompt and never makes an undo step.
+    /// </summary>
+    public static class BridgeChecks
+    {
+        public static BridgeRefusal BeforeRun(BridgeToolSpec tool, string expectDrawing, string cad, bool hasDocument,
+            string drawing, Func<int> selectionCount)
+        {
+            string cadName = string.IsNullOrEmpty(cad) ? "CAD" : cad;
+            if (!hasDocument)
+                return new BridgeRefusal(BridgeErrorCodes.NoDocument, "No drawing is open in " + cadName + ".");
+            if (!string.IsNullOrEmpty(expectDrawing) && !SameDrawing(expectDrawing, drawing))
+                return new BridgeRefusal(BridgeErrorCodes.DocumentChanged, string.Format(CultureInfo.InvariantCulture,
+                    "The active drawing in {0} is {1}, not {2}. Ask the user which drawing to work on.",
+                    cadName, string.IsNullOrEmpty(drawing) ? "(unnamed)" : drawing, FileNameOf(expectDrawing)));
+            if (tool != null && tool.NeedsSelection && (selectionCount == null || selectionCount() <= 0))
+                return new BridgeRefusal(BridgeErrorCodes.NothingSelected, string.Format(CultureInfo.InvariantCulture,
+                    "Nothing is selected in {0}. Ask the user to select the objects to work on in {0} (window or crossing), " +
+                    "then call the tool again.", cadName));
+            return null;
+        }
+
+        /// <summary>True when both name the same file (only the file names are compared, ignoring case).</summary>
+        public static bool SameDrawing(string expected, string actual)
+        {
+            return string.Equals(FileNameOf(expected), FileNameOf(actual), StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static string FileNameOf(string path)
+        {
+            if (string.IsNullOrEmpty(path))
+                return "";
+            string trimmed = path.Trim();
+            int slash = Math.Max(trimmed.LastIndexOf('\\'), trimmed.LastIndexOf('/'));
+            return slash >= 0 ? trimmed.Substring(slash + 1) : trimmed;
+        }
+    }
+
+    // ---- Running a request to its end -----------------------------------------------------------------------
+
+    public static class BridgeExecution
+    {
+        /// <summary>
+        /// Runs <paramref name="handler"/> for a running request and makes sure the request ends exactly once: a
+        /// BridgeException becomes its error code, any other exception error failed, and a handler that returned
+        /// without Succeed or Fail ends the request with error failed.
+        /// </summary>
+        public static void Run(BridgeHub hub, BridgeWork work, Action<BridgeWork> handler)
+        {
+            try
+            {
+                handler(work);
+            }
+            catch (BridgeException ex)
+            {
+                if (work.State == BridgeWorkState.Running)
+                    hub.Fail(work, BridgeErrorCodes.IsKnown(ex.Code) ? ex.Code : BridgeErrorCodes.Failed, ex.Message);
+            }
+            catch (Exception ex)
+            {
+                if (work.State == BridgeWorkState.Running)
+                    hub.Fail(work, BridgeErrorCodes.Failed, ex.GetType().Name + ": " + ex.Message);
+            }
+
+            if (work.State == BridgeWorkState.Running)
+                hub.Fail(work, BridgeErrorCodes.Failed, "The tool " + work.Tool.Name + " ended without a result.");
+        }
+    }
+
+    /// <summary>Collects reply lines in memory (the replay sink).</summary>
+    public sealed class BridgeListSink : IBridgeReplySink
+    {
+        private readonly List<string> lines = new List<string>();
+
+        public bool Send(string line)
+        {
+            lock (lines)
+                lines.Add(line);
+            return true;
+        }
+
+        public List<string> Lines
+        {
+            get { lock (lines) return new List<string>(lines); }
+        }
+    }
+
+    /// <summary>
+    /// HVACAIBRIDGE _Replay (docs/PHASE2_PLAN.md, section 6): every line of a requests file goes through the same
+    /// hub (hello, ack, validation, log) and each queued request is run to its end before the next line is read,
+    /// by the same dispatcher code as the live bridge, here inside one command. Blank lines and lines starting with
+    /// '#' are skipped. Returns every reply line in order.
+    /// </summary>
+    public static class BridgeReplay
+    {
+        public static List<string> Run(BridgeHub hub, IEnumerable<string> requestLines, Action<BridgeWork> execute)
+        {
+            BridgeListSink sink = new BridgeListSink();
+            foreach (string raw in requestLines ?? Enumerable.Empty<string>())
+            {
+                if (raw == null)
+                    continue;
+                string line = raw.Trim().TrimStart('\uFEFF').Trim();
+                if (line.Length == 0 || line[0] == '#')
+                    continue;
+                int bytes = Encoding.UTF8.GetByteCount(line);
+                if (bytes > BridgeProtocol.MaxLineBytes)
+                    hub.HandleLine(new BridgeLine(BridgeLineKind.Oversized, null, bytes), sink);
+                else
+                    hub.HandleText(line, sink);
+
+                BridgeWork work;
+                while ((work = hub.TakeNext()) != null)
+                    BridgeExecution.Run(hub, work, execute);
+            }
+
+            return sink.Lines;
+        }
+    }
+
+    // ---- Read tools: what the CAD side collects, and its JSON -----------------------------------------------
+
+    public sealed class BridgeLayerInfo
+    {
+        public string Name { get; set; }
+        public int Objects { get; set; }
+        public bool Locked { get; set; }
+        public bool Off { get; set; }
+        public bool Frozen { get; set; }
+    }
+
+    /// <summary>cad_drawing_info as collected on the main thread.</summary>
+    public sealed class BridgeDrawingModel
+    {
+        public BridgeDrawingModel()
+        {
+            Layers = new List<BridgeLayerInfo>();
+            AppCounts = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        }
+
+        public string Cad { get; set; }
+        public string CadVersion { get; set; }
+        public string Drawing { get; set; }
+        public int InsUnits { get; set; }
+
+        /// <summary>[xmin, ymin, xmax, ymax] of EXTMIN/EXTMAX, or null when the drawing has no valid extents.</summary>
+        public double[] Extents { get; set; }
+
+        public int ModelSpaceObjects { get; set; }
+        public string CurrentLayer { get; set; }
+        public List<BridgeLayerInfo> Layers { get; set; }
+
+        /// <summary>HVACAI_* xdata app -> number of model-space objects that carry it.</summary>
+        public SortedDictionary<string, int> AppCounts { get; set; }
+    }
+
+    public sealed class BridgeSnapshotInfo
+    {
+        public string Folder { get; set; }
+        public string Dxf { get; set; }
+        public string Handles { get; set; }
+        public int Objects { get; set; }
+    }
+
+    /// <summary>cad_selection as collected on the main thread.</summary>
+    public sealed class BridgeSelectionModel
+    {
+        public BridgeSelectionModel()
+        {
+            ByType = new SortedDictionary<string, int>(StringComparer.Ordinal);
+            ByLayer = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        }
+
+        /// <summary>"pickfirst" (SelectImplied) or "implied_cache" (the copy kept from ImpliedSelectionChanged).</summary>
+        public string Source { get; set; }
+
+        public int Count { get; set; }
+        public SortedDictionary<string, int> ByType { get; set; }
+        public SortedDictionary<string, int> ByLayer { get; set; }
+
+        /// <summary>[xmin, ymin, xmax, ymax] of the selected objects' extents, or null.</summary>
+        public double[] Box { get; set; }
+
+        public BridgeSnapshotInfo Snapshot { get; set; }
+    }
+
+    /// <summary>One extended-data value: the group code and a string, double, integer or double[] (points).</summary>
+    public sealed class BridgeXValue
+    {
+        public BridgeXValue(int code, object value)
+        {
+            Code = code;
+            Value = value;
+        }
+
+        public int Code { get; private set; }
+        public object Value { get; private set; }
+    }
+
+    /// <summary>One model-space object that carries HVACAI_* xdata (cad_tagged).</summary>
+    public sealed class BridgeTaggedItem
+    {
+        public BridgeTaggedItem()
+        {
+            Apps = new List<KeyValuePair<string, List<BridgeXValue>>>();
+        }
+
+        public string Handle { get; set; }
+        public string Type { get; set; }
+        public string Layer { get; set; }
+
+        /// <summary>The effective block name of an INSERT, otherwise null.</summary>
+        public string Block { get; set; }
+
+        /// <summary>[x, y] of the extents centre, or null.</summary>
+        public double[] Center { get; set; }
+
+        /// <summary>Its HVACAI_* apps in drawing order, each with the values after the 1001 app name.</summary>
+        public List<KeyValuePair<string, List<BridgeXValue>>> Apps { get; set; }
+
+        public List<BridgeXValue> ValuesOf(string app)
+        {
+            foreach (KeyValuePair<string, List<BridgeXValue>> pair in Apps)
+            {
+                if (string.Equals(pair.Key, app, StringComparison.OrdinalIgnoreCase))
+                    return pair.Value;
+            }
+
+            return null;
+        }
+    }
+
+    public static class BridgeXData
+    {
+        public const int AppNameCode = 1001;
+        public const string AppPrefix = "HVACAI_";
+
+        /// <summary>Splits a whole xdata list at its 1001 app names; only HVACAI_* apps are kept.</summary>
+        public static List<KeyValuePair<string, List<BridgeXValue>>> SplitHvacApps(IEnumerable<BridgeXValue> values)
+        {
+            List<KeyValuePair<string, List<BridgeXValue>>> apps = new List<KeyValuePair<string, List<BridgeXValue>>>();
+            List<BridgeXValue> current = null;
+            foreach (BridgeXValue value in values ?? Enumerable.Empty<BridgeXValue>())
+            {
+                if (value.Code == AppNameCode)
+                {
+                    string name = value.Value as string;
+                    current = null;
+                    if (name != null && name.StartsWith(AppPrefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        current = new List<BridgeXValue>();
+                        apps.Add(new KeyValuePair<string, List<BridgeXValue>>(name.ToUpperInvariant(), current));
+                    }
+
+                    continue;
+                }
+
+                if (current != null)
+                    current.Add(value);
+            }
+
+            return apps;
+        }
+    }
+
+    /// <summary>The kinds of cad_tagged and the xdata apps that mark them.</summary>
+    public static class BridgeTaggedKinds
+    {
+        public static readonly string[] All = { "rooms", "loads", "units", "odu", "risers", "drafts", "norm_tags" };
+
+        /// <summary>The apps of a kind (exact, lower-case kind names), or null for an unknown kind.</summary>
+        public static string[] AppsOf(string kind)
+        {
+            switch (kind)
+            {
+                case "rooms": return new[] { "HVACAI_ROOM" };
+                case "loads": return new[] { "HVACAI_LOAD" };
+                case "units": return new[] { "HVACAI_PLACED" };
+                case "odu": return new[] { "HVACAI_ODU" };
+                case "risers": return new[] { "HVACAI_RISER" };
+                case "drafts": return new[] { "HVACAI_DRAFT" };
+                case "norm_tags": return new[] { "HVACAI_PIPE", "HVACAI_DUCT" };
+                default: return null;
+            }
+        }
+
+        /// <summary>True when the object belongs to the kind (rooms leaves out the room labels, HVACAI_ROOM [id, "label"]).</summary>
+        public static bool Matches(string kind, BridgeTaggedItem item)
+        {
+            string[] apps = AppsOf(kind);
+            if (apps == null)
+                return false;
+            foreach (string app in apps)
+            {
+                List<BridgeXValue> values = item.ValuesOf(app);
+                if (values == null)
+                    continue;
+                if (kind == "rooms" && string.Equals(BridgeReadJson.TextAt(values, 1), "label", StringComparison.Ordinal))
+                    continue;
+                return true;
+            }
+
+            return false;
+        }
+    }
+
+    public static class BridgeRegion
+    {
+        /// <summary>True when there is no region, or (x, y) lies inside [x1, y1, x2, y2] (corners in any order).</summary>
+        public static bool Contains(double[] region, double x, double y)
+        {
+            if (region == null)
+                return true;
+            double minX = Math.Min(region[0], region[2]);
+            double maxX = Math.Max(region[0], region[2]);
+            double minY = Math.Min(region[1], region[3]);
+            double maxY = Math.Max(region[1], region[3]);
+            return x >= minX && x <= maxX && y >= minY && y <= maxY;
+        }
+    }
+
+    /// <summary>
+    /// The JSON of the read tools. Privacy on the add-in side (the second layer, docs/PHASE2_PLAN.md section 5): in
+    /// numbers_only no free text is sent (drawing name, block names, room names, floor and riser names, xdata strings);
+    /// layer names stay, as in the Phase 1 tools. redact and normal send the text; the Python side masks it for redact.
+    /// Coordinates are rounded to 0.001 drawing units.
+    /// </summary>
+    public static class BridgeReadJson
+    {
+        public static bool KeepsText(string privacy)
+        {
+            return privacy != BridgePrivacy.NumbersOnly;
+        }
+
+        /// <summary>The INSUNITS name of the usual codes, otherwise "code &lt;n&gt;".</summary>
+        public static string UnitsName(int insunits)
+        {
+            switch (insunits)
+            {
+                case 0: return "unitless";
+                case 1: return "in";
+                case 2: return "ft";
+                case 4: return "mm";
+                case 5: return "cm";
+                case 6: return "m";
+                case 14: return "dm";
+                default: return "code " + insunits.ToString(CultureInfo.InvariantCulture);
+            }
+        }
+
+        public static string DrawingInfo(BridgeDrawingModel model, string privacy)
+        {
+            bool text = KeepsText(privacy);
+            BridgeJsonWriter json = new BridgeJsonWriter().BeginObject()
+                .Prop("cad", model.Cad ?? "")
+                .Prop("cad_version", model.CadVersion ?? "");
+            if (text)
+                json.Prop("drawing", model.Drawing ?? "");
+            json.Prop("insunits", (long)model.InsUnits).Prop("units", UnitsName(model.InsUnits));
+            json.Name("extents");
+            WriteBox(json, model.Extents);
+            json.Prop("model_space_objects", (long)model.ModelSpaceObjects)
+                .Prop("current_layer", model.CurrentLayer ?? "")
+                .Prop("layers_total", (long)model.Layers.Count)
+                .Name("layers").BeginArray();
+            foreach (BridgeLayerInfo layer in model.Layers.OrderBy(l => l.Name ?? "", StringComparer.OrdinalIgnoreCase))
+            {
+                json.BeginObject().Prop("name", layer.Name ?? "").Prop("objects", (long)layer.Objects);
+                if (layer.Locked)
+                    json.Prop("locked", true);
+                if (layer.Off)
+                    json.Prop("off", true);
+                if (layer.Frozen)
+                    json.Prop("frozen", true);
+                json.EndObject();
+            }
+
+            json.EndArray().Name("hvacai").Counts(model.AppCounts);
+            return json.EndObject().ToString();
+        }
+
+        public static string Selection(BridgeSelectionModel model, string privacy)
+        {
+            BridgeJsonWriter json = new BridgeJsonWriter().BeginObject()
+                .Prop("count", (long)model.Count)
+                .Prop("source", model.Source ?? "")
+                .Name("by_type").Counts(model.ByType)
+                .Name("by_layer").Counts(model.ByLayer)
+                .Name("bbox");
+            WriteBox(json, model.Box);
+            if (model.Snapshot != null)
+            {
+                json.Name("snapshot").BeginObject()
+                    .Prop("folder", model.Snapshot.Folder ?? "")
+                    .Prop("dxf", model.Snapshot.Dxf ?? "")
+                    .Prop("handles", model.Snapshot.Handles ?? "")
+                    .Prop("objects", (long)model.Snapshot.Objects)
+                    .EndObject();
+            }
+
+            return json.EndObject().ToString();
+        }
+
+        /// <summary>
+        /// cad_tagged: {"kind", "apps", "count" (items written), "total" (matches), "truncated", "items": [{"handle",
+        /// "type", "layer", "block"?, "center"?, then one object per known app: "room", "load", "unit", "odu", "riser",
+        /// "draft"; other HVACAI_* apps (HVACAI_PIPE / HVACAI_DUCT ...) as raw value lists under "xdata"}]}.
+        /// </summary>
+        public static string Tagged(string kind, IList<BridgeTaggedItem> items, int total, string privacy)
+        {
+            bool text = KeepsText(privacy);
+            BridgeJsonWriter json = new BridgeJsonWriter().BeginObject().Prop("kind", kind).Name("apps").BeginArray();
+            foreach (string app in BridgeTaggedKinds.AppsOf(kind) ?? new string[0])
+                json.String(app);
+            json.EndArray()
+                .Prop("count", (long)items.Count)
+                .Prop("total", (long)total)
+                .Prop("truncated", total > items.Count)
+                .Name("items").BeginArray();
+            foreach (BridgeTaggedItem item in items)
+                WriteItem(json, item, text);
+            return json.EndArray().EndObject().ToString();
+        }
+
+        internal static void WriteItem(BridgeJsonWriter json, BridgeTaggedItem item, bool text)
+        {
+            json.BeginObject().Prop("handle", item.Handle ?? "").Prop("type", item.Type ?? "").Prop("layer", item.Layer ?? "");
+            if (text && item.Block != null)
+                json.Prop("block", item.Block);
+            if (item.Center != null && item.Center.Length >= 2)
+                json.Name("center").Numbers(Round(item.Center[0]), Round(item.Center[1]));
+
+            List<KeyValuePair<string, List<BridgeXValue>>> raw = new List<KeyValuePair<string, List<BridgeXValue>>>();
+            foreach (KeyValuePair<string, List<BridgeXValue>> app in item.Apps)
+            {
+                List<BridgeXValue> v = app.Value;
+                switch (app.Key)
+                {
+                    case "HVACAI_ROOM":
+                        json.Name("room").BeginObject();
+                        OptText(json, "id", TextAt(v, 0), true);
+                        OptText(json, "kind", TextAt(v, 1), true);
+                        OptText(json, "name", TextAt(v, 2), text);
+                        OptNumber(json, "area_m2", NumberAt(v, 3));
+                        json.EndObject();
+                        break;
+                    case "HVACAI_LOAD":
+                        json.Name("load").BeginObject();
+                        OptText(json, "room_type", TextAt(v, 0), true);
+                        OptNumber(json, "w_per_m2", NumberAt(v, 1));
+                        OptNumber(json, "kw", NumberAt(v, 2));
+                        OptNumber(json, "safety", NumberAt(v, 3));
+                        json.EndObject();
+                        break;
+                    case "HVACAI_PLACED":
+                        json.Name("unit").BeginObject();
+                        OptText(json, "room_id", TextAt(v, 0), true);
+                        OptNumber(json, "index", NumberAt(v, 1));
+                        OptNumber(json, "kw", NumberAt(v, 2));
+                        OptNumber(json, "number", NumberAt(v, 3));
+                        OptNumber(json, "of", NumberAt(v, 4));
+                        json.EndObject();
+                        break;
+                    case "HVACAI_ODU":
+                        json.Name("odu").BeginObject();
+                        OptNumber(json, "hp", NumberAt(v, 0));
+                        OptNumber(json, "odu_index", NumberAt(v, 1));
+                        OptNumber(json, "indoor_index", NumberAt(v, 2));
+                        OptNumber(json, "ratio_pct", NumberAt(v, 3));
+                        OptNumber(json, "units", NumberAt(v, 4));
+                        json.EndObject();
+                        break;
+                    case "HVACAI_RISER":
+                        json.Name("riser").BeginObject();
+                        OptText(json, "name", TextAt(v, 0), text);
+                        OptText(json, "floor", TextAt(v, 1), text);
+                        OptNumber(json, "order", NumberAt(v, 2));
+                        OptNumber(json, "floor_index", NumberAt(v, 3));
+                        OptNumber(json, "cumulative_index", NumberAt(v, 4));
+                        OptText(json, "pipe", TextAt(v, 5), true);
+                        json.EndObject();
+                        break;
+                    case "HVACAI_DRAFT":
+                        json.Name("draft").BeginObject();
+                        OptText(json, "kind", TextAt(v, 0), true);
+                        json.EndObject();
+                        break;
+                    default:
+                        raw.Add(app);
+                        break;
+                }
+            }
+
+            if (raw.Count > 0)
+            {
+                json.Name("xdata").BeginObject();
+                foreach (KeyValuePair<string, List<BridgeXValue>> app in raw)
+                {
+                    json.Name(app.Key).BeginArray();
+                    foreach (BridgeXValue value in app.Value)
+                        WriteValue(json, value, text);
+                    json.EndArray();
+                }
+
+                json.EndObject();
+            }
+
+            json.EndObject();
+        }
+
+        /// <summary>The string at a position of an app's values, or null.</summary>
+        public static string TextAt(IList<BridgeXValue> values, int index)
+        {
+            if (values == null || index < 0 || index >= values.Count)
+                return null;
+            return values[index].Value as string;
+        }
+
+        /// <summary>The number at a position of an app's values (double or any integer), or null.</summary>
+        public static double? NumberAt(IList<BridgeXValue> values, int index)
+        {
+            if (values == null || index < 0 || index >= values.Count)
+                return null;
+            object value = values[index].Value;
+            if (value is double)
+                return (double)value;
+            if (value is int)
+                return (int)value;
+            if (value is short)
+                return (short)value;
+            if (value is long)
+                return (long)value;
+            return null;
+        }
+
+        private static void WriteValue(BridgeJsonWriter json, BridgeXValue value, bool text)
+        {
+            object v = value.Value;
+            if (v is string)
+            {
+                // Handles (1005) are numbers in hex, not text.
+                if (text || value.Code == 1005)
+                    json.String((string)v);
+                else
+                    json.Null();
+                return;
+            }
+
+            double[] point = v as double[];
+            if (point != null)
+            {
+                json.BeginArray();
+                foreach (double c in point)
+                    json.Number(Round(c));
+                json.EndArray();
+                return;
+            }
+
+            double? number = NumberAt(new[] { value }, 0);
+            if (number.HasValue)
+                json.Number(number.Value);
+            else
+                json.Null();
+        }
+
+        private static void OptText(BridgeJsonWriter json, string name, string value, bool keep)
+        {
+            if (keep && value != null)
+                json.Prop(name, value);
+        }
+
+        private static void OptNumber(BridgeJsonWriter json, string name, double? value)
+        {
+            if (value.HasValue)
+                json.Prop(name, value.Value);
+        }
+
+        private static void WriteBox(BridgeJsonWriter json, double[] box)
+        {
+            if (box == null || box.Length != 4)
+            {
+                json.Null();
+                return;
+            }
+
+            json.BeginObject()
+                .Name("min").Numbers(Round(box[0]), Round(box[1]))
+                .Name("max").Numbers(Round(box[2]), Round(box[3]))
+                .EndObject();
+        }
+
+        private static double Round(double value)
+        {
+            return Math.Round(value, 3, MidpointRounding.AwayFromZero);
         }
     }
 }
