@@ -292,22 +292,40 @@ namespace ScriptedTests
             }},
 
             // HVACQTO: ducts, equipment and pipe curves on takeoff layers.
-            new Scenario { Name = "qto", Build = b =>
-            {
-                b.ImportBlocks(Duct, "REC_400x300", "FCU-CAS-2.8 kW", "FCU-CAS-5.6 kW");
-                b.ImportLayers(ScenarioBuilder.SupplyLayer, ScenarioBuilder.EquipmentLayer,
-                    "EIA_1 CHWS DN100", "EIA_1 Pipe condensated DN27", "EIA_1 RP 12.7-6.4");
-                b.Insert(Duct, ScenarioBuilder.SupplyLayer, 0, 0, 0, 2000);
-                b.Insert(Duct, ScenarioBuilder.SupplyLayer, 0, 1000, 0, 3000);
-                b.Insert("REC_400x300", ScenarioBuilder.SupplyLayer, 0, 2000, 0, 1500);
-                b.Insert("FCU-CAS-2.8 kW", ScenarioBuilder.EquipmentLayer, 6000, 0);
-                b.Insert("FCU-CAS-2.8 kW", ScenarioBuilder.EquipmentLayer, 8000, 0);
-                b.Insert("FCU-CAS-5.6 kW", ScenarioBuilder.EquipmentLayer, 10000, 0);
-                b.Line("EIA_1 CHWS DN100", 0, -2000, 10000, -2000);
-                b.Line("EIA_1 Pipe condensated DN27", 0, -3000, 4000, -3000);
-                b.Poly("EIA_1 RP 12.7-6.4", 0, -4000, 3000, -4000, 3000, -6000);
-            }},
+            new Scenario { Name = "qto", Build = BuildQto },
+
+            // HVACDUCTLINE: three single lines of one (untagged) system: a trunk with a bend and a side branch.
+            new Scenario { Name = "ductline", Build = BuildDuctLine },
+
+            // The AI bridge (HVACAIBRIDGE _Replay, docs/PHASE2_PLAN.md step 4) on the drawings of the commands it stands
+            // for, with the same settings (the dialogs' defaults): the dumps must be identical to those of the commands.
+            new Scenario { Name = "bridge_ductline", Build = BuildDuctLine },
+            new Scenario { Name = "bridge_qto", Build = BuildQto },
         };
+
+        private static void BuildQto(ScenarioBuilder b)
+        {
+            b.ImportBlocks(Duct, "REC_400x300", "FCU-CAS-2.8 kW", "FCU-CAS-5.6 kW");
+            b.ImportLayers(ScenarioBuilder.SupplyLayer, ScenarioBuilder.EquipmentLayer,
+                "EIA_1 CHWS DN100", "EIA_1 Pipe condensated DN27", "EIA_1 RP 12.7-6.4");
+            b.Insert(Duct, ScenarioBuilder.SupplyLayer, 0, 0, 0, 2000);
+            b.Insert(Duct, ScenarioBuilder.SupplyLayer, 0, 1000, 0, 3000);
+            b.Insert("REC_400x300", ScenarioBuilder.SupplyLayer, 0, 2000, 0, 1500);
+            b.Insert("FCU-CAS-2.8 kW", ScenarioBuilder.EquipmentLayer, 6000, 0);
+            b.Insert("FCU-CAS-2.8 kW", ScenarioBuilder.EquipmentLayer, 8000, 0);
+            b.Insert("FCU-CAS-5.6 kW", ScenarioBuilder.EquipmentLayer, 10000, 0);
+            b.Line("EIA_1 CHWS DN100", 0, -2000, 10000, -2000);
+            b.Line("EIA_1 Pipe condensated DN27", 0, -3000, 4000, -3000);
+            b.Poly("EIA_1 RP 12.7-6.4", 0, -4000, 3000, -4000, 3000, -6000);
+        }
+
+        private static void BuildDuctLine(ScenarioBuilder b)
+        {
+            b.PlainLayer(ScenarioBuilder.RoughLayer);
+            b.Line(ScenarioBuilder.RoughLayer, 0, 0, 6000, 0);
+            b.Line(ScenarioBuilder.RoughLayer, 6000, 0, 6000, 4000);
+            b.Line(ScenarioBuilder.RoughLayer, 3000, 0, 3000, -3000);
+        }
 
         private const string PowerSupplyLayer = "EIA_5 SUPPLY WIRE";
     }

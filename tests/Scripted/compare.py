@@ -11,6 +11,10 @@
      for a workbook dump <scenario>.<cad>.xml (see check_xml).
 (ii) with two or more CADs, the dumps of the same scenario are compared entity by entity (tolerance 0.01 mm) and
      every difference is reported.
+(iii) "same_as": "<other scenario>" in the expectations: the dump (and the workbook, when there is one) must be
+     identical, entity by entity, to the other scenario's dump of the same CAD (the AI-bridge scenarios against the
+     command they stand for, docs/PHASE2_PLAN.md section 7). "reply_checks": [{"name", "id", "type"?: "result",
+     "stages"?: [...], "data"?: {partial match}}] check the bridge replies <scenario>.<cad>.responses.jsonl.
 
 Output: PASS / FAIL / DIFF lines and a SUMMARY line; exit code 0 when nothing failed.
 """
@@ -193,32 +197,81 @@ def cross_compare(results, scenario, dumps, tol):
     cads = list(dumps)
     base_cad = cads[0]
     for other in cads[1:]:
-        a, b = dumps[base_cad]["entities"], dumps[other]["entities"]
         label = "%s :: %s vs %s" % (scenario, base_cad, other)
-        left = list(b)
-        only_a = []
-        for e in a:
-            hit = next((i for i, f in enumerate(left) if equal_entity(e, f, tol)), None)
-            if hit is None:
-                only_a.append(e)
-            else:
-                left.pop(hit)
-        if not only_a and not left:
-            results.ok("%s: %d entities identical within %.2f" % (label, len(a), tol))
-            continue
-        results.fail("%s: %d entities only in %s, %d only in %s" % (label, len(only_a), base_cad, len(left), other))
-        for e in only_a[:12]:
-            results.info("DIFF only in %s: %s" % (base_cad, entity_text(e)))
-        for e in left[:12]:
-            results.info("DIFF only in %s: %s" % (other, entity_text(e)))
-        pairs = 0
-        for e in only_a:
-            twin = next((f for f in left if f.get("type") == e.get("type") and f.get("layer") == e.get("layer")
-                         and f.get("block") == e.get("block")), None)
-            if twin is not None and pairs < 8:
-                pairs += 1
-                diff = [k for k in sorted(set(e) | set(twin)) if not equal(e.get(k), twin.get(k), tol)]
-                results.info("DIFF nearest pair differs in: %s" % ", ".join(diff))
+        compare_entities(results, label, dumps[base_cad]["entities"], dumps[other]["entities"], base_cad, other, tol)
+
+
+def compare_entities(results, label, a, b, name_a, name_b, tol):
+    left = list(b)
+    only_a = []
+    for e in a:
+        hit = next((i for i, f in enumerate(left) if equal_entity(e, f, tol)), None)
+        if hit is None:
+            only_a.append(e)
+        else:
+            left.pop(hit)
+    if not only_a and not left:
+        results.ok("%s: %d entities identical within %.2f" % (label, len(a), tol))
+        return
+    results.fail("%s: %d entities only in %s, %d only in %s" % (label, len(only_a), name_a, len(left), name_b))
+    for e in only_a[:12]:
+        results.info("DIFF only in %s: %s" % (name_a, entity_text(e)))
+    for e in left[:12]:
+        results.info("DIFF only in %s: %s" % (name_b, entity_text(e)))
+    pairs = 0
+    for e in only_a:
+        twin = next((f for f in left if f.get("type") == e.get("type") and f.get("layer") == e.get("layer")
+                     and f.get("block") == e.get("block")), None)
+        if twin is not None and pairs < 8:
+            pairs += 1
+            diff = [k for k in sorted(set(e) | set(twin)) if not equal(e.get(k), twin.get(k), tol)]
+            results.info("DIFF nearest pair differs in: %s" % ", ".join(diff))
+
+
+def same_as(results, scenario, cad, dump, expected, dumps_dir, tol):
+    """(iii): this scenario's dump and workbook against those of the scenario it stands for, same CAD."""
+    other = expected["same_as"]
+    label = "%s [%s] :: same as %s" % (scenario, cad, other)
+    path = Path(dumps_dir) / ("%s.%s.json" % (other, cad))
+    if not path.exists():
+        results.fail("%s: no dump of %s (run both scenarios together)" % (label, other))
+        return
+    compare_entities(results, label, dump["entities"], json.loads(path.read_text(encoding="utf-8"))["entities"],
+                     scenario, other, tol)
+    mine = Path(dumps_dir) / ("%s.%s.xml" % (scenario, cad))
+    theirs = Path(dumps_dir) / ("%s.%s.xml" % (other, cad))
+    if mine.exists() or theirs.exists():
+        if not (mine.exists() and theirs.exists()):
+            results.fail("%s: only one of the two has a workbook" % label)
+        elif read_xml_rows(mine) == read_xml_rows(theirs):
+            results.ok("%s: workbook identical (%d sheets)" % (label, len(read_xml_rows(mine))))
+        else:
+            results.fail("%s: the workbooks differ" % label)
+
+
+def check_replies(results, label, path, expected, tol):
+    if not path.exists():
+        results.fail("%s: no bridge replies %s" % (label, path.name))
+        return
+    replies = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    for check in expected.get("reply_checks", []):
+        name = "%s :: %s" % (label, check["name"])
+        mine = [r for r in replies if r.get("id") == check["id"]]
+        ends = [r for r in mine if r.get("type") in ("result", "error")]
+        problems = []
+        if len(ends) != 1:
+            problems.append("%d final replies" % len(ends))
+        final = ends[-1] if ends else {}
+        if final.get("type") != check.get("type", "result"):
+            problems.append("final %s %s" % (final.get("type"), final.get("code") or ""))
+        if "stages" in check and [r.get("stage") for r in mine if r.get("type") == "progress"] != check["stages"]:
+            problems.append("stages %s" % [r.get("stage") for r in mine if r.get("type") == "progress"])
+        if "data" in check and not equal(check["data"], final.get("data") or {}, tol):
+            problems.append("data %s" % json.dumps(final.get("data"), ensure_ascii=False)[:600])
+        if problems:
+            results.fail("%s: %s" % (name, "; ".join(problems)))
+        else:
+            results.ok(name)
 
 
 def equal_entity(a, b, tol):
@@ -267,6 +320,11 @@ def main():
                         check_xml(results, "%s [%s]" % (scenario, cad), read_xml_rows(xml_path), expected, args.tol)
                     else:
                         results.fail("%s [%s]: no workbook %s" % (scenario, cad, xml_path.name))
+                if expected.get("same_as"):
+                    same_as(results, scenario, cad, dump, expected, args.dumps, args.tol)
+                if expected.get("reply_checks"):
+                    check_replies(results, "%s [%s]" % (scenario, cad),
+                                  Path(args.dumps) / ("%s.%s.responses.jsonl" % (scenario, cad)), expected, args.tol)
         if len(dumps) >= 2:
             results.current = (scenario, "cross")
             cross_compare(results, scenario, dumps, args.tol)

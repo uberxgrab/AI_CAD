@@ -13,4 +13,9 @@
 {"v":1,"type":"request","id":"e-badkind","tool":"cad_tagged","privacy":"normal","args":{"kind":"walls"}}
 {"v":1,"type":"request","id":"e-result","tool":"cad_result","privacy":"normal","args":{"id":"e-info"}}
 {"v":1,"type":"request","id":"e-result-unknown","tool":"cad_result","privacy":"normal","args":{"id":"never-sent"}}
-{"v":1,"type":"request","id":"e-unknown","tool":"propose_norm","privacy":"normal"}
+{"v":1,"type":"request","id":"e-unknown","tool":"run_lisp","privacy":"normal","args":{"code":"(command \"_.ERASE\" \"_ALL\" \"\")"}}
+{"v":1,"type":"request","id":"e-duct","tool":"propose_ductline","privacy":"normal"}
+{"v":1,"type":"request","id":"e-boq","tool":"export_boq","privacy":"normal","args":{"contingency_factor":1.05}}
+{"v":1,"type":"request","id":"e-boq-badargs","tool":"export_boq","privacy":"normal","args":{"contingency_factor":0}}
+{"v":1,"type":"request","id":"e-duct-badsize","tool":"propose_ductline","privacy":"normal","args":{"default_size":"77x"}}
+{"v":1,"type":"request","id":"e-norm-nosnap","tool":"apply_norm","privacy":"normal","args":{"snapshot":"never-taken"}}

@@ -5,3 +5,4 @@
 {"v":1,"type":"request","id":"s-snap","tool":"cad_selection","privacy":"normal","args":{"snapshot":true}}
 {"v":1,"type":"request","id":"s-confirm","tool":"test_confirm","privacy":"normal"}
 {"v":1,"type":"request","id":"s-info","tool":"cad_drawing_info","privacy":"normal"}
+{"v":1,"type":"request","id":"s-boq","tool":"export_boq","privacy":"normal"}

@@ -1,0 +1,6 @@
+; HVACDUCTLINE: select the three single lines, pick the fan end (the trunk start), accept the dialog defaults (test mode) and the preview.
+HVACDUCTLINE
+ALL
+
+0,0
+Yes

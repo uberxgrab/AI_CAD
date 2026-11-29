@@ -1,0 +1,6 @@
+# HVACAIBRIDGE _Replay with the three BRIDGE-DUCT single lines selected, HVACAI_TEST_ANSWER=yes (run-replay.ps1, run 2).
+# x-duct-layer is refused before the pick; x-duct asks for the fan / AHU end (the next script line) and draws.
+{"v":1,"type":"request","id":"x-duct-layer","tool":"propose_ductline","privacy":"normal","args":{"default_layer":"NO SUCH DUCT LAYER"}}
+{"v":1,"type":"request","id":"x-duct","tool":"propose_ductline","privacy":"redact","args":{"default_size":"400x300","weld_tolerance":100}}
+{"v":1,"type":"request","id":"x-duct-info","tool":"cad_drawing_info","privacy":"normal"}
+{"v":1,"type":"request","id":"x-norm-other","tool":"apply_norm","privacy":"normal","args":{"snapshot":"s-snap","map_name":"other session"}}

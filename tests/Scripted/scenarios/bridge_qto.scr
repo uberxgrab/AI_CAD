@@ -1,0 +1,8 @@
+; export_boq through the AI bridge (HVACAIBRIDGE _Replay) on the drawing of "qto", everything selected first (pickfirst).
+; Test mode writes the workbook where HVACQTO writes it (no Save dialog); it must equal the qto workbook.
+(setvar "PICKFIRST" 1)
+(sssetfirst nil (ssget "_X" '((410 . "Model"))))
+HVACAIBRIDGE
+_Replay
+%SCENARIOS%\bridge_qto.requests.jsonl
+bridge_qto.responses.jsonl

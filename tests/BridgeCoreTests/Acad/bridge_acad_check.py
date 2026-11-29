@@ -1,11 +1,15 @@
 r"""Checks of the headless AI-bridge test in accoreconsole (tests/BridgeCoreTests/Acad/run-replay.ps1).
 
-    python bridge_acad_check.py client <work> [--timeout 120] [--home <folder>]
+    python bridge_acad_check.py client <work> [--timeout 120] [--home <folder>] [--tools]
         A real pipe client (standard library only): waits for the session file that HVACAIBRIDGE writes in
         <home>/bridge/sessions (default <work>/home), connects to its pipe, sends hello and a few requests while
         accoreconsole serves them inside "HVACAIBRIDGE _Serve", prints every reply and writes them to
         <work>/pipe_replies.jsonl. For a manual check against a real AutoCAD after "HVACAIBRIDGE Start", pass
         --home %LOCALAPPDATA%\HvacAiCad (test_confirm then answers unknown_tool: it exists in test mode only).
+        --tools: then, with that connection still open (so _Serve does not end while Python works), the real MCP
+        tool functions of aitools/cad_tools.py (HVACAI_BRIDGE_HOME and AITOOLS_CONFIG from the environment):
+        cad_sessions, propose_norm without a map (needs_map) and with one (apply_norm in CAD), cad_tagged,
+        cad_drawing_info, export_boq; their results go to <work>/tools_results.json.
     python bridge_acad_check.py check <work> [--no-pipe]
         Checks the replay responses, the snapshot files, the request log and (unless --no-pipe) the pipe replies.
         Prints PASS/FAIL lines and "SUMMARY passed=<n> failed=<m>"; exit code 0 when nothing failed.
@@ -22,7 +26,10 @@ import time
 from pathlib import Path
 
 DRAWING = "bridge_work.dwg"
-TOOLS = ["cad_drawing_info", "cad_selection", "cad_tagged", "cad_result", "test_confirm"]
+TOOLS = ["cad_drawing_info", "cad_selection", "cad_tagged", "cad_result", "apply_norm", "propose_ductline", "export_boq",
+         "test_confirm"]
+REPO = Path(__file__).resolve().parents[3]
+NORM_MAP = {"M-P-WS": "WS", "M-HVAC-CHWS": "CHWS"}
 
 
 class Checker:
@@ -149,7 +156,20 @@ def check_replay_empty(c: Checker, work: Path) -> int | None:
     c.eq("e-result final is the e-info result", ("result", "e-info", True),
          ((rd.get("final") or {}).get("type"), (rd.get("final") or {}).get("id"), (rd.get("final") or {}).get("ok")))
     c.eq("e-result-unknown state", "unknown", data(groups.get("e-result-unknown", [])).get("state"))
-    c.eq("e-unknown tool", "unknown_tool", final(groups.get("e-unknown", [])).get("code"))
+    c.eq("e-unknown tool (no arbitrary command or LISP)", "unknown_tool", final(groups.get("e-unknown", [])).get("code"))
+
+    for rid in ("e-duct", "e-boq"):
+        refused = groups.get(rid, [])
+        c.eq(f"{rid} (proposal, empty pickfirst): nothing_selected", "nothing_selected", final(refused).get("code"))
+        c.ok(f"{rid} never reached a prompt", not any(r.get("type") == "progress" for r in refused), refused)
+    for rid, words in (("e-boq-badargs", "contingency_factor"), ("e-duct-badsize", "600x300")):
+        bad = groups.get(rid, [])
+        c.eq(f"{rid} refused before it is queued", ["error"], [r.get("type") for r in bad])
+        c.eq(f"{rid} code", "bad_args", final(bad).get("code"))
+        c.ok(f"{rid} message", words in (final(bad).get("message") or ""), final(bad).get("message"))
+    nosnap = final(groups.get("e-norm-nosnap", []))
+    c.eq("e-norm-nosnap: apply_norm of a missing snapshot is bad_args", "bad_args", nosnap.get("code"))
+    c.ok("e-norm-nosnap says to call propose_norm again", "propose_norm" in (nosnap.get("message") or ""), nosnap.get("message"))
     return hello.get("pid")
 
 
@@ -181,12 +201,78 @@ def check_replay_selected(c: Checker, work: Path) -> None:
     handles = json.loads(handles_path.read_text(encoding="utf-8")) if handles_path.is_file() else {}
     c.eq("s-snap handles.json maps both objects", 2, len(handles))
     c.eq("s-snap objects", 2, snap.get("objects"))
+    meta_path = Path(snap.get("folder") or "") / "snapshot.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.is_file() else {}
+    c.eq("s-snap snapshot.json drawing", DRAWING, meta.get("drawing"))
+    c.ok("s-snap snapshot.json pid", isinstance(meta.get("pid"), int) and meta["pid"] > 0, meta)
+    c.eq("s-snap snapshot.json objects", 2, meta.get("objects"))
 
     confirm = groups.get("s-confirm", [])
     c.eq("s-confirm replies", ["ack", "progress", "result"], [r.get("type") for r in confirm])
     c.eq("s-confirm progress stage", "waiting_yes_no", (confirm[1] if len(confirm) > 1 else {}).get("stage"))
     c.eq("s-confirm answer (HVACAI_TEST_ANSWER=no)", {"answer": "no", "selected": 2}, data(confirm))
     c.eq("s-info runs", "result", final(groups.get("s-info", [])).get("type"))
+    boq = groups.get("s-boq", [])
+    c.eq("s-boq: nothing on takeoff layers -> nothing_to_do", "nothing_to_do", data(boq).get("answer"))
+    c.ok("s-boq never opened the Save dialog", not any(r.get("stage") == "waiting_save_dialog" for r in boq), boq)
+    c.eq("s-boq not exported curves (the room polyline and the line)", 2, data(boq).get("not_exported_curves"))
+
+
+def check_proposals(c: Checker, work: Path) -> None:
+    replies = read_jsonl(work / "responses_duct.jsonl")
+    if not c.ok("duct: responses written", len(replies) > 0, work / "responses_duct.jsonl"):
+        return
+    groups = by_id(replies)
+    layer = groups.get("x-duct-layer", [])
+    c.eq("x-duct-layer: unknown default_layer is bad_args", "bad_args", final(layer).get("code"))
+    c.ok("x-duct-layer: refused before the pick (no progress)", not any(r.get("type") == "progress" for r in layer), layer)
+    c.ok("x-duct-layer lists the duct layers", "EIA_1 SUPPLY AIR" in (final(layer).get("message") or ""), final(layer).get("message"))
+    duct = groups.get("x-duct", [])
+    c.eq("x-duct replies", ["ack", "progress", "progress", "result"], [r.get("type") for r in duct])
+    c.eq("x-duct stages", ["waiting_user_pick", "waiting_yes_no"], [r.get("stage") for r in duct if r.get("type") == "progress"])
+    d = data(duct)
+    c.eq("x-duct answer (HVACAI_TEST_ANSWER=yes)", "yes", d.get("answer"))
+    c.eq("x-duct root is the typed pick", [-500000, -500000], d.get("root"))
+    c.eq("x-duct lines", 3, d.get("lines"))
+    c.eq("x-duct settings from the args and the dialog defaults",
+         {"default_size": "400x300", "default_layer": "EIA_1 SUPPLY AIR", "weld_tolerance": 100, "erase_lines": False},
+         d.get("settings"))
+    planned, written = d.get("planned") or {}, d.get("written") or {}
+    c.eq("x-duct no failed runs", 0, planned.get("runs_failed"))
+    c.ok("x-duct runs drawn", (written.get("runs") or 0) >= 2 and written.get("runs") == planned.get("runs"), (planned, written))
+    c.ok("x-duct ducts and a tap drawn", (written.get("ducts") or 0) >= 3 and (written.get("taps") or 0) >= 1, written)
+    c.eq("x-duct single lines kept", 0, written.get("lines_erased"))
+    c.eq("x-duct undo", "U once", d.get("undo"))
+    info = data(groups.get("x-duct-info", []))
+    c.ok("x-duct-info: fittings tagged HVACAI_FITTING now in the drawing", (info.get("hvacai") or {}).get("HVACAI_FITTING", 0) >= 1,
+         info.get("hvacai"))
+    supply = [l for l in info.get("layers") or [] if l.get("name") == "EIA_1 SUPPLY AIR"]
+    c.ok("x-duct-info: objects on EIA_1 SUPPLY AIR", bool(supply) and supply[0].get("objects", 0) >= written.get("ducts", 1), supply)
+    other = final(groups.get("x-norm-other", []))
+    c.eq("x-norm-other: snapshot of another CAD session -> document_changed", "document_changed", other.get("code"))
+    c.ok("x-norm-other message", "another CAD session" in (other.get("message") or ""), other.get("message"))
+
+    boq = read_jsonl(work / "responses_boq.jsonl")
+    g = by_id(boq)
+    x = g.get("x-boq", [])
+    c.eq("x-boq replies", ["ack", "progress", "result"], [r.get("type") for r in x])
+    c.eq("x-boq stage", "waiting_save_dialog", (x[1] if len(x) > 1 else {}).get("stage"))
+    xd = data(x)
+    c.eq("x-boq answer", "saved", xd.get("answer"))
+    c.ok("x-boq numbers_only: no folder path", "path" not in xd, sorted(xd))
+    c.eq("x-boq file (test mode: HVACQTO's file name in the test folder)", "HVAC_Quantity_Takeoff.xml", xd.get("file"))
+    c.eq("x-boq one steel row", 1, (xd.get("rows_by_group") or {}).get("steel"))
+    c.eq("x-boq contingency factor", 1.05, xd.get("contingency_factor"))
+    book = work / "boq_replay.xml"
+    text = book.read_text(encoding="utf-8") if book.is_file() else ""
+    c.ok("x-boq workbook written", "Workbook" in text, book)
+    c.ok("x-boq workbook has the 1.05 factor and the DN100 steel row", "1.05" in text and "DN100" in text, book)
+
+    cancel = read_jsonl(work / "responses_cancel.jsonl")
+    cg = by_id(cancel).get("c-boq", [])
+    c.eq("c-boq replies", ["ack", "progress", "result"], [r.get("type") for r in cg])
+    c.eq("c-boq: Save dialog cancelled is a result, not an error", "cancelled", data(cg).get("answer"))
+    c.ok("c-boq wrote no file", not (work / "boq_after_cancel.xml").exists(), work / "boq_after_cancel.xml")
 
 
 def log_entries(home: Path) -> list[dict]:
@@ -201,8 +287,10 @@ def check_log(c: Checker, work: Path, pid: int | None) -> None:
     entries = log_entries(home)
     ids = {e.get("id") for e in entries}
     expected = {"e-info", "e-info-num", "e-info-case", "e-changed", "e-sel", "e-confirm", "e-rooms", "e-loads-out",
-                "e-loads-in", "e-units", "e-badkind", "e-result", "e-result-unknown", "e-unknown",
-                "s-sel", "s-sel-again", "s-snap", "s-confirm", "s-info"}
+                "e-loads-in", "e-units", "e-badkind", "e-result", "e-result-unknown", "e-unknown", "e-duct", "e-boq",
+                "e-boq-badargs", "e-duct-badsize", "e-norm-nosnap",
+                "s-sel", "s-sel-again", "s-snap", "s-confirm", "s-info", "s-boq",
+                "x-duct-layer", "x-duct", "x-duct-info", "x-norm-other", "x-boq", "c-boq"}
     c.ok("log has every replayed request", expected <= ids, sorted(expected - ids))
     get = {e.get("id"): e for e in entries}
     c.eq("log e-sel status", "nothing_selected", (get.get("e-sel") or {}).get("status"))
@@ -210,6 +298,10 @@ def check_log(c: Checker, work: Path, pid: int | None) -> None:
     c.eq("log s-confirm answer", "no", (get.get("s-confirm") or {}).get("answer"))
     c.eq("log s-confirm counts", {"selected": 2}, (get.get("s-confirm") or {}).get("counts"))
     c.eq("log e-rooms args", {"kind": "rooms"}, (get.get("e-rooms") or {}).get("args"))
+    c.eq("log x-duct answer", "yes", (get.get("x-duct") or {}).get("answer"))
+    c.eq("log x-duct args", {"default_size": "400x300", "weld_tolerance": 100}, (get.get("x-duct") or {}).get("args"))
+    c.eq("log x-boq answer", "saved", (get.get("x-boq") or {}).get("answer"))
+    c.eq("log c-boq answer", "cancelled", (get.get("c-boq") or {}).get("answer"))
     if pid is not None:
         c.eq("log session is the CAD pid", pid, (get.get("e-info") or {}).get("session"))
     sessions = list((home / "bridge" / "sessions").glob("*.json")) if (home / "bridge" / "sessions").exists() else []
@@ -221,7 +313,7 @@ def check_log(c: Checker, work: Path, pid: int | None) -> None:
 
 # ---- pipe client -------------------------------------------------------------------------------------------
 
-def run_client(work: Path, timeout: float, home: Path | None = None) -> int:
+def run_client(work: Path, timeout: float, home: Path | None = None, tools: bool = False) -> int:
     work.mkdir(parents=True, exist_ok=True)
     sessions = (home or work / "home") / "bridge" / "sessions"
     deadline = time.time() + timeout
@@ -285,6 +377,8 @@ def run_client(work: Path, timeout: float, home: Path | None = None) -> int:
         request("p-result", "cad_result", {"id": "p-info"})
         send("{oops")
         read()
+        if tools:
+            run_tools(work)        # this connection stays open meanwhile, so _Serve keeps serving
     except (OSError, EOFError, ValueError) as ex:
         print(f"client: {ex}", file=sys.stderr)
     finally:
@@ -293,6 +387,82 @@ def run_client(work: Path, timeout: float, home: Path | None = None) -> int:
             for reply in replies:
                 out.write(json.dumps(reply, ensure_ascii=False) + "\n")
     return 0
+
+
+def run_tools(work: Path) -> None:
+    """The MCP tool functions as Copilot would call them, on the served bridge (HVACAI_TEST_ANSWER=yes in CAD)."""
+    import traceback
+    sys.path.insert(0, str(REPO))
+    from aitools import cad_tools
+    results: dict = {}
+
+    def step(name, call):
+        try:
+            results[name] = call()
+        except Exception as ex:  # noqa: BLE001
+            results[name] = {"error": type(ex).__name__, "message": str(ex)}
+            if not isinstance(ex, cad_tools.CadToolError):
+                traceback.print_exc(file=sys.stderr)
+
+    step("sessions", lambda: cad_tools.cad_sessions())
+    step("tagged_before", lambda: cad_tools.cad_tagged("norm_tags"))
+    step("needs_map", lambda: cad_tools.propose_norm())
+    step("applied", lambda: cad_tools.propose_norm(map_name="bridge-test", layer_map=NORM_MAP, mode="redact"))
+    step("tagged_after", lambda: cad_tools.cad_tagged("norm_tags"))
+    step("info_after", lambda: cad_tools.cad_drawing_info())
+    step("boq", lambda: cad_tools.export_boq(contingency_factor=1.1, mode="redact"))
+    step("unknown_session", lambda: cad_tools.cad_drawing_info(session=1))
+    (work / "tools_results.json").write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def check_tools(c: Checker, work: Path) -> None:
+    path = work / "tools_results.json"
+    if not c.ok("tools: results written", path.is_file(), path):
+        return
+    r = json.loads(path.read_text(encoding="utf-8"))
+    sessions = r.get("sessions") or {}
+    c.eq("tools: cad_sessions finds the served CAD", 1, sessions.get("count"))
+    c.eq("tools: session drawing", DRAWING, ((sessions.get("sessions") or [{}])[0]).get("drawing"))
+    c.eq("tools: no size tags before", 0, (r.get("tagged_before") or {}).get("count"))
+    need = r.get("needs_map") or {}
+    c.eq("tools: propose_norm without a map -> needs_map", "needs_map", need.get("status"))
+    layers = {row.get("layer") for row in need.get("proposal") or []}
+    c.ok("tools: the proposal lists the labelled WS layer", "M-P-WS" in layers, sorted(layers))
+    c.eq("tools: the snapshot holds the 6 selected objects", 6, (need.get("selection") or {}).get("count"))
+    applied = r.get("applied") or {}
+    c.eq("tools: propose_norm with the map ran apply_norm", ("done", "yes"), (applied.get("status"), applied.get("answer")))
+    c.eq("tools: map saved in the test folder (redact: name only)", "bridge-test.json", applied.get("map_saved"))
+    c.ok("tools: map file", (work / "mep_maps" / "bridge-test.json").is_file(), work / "mep_maps")
+    written = applied.get("written") or {}
+    c.eq("tools: WS pipe tagged, CHWS pipe moved to its EIA_1 layer", (1, 1), (written.get("tagged"), written.get("moved")))
+    c.eq("tools: nothing missing", 0, written.get("missing"))
+    c.eq("tools: CHWS target layer", ["EIA_1 CHWS DN50"], (applied.get("planned") or {}).get("target_layers"))
+    c.eq("tools: undo", "U once", applied.get("undo"))
+    after = r.get("tagged_after") or {}
+    c.eq("tools: one HVACAI_PIPE tag after", 1, after.get("count"))
+    item = (after.get("items") or [{}])[0]
+    c.eq("tools: the tag is on the WS pipe", "M-P-WS", item.get("layer"))
+    info_layers = {l.get("name"): l.get("objects") for l in (r.get("info_after") or {}).get("layers") or []}
+    c.eq("tools: the CHWS line left its layer", 0, info_layers.get("M-HVAC-CHWS"))
+    c.ok("tools: EIA_1 CHWS DN50 has the moved line", (info_layers.get("EIA_1 CHWS DN50") or 0) >= 1, info_layers.get("EIA_1 CHWS DN50"))
+    boq = r.get("boq") or {}
+    c.eq("tools: export_boq saved", "saved", boq.get("answer"))
+    c.ok("tools: export_boq redact: no folder", "path" not in boq, sorted(boq))
+    rows = boq.get("rows_by_group") or {}
+    c.eq("tools: BOQ steel (moved CHWS) and other pipe (tagged WS) rows", (1, 1), (rows.get("steel"), rows.get("other_pipes")))
+    c.eq("tools: BOQ tagged curves", 1, boq.get("tagged_curves"))
+    book = work / "boq_serve.xml"
+    text = book.read_text(encoding="utf-8") if book.is_file() else ""
+    c.ok("tools: workbook has the WS prefixed PPR row", "WS - " in text and "PPR" in text, book)
+    unknown = r.get("unknown_session") or {}
+    c.eq("tools: an unknown session is refused", "CadToolError", unknown.get("error"))
+    entries = {e.get("id"): e for e in log_entries(work / "home") if e.get("tool") == "apply_norm" and e.get("answer") == "yes"}
+    c.eq("tools: apply_norm logged with the Yes", 1, len(entries))
+    py_log = work / "aiwork" / "bridge.jsonl"
+    tools_logged = {json.loads(l).get("tool") for l in py_log.read_text(encoding="utf-8").splitlines()} if py_log.is_file() else set()
+    c.ok("tools: the Python side logged its requests", {"cad_selection", "apply_norm", "export_boq"} <= tools_logged, tools_logged)
+    real_maps = Path(os.environ.get("LOCALAPPDATA", "")) / "HvacAiCad" / "mep_maps" / "bridge-test.json"
+    c.ok("tools: nothing saved in the user's mep_maps", not real_maps.exists(), real_maps)
 
 
 def check_pipe(c: Checker, work: Path) -> None:
@@ -312,7 +482,7 @@ def check_pipe(c: Checker, work: Path) -> None:
     c.eq("pipe: p-info result", "result", final(groups.get("p-info", [])).get("type"))
     c.eq("pipe: p-info drawing", DRAWING, data(groups.get("p-info", [])).get("drawing"))
     sel = data(groups.get("p-sel", []))
-    c.eq("pipe: p-sel count (pickfirst of the _Serve command)", 2, sel.get("count"))
+    c.eq("pipe: p-sel count (pickfirst of the _Serve command)", 6, sel.get("count"))
     c.eq("pipe: p-sel source", "pickfirst", sel.get("source"))
     confirm = groups.get("p-confirm", [])
     c.eq("pipe: p-confirm replies", ["ack", "progress", "result"], [r.get("type") for r in confirm])
@@ -338,15 +508,18 @@ def main() -> int:
     parser.add_argument("--timeout", type=float, default=120)
     parser.add_argument("--no-pipe", action="store_true")
     parser.add_argument("--home", type=Path, default=None)
+    parser.add_argument("--tools", action="store_true")
     args = parser.parse_args()
     if args.mode == "client":
-        return run_client(args.work, args.timeout, args.home)
+        return run_client(args.work, args.timeout, args.home, args.tools)
     c = Checker()
     pid = check_replay_empty(c, args.work)
     check_replay_selected(c, args.work)
+    check_proposals(c, args.work)
     check_log(c, args.work, pid)
     if not args.no_pipe:
         check_pipe(c, args.work)
+        check_tools(c, args.work)
     print(f"SUMMARY passed={c.passed} failed={c.failed}")
     return 0 if c.failed == 0 else 1
 

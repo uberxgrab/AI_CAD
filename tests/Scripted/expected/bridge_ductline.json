@@ -1,0 +1,19 @@
+{
+ "scenario": "bridge_ductline",
+ "about": "propose_ductline through the AI bridge (HVACAIBRIDGE _Replay; docs/PHASE2_PLAN.md section 3 and step 4) on the ductline drawing, no args, so the settings are the HVACDUCTLINE dialog's defaults; the user picks the fan end and answers Yes in CAD (script lines). The drawing must be identical to the one HVACDUCTLINE draws (same_as), and the reply carries the answer, the picked root, the settings and the counts of what was planned and written.",
+ "same_as": "ductline",
+ "checks": [
+  {"name": "nine entities, as ductline", "where": {}, "count": 9}
+ ],
+ "reply_checks": [
+  {"name": "the pick, then the Yes/No question", "id": "duct", "stages": ["waiting_user_pick", "waiting_yes_no"]},
+  {"name": "answer yes with the root, the dialog defaults and one undo step", "id": "duct", "data": {
+   "answer": "yes", "root": [0, 0], "lines": 3, "tagged_lines": 0,
+   "settings": {"default_size": "300x300", "default_layer": "EIA_1 SUPPLY AIR", "weld_tolerance": 100, "erase_lines": false},
+   "undo": "U once"}},
+  {"name": "planned and written: 2 runs, 4 ducts, the elbow and the tap, lines kept", "id": "duct", "data": {
+   "planned": {"runs": 2, "runs_failed": 0, "ducts": 4, "fittings": 1, "tees": 1, "untagged_lines": 3},
+   "written": {"runs": 2, "ducts": 4, "fittings": 1, "taps": 1, "lines_erased": 0, "tags_cleared": 0},
+   "failed_runs": []}}
+ ]
+}

@@ -1,0 +1,15 @@
+{
+ "scenario": "bridge_qto",
+ "about": "export_boq through the AI bridge (HVACAIBRIDGE _Replay; docs/PHASE2_PLAN.md section 3, 'Luong export_boq') on the qto drawing with everything selected, no args, so the options are the HVACQTO dialog's defaults. Test mode writes the workbook where HVACQTO writes it instead of the Save dialog. The drawing and the workbook must be identical to those of HVACQTO (same_as qto; qto's own checks pin the rows), and the reply says saved, the file and the rows per group (2 cassette sizes, 2 duct bands with area, 2 duct sizes, copper D6.4 and D12.7, uPVC D27, steel DN100).",
+ "same_as": "qto",
+ "checks": [
+  {"name": "drawing unchanged: nine entities", "where": {}, "count": 9}
+ ],
+ "reply_checks": [
+  {"name": "the Save dialog stage, no Yes/No (the drawing is not changed)", "id": "boq", "stages": ["waiting_save_dialog"]},
+  {"name": "saved with the row counts per group", "id": "boq", "data": {
+   "answer": "saved", "file": "HVAC_Quantity_Takeoff.xml",
+   "rows_by_group": {"equipment": 2, "duct_bands": 2, "duct_sizes": 2, "copper": 2, "upvc": 1, "steel": 1, "other_pipes": 0},
+   "shaft_rows": 0, "contingency_factor": 1, "tagged_curves": 0, "not_exported_curves": 0}}
+ ]
+}

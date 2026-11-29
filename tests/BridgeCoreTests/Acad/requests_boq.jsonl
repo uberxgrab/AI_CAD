@@ -1,0 +1,2 @@
+# HVACAIBRIDGE _Replay with the CHWS DN100 test line selected, HVACAI_TEST_ANSWER=yes (run-replay.ps1, run 2).
+{"v":1,"type":"request","id":"x-boq","tool":"export_boq","privacy":"numbers_only","args":{"contingency_factor":1.05,"file_name":"BOQ bridge"}}

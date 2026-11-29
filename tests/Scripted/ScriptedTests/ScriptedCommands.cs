@@ -105,6 +105,15 @@ namespace ScriptedTests
                     File.Delete(workbook);
                     Log("DUMPED workbook of " + scenario);
                 }
+
+                // The AI-bridge replies of HVACAIBRIDGE _Replay (a bare responses name lands in the test work folder).
+                string replies = Path.Combine(Work, scenario + ".responses.jsonl");
+                if (File.Exists(replies))
+                {
+                    File.Copy(replies, Path.Combine(Work, "dump", scenario + "." + cad + ".responses.jsonl"), true);
+                    File.Delete(replies);
+                    Log("DUMPED bridge replies of " + scenario);
+                }
             }
             catch (System.Exception ex)
             {

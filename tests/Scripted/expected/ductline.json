@@ -1,0 +1,15 @@
+{
+ "scenario": "ductline",
+ "about": "HVACDUCTLINE (CLAUDE.md, AutoCAD commands): three untagged single lines on ROUGH (a trunk 0,0 -> 6000,0 -> 6000,4000 and a side branch from 3000,0 down to 3000,-3000), the fan end picked at 0,0, the dialog defaults of test mode (size 300x300, layer EIA_1 SUPPLY AIR, weld 100 mm, lines kept). The trunk is one run that turns at the single-child bend (elbow); the square branch starts with a tap on the trunk's side wall. Straights are REC_300x300 blocks shortened by the fitting takeups; the single lines stay (no size tag to remove). Lengths and positions are [run-derived] (the RouteSolver takeups of the HVACDUCT settings), checked against the geometry: 3000 + 2775 + elbow + 3775 along the trunk, the tap 300 deep below the trunk wall.",
+ "checks": [
+  {"name": "nine entities: 4 ducts, 2 fittings, the 3 single lines", "where": {}, "count": 9},
+  {"name": "the single lines are kept on their layer", "where": {"type": "LINE", "layer": "ROUGH"}, "count": 3},
+  {"name": "four 300x300 ducts on EIA_1 SUPPLY AIR", "where": {"type": "INSERT", "block": "REC_300x300", "layer": "EIA_1 SUPPLY AIR"}, "count": 4},
+  {"name": "[run-derived] trunk from the fan end to the tee", "where": {"block": "REC_300x300", "pos": [0, 0, 0], "rot": 0, "dyn": {"Distance3": 3000}}, "count": 1},
+  {"name": "[run-derived] trunk from the tee to the elbow (225 mm takeup)", "where": {"block": "REC_300x300", "pos": [3000, 0, 0], "rot": 0, "dyn": {"Distance3": 2775}}, "count": 1},
+  {"name": "[run-derived] riser after the elbow up to 6000,4000", "where": {"block": "REC_300x300", "pos": [6000, 225, 0], "rot": 90, "dyn": {"Distance3": 3775}}, "count": 1},
+  {"name": "[run-derived] branch below the tap down to 3000,-3000", "where": {"block": "REC_300x300", "pos": [3000, -300, 0], "rot": 270, "dyn": {"Distance3": 2700}}, "count": 1},
+  {"name": "one elbow fitting at the bend", "where": {"type": "LWPOLYLINE", "layer": "EIA_1 SUPPLY AIR", "xdata": {"HVACAI_FITTING": ["ELBOW", "300x300"]}}, "count": 1},
+  {"name": "one tap on the trunk's side wall", "where": {"type": "LWPOLYLINE", "layer": "EIA_1 SUPPLY AIR", "xdata": {"HVACAI_FITTING": ["TAP", "300x300"]}}, "count": 1}
+ ]
+}

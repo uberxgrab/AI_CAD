@@ -12,12 +12,14 @@ function Get-ScenarioNames {
 
 # The script body of one scenario: tests\Scripted\scenarios\<name>.scr. A <name>.<cad>.scr beside it replaces it for
 # that CAD (only when a real prompt difference needs it). Blank lines are meaningful (Enter); lines that start with
-# a semicolon are comments (AutoCAD and ZWCAD both skip them).
+# a semicolon are comments (AutoCAD and ZWCAD both skip them). %SCENARIOS% is replaced by the scenarios folder (the
+# AI-bridge scenarios name their requests file tests\Scripted\scenarios\<name>.requests.jsonl with it).
 function Get-ScenarioBody {
     param([string]$ScenarioDir, [string]$Name, [string]$Cad)
     $own = Join-Path $ScenarioDir "$Name.$Cad.scr"
     $path = if (Test-Path -LiteralPath $own) { $own } else { Join-Path $ScenarioDir "$Name.scr" }
-    return @(Get-Content -LiteralPath $path -Encoding ASCII)
+    $full = (Resolve-Path -LiteralPath $ScenarioDir).Path
+    return @(Get-Content -LiteralPath $path -Encoding ASCII | ForEach-Object { $_.Replace('%SCENARIOS%', $full) })
 }
 
 # Reads the log lines of a run (UTF-8). Returns the lines.

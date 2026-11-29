@@ -1,0 +1,10 @@
+; propose_ductline through the AI bridge (HVACAIBRIDGE _Replay) on the drawing of "ductline": the user selected the lines
+; first (pickfirst), then picks the fan end and answers Yes, as in "ductline". The dump must equal the ductline dump.
+(setvar "PICKFIRST" 1)
+(sssetfirst nil (ssget "_X" '((410 . "Model"))))
+HVACAIBRIDGE
+_Replay
+%SCENARIOS%\bridge_ductline.requests.jsonl
+bridge_ductline.responses.jsonl
+0,0
+Yes

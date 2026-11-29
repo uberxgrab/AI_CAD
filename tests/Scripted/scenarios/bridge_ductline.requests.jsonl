@@ -1,0 +1,2 @@
+# propose_ductline with no args: the HVACDUCTLINE dialog defaults (test mode), as in the ductline scenario.
+{"v":1,"type":"request","id":"duct","tool":"propose_ductline","privacy":"normal"}

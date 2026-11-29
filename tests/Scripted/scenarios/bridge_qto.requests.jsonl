@@ -1,0 +1,2 @@
+# export_boq with no args: the HVACQTO dialog defaults (test mode), as in the qto scenario.
+{"v":1,"type":"request","id":"boq","tool":"export_boq","privacy":"normal"}
