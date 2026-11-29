@@ -10,5 +10,8 @@
   "acad_order": ["2023", "2021", "2024"],
   "convert_timeout_s": 900,
   "profile_timeout_s": 600,
-  "max_block_depth": 8
+  "max_block_depth": 8,
+  "_bridge": "CAD bridge (HVACAIBRIDGE): seconds a request may wait for CAD to be idle (then busy), and for the user's Yes/No or Save dialog (then status pending; cad_result reads it later).",
+  "bridge_queue_timeout_s": 120,
+  "bridge_user_timeout_s": 240
 }

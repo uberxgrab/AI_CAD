@@ -264,7 +264,7 @@ class McpEndToEndTests(Base):
 
         params = StdioServerParameters(
             command=sys.executable, args=[str(REPO / "mcp_server.py")], cwd=str(REPO),
-            env={"AITOOLS_CONFIG": os.environ["AITOOLS_CONFIG"]})
+            env={"AITOOLS_CONFIG": os.environ["AITOOLS_CONFIG"], "HVACAI_BRIDGE_HOME": str(self.tmp / "bridge-home")})
 
         async def go():
             async with Client(params) as client:
@@ -273,11 +273,19 @@ class McpEndToEndTests(Base):
                 bad = await client.call_tool("layer_profile", {"drawing": "missing.dxf"})
                 img = await client.call_tool("render_region", {"drawing": str(self.dxf), "region": REGION,
                                                                "wall_layers": WALLS})
-                return tools, prof, bad, img
+                sessions = await client.call_tool("cad_sessions", {})
+                no_cad = await client.call_tool("cad_selection", {})
+                return tools, prof, bad, img, sessions, no_cad
 
-        tools, prof, bad, img = asyncio.run(go())
+        tools, prof, bad, img, sessions, no_cad = asyncio.run(go())
         self.assertEqual(tools, {"list_drawings", "convert_dwg", "drawing_overview", "layer_profile",
-                                 "render_region", "find_rooms", "cooling_load", "mep_map", "get_privacy_mode"})
+                                 "render_region", "find_rooms", "cooling_load", "mep_map", "get_privacy_mode",
+                                 "cad_sessions", "cad_drawing_info", "cad_selection", "cad_tagged", "cad_result",
+                                 "propose_norm", "propose_ductline", "export_boq"})
+        # the CAD bridge over stdio: no session in the (empty) bridge home -> the model is told to start HVACAIBRIDGE
+        self.assertEqual(sessions.structured_content["count"], 0)
+        self.assertTrue(no_cad.is_error)
+        self.assertIn("HVACAIBRIDGE", no_cad.content[0].text)
         self.assertFalse(prof.is_error)
         data = json.loads(prof.content[0].text)
         self.assertEqual(data["layers"][0]["layer"], "A-Tuong")
@@ -315,12 +323,14 @@ class McpEndToEndTests(Base):
 
         tools, prompts, prompt, bare_prompt, with_token, no_token, conv, privacy_mode, listed = asyncio.run(go())
 
-        self.assertEqual(len(tools), 9)
+        self.assertEqual(len(tools), 17)
+        proposals = {"propose_norm", "propose_ductline", "export_boq"}
         for name, t in tools.items():
             a = t.annotations
             self.assertIsNotNone(a, name)
-            self.assertTrue(a.read_only_hint, name)
-            self.assertFalse(a.destructive_hint, name)
+            # the CAD-bridge proposals change the open drawing (or write the BOQ) after the user's Yes / Save in CAD
+            self.assertEqual(a.read_only_hint, name not in proposals, name)
+            self.assertEqual(a.destructive_hint, name in proposals, name)
             self.assertFalse(a.open_world_hint, name)
             self.assertIsNotNone(a.idempotent_hint, name)
             self.assertNotIn("ctx", t.input_schema.get("properties", {}), name)
@@ -340,7 +350,8 @@ class McpEndToEndTests(Base):
         self.assertFalse(prompts["hvac_assistant"].arguments[0].required)
         text = prompt.messages[0].content.text
         for word in ("get_privacy_mode", "list_drawings", "drawing_overview", "layer_profile", "render_region",
-                     "find_rooms", "cooling_load", "mep_map", "placeholder", "plan.dxf"):
+                     "find_rooms", "cooling_load", "mep_map", "placeholder", "plan.dxf",
+                     "HVACAIBRIDGE", "cad_sessions", "propose_norm", "propose_ductline", "export_boq", "cad_result"):
             self.assertIn(word, text)
         self.assertNotIn("plan.dxf", bare_prompt.messages[0].content.text)
 

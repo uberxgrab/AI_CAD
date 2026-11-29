@@ -1,8 +1,10 @@
-"""MCP server "hvac-cad": read-only tools over DXF drawings (Phase 1, docs/AI_MCP_PLAN.md).
+"""MCP server "hvac-cad": read-only tools over DXF drawings (Phase 1, docs/AI_MCP_PLAN.md) and tools on the
+drawing open in AutoCAD / ZWCAD through the add-in's AI bridge (Phase 2, docs/PHASE2_PLAN.md, aitools/cad_tools.py).
 
 Runs over stdio (never print to stdout here). Geometry stays local; the model only
 sees compact summaries and, unless privacy forbids it, PNG renders. AutoCAD is only
-used headless (accoreconsole) to convert a copy of a DWG to DXF.
+used headless (accoreconsole) to convert a copy of a DWG to DXF; the open drawing is only
+changed by the add-in, after a preview and the user's Yes in CAD.
 
     venv\\Scripts\\python.exe mcp_server.py
 """
@@ -22,10 +24,10 @@ from mcp.server.mcpserver import Context, Image, MCPServer  # noqa: E402
 from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 from mcp_types import ToolAnnotations  # noqa: E402
 
-from aitools import config, drawings, load, overview, privacy, profile, render, rooms  # noqa: E402
+from aitools import cad_tools, config, drawings, load, overview, privacy, profile, render, rooms  # noqa: E402
 from aitools.schemas import (  # noqa: E402,F401  (names used by the return annotations)
-    ConvertResult, DrawingRow, LoadResult, MepMapResult, OverviewResult, PrivacyResult, ProfileResult,
-    RoomsResult)
+    CadResultResult, CadSessionsResult, CadToolResult, ConvertResult, DrawingRow, LoadResult, MepMapResult,
+    NormProposalResult, OverviewResult, PrivacyResult, ProfileResult, RoomsResult)
 
 log = logging.getLogger("hvac-cad")
 _LOOP: contextvars.ContextVar = contextvars.ContextVar("hvac_cad_loop", default=None)
@@ -40,16 +42,29 @@ def _setup_logging() -> None:
 
 
 INSTRUCTIONS = """\
-Read-only tools for HVAC-oriented reading of architectural / MEP drawings. All coordinates
-and sizes are in the drawing units, assumed millimetres. Typical flow: list_drawings ->
-drawing_overview (which plan views exist) -> layer_profile on one plan region (which layers
-are walls) -> render_region to look at it -> find_rooms with the exact wall layer names ->
-cooling_load. For MEP drawings from other offices: mep_map (propose which layers are which
-pipe/duct system, confirm with the user, save the map, read the BOQ preview and issues).
-Drawings are DXF; a DWG name is converted from a copy automatically (can take
-minutes for big files). Nothing is ever written to the drawing. The cooling-load table holds
-placeholder W/m2 values. get_privacy_mode tells which text/image limits apply. The prompt
-hvac_assistant gives the same flow step by step (in Vietnamese)."""
+Tools for HVAC-oriented reading of architectural / MEP drawings. All coordinates and sizes
+are in the drawing units, assumed millimetres.
+
+DXF files (read-only, Phase 1): list_drawings -> drawing_overview (which plan views exist) ->
+layer_profile on one plan region (which layers are walls) -> render_region to look at it ->
+find_rooms with the exact wall layer names -> cooling_load. For MEP drawings from other offices:
+mep_map (propose which layers are which pipe/duct system, confirm with the user, save the map).
+A DWG name is converted from a copy automatically (can take minutes). These tools never write
+to a drawing. The cooling-load table holds placeholder W/m2 values.
+
+The drawing OPEN in AutoCAD / ZWCAD (cad_* tools, propose_norm, propose_ductline, export_boq):
+they need the add-in loaded and the bridge started by the user (command HVACAIBRIDGE, Start).
+cad_sessions lists the CAD sessions; with two or more, ASK the user which one and pass
+session=<pid> (never pick one yourself). The tools work on the objects the user selected in CAD
+BEFORE asking; when nothing is selected the tool is refused: ask the user to select (window or
+crossing) in CAD and call again, never on your own. Every change is previewed in CAD and the
+user answers Yes/No there (one undo group: U once undoes it); answer no/esc/cancelled is the
+user's choice, not an error: do not call again by yourself. propose_ductline asks the user to
+pick the fan / AHU end in CAD. export_boq opens the CAD Save dialog every time (the user picks
+folder and name). propose_norm needs a saved project map (map_name) or returns status
+needs_map with a proposal to confirm with the user. If a call returns status pending, the user
+has not answered yet: call cad_result(id) later. get_privacy_mode tells which text/image limits
+apply. The prompt hvac_assistant gives the flows step by step (in Vietnamese)."""
 
 server = MCPServer("hvac-cad", instructions=INSTRUCTIONS)
 
@@ -104,6 +119,32 @@ def tool(idempotent: bool = True):
                 log.exception("%s failed", fn.__name__)
                 raise ToolError(f"{fn.__name__} failed: {type(exc).__name__}: {exc}") from None
         return server.tool(annotations=_annotations(idempotent))(wrapper)
+    return register
+
+
+def cad_tool(read_only: bool, idempotent: bool = False):
+    """Register a tool that works on the drawing open in CAD through the add-in's AI bridge. Read tools only read;
+    the proposals change the drawing (or write the BOQ file) after a preview and the user's Yes / Save in CAD, so they
+    are marked destructive. Refusals (nothing selected, no session, two sessions, busy ...) reach the model as their
+    own message, which says what to ask the user."""
+    def register(fn):
+        @functools.wraps(fn)
+        async def wrapper(*args, **kwargs):
+            _LOOP.set(asyncio.get_running_loop())
+            t0 = time.perf_counter()
+            try:
+                result = await asyncio.to_thread(fn, *args, **kwargs)
+                log.info("%s ok %.1fs", fn.__name__, time.perf_counter() - t0)
+                return result
+            except cad_tools.CadToolError as exc:
+                log.info("%s refused: %s", fn.__name__, exc)
+                raise ToolError(str(exc)) from None
+            except Exception as exc:  # noqa: BLE001
+                log.exception("%s failed", fn.__name__)
+                raise ToolError(f"{fn.__name__} failed: {type(exc).__name__}: {exc}") from None
+        annotations = ToolAnnotations(read_only_hint=read_only, destructive_hint=not read_only,
+                                      idempotent_hint=idempotent, open_world_hint=False)
+        return server.tool(annotations=annotations)(wrapper)
     return register
 
 
@@ -233,14 +274,108 @@ def get_privacy_mode() -> PrivacyResult:
         "numbers_only": "no texts and no images"}, "drawing_folders_reported": "file names only"}
 
 
+@cad_tool(read_only=True)
+def cad_sessions(privacy_mode: str | None = None) -> CadSessionsResult:
+    """The running AutoCAD / ZWCAD sessions whose AI bridge is on (the user typed HVACAIBRIDGE, Start): session
+    (pid), CAD, version, open drawing name. None: ask the user to start the bridge. Two or more: ASK the user which
+    one and pass session=<pid> to the other cad tools; never choose yourself."""
+    return cad_tools.cad_sessions(privacy_mode)
+
+
+@cad_tool(read_only=True, idempotent=True)
+def cad_drawing_info(session: int | None = None, privacy_mode: str | None = None,
+                     ctx: Context | None = None) -> CadToolResult:
+    """The drawing open in CAD: CAD and version, drawing name, INSUNITS, extents, every layer (objects in model
+    space, locked / off / frozen), current layer, and how many objects carry each HVACAI_* tag. No selection needed."""
+    return cad_tools.cad_drawing_info(session, privacy_mode, _progress(ctx))
+
+
+@cad_tool(read_only=True)
+def cad_selection(snapshot: bool = False, session: int | None = None, privacy_mode: str | None = None,
+                  ctx: Context | None = None) -> CadToolResult:
+    """What the user has selected in CAD (pickfirst): count, objects per DXF type and per layer, bbox in mm. With
+    snapshot=true also a DXF copy of the selection in the local work folder (for layer_profile / render_region /
+    mep_map; the full path only in privacy mode normal). Nothing selected: refused; ask the user to select first."""
+    return cad_tools.cad_selection(snapshot, session, privacy_mode, _progress(ctx))
+
+
+@cad_tool(read_only=True, idempotent=True)
+def cad_tagged(kind: str, region: list[float] | None = None, limit: int | None = None, session: int | None = None,
+               privacy_mode: str | None = None, ctx: Context | None = None) -> CadToolResult:
+    """Objects the HVAC commands tagged in the open drawing: kind = rooms | loads | units | odu | risers | drafts |
+    norm_tags (HVACAI_PIPE / HVACAI_DUCT size tags of HVACNORM). Per object: handle, type, layer, block, centre and
+    the tag values (room id / name / area m2, load type / W/m2 / kW, unit index / kW, ...). region = [x1, y1, x2, y2]
+    in mm keeps only objects centred inside; limit (default 2000) caps the list (total says how many matched)."""
+    return cad_tools.cad_tagged(kind, region, limit, session, privacy_mode, _progress(ctx))
+
+
+@cad_tool(read_only=True)
+def cad_result(id: str, session: int | None = None, privacy_mode: str | None = None) -> CadResultResult:
+    """The final result of an earlier cad tool call that returned status pending (the user had not answered the
+    Yes/No question or the Save dialog in CAD yet): state queued | running (still waiting) | done (with the result)
+    | unknown."""
+    return cad_tools.cad_result(id, session, privacy_mode)
+
+
+@cad_tool(read_only=False)
+def propose_norm(map_name: str | None = None, layer_map: dict[str, str | dict] | None = None,
+                 min_confidence: str | None = None, fix_overrides: bool | None = None,
+                 erase_duplicates: bool | None = None, move_to_standard: bool | None = None, dry_run: bool = False,
+                 session: int | None = None, privacy_mode: str | None = None,
+                 ctx: Context | None = None) -> NormProposalResult:
+    """HVACNORM on the pipes / single-line ducts (and their size labels) the user selected in CAD: a DXF snapshot of
+    the selection is normalised here with mep_normalize (sizes from the layer or the nearest label, cuts at size
+    changes, BOQ-material pipes to their existing EIA_1 layer, others size-tagged, overrides reset, duplicates
+    erased), then CAD shows the colour preview and the user answers Yes/No there (one undo group).
+
+    Pass map_name = a saved project map. Without a saved map the result is status needs_map with `proposal` (layer
+    -> proposed system code) and `system_codes`: confirm the table with the user, then call again with layer_map =
+    {exact layer name: system code} and map_name to save it. Not passed settings keep the HVACNORM dialog's
+    remembered values (min_confidence high|medium|low, fix_overrides, erase_duplicates, move_to_standard); nothing
+    is saved as the dialog default. dry_run = analyse only, nothing sent to CAD. Returns stats, issues, the planned
+    and written counts and `answer` (yes / no / esc / nothing_to_do)."""
+    return cad_tools.propose_norm(map_name, layer_map, min_confidence, fix_overrides, erase_duplicates,
+                                  move_to_standard, dry_run, session, privacy_mode, _progress(ctx))
+
+
+@cad_tool(read_only=False)
+def propose_ductline(default_size: str | None = None, default_layer: str | None = None,
+                     weld_tolerance: float | None = None, erase_lines: bool | None = None,
+                     session: int | None = None, privacy_mode: str | None = None,
+                     ctx: Context | None = None) -> CadToolResult:
+    """HVACDUCTLINE on the single-line ducts of ONE system the user selected in CAD: CAD asks the user to PICK THE
+    FAN / AHU END of the network, then previews the duct blocks and fittings and asks Yes/No (one undo group).
+    Sizes come from HVACNORM tags; untagged lines get default_size (e.g. 300x300, D250); runs of unknown system go
+    on default_layer (a duct layer of the drawing or template). weld_tolerance in mm (1-1000), erase_lines = erase
+    the single lines (otherwise kept without their size tag). Not passed values keep the dialog's remembered ones.
+    Returns runs drawn / failed with reasons and `answer` (yes / no / esc)."""
+    return cad_tools.propose_ductline(default_size, default_layer, weld_tolerance, erase_lines, session,
+                                      privacy_mode, _progress(ctx))
+
+
+@cad_tool(read_only=False)
+def export_boq(contingency_factor: float | None = None, gauge_bands: list[dict] | None = None,
+               shaft_pipes: list[dict] | None = None, file_name: str | None = None, session: int | None = None,
+               privacy_mode: str | None = None, ctx: Context | None = None) -> CadToolResult:
+    """HVACQTO on the objects the user selected in CAD: the BOQ workbook (SpreadsheetML .xml, the VRV quotation
+    layout). CAD shows its Save dialog EVERY time and the user chooses folder and name; file_name is only the
+    suggested name. Cancel gives answer cancelled (no file). contingency_factor (e.g. 1.05), gauge_bands =
+    [{from, to, thickness}] mm (last band without to), shaft_pipes = [{kind: duct|steel|condensate|ppr|hdpe|
+    upvc_waste, size, height_m, count}]; not passed values keep the HVACQTO dialog's remembered ones. The drawing
+    is not changed. Returns answer saved / cancelled / nothing_to_do, the file name and the row counts per group."""
+    return cad_tools.export_boq(contingency_factor, gauge_bands, shaft_pipes, file_name, session, privacy_mode,
+                                _progress(ctx))
+
+
 HVAC_ASSISTANT = """\
 Bạn là trợ lý HVAC đọc bản vẽ kiến trúc / MEP qua các tool của server hvac-cad. Tọa độ và kích
 thước tính bằng đơn vị bản vẽ (mặc định mm).
 
 Quy tắc bắt buộc:
-- Không có gì được ghi vào bản vẽ: các tool chỉ đọc; bản DWG chỉ được chuyển đổi từ một BẢN SAO.
-  Muốn đưa kết quả vào bản vẽ thì người dùng tự chạy lệnh trong AutoCAD (HVACROOMS, HVACLOAD,
-  HVACNORM ...), có xem trước và hỏi Có/Không.
+- Các tool đọc file DXF không ghi gì vào bản vẽ; bản DWG chỉ được chuyển đổi từ một BẢN SAO.
+- Bản vẽ ĐANG MỞ trong AutoCAD / ZWCAD chỉ được sửa qua propose_norm / propose_ductline, và chỉ
+  khi người dùng bấm Yes trong CAD sau khi xem preview (mỗi lần là một nhóm Undo: gõ U một lần để
+  hoàn tác). export_boq không sửa bản vẽ, chỉ ghi file .xml vào chỗ người dùng chọn trong hộp Save.
 - Gọi get_privacy_mode trước tiên và tuân theo chế độ đó: normal = có chữ và hình; redact = chữ
   không phải nhãn diện tích / loại phòng / mã ngắn bị thay bằng [text]; numbers_only = không chữ,
   không hình (render_region bị từ chối). Chỉ được truyền privacy_mode chặt hơn, không lỏng hơn.
@@ -267,12 +402,31 @@ Bản vẽ MEP của văn phòng khác (ống và ống gió nét đơn):
    map_name. Báo cáo stats (độ tin cậy kích thước), boq_preview, issue_counts và warnings.
    Kết quả result_json dùng cho lệnh HVACNORM trong AutoCAD.
 
+Làm việc trên bản vẽ ĐANG MỞ trong CAD (cầu nối AI):
+1. Người dùng nạp add-in, mở bản vẽ (nên là BẢN SAO bản vẽ thầu) và gõ HVACAIBRIDGE, chọn Start.
+   cad_sessions: không có phiên -> nhắc người dùng làm bước này; từ 2 phiên -> HỎI người dùng dùng
+   phiên nào rồi truyền session=<pid>, không tự chọn.
+2. Người dùng phải CHỌN đối tượng trong CAD (quét chọn) TRƯỚC khi hỏi. Tool báo chưa chọn gì ->
+   nhắc người dùng chọn rồi gọi lại; không tự gọi lại khi họ chưa trả lời. cad_selection cho biết
+   số đối tượng theo layer để xác nhận vùng chọn.
+3. Chuẩn hoá ống của văn phòng khác: propose_norm(map_name=...). Nếu status = needs_map: trình bày
+   bảng proposal, xác nhận với người dùng, gọi lại với layer_map và map_name. CAD hiện preview màu,
+   người dùng bấm Yes/No trong CAD.
+4. Vẽ ống gió từ nét đơn (một hệ thống mỗi lần): propose_ductline. Báo người dùng BẤM ĐẦU QUẠT /
+   AHU trong CAD, xem preview rồi bấm Yes/No.
+5. Xuất BOQ vùng chọn: export_boq(contingency_factor=...). CAD hiện hộp Save: người dùng chọn thư
+   mục và tên file. answer = cancelled là người dùng bấm Cancel: không tự gọi lại.
+6. answer = no / esc là quyết định của người dùng: không gọi lại, hỏi họ muốn sửa gì. status =
+   pending: người dùng chưa trả lời trong CAD; gọi cad_result(id) sau. cad_tagged đọc lại các đối
+   tượng đã gắn tag (norm_tags, rooms, loads ...).
+
 Trả lời người dùng bằng tiếng Việt, ngắn gọn, nêu số liệu kèm đơn vị."""
 
 
-@server.prompt(name="hvac_assistant", title="Trợ lý HVAC (đọc bản vẽ, tải lạnh, map MEP)",
+@server.prompt(name="hvac_assistant", title="Trợ lý HVAC (đọc bản vẽ, tải lạnh, map MEP, bản vẽ đang mở)",
                description="Hướng dẫn từng bước dùng các tool hvac-cad: tìm mặt bằng, layer tường, phòng, "
-                           "tải lạnh theo diện tích; và map layer ống / ống gió của bản vẽ MEP văn phòng khác.")
+                           "tải lạnh theo diện tích; map layer ống / ống gió của bản vẽ MEP văn phòng khác; và "
+                           "chuẩn hoá ống, vẽ ống gió nét đơn, xuất BOQ trên bản vẽ đang mở qua HVACAIBRIDGE.")
 def hvac_assistant(drawing: str = "") -> str:
     """Vietnamese step-by-step instructions for the hvac-cad tools. `drawing` (optional) is
     the drawing to start with."""

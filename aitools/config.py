@@ -19,6 +19,8 @@ DEFAULTS = {
     "convert_timeout_s": 900,
     "profile_timeout_s": 600,
     "max_block_depth": 8,
+    "bridge_queue_timeout_s": 120,    # CAD bridge: how long a request may wait for CAD to be idle (then busy)
+    "bridge_user_timeout_s": 240,     # CAD bridge: how long a call waits for Yes/No or the Save dialog (then pending)
 }
 
 

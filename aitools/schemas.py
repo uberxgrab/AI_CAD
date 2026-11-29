@@ -162,3 +162,50 @@ class PrivacyResult(TypedDict):
     mode: str
     modes: dict[str, str]
     drawing_folders_reported: str
+
+
+# ---- CAD bridge tools (Phase 2, aitools/cad_tools.py) -------------------------------------------------------------
+# The data of the add-in's reply is merged into these objects, so they only pin the common keys.
+
+@with_config(_OPEN)
+class CadSessionsResult(TypedDict):
+    count: int
+    sessions: list[dict[str, Any]]
+    note: str
+    privacy: str
+
+
+@with_config(_OPEN)
+class CadToolResult(TypedDict):
+    session: int
+    cad: str | None
+    status: str
+    privacy: str
+    id: NotRequired[str]
+    answer: NotRequired[str]
+    answer_meaning: NotRequired[str]
+    message: NotRequired[str]
+
+
+@with_config(_OPEN)
+class CadResultResult(TypedDict):
+    session: int
+    cad: str | None
+    id: str
+    state: str | None
+    status: str
+    privacy: str
+
+
+@with_config(_OPEN)
+class NormProposalResult(TypedDict):
+    session: int
+    cad: str | None
+    status: str
+    privacy: str
+    map_name: str | None
+    snapshot_id: str
+    stats: Any
+    issue_counts: dict[str, Any]
+    answer: NotRequired[str]
+    proposal: NotRequired[list[dict[str, Any]]]
