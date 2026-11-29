@@ -2,7 +2,9 @@
 
 Read tools: cad_sessions, cad_drawing_info, cad_selection, cad_tagged, cad_result.
 Proposals (preview + Yes/No in CAD, one undo group each): propose_norm, propose_ductline; export_boq (the CAD Save
-dialog every time; the drawing is not changed).
+dialog every time; the drawing is not changed). Step 6: propose_rooms (arch_rooms.py here on the snapshot, then
+apply_rooms in CAD), propose_loads (heat_load.py here, then apply_loads; the W/m2 table is a PLACEHOLDER),
+propose_units and propose_routes (in the add-in; the route target is picked in CAD, the nearest shaft or a point).
 
 Rules (decisions of 29/11): the selection is only the one the user made in CAD before asking (pickfirst); an empty
 one is refused (nothing_selected) and the AI must ask the user to select and call again. Two CAD sessions: the AI
@@ -65,7 +67,7 @@ def _call(sess: dict, tool: str, args: dict | None, mode: str, progress=None, **
 
 STAGE_TEXT = {
     "waiting_cad_idle": "waiting for CAD to be idle",
-    "waiting_user_pick": "waiting for the user to pick the fan / AHU end in CAD",
+    "waiting_user_pick": "waiting for the user to pick a point in CAD (fan / AHU end, or the route target)",
     "waiting_yes_no": "preview shown in CAD: waiting for the user's Yes / No",
     "waiting_save_dialog": "waiting for the user in the CAD Save dialog",
     "running_python": "running Python",
@@ -141,6 +143,25 @@ def _filter_boq(data: dict, mode: str) -> dict:
     return data
 
 
+def _filter_items(data: dict, mode: str) -> dict:
+    """Step 6 replies: room names in "items" masked as in Phase 1; the CSV only by its file name outside normal."""
+    if mode == "normal":
+        return data
+    data = dict(data)
+    if isinstance(data.get("items"), list):
+        items = []
+        for item in data["items"]:
+            item = dict(item)
+            if "name" in item:
+                name = _mask(item.pop("name"), mode)
+                if name is not None:
+                    item["name"] = name
+            items.append(item)
+        data["items"] = items
+    data.pop("csv_path", None)
+    return data
+
+
 def _filter_by_tool(tool: str | None, data: dict, mode: str) -> dict:
     if tool == "cad_selection":
         return _filter_selection(data, mode)
@@ -148,6 +169,8 @@ def _filter_by_tool(tool: str | None, data: dict, mode: str) -> dict:
         return _filter_tagged(data, mode)
     if tool == "export_boq":
         return _filter_boq(data, mode)
+    if tool in ("apply_rooms", "apply_loads", "propose_units", "propose_routes"):
+        return _filter_items(data, mode)
     if isinstance(data, dict) and "path" in data:
         return _filter_boq(data, mode)
     return data
@@ -369,3 +392,293 @@ def export_boq(contingency_factor: float | None = None, gauge_bands: list[dict] 
     if file_name is not None:
         args["file_name"] = Path(str(file_name)).name    # a suggested name only, never a folder
     return _done(sess, mode, _call(sess, "export_boq", args, mode, progress), "export_boq")
+
+
+# ---- step 6: rooms -> loads -> units -> routes (docs/PHASE2_PLAN.md §3) -----------------------------------------
+
+PLACEHOLDER_NOTE = ("Các giá trị W/m2 trong heat_load_table.json là GIÁ TRỊ TẠM (placeholder) cho đến khi người dùng gửi bảng "
+                    "của họ: kết quả kW chỉ để tham khảo. (W/m2 values are PLACEHOLDERS.)")
+PORTS_NOTE = ("Vị trí cổng ống của dàn cassette (FCU-CAS / IU-CAS: gas 475,-300, nước ngưng 475,-650 theo toạ độ block) là GIẢ "
+              "ĐỊNH, block mẫu không có cổng: nhắc người dùng kiểm tra. (The cassette port offsets are ASSUMPTIONS.)")
+ROOM_LAYER = "HVAC-ROOM"
+ROOM_APP = "HVACAI_ROOM"
+
+
+def _range(name: str, value, low: float, high: float):
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise CadToolError(f"{name} must be a number.") from None
+    if not (low <= number <= high):
+        raise CadToolError(f"{name} must be between {low:g} and {high:g}.")
+    return number
+
+
+def _snapshot(sess: dict, mode: str, report) -> tuple[dict, Path, dict]:
+    """cad_selection(snapshot=true): the selection summary, the snapshot folder and its defaults.json (the dialogs'
+    remembered values and the selection's layers; a local file). Nothing selected -> refused, nothing asked."""
+    report(0.05, "snapshot of the CAD selection")
+    reply = _call(sess, "cad_selection", {"snapshot": True}, mode)
+    selection = reply.get("data") or {}
+    snapshot = selection.get("snapshot") or {}
+    folder = Path(snapshot.get("folder") or "")
+    if not snapshot or not folder.is_dir():
+        raise CadToolError("The CAD add-in wrote no snapshot of the selection.")
+    defaults_path = folder / "defaults.json"
+    defaults = json.loads(defaults_path.read_text(encoding="utf-8-sig")) if defaults_path.is_file() else {}
+    return selection, folder, defaults
+
+
+def _selection_summary(selection: dict) -> dict:
+    return {"count": selection.get("count"), "by_type": selection.get("by_type"), "by_layer": selection.get("by_layer"),
+            "bbox": selection.get("bbox")}
+
+
+def _apply(sess: dict, mode: str, tool: str, args: dict, progress, out: dict) -> dict:
+    reply = _call(sess, tool, args, mode, progress, expect_drawing=_drawing_of(sess))
+    applied = _done(sess, mode, reply, tool)
+    mine = out.get("settings")
+    out.update({k: v for k, v in applied.items() if k not in ("session", "cad", "privacy")})
+    if isinstance(mine, dict) and isinstance(applied.get("settings"), dict):
+        out["settings"] = {**mine, **applied["settings"]}      # the Python step's and the add-in's settings together
+    return out
+
+
+def propose_rooms(wall_layers: list[str] | None = None, max_opening: float | None = None,
+                  min_room_area_m2: float | None = None, min_room_width: float | None = None,
+                  text_height: float | None = None, dry_run: bool = False, session: int | None = None,
+                  mode: str | None = None, progress=None) -> dict:
+    """HVACROOMS on the plan the user selected: snapshot -> arch_rooms.py HERE (CAD is not blocked) -> apply_rooms in
+    CAD (preview, Yes/No, one undo group). Without wall_layers: status needs_wall_layers with the selection's layers
+    and the suggested ticks (the HVACROOMS dialog's rule), to confirm with the user first."""
+    import arch_rooms
+    mode = privacy.effective_mode(mode)
+    report = progress or (lambda f, m: None)
+    sess = _session(session)
+    max_opening = _range("max_opening", max_opening, 100, 10000)
+    min_room_area_m2 = _range("min_room_area_m2", min_room_area_m2, 0.1, 1000)
+    min_room_width = _range("min_room_width", min_room_width, 50, 5000)
+    text_height = _range("text_height", text_height, 1, 100000)
+
+    selection, folder, defaults = _snapshot(sess, mode, report)
+    layers: dict = defaults.get("layers") or {}
+    room_defaults: dict = defaults.get("rooms") or {}
+    out = {"session": sess["pid"], "cad": sess.get("cad"), "privacy": mode, "snapshot_id": folder.name,
+           "selection": _selection_summary(selection)}
+    if not wall_layers:
+        ranked = sorted(layers.items(), key=lambda kv: (-kv[1], kv[0]))
+        out.update({"status": "needs_wall_layers",
+                    "layers": [{"layer": name, "objects": count} for name, count in ranked[:80]],
+                    "layers_total": len(layers),
+                    "suggested_walls": room_defaults.get("suggested_walls") or [],
+                    "suggested_from": room_defaults.get("suggested_from"),
+                    "message": "Chưa có wall_layers: trình bày các layer của vùng chọn và các layer gợi ý (suggested_walls: "
+                               "tường, cột, kính, cửa, mặt dựng) cho người dùng, XÁC NHẬN với họ, rồi gọi lại propose_rooms với "
+                               "wall_layers = [tên layer chính xác]. Không có gì được ghi vào bản vẽ."})
+        return out
+    by_key = {name.casefold(): name for name in layers}
+    chosen, unknown = [], []
+    for layer in wall_layers:
+        exact = by_key.get(str(layer).strip().casefold())
+        if exact is None:
+            unknown.append(layer)
+        elif exact not in chosen:
+            chosen.append(exact)
+    if unknown:
+        raise CadToolError(f"Các layer không có trong vùng chọn: {unknown}. Dùng đúng tên layer trong danh sách "
+                           f"(gọi propose_rooms không có wall_layers để xem). Layers in the selection: "
+                           f"{sorted(layers)[:60]}")
+
+    # arch_rooms.py on the snapshot, in the MCP server, with the HVACROOMS dialog's values for what is not passed.
+    report(0.2, "arch_rooms.py on the snapshot")
+    request = {"version": 1, "dxf": "selection.dxf", "out": "rooms.json", "wall_layers": chosen, "region": None,
+               "max_opening": max_opening if max_opening is not None else float(room_defaults.get("max_opening", 1800)),
+               "min_room_area_m2": (min_room_area_m2 if min_room_area_m2 is not None
+                                    else float(room_defaults.get("min_room_area_m2", 1.0))),
+               "min_room_width": (min_room_width if min_room_width is not None
+                                  else float(room_defaults.get("min_room_width", 400)))}
+    (folder / "request_rooms.json").write_text(json.dumps(request, ensure_ascii=False), encoding="utf-8")
+    result = arch_rooms.run_request(folder / "request_rooms.json")
+    if result.get("status") != "ok":
+        raise CadToolError("arch_rooms.py failed on the snapshot: " + str(result.get("message")))
+    rows = []
+    for r in result.get("rooms") or []:
+        row = {"id": r.get("id"), "kind": r.get("kind"), "area_m2": r.get("area_m2")}
+        name = _mask(r.get("name"), mode) if r.get("name") else None
+        if name is not None:
+            row["name"] = name
+        rows.append(row)
+    usable = [r for r in result.get("rooms") or [] if len(r.get("polygon") or []) >= 3]
+    out.update({"wall_layers": chosen,
+                "settings": {k: request[k] for k in ("max_opening", "min_room_area_m2", "min_room_width")},
+                "found": {"rooms": sum(1 for r in usable if r.get("kind") != "shaft"),
+                          "shafts": sum(1 for r in usable if r.get("kind") == "shaft"),
+                          "total_area_m2": round(sum(float(r.get("area_m2") or 0) for r in usable), 2),
+                          "stats": result.get("stats"), "warnings": result.get("warnings") or [], "rows": rows[:200]}})
+    if not usable:
+        out.update({"status": "nothing_to_do", "answer": "nothing_to_do",
+                    "message": "arch_rooms.py không tìm được phòng nào: có thể thiếu layer tường (mặt dựng, kính, cửa), hoặc "
+                               "người dùng vẽ thêm tường trên layer HVAC-ROOM-SPLIT. Không gửi sang CAD, không ghi gì."})
+        return out
+    if dry_run:
+        out.update({"status": "dry_run", "message": "dry_run: chỉ tìm phòng, không gửi sang CAD, không ghi gì."})
+        return out
+
+    report(0.5, "preview in CAD")
+    args = {"snapshot": folder.name, "result": "rooms.json"}
+    if text_height is not None:
+        args["text_height"] = text_height
+    return _apply(sess, mode, "apply_rooms", args, progress, out)
+
+
+def _snapshot_rooms(folder: Path) -> list[dict]:
+    """The HVACROOMS outlines of a cad_selection snapshot (LWPOLYLINE on HVAC-ROOM with HVACAI_ROOM xdata), as HVACLOAD
+    reads them, with the drawing handle from handles.json. Room names stay local (heat_load classifies by them)."""
+    import ezdxf
+    handles = json.loads((folder / "handles.json").read_text(encoding="utf-8-sig"))
+    doc = ezdxf.readfile(str(folder / "selection.dxf"))
+    rooms = []
+    for e in doc.modelspace():
+        if e.dxftype() != "LWPOLYLINE" or e.dxf.layer.casefold() != ROOM_LAYER.casefold() or not e.has_xdata(ROOM_APP):
+            continue
+        values = [tag.value for tag in e.get_xdata(ROOM_APP)]
+        drawing_handle = handles.get(e.dxf.handle) or handles.get(e.dxf.handle.upper())
+        if len(values) < 2 or not drawing_handle:
+            continue
+        area = values[3] if len(values) > 3 and isinstance(values[3], (int, float)) else 0.0
+        rooms.append({"id": str(values[0] or ""), "kind": str(values[1] or "room"),
+                      "name": str(values[2] or "") if len(values) > 2 else "", "area_m2": float(area),
+                      "handle": drawing_handle})
+    return rooms
+
+
+def propose_loads(type_overrides: dict | None = None, w_per_m2: dict | None = None, safety_factor: float | None = None,
+                  dry_run: bool = False, session: int | None = None, mode: str | None = None, progress=None) -> dict:
+    """HVACLOAD on the room outlines the user selected: snapshot -> heat_load.py HERE (type from the room name, area x
+    W/m2 x safety factor) -> apply_loads in CAD (table on the command line, Yes/No, one undo group, CSV as HVACLOAD).
+    type_overrides = {room id or handle: type}; w_per_m2 = {type: W/m2} for this call only (the table file is never
+    changed); safety_factor defaults to the HVACLOAD dialog's remembered value. The W/m2 table is a PLACEHOLDER."""
+    import copy
+
+    import heat_load
+    from . import load as load_tool
+    mode = privacy.effective_mode(mode)
+    report = progress or (lambda f, m: None)
+    sess = _session(session)
+    safety_factor = _range("safety_factor", safety_factor, 0.5, 3)
+    table = copy.deepcopy(heat_load.load_table(load_tool.TABLE))
+    types = table["types"]
+    for key, value in (w_per_m2 or {}).items():
+        if key not in types:
+            raise CadToolError(f"w_per_m2: unknown room type {key!r}. Types: {sorted(types)}.")
+        types[key]["w_per_m2"] = _range(f"w_per_m2[{key}]", value, 0, 2000)
+    for key, value in (type_overrides or {}).items():
+        if value not in types:
+            raise CadToolError(f"type_overrides[{key!r}]: unknown room type {value!r}. Types: {sorted(types)}.")
+
+    selection, folder, defaults = _snapshot(sess, mode, report)
+    out = {"session": sess["pid"], "cad": sess.get("cad"), "privacy": mode, "snapshot_id": folder.name,
+           "selection": _selection_summary(selection), "table_is_placeholder": True, "table_note": PLACEHOLDER_NOTE,
+           "room_types": {k: {"w_per_m2": v.get("w_per_m2"), "cooled": v.get("cooled", True)} for k, v in types.items()}}
+    rooms = _snapshot_rooms(folder)
+    if not rooms:
+        out.update({"status": "nothing_to_do", "answer": "nothing_to_do",
+                    "message": "Vùng chọn không có đường bao phòng HVAC-ROOM (HVACAI_ROOM): chạy propose_rooms trước, hoặc nhờ "
+                               "người dùng chọn các phòng. Không gửi sang CAD, không ghi gì."})
+        return out
+    known = {r["id"] for r in rooms} | {r["handle"] for r in rooms}
+    missing = [k for k in (type_overrides or {}) if k not in known]
+    if missing:
+        raise CadToolError(f"type_overrides: no selected room has the id or handle {missing}.")
+    safety = safety_factor if safety_factor is not None else float((defaults.get("load") or {}).get("safety_factor", 1.1))
+
+    report(0.3, "heat_load.py on the selected rooms")
+    request = {"version": 1, "safety_factor": safety, "rooms": []}
+    for r in rooms:
+        item = {"id": r["id"], "name": r["name"], "kind": r["kind"], "area_m2": r["area_m2"]}
+        override = (type_overrides or {}).get(r["handle"]) or (type_overrides or {}).get(r["id"])
+        if override:
+            item["room_type_override"] = override
+        request["rooms"].append(item)
+    result = heat_load.calculate(request, table)
+    (folder / "table_final.json").write_text(json.dumps(table, ensure_ascii=False, indent=1), encoding="utf-8")
+    (folder / "loads.json").write_text(json.dumps({**result, "handles": [r["handle"] for r in rooms]},
+                                                  ensure_ascii=False, indent=1), encoding="utf-8")
+    rows = []
+    for r, room in zip(result["rooms"], rooms):
+        row = {"id": r["id"], "handle": room["handle"], "type": r["room_type"], "cooled": r["cooled"],
+               "area_m2": r["area_m2"], "w_per_m2": r["w_per_m2"], "load_kw": r["load_kw"]}
+        name = _mask(room["name"], mode) if room["name"] else None
+        if name is not None:
+            row["name"] = name
+        rows.append(row)
+    out["found"] = {"rooms": len(rows), "total_kw": result["total_kw"], "safety_factor": result["safety_factor"],
+                    "rows": rows[:200], "warnings": result["warnings"]}
+    if dry_run:
+        out.update({"status": "dry_run", "message": "dry_run: chỉ tính tải, không gửi sang CAD, không ghi gì. " + PLACEHOLDER_NOTE})
+        return out
+
+    report(0.5, "table and Yes/No in CAD")
+    return _apply(sess, mode, "apply_loads", {"snapshot": folder.name, "result": "loads.json"}, progress, out)
+
+
+def propose_units(max_kw: float | None = None, max_units: int | None = None, clearance: float | None = None,
+                  tolerance_pct: float | None = None, session: int | None = None, mode: str | None = None,
+                  progress=None) -> dict:
+    """HVACPLACEUNITS on the room outlines the user selected (rooms with an HVACAI_LOAD load): cassettes chosen and
+    placed in the add-in, preview + Yes/No in CAD (one undo group)."""
+    mode = privacy.effective_mode(mode)
+    sess = _session(session)
+    args: dict = {}
+    for key, value in (("max_kw", max_kw), ("clearance", clearance), ("tolerance_pct", tolerance_pct)):
+        if value is not None:
+            args[key] = float(value)
+    if max_units is not None:
+        args["max_units"] = int(max_units)
+    return _done(sess, mode, _call(sess, "propose_units", args, mode, progress), "propose_units")
+
+
+def _target_args(name: str, value, out: dict) -> None:
+    """"pick" / "shaft" / [x, y] -> the add-in's {name: pick|shaft|point, <point name>: [x, y]}."""
+    if value is None:
+        return
+    point_key = "point" if name == "target" else name.replace("_target", "_point")
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text not in ("pick", "shaft"):
+            raise CadToolError(f"{name} must be \"pick\", \"shaft\" or [x, y] in mm.")
+        out[name] = text
+        return
+    try:
+        x, y = (float(v) for v in value)
+    except (TypeError, ValueError):
+        raise CadToolError(f"{name} must be \"pick\", \"shaft\" or [x, y] in mm.") from None
+    out[name] = "point"
+    out[point_key] = [x, y]
+
+
+def propose_routes(kinds: list[str] | None = None, target="pick", route_mode: str | None = None,
+                   port_mode: str | None = None, min_stub: float | None = None, drain_target=None, power_target=None,
+                   session: int | None = None, mode: str | None = None, progress=None) -> dict:
+    """HVACROUTEDRAFT on the unit blocks the user selected: rough orthogonal trees to the target ("pick": the user picks
+    it in CAD; "shaft": the nearest HVACROOMS shaft; or [x, y]), preview + Yes/No in CAD (one undo group)."""
+    mode = privacy.effective_mode(mode)
+    sess = _session(session)
+    args: dict = {}
+    if kinds is not None:
+        args["kinds"] = [str(k).strip().lower() for k in kinds]
+    _target_args("target", target, args)
+    _target_args("drain_target", drain_target, args)
+    _target_args("power_target", power_target, args)
+    if route_mode is not None:
+        args["mode"] = route_mode
+    if port_mode is not None:
+        args["port_mode"] = port_mode
+    if min_stub is not None:
+        args["min_stub"] = float(min_stub)
+    out = _done(sess, mode, _call(sess, "propose_routes", args, mode, progress), "propose_routes")
+    if out.get("status") == "done" and (out.get("settings") or {}).get("port_mode") == "port":
+        out["ports_assumption"] = PORTS_NOTE
+    return out

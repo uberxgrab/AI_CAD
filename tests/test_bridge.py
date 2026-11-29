@@ -498,6 +498,194 @@ class McpTests(Base):
         self.assertTrue(any("fan / AHU" in (m or "") for _, m in seen), seen)
 
 
+def build_plan(path: Path) -> None:
+    """The rooms plan of tests/Scripted (scenario "rooms"): 10 x 6 m on A-WALL, an inner wall, a shaft corner, names."""
+    import ezdxf
+    doc = ezdxf.new()
+    msp = doc.modelspace()
+    walls = {"layer": "A-WALL"}
+    msp.add_lwpolyline([(0, 0), (10000, 0), (10000, 6000), (0, 6000), (0, 0)], dxfattribs=walls)
+    msp.add_line((6000, 0), (6000, 6000), dxfattribs=walls)
+    msp.add_line((6000, 4600), (7400, 4600), dxfattribs=walls)
+    msp.add_line((7400, 4600), (7400, 6000), dxfattribs=walls)
+    for text, x, y in (("PHONG NGU", 2500, 3000), ("VAN PHONG ACME", 7800, 2000), ("HKT", 6500, 5200)):
+        msp.add_text(text, dxfattribs={"layer": "A-TEXT", "height": 250, "insert": (x, y)})
+    doc.saveas(path)
+
+
+def build_tagged_rooms(path: Path) -> dict:
+    """Three HVACROOMS outlines (HVACAI_ROOM) and a stray line; returns handles.json (snapshot -> drawing handle)."""
+    import ezdxf
+    doc = ezdxf.new()
+    doc.appids.new("HVACAI_ROOM")
+    msp = doc.modelspace()
+    handles = {}
+    for i, (rid, kind, name, area) in enumerate((("R1", "shaft", "HKT", 1.96), ("R2", "room", "PHONG NGU", 36.0),
+                                                 ("R3", "room", "VAN PHONG", 22.04))):
+        e = msp.add_lwpolyline([(0, 0), (1000, 0), (1000, 1000)], close=True, dxfattribs={"layer": "HVAC-ROOM"})
+        e.set_xdata("HVACAI_ROOM", [(1000, rid), (1000, kind), (1000, name), (1040, area)])
+        handles[e.dxf.handle] = f"D{i + 1}"
+    other = msp.add_line((0, 0), (1, 1), dxfattribs={"layer": "A-WALL"})
+    handles[other.dxf.handle] = "D9"
+    doc.saveas(path)
+    return handles
+
+
+class Step6Tests(Base):
+    """propose_rooms / propose_loads (snapshot -> arch_rooms / heat_load here -> apply_* in CAD), propose_units and
+    propose_routes (args straight to the add-in), docs/PHASE2_PLAN.md step 6."""
+
+    def setUp(self):
+        super().setUp()
+        self.snap = self.home / "work" / "bridge" / "snap6"
+        self.snap.mkdir(parents=True)
+        self.cad = self.fake(cad="AutoCAD", drawing="plan.dwg")
+        self.cad.handlers["cad_selection"] = lambda a: ([], {"data": {
+            "count": 9, "by_type": {"LINE": 3}, "by_layer": {"A-WALL": 4}, "bbox": [0, 0, 10000, 6000],
+            "snapshot": {"folder": str(self.snap), "dxf": str(self.snap / "selection.dxf"),
+                         "handles": str(self.snap / "handles.json"), "objects": 9}}})
+
+    def defaults(self, safety=1.2, max_opening=1500):
+        (self.snap / "defaults.json").write_text(json.dumps({
+            "version": 1, "rooms": {"remembered_walls": [], "suggested_walls": ["A-WALL"], "suggested_from": "layer_names",
+                                    "max_opening": max_opening, "min_room_area_m2": 1, "min_room_width": 400,
+                                    "text_height": 250},
+            "layers": {"A-WALL": 4, "A-TEXT": 3}, "load": {"safety_factor": safety}}), encoding="utf-8")
+
+    def tools(self):
+        return [t for t, _, _ in self.cad.requests]
+
+    def test_nothing_selected_for_the_four_tools(self):
+        for tool in ("cad_selection", "propose_units", "propose_routes"):
+            self.cad.handlers[tool] = nothing_selected
+        for call in (lambda: cad_tools.propose_rooms(wall_layers=["A-WALL"]), lambda: cad_tools.propose_loads(),
+                     lambda: cad_tools.propose_units(), lambda: cad_tools.propose_routes(target="shaft")):
+            with self.assertRaises(cad_tools.CadToolError) as cm:
+                call()
+            self.assertIn("Chưa có đối tượng nào được chọn trong AutoCAD", str(cm.exception))
+        self.assertFalse({"apply_rooms", "apply_loads"} & set(self.tools()))
+
+    def test_rooms_need_wall_layers_then_apply_in_cad(self):
+        build_plan(self.snap / "selection.dxf")
+        self.defaults(max_opening=1500)
+        first = cad_tools.propose_rooms()
+        self.assertEqual(first["status"], "needs_wall_layers")
+        self.assertEqual(first["suggested_walls"], ["A-WALL"])
+        self.assertEqual([r["layer"] for r in first["layers"]], ["A-WALL", "A-TEXT"])
+        self.assertIn("XÁC NHẬN", first["message"])
+        self.assertEqual(self.tools(), ["cad_selection"])
+        with self.assertRaises(cad_tools.CadToolError) as cm:
+            cad_tools.propose_rooms(wall_layers=["A-WALL", "NO-SUCH"])
+        self.assertIn("NO-SUCH", str(cm.exception))
+        self.assertNotIn("apply_rooms", self.tools())
+
+        def apply(args):
+            self.assertTrue((self.snap / args["result"]).is_file())        # Python ran before CAD was asked
+            return ["waiting_yes_no"], {"data": {"answer": "yes", "rooms": 2, "shafts": 1, "items": [
+                {"id": "R3", "kind": "room", "area_m2": 22.04, "name": "VAN PHONG ACME"}],
+                "written": {"rooms": 3, "replaced_earlier": 0}, "undo": "U once"}}
+        self.cad.handlers["apply_rooms"] = apply
+        out = cad_tools.propose_rooms(wall_layers=["a-wall"], text_height=300, mode="redact")
+        self.assertEqual((out["status"], out["answer"]), ("done", "yes"))
+        self.assertEqual(out["wall_layers"], ["A-WALL"])                      # the exact name
+        self.assertEqual((out["found"]["rooms"], out["found"]["shafts"]), (2, 1))
+        self.assertAlmostEqual(out["found"]["total_area_m2"], 60.0)
+        request = json.loads((self.snap / "request_rooms.json").read_text(encoding="utf-8"))
+        self.assertEqual(request["max_opening"], 1500)                         # the dialog's remembered value
+        self.assertIsNone(request["region"])
+        tool, args, msg = self.cad.requests[-1]
+        self.assertEqual((tool, args), ("apply_rooms", {"snapshot": "snap6", "result": "rooms.json", "text_height": 300.0}))
+        self.assertEqual((msg["expect_drawing"], msg["privacy"]), ("plan.dwg", "redact"))
+        self.assertNotIn("ACME", json.dumps(out, ensure_ascii=False))          # names masked in found and items
+        self.assertEqual(out["items"][0]["name"], "[text]")
+        self.cad.requests.clear()
+        dry = cad_tools.propose_rooms(wall_layers=["A-WALL"], dry_run=True, max_opening=900)
+        self.assertEqual(dry["status"], "dry_run")
+        self.assertEqual(dry["settings"]["max_opening"], 900)
+        self.assertEqual(self.tools(), ["cad_selection"])
+        with self.assertRaises(cad_tools.CadToolError):
+            cad_tools.propose_rooms(wall_layers=["A-WALL"], max_opening=50)
+
+    def test_rooms_found_none_sends_nothing(self):
+        build_plan(self.snap / "selection.dxf")
+        self.defaults()
+        out = cad_tools.propose_rooms(wall_layers=["A-TEXT"])
+        self.assertEqual((out["status"], out["answer"]), ("nothing_to_do", "nothing_to_do"))
+        self.assertEqual(self.tools(), ["cad_selection"])
+
+    def test_loads_here_then_apply_in_cad(self):
+        handles = build_tagged_rooms(self.snap / "selection.dxf")
+        (self.snap / "handles.json").write_text(json.dumps(handles), encoding="utf-8")
+        self.defaults(safety=1.2)
+        table_file = REPO / "heat_load_table.json"
+        before = table_file.read_bytes()
+
+        def apply(args):
+            loads = json.loads((self.snap / args["result"]).read_text(encoding="utf-8"))
+            self.assertEqual(loads["handles"], ["D1", "D2", "D3"])            # one per room, in order; the line left out
+            return ["waiting_yes_no"], {"data": {"answer": "yes", "rooms": 3, "total_kw": loads["total_kw"],
+                                                 "csv_path": r"C:\Clients\plan_HVACLOAD.csv", "csv_file": "plan_HVACLOAD.csv",
+                                                 "items": [{"id": "R2", "name": "PHONG NGU"}], "undo": "U once"}}
+        self.cad.handlers["apply_loads"] = apply
+        out = cad_tools.propose_loads(mode="numbers_only")
+        self.assertEqual((out["status"], out["answer"]), ("done", "yes"))
+        self.assertTrue(out["table_is_placeholder"])
+        self.assertIn("PLACEHOLDER", out["table_note"])
+        rows = {r["id"]: r for r in out["found"]["rows"]}
+        self.assertEqual((rows["R2"]["type"], rows["R2"]["w_per_m2"]), ("bedroom", 150))
+        self.assertAlmostEqual(rows["R2"]["load_kw"], 36 * 150 * 1.2 / 1000)  # the remembered safety factor
+        self.assertEqual((rows["R3"]["type"], rows["R1"]["cooled"]), ("office", False))
+        self.assertNotIn("name", rows["R2"])                                   # numbers_only: no names
+        self.assertNotIn("csv_path", out)
+        self.assertNotIn("name", out["items"][0])
+        self.assertEqual(self.cad.requests[-1][1], {"snapshot": "snap6", "result": "loads.json"})
+
+        out = cad_tools.propose_loads(type_overrides={"R3": "meeting"}, w_per_m2={"bedroom": 100}, safety_factor=1.0,
+                                      dry_run=True)
+        rows = {r["id"]: r for r in out["found"]["rows"]}
+        self.assertEqual(out["status"], "dry_run")
+        self.assertAlmostEqual(rows["R2"]["load_kw"], 3.6)
+        self.assertEqual(rows["R3"]["type"], "meeting")
+        self.assertEqual(table_file.read_bytes(), before)                     # the table file is never changed
+        self.cad.requests.clear()
+        for bad in ({"w_per_m2": {"spaceship": 1}}, {"type_overrides": {"R2": "spaceship"}}, {"safety_factor": 9}):
+            with self.assertRaises(cad_tools.CadToolError):
+                cad_tools.propose_loads(**bad)
+        self.assertEqual(self.cad.requests, [])                               # refused before CAD was asked
+        with self.assertRaises(cad_tools.CadToolError):
+            cad_tools.propose_loads(type_overrides={"R7": "office"})
+
+    def test_loads_without_rooms_sends_nothing(self):
+        build_plan(self.snap / "selection.dxf")
+        (self.snap / "handles.json").write_text("{}", encoding="utf-8")
+        self.defaults()
+        out = cad_tools.propose_loads()
+        self.assertEqual(out["status"], "nothing_to_do")
+        self.assertEqual(self.tools(), ["cad_selection"])
+
+    def test_units_and_routes_args(self):
+        self.cad.handlers["propose_units"] = lambda a: (["waiting_yes_no"], {"data": {
+            "answer": "no", "rooms": 2, "units": 3, "items": [{"room": "R2", "name": "CÔNG TY ACME"}]}})
+        out = cad_tools.propose_units(max_kw=14, max_units=4, clearance=500, tolerance_pct=5, mode="redact")
+        self.assertEqual(self.cad.requests[-1][1], {"max_kw": 14.0, "clearance": 500.0, "tolerance_pct": 5.0, "max_units": 4})
+        self.assertEqual(out["answer"], "no")
+        self.assertNotIn("ACME", json.dumps(out, ensure_ascii=False))
+        self.cad.handlers["propose_routes"] = lambda a: (["waiting_user_pick", "waiting_yes_no"], {"data": {
+            "answer": "yes", "settings": {"kinds": ["refrig"], "mode": "corridor", "port_mode": "port"}, "undo": "U once"}})
+        routed = cad_tools.propose_routes(kinds=["Refrig"], target=[1000, -20.5], route_mode="trunk", drain_target="shaft")
+        self.assertEqual(self.cad.requests[-1][1], {"kinds": ["refrig"], "target": "point", "point": [1000.0, -20.5],
+                                                    "drain_target": "shaft", "mode": "trunk"})
+        self.assertIn("GIẢ ĐỊNH", routed["ports_assumption"])
+        cad_tools.propose_routes()
+        self.assertEqual(self.cad.requests[-1][1], {"target": "pick"})
+        sent = len(self.cad.requests)
+        with self.assertRaises(cad_tools.CadToolError):
+            cad_tools.propose_routes(target="roof")
+        with self.assertRaises(cad_tools.CadToolError):
+            cad_tools.propose_routes(power_target=[1, 2, 3])
+        self.assertEqual(len(self.cad.requests), sent)
+
+
 @unittest.skipUnless(FAKE_EXE.is_file(), "tests/BridgeCoreTests not built (run tests\\run-core-tests.ps1)")
 class CSharpFakeServerTests(Base):
     """The real C# hub and pipe server (BridgeCoreTests --fake-server) against this client."""

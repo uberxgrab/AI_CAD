@@ -52,7 +52,8 @@ mep_map (propose which layers are which pipe/duct system, confirm with the user,
 A DWG name is converted from a copy automatically (can take minutes). These tools never write
 to a drawing. The cooling-load table holds placeholder W/m2 values.
 
-The drawing OPEN in AutoCAD / ZWCAD (cad_* tools, propose_norm, propose_ductline, export_boq):
+The drawing OPEN in AutoCAD / ZWCAD (cad_* tools, propose_norm, propose_ductline, export_boq,
+propose_rooms, propose_loads, propose_units, propose_routes):
 they need the add-in loaded and the bridge started by the user (command HVACAIBRIDGE, Start).
 cad_sessions lists the CAD sessions; with two or more, ASK the user which one and pass
 session=<pid> (never pick one yourself). The tools work on the objects the user selected in CAD
@@ -62,7 +63,12 @@ user answers Yes/No there (one undo group: U once undoes it); answer no/esc/canc
 user's choice, not an error: do not call again by yourself. propose_ductline asks the user to
 pick the fan / AHU end in CAD. export_boq opens the CAD Save dialog every time (the user picks
 folder and name). propose_norm needs a saved project map (map_name) or returns status
-needs_map with a proposal to confirm with the user. If a call returns status pending, the user
+needs_map with a proposal to confirm with the user. Rooms -> loads -> units -> routes on a selected
+plan: propose_rooms (needs wall_layers; without them status needs_wall_layers lists the layers to
+confirm with the user) -> propose_loads (W/m2 values are PLACEHOLDERS: say so) -> propose_units ->
+propose_routes (target "pick" asks the user to pick in CAD; "shaft" or [x, y]; the cassette port
+offsets are assumptions). Each step needs its own selection in CAD (the rooms for loads / units,
+the unit blocks for routes). If a call returns status pending, the user
 has not answered yet: call cad_result(id) later. get_privacy_mode tells which text/image limits
 apply. The prompt hvac_assistant gives the flows step by step (in Vietnamese)."""
 
@@ -367,14 +373,80 @@ def export_boq(contingency_factor: float | None = None, gauge_bands: list[dict] 
                                 _progress(ctx))
 
 
+@cad_tool(read_only=False)
+def propose_rooms(wall_layers: list[str] | None = None, max_opening: float | None = None,
+                  min_room_area_m2: float | None = None, min_room_width: float | None = None,
+                  text_height: float | None = None, dry_run: bool = False, session: int | None = None,
+                  privacy_mode: str | None = None, ctx: Context | None = None) -> CadToolResult:
+    """HVACROOMS on the floor plan the user selected in CAD: a DXF snapshot of the selection is searched here with
+    arch_rooms (walls noded and polygonized, door openings up to max_opening mm bridged, faces under min_room_area_m2
+    or narrower than min_room_width mm dropped, HKT / X-marked faces are shafts), then CAD previews the rooms and the
+    user answers Yes/No there (one undo group): closed outlines on HVAC-ROOM with HVACAI_ROOM data and name / area
+    labels, replacing earlier rooms in the selected area.
+
+    Without wall_layers the result is status needs_wall_layers with the selection's layers (objects inside blocks
+    counted) and suggested_walls: confirm the wall, column, glass, door and facade layers with the user, then call
+    again with wall_layers = [exact layer names]. Values not passed keep the HVACROOMS dialog's remembered ones; nothing
+    is saved as the dialog default. dry_run = find only, nothing sent to CAD. Returns found (rooms, shafts, area, rows),
+    the written count and `answer` (yes / no / esc / nothing_to_do)."""
+    return cad_tools.propose_rooms(wall_layers, max_opening, min_room_area_m2, min_room_width, text_height, dry_run,
+                                   session, privacy_mode, _progress(ctx))
+
+
+@cad_tool(read_only=False)
+def propose_loads(type_overrides: dict[str, str] | None = None, w_per_m2: dict[str, float] | None = None,
+                  safety_factor: float | None = None, dry_run: bool = False, session: int | None = None,
+                  privacy_mode: str | None = None, ctx: Context | None = None) -> CadToolResult:
+    """HVACLOAD on the room outlines (HVAC-ROOM, made by propose_rooms / HVACROOMS) the user selected in CAD: the room
+    type comes from the room name, load = area x W/m2 of the type x safety factor, computed here with heat_load; CAD
+    prints the table and the user answers Yes/No there (one undo group): HVACAI_LOAD data on each room, a kW line on
+    its label and the CSV summary next to the drawing, as HVACLOAD. The W/m2 table holds PLACEHOLDER values until the
+    user sends theirs: always say so. type_overrides = {room id or handle: type key}, w_per_m2 = {type key: W/m2} for
+    this call only (the table file is never changed), safety_factor 0.5-3 (default: the HVACLOAD dialog's remembered
+    value). dry_run = compute only, nothing sent to CAD. Returns found (rows, total kW), room_types and `answer`."""
+    return cad_tools.propose_loads(type_overrides, w_per_m2, safety_factor, dry_run, session, privacy_mode,
+                                   _progress(ctx))
+
+
+@cad_tool(read_only=False)
+def propose_units(max_kw: float | None = None, max_units: int | None = None, clearance: float | None = None,
+                  tolerance_pct: float | None = None, session: int | None = None, privacy_mode: str | None = None,
+                  ctx: Context | None = None) -> CadToolResult:
+    """HVACPLACEUNITS on the room outlines the user selected in CAD (rooms with a load from propose_loads; others are
+    listed in rooms_without_load): per room the smallest Daikin cassette (FCU-CAS-n kW of the template) covering the
+    load within tolerance_pct (default 3), split into equal units above max_kw (default 16 kW, index 140) up to
+    max_units (default 6), placed clearance mm (default 600) from the walls; CAD previews them and the user answers
+    Yes/No there (one undo group; earlier units of the same rooms are replaced). Values not passed keep the dialog's
+    remembered ones. Returns per room the model and count, and `answer`."""
+    return cad_tools.propose_units(max_kw, max_units, clearance, tolerance_pct, session, privacy_mode, _progress(ctx))
+
+
+@cad_tool(read_only=False)
+def propose_routes(kinds: list[str] | None = None, target: str | list[float] = "pick", mode: str | None = None,
+                   port_mode: str | None = None, min_stub: float | None = None,
+                   drain_target: str | list[float] | None = None, power_target: str | list[float] | None = None,
+                   session: int | None = None, privacy_mode: str | None = None,
+                   ctx: Context | None = None) -> CadToolResult:
+    """HVACROUTEDRAFT on the indoor-unit blocks the user selected in CAD: rough orthogonal draft trees (kinds = refrig,
+    drain, power; default the dialog's remembered ticks) from each unit's port to the target, on HVAC-DRAFT-REFRIG /
+    -DRAIN / -POWER, for HVACREFRIG / HVACDRAIN / HVACPOWERWIRE afterwards. target = "pick" (default: the USER PICKS
+    the riser / outdoor-unit connection point in CAD, or types Shaft there), "shaft" (centre of the nearest HVACROOMS
+    shaft) or [x, y] in mm; drain_target / power_target the same for those drafts (default: target). mode = corridor
+    (follows corridor / lobby rooms) | best | trunk | mst; port_mode = port | insertion; min_stub mm. The cassette
+    port offsets are ASSUMPTIONS (the template blocks show no ports): say so. CAD previews the trees and the user
+    answers Yes/No there (one undo group). Returns per draft the polylines, length, root and `answer`."""
+    return cad_tools.propose_routes(kinds, target, mode, port_mode, min_stub, drain_target, power_target, session,
+                                    privacy_mode, _progress(ctx))
+
+
 HVAC_ASSISTANT = """\
 Bạn là trợ lý HVAC đọc bản vẽ kiến trúc / MEP qua các tool của server hvac-cad. Tọa độ và kích
 thước tính bằng đơn vị bản vẽ (mặc định mm).
 
 Quy tắc bắt buộc:
 - Các tool đọc file DXF không ghi gì vào bản vẽ; bản DWG chỉ được chuyển đổi từ một BẢN SAO.
-- Bản vẽ ĐANG MỞ trong AutoCAD / ZWCAD chỉ được sửa qua propose_norm / propose_ductline, và chỉ
-  khi người dùng bấm Yes trong CAD sau khi xem preview (mỗi lần là một nhóm Undo: gõ U một lần để
+- Bản vẽ ĐANG MỞ trong AutoCAD / ZWCAD chỉ được sửa qua các tool propose_* (norm, ductline, rooms,
+  loads, units, routes), và chỉ khi người dùng bấm Yes trong CAD sau khi xem preview (mỗi lần là một nhóm Undo: gõ U một lần để
   hoàn tác). export_boq không sửa bản vẽ, chỉ ghi file .xml vào chỗ người dùng chọn trong hộp Save.
 - Gọi get_privacy_mode trước tiên và tuân theo chế độ đó: normal = có chữ và hình; redact = chữ
   không phải nhãn diện tích / loại phòng / mã ngắn bị thay bằng [text]; numbers_only = không chữ,
@@ -416,9 +488,21 @@ Làm việc trên bản vẽ ĐANG MỞ trong CAD (cầu nối AI):
    AHU trong CAD, xem preview rồi bấm Yes/No.
 5. Xuất BOQ vùng chọn: export_boq(contingency_factor=...). CAD hiện hộp Save: người dùng chọn thư
    mục và tên file. answer = cancelled là người dùng bấm Cancel: không tự gọi lại.
-6. answer = no / esc là quyết định của người dùng: không gọi lại, hỏi họ muốn sửa gì. status =
+6. Phòng -> tải -> dàn lạnh -> tuyến trên mặt bằng đang chọn (mỗi bước người dùng chọn lại trong CAD):
+   a. Người dùng quét chọn mặt bằng. propose_rooms không có wall_layers -> status needs_wall_layers:
+      trình bày layers và suggested_walls, XÁC NHẬN layer tường / cột / kính / cửa với người dùng, rồi
+      gọi lại với wall_layers (tên CHÍNH XÁC). CAD hiện preview phòng, người dùng bấm Yes/No.
+   b. Người dùng chọn các phòng (HVAC-ROOM). cad_tagged(kind="rooms") để xem lại nếu cần, rồi
+      propose_loads (type_overrides / w_per_m2 / safety_factor nếu người dùng muốn). Luôn nói rõ W/m2 là
+      GIÁ TRỊ TẠM (placeholder). CAD in bảng tải, người dùng bấm Yes/No.
+   c. Vẫn chọn các phòng: propose_units (max_kw, max_units, clearance). CAD hiện preview dàn lạnh.
+   d. Người dùng chọn các block dàn lạnh: propose_routes(target="pick") -> báo người dùng BẤM ĐIỂM ĐÍCH
+      (ống đứng / dàn nóng) trong CAD, hoặc gõ Shaft; target="shaft" dùng hộp kỹ thuật gần nhất; hoặc
+      [x, y]. Nói rõ vị trí cổng ống của cassette là GIẢ ĐỊNH. Sau đó người dùng chạy HVACREFRIG /
+      HVACDRAIN / HVACPOWERWIRE trên các tuyến nháp (next_steps).
+7. answer = no / esc là quyết định của người dùng: không gọi lại, hỏi họ muốn sửa gì. status =
    pending: người dùng chưa trả lời trong CAD; gọi cad_result(id) sau. cad_tagged đọc lại các đối
-   tượng đã gắn tag (norm_tags, rooms, loads ...).
+   tượng đã gắn tag (norm_tags, rooms, loads, units, drafts ...).
 
 Trả lời người dùng bằng tiếng Việt, ngắn gọn, nêu số liệu kèm đơn vị."""
 
@@ -426,7 +510,8 @@ Trả lời người dùng bằng tiếng Việt, ngắn gọn, nêu số liệu
 @server.prompt(name="hvac_assistant", title="Trợ lý HVAC (đọc bản vẽ, tải lạnh, map MEP, bản vẽ đang mở)",
                description="Hướng dẫn từng bước dùng các tool hvac-cad: tìm mặt bằng, layer tường, phòng, "
                            "tải lạnh theo diện tích; map layer ống / ống gió của bản vẽ MEP văn phòng khác; và "
-                           "chuẩn hoá ống, vẽ ống gió nét đơn, xuất BOQ trên bản vẽ đang mở qua HVACAIBRIDGE.")
+                           "chuẩn hoá ống, vẽ ống gió nét đơn, xuất BOQ, phòng -> tải -> dàn lạnh -> tuyến nháp "
+                           "trên bản vẽ đang mở qua HVACAIBRIDGE.")
 def hvac_assistant(drawing: str = "") -> str:
     """Vietnamese step-by-step instructions for the hvac-cad tools. `drawing` (optional) is
     the drawing to start with."""
