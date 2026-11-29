@@ -39,6 +39,7 @@ namespace BridgeCoreTests
                     PipeTests.Run(folder);
                     ReadToolTests.Run(folder);
                     ProposalArgsTests.Run(folder);
+                    Step6ArgsTests.Run();
 
                     Console.WriteLine("-- {0}: {1} passed, {2} failed", culture,
                         Check.Passed - passedBefore, Check.Failed - failedBefore);

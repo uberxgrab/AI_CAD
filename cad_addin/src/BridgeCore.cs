@@ -1932,6 +1932,24 @@ namespace HvacAiCadAddin.Bridge
         /// <summary>HVACQTO on the pickfirst set: the CAD Save dialog every time; no change to the drawing.</summary>
         public const string ExportBoq = "export_boq";
 
+        /// <summary>
+        /// HVACROOMS on a snapshot of cad_selection(snapshot=true) that the MCP server already ran arch_rooms.py on (the
+        /// Python tool propose_rooms sends it); preview + Yes/No, one undo group (step 6).
+        /// </summary>
+        public const string ApplyRooms = "apply_rooms";
+
+        /// <summary>
+        /// HVACLOAD on a snapshot whose room outlines the MCP server already ran heat_load.py on (the Python tool
+        /// propose_loads sends it); summary table + Yes/No, one undo group, the CSV as HVACLOAD (step 6).
+        /// </summary>
+        public const string ApplyLoads = "apply_loads";
+
+        /// <summary>HVACPLACEUNITS on the selected room outlines: preview + Yes/No, one undo group (step 6).</summary>
+        public const string ProposeUnits = "propose_units";
+
+        /// <summary>HVACROUTEDRAFT on the selected unit blocks: target picked / shaft / point, preview + Yes/No (step 6).</summary>
+        public const string ProposeRoutes = "propose_routes";
+
         /// <summary>Test mode only (HVACAI_TEST=1): a command tool that asks Yes/No in HVACAIRUN and changes nothing.</summary>
         public const string TestConfirm = "test_confirm";
     }
@@ -2052,6 +2070,104 @@ namespace HvacAiCadAddin.Bridge
         [DataMember(Name = "file_name", EmitDefaultValue = false)] public string FileName;
     }
 
+    // ---- Step 6 proposals: rooms -> loads -> units -> routes (docs/PHASE2_PLAN.md section 3) --------------------
+
+    [DataContract]
+    public sealed class BridgeApplyRoomsArgs
+    {
+        public const string DefaultResultFile = "rooms.json";
+
+        /// <summary>The id of the cad_selection(snapshot=true) request whose folder holds the snapshot.</summary>
+        [DataMember(Name = "snapshot", EmitDefaultValue = false)] public string Snapshot;
+
+        /// <summary>The arch_rooms.py result in that folder (a file name only, default rooms.json).</summary>
+        [DataMember(Name = "result", EmitDefaultValue = false)] public string Result;
+
+        /// <summary>Height of the room labels (the HVACROOMS dialog's remembered value when left out).</summary>
+        [DataMember(Name = "text_height", EmitDefaultValue = false)] public double? TextHeight;
+
+        public string ResultFile
+        {
+            get { return string.IsNullOrEmpty(Result) ? DefaultResultFile : Result; }
+        }
+    }
+
+    [DataContract]
+    public sealed class BridgeApplyLoadsArgs
+    {
+        public const string DefaultResultFile = "loads.json";
+
+        [DataMember(Name = "snapshot", EmitDefaultValue = false)] public string Snapshot;
+
+        /// <summary>
+        /// The heat_load.py result in that folder (a file name only, default loads.json), with "handles": the drawing
+        /// handle of each room, in the order of its rooms.
+        /// </summary>
+        [DataMember(Name = "result", EmitDefaultValue = false)] public string Result;
+
+        public string ResultFile
+        {
+            get { return string.IsNullOrEmpty(Result) ? DefaultResultFile : Result; }
+        }
+    }
+
+    /// <summary>The "handles" of a loads.json (see <see cref="BridgeApplyLoadsArgs"/>).</summary>
+    [DataContract]
+    public sealed class BridgeLoadsHandles
+    {
+        [DataMember(Name = "handles", EmitDefaultValue = false)] public string[] Handles;
+    }
+
+    [DataContract]
+    public sealed class BridgeUnitsArgs
+    {
+        /// <summary>The largest unit one room may use, in kW (the HVACPLACEUNITS "largest index"; 16 kW = index 140).</summary>
+        [DataMember(Name = "max_kw", EmitDefaultValue = false)] public double? MaxKw;
+
+        /// <summary>At most this many units per room (1-50).</summary>
+        [DataMember(Name = "max_units", EmitDefaultValue = false)] public int? MaxUnits;
+
+        /// <summary>Free space between a unit and the walls (mm, 0-5000).</summary>
+        [DataMember(Name = "clearance", EmitDefaultValue = false)] public double? Clearance;
+
+        /// <summary>A unit may be this many percent smaller than its share of the load (0-50).</summary>
+        [DataMember(Name = "tolerance_pct", EmitDefaultValue = false)] public double? TolerancePct;
+    }
+
+    [DataContract]
+    public sealed class BridgeRoutesArgs
+    {
+        public const string TargetPick = "pick";
+        public const string TargetShaft = "shaft";
+        public const string TargetPoint = "point";
+
+        /// <summary>refrig, drain, power (the HVACROUTEDRAFT dialog's ticked drafts when left out).</summary>
+        [DataMember(Name = "kinds", EmitDefaultValue = false)] public string[] Kinds;
+
+        /// <summary>pick (the user picks it in CAD, default), shaft (the nearest HVACROOMS shaft) or point.</summary>
+        [DataMember(Name = "target", EmitDefaultValue = false)] public string Target;
+
+        /// <summary>[x, y] in mm when target is point.</summary>
+        [DataMember(Name = "point", EmitDefaultValue = false)] public double[] Point;
+
+        /// <summary>A separate target for the drain draft (pick / shaft / point; default: the target).</summary>
+        [DataMember(Name = "drain_target", EmitDefaultValue = false)] public string DrainTarget;
+        [DataMember(Name = "drain_point", EmitDefaultValue = false)] public double[] DrainPoint;
+
+        /// <summary>A separate target for the power wire draft (default: the target).</summary>
+        [DataMember(Name = "power_target", EmitDefaultValue = false)] public string PowerTarget;
+        [DataMember(Name = "power_point", EmitDefaultValue = false)] public double[] PowerPoint;
+
+        /// <summary>corridor, best, trunk or mst.</summary>
+        [DataMember(Name = "mode", EmitDefaultValue = false)] public string Mode;
+
+        /// <summary>port (end at the unit's connection port) or insertion (at the block insertion point).</summary>
+        [DataMember(Name = "port_mode", EmitDefaultValue = false)] public string PortMode;
+
+        /// <summary>The shortest stub the target gets (mm).</summary>
+        [DataMember(Name = "min_stub", EmitDefaultValue = false)] public double? MinStub;
+    }
+
     /// <summary>
     /// Checks of proposal args that need the add-in's own cores (duct sizes, takeoff options). The add-in passes them to
     /// <see cref="BridgeTools.CreateTable(bool, BridgeArgChecks)"/>, so bad args are refused before the request is queued.
@@ -2061,6 +2177,8 @@ namespace HvacAiCadAddin.Bridge
     {
         public Func<BridgeDuctLineArgs, string> DuctLine { get; set; }
         public Func<BridgeBoqArgs, string> Boq { get; set; }
+        public Func<BridgeUnitsArgs, string> Units { get; set; }
+        public Func<BridgeRoutesArgs, string> Routes { get; set; }
     }
 
     /// <summary>The shape checks of the proposal args (no CAD, no add-in core).</summary>
@@ -2136,6 +2254,89 @@ namespace HvacAiCadAddin.Bridge
             return null;
         }
 
+        public static string CheckApplyRooms(BridgeApplyRoomsArgs args)
+        {
+            if (!BridgePaths.IsFolderId(args.Snapshot))
+                return "apply_rooms needs snapshot: the id of a cad_selection(snapshot=true) request.";
+            if (args.Result != null && !IsPlainFileName(args.Result, ".json"))
+                return "result must be the file name of a .json file in the snapshot folder (no folder).";
+            if (args.TextHeight.HasValue && !(Finite(args.TextHeight.Value) && args.TextHeight.Value >= 1 && args.TextHeight.Value <= 100000))
+                return "text_height must be between 1 and 100000.";
+            return null;
+        }
+
+        public static string CheckApplyLoads(BridgeApplyLoadsArgs args)
+        {
+            if (!BridgePaths.IsFolderId(args.Snapshot))
+                return "apply_loads needs snapshot: the id of a cad_selection(snapshot=true) request.";
+            if (args.Result != null && !IsPlainFileName(args.Result, ".json"))
+                return "result must be the file name of a .json file in the snapshot folder (no folder).";
+            return null;
+        }
+
+        public static string CheckUnits(BridgeUnitsArgs args)
+        {
+            if (args.MaxKw.HasValue && !(Finite(args.MaxKw.Value) && args.MaxKw.Value > 0 && args.MaxKw.Value <= 100))
+                return "max_kw must be more than 0 and at most 100 kW.";
+            if (args.MaxUnits.HasValue && (args.MaxUnits.Value < 1 || args.MaxUnits.Value > 50))
+                return "max_units must be 1 to 50.";
+            if (args.Clearance.HasValue && !(Finite(args.Clearance.Value) && args.Clearance.Value >= 0 && args.Clearance.Value <= 5000))
+                return "clearance must be between 0 and 5000 mm.";
+            if (args.TolerancePct.HasValue && !(Finite(args.TolerancePct.Value) && args.TolerancePct.Value >= 0 && args.TolerancePct.Value <= 50))
+                return "tolerance_pct must be between 0 and 50.";
+            return null;
+        }
+
+        public static readonly string[] RouteKinds = { "refrig", "drain", "power" };
+        public static readonly string[] RouteModes = { "corridor", "best", "trunk", "mst" };
+        public static readonly string[] PortModes = { "port", "insertion" };
+
+        public static string CheckRoutes(BridgeRoutesArgs args)
+        {
+            if (args.Kinds != null)
+            {
+                if (args.Kinds.Length == 0)
+                    return "kinds must name at least one of refrig, drain, power.";
+                HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+                foreach (string kind in args.Kinds)
+                {
+                    if (kind == null || Array.IndexOf(RouteKinds, kind) < 0)
+                        return "kinds may only hold refrig, drain and power.";
+                    if (!seen.Add(kind))
+                        return "kinds names " + kind + " twice.";
+                }
+            }
+
+            string error = CheckTarget("target", args.Target, args.Point, "point")
+                ?? CheckTarget("drain_target", args.DrainTarget, args.DrainPoint, "drain_point")
+                ?? CheckTarget("power_target", args.PowerTarget, args.PowerPoint, "power_point");
+            if (error != null)
+                return error;
+            if (args.Mode != null && Array.IndexOf(RouteModes, args.Mode) < 0)
+                return "mode must be corridor, best, trunk or mst.";
+            if (args.PortMode != null && Array.IndexOf(PortModes, args.PortMode) < 0)
+                return "port_mode must be port or insertion.";
+            if (args.MinStub.HasValue && !(Finite(args.MinStub.Value) && args.MinStub.Value >= 0 && args.MinStub.Value <= 20000))
+                return "min_stub must be between 0 and 20000 mm.";
+            return null;
+        }
+
+        private static string CheckTarget(string name, string target, double[] point, string pointName)
+        {
+            if (target == null)
+                return point != null ? pointName + " needs " + name + " = point." : null;
+            if (target != BridgeRoutesArgs.TargetPick && target != BridgeRoutesArgs.TargetShaft && target != BridgeRoutesArgs.TargetPoint)
+                return name + " must be pick, shaft or point.";
+            if (target == BridgeRoutesArgs.TargetPoint)
+            {
+                if (point == null || point.Length != 2 || !Finite(point[0]) || !Finite(point[1]))
+                    return name + " = point needs " + pointName + " = [x, y] (two finite numbers, mm).";
+            }
+            else if (point != null)
+                return pointName + " is only for " + name + " = point.";
+            return null;
+        }
+
         /// <summary>
         /// The suggested workbook name: the given name with ".xml" added when it has another or no extension, or
         /// null when it is not a plain file name. Null input gives the default HVAC_Quantity_Takeoff.xml.
@@ -2187,11 +2388,16 @@ namespace HvacAiCadAddin.Bridge
         /// files), and propose_norm is the Python tool that snapshots the selection, runs mep_normalize.py and then
         /// sends apply_norm, so neither is here. <paramref name="checks"/> adds the add-in's own arg checks.
         /// apply_norm works on its snapshot (taken from the selection), so it does not need the pickfirst set again.
+        /// Step 6 adds apply_rooms and apply_loads (snapshot tools, sent by the Python tools propose_rooms and
+        /// propose_loads after arch_rooms.py / heat_load.py ran in the MCP server) and propose_units / propose_routes
+        /// (on the pickfirst set).
         /// </summary>
         public static BridgeToolSpec[] CreateTable(bool includeTestTools, BridgeArgChecks checks = null)
         {
             Func<BridgeDuctLineArgs, string> ductLine = checks == null ? null : checks.DuctLine;
             Func<BridgeBoqArgs, string> boq = checks == null ? null : checks.Boq;
+            Func<BridgeUnitsArgs, string> units = checks == null ? null : checks.Units;
+            Func<BridgeRoutesArgs, string> routes = checks == null ? null : checks.Routes;
             List<BridgeToolSpec> table = new List<BridgeToolSpec>
             {
                 BridgeToolSpec.Create<BridgeNoArgs>(BridgeToolNames.DrawingInfo, BridgeToolKind.Read, false),
@@ -2203,7 +2409,15 @@ namespace HvacAiCadAddin.Bridge
                 BridgeToolSpec.Create<BridgeDuctLineArgs>(BridgeToolNames.ProposeDuctLine, BridgeToolKind.Command, true,
                     args => BridgeProposalArgs.CheckDuctLine(args) ?? (ductLine == null ? null : ductLine(args))),
                 BridgeToolSpec.Create<BridgeBoqArgs>(BridgeToolNames.ExportBoq, BridgeToolKind.Command, true,
-                    args => BridgeProposalArgs.CheckBoq(args) ?? (boq == null ? null : boq(args)))
+                    args => BridgeProposalArgs.CheckBoq(args) ?? (boq == null ? null : boq(args))),
+                BridgeToolSpec.Create<BridgeApplyRoomsArgs>(BridgeToolNames.ApplyRooms, BridgeToolKind.Command, false,
+                    BridgeProposalArgs.CheckApplyRooms),
+                BridgeToolSpec.Create<BridgeApplyLoadsArgs>(BridgeToolNames.ApplyLoads, BridgeToolKind.Command, false,
+                    BridgeProposalArgs.CheckApplyLoads),
+                BridgeToolSpec.Create<BridgeUnitsArgs>(BridgeToolNames.ProposeUnits, BridgeToolKind.Command, true,
+                    args => BridgeProposalArgs.CheckUnits(args) ?? (units == null ? null : units(args))),
+                BridgeToolSpec.Create<BridgeRoutesArgs>(BridgeToolNames.ProposeRoutes, BridgeToolKind.Command, true,
+                    args => BridgeProposalArgs.CheckRoutes(args) ?? (routes == null ? null : routes(args)))
             };
             if (includeTestTools)
                 table.Add(BridgeToolSpec.Create<BridgeNoArgs>(BridgeToolNames.TestConfirm, BridgeToolKind.Command, true));
@@ -2447,12 +2661,18 @@ namespace HvacAiCadAddin.Bridge
         [DataMember(Name = "created", Order = 3)] public string Created;
         [DataMember(Name = "objects", Order = 4)] public int Objects;
 
-        /// <summary>Null when the snapshot belongs to this session and drawing, otherwise the document_changed message.</summary>
-        public string Mismatch(int pid, string drawing)
+        /// <summary>The bbox [x1, y1, x2, y2] of the selected objects (apply_rooms replaces earlier rooms inside it).</summary>
+        [DataMember(Name = "box", Order = 5, EmitDefaultValue = false)] public double[] Box;
+
+        /// <summary>
+        /// Null when the snapshot belongs to this session and drawing, otherwise the document_changed message, which tells
+        /// the AI to call <paramref name="again"/> (the Python tool that takes the snapshot) again.
+        /// </summary>
+        public string Mismatch(int pid, string drawing, string again = "propose_norm")
         {
             if (Pid != pid)
                 return string.Format(CultureInfo.InvariantCulture,
-                    "The snapshot was taken in another CAD session (pid {0}, this is {1}). Call propose_norm again.", Pid, pid);
+                    "The snapshot was taken in another CAD session (pid {0}, this is {1}). Call {2} again.", Pid, pid, again);
             if (!BridgeChecks.SameDrawing(Drawing ?? "", drawing ?? ""))
                 return string.Format(CultureInfo.InvariantCulture,
                     "The snapshot was taken from {0}, but the active drawing is {1}. Ask the user which drawing to work on.",

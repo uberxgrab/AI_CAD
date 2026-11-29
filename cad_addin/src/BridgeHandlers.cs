@@ -10,9 +10,13 @@ using Autodesk.AutoCAD.EditorInput;
 using Autodesk.AutoCAD.Geometry;
 using HvacAiCadAddin.Bridge;
 using HvacAiCadAddin.Ducts;
+using HvacAiCadAddin.Load;
 using HvacAiCadAddin.Norm;
 using HvacAiCadAddin.Pipes;
+using HvacAiCadAddin.Rooms;
+using HvacAiCadAddin.Routes;
 using HvacAiCadAddin.Takeoff;
+using HvacAiCadAddin.Units;
 
 namespace HvacAiCadAddin.Commands
 {
@@ -50,6 +54,16 @@ namespace HvacAiCadAddin.Commands
                     string error;
                     TakeoffOptions options;
                     return TryBoqOptions(TakeoffOptions.CreateDefault(), args, out options, out error) ? null : error;
+                },
+                Units = args =>
+                {
+                    string error;
+                    return UnitSettingsFor(new UnitSettings(), args, out error) == null ? error : null;
+                },
+                Routes = args =>
+                {
+                    string error;
+                    return RouteSettingsFor(new RouteDraftSettings(), args, out error) == null ? error : null;
                 }
             };
         }
@@ -552,7 +566,696 @@ namespace HvacAiCadAddin.Commands
             return TakeoffOptions.TryParseShaftKind(text, out kind);
         }
 
+        // ---- snapshot defaults (propose_rooms / propose_loads) ----------------------------------------------------
+
+        internal const string DefaultsFileName = "defaults.json";
+
+        /// <summary>
+        /// defaults.json beside a cad_selection snapshot: the values the HVACROOMS and HVACLOAD dialogs would open with
+        /// (their remembered settings; the defaults in test mode), the layers the HVACROOMS dialog would list for this
+        /// selection (counts include objects inside blocks) and the ticks it would suggest. Only the Python side of
+        /// propose_rooms / propose_loads in the MCP server reads it (a local file, never sent to the AI as it is), so
+        /// those tools start from the same values as the commands. Nothing is saved.
+        /// </summary>
+        internal static void WriteDefaults(Database db, IList<ObjectId> ids, string path)
+        {
+            RoomsSettings rooms = RoomsSettingsStore.Load();
+            LoadSettings load = LoadSettingsStore.Load();
+            SortedDictionary<string, int> layers = RoomsExchange.CollectLayers(db, ids);
+            List<string> listed = layers.Keys.Where(l => !RoomsExchangeCore.IsOwnLayer(l)).ToList();
+            HashSet<string> remembered = new HashSet<string>(rooms.WallLayers, StringComparer.OrdinalIgnoreCase);
+            bool anyRemembered = listed.Any(remembered.Contains);
+            BridgeJsonWriter json = new BridgeJsonWriter().BeginObject()
+                .Prop("version", 1L)
+                .Name("rooms").BeginObject()
+                .Name("remembered_walls").BeginArray();
+            foreach (string layer in rooms.WallLayers)
+                json.String(layer);
+            json.EndArray().Name("suggested_walls").BeginArray();
+            foreach (string layer in listed.Where(l => anyRemembered ? remembered.Contains(l) : RoomsExchangeCore.SuggestWall(l)))
+                json.String(layer);
+            json.EndArray()
+                .Prop("suggested_from", anyRemembered ? "remembered" : "layer_names")
+                .Prop("max_opening", rooms.MaxOpening)
+                .Prop("min_room_area_m2", rooms.MinRoomAreaM2)
+                .Prop("min_room_width", rooms.MinRoomWidth)
+                .Prop("text_height", rooms.TextHeight)
+                .EndObject()
+                .Name("layers").BeginObject();
+            foreach (string layer in listed)
+                json.Prop(layer, (long)layers[layer]);
+            json.EndObject()
+                .Name("load").BeginObject().Prop("safety_factor", load.SafetyFactor).EndObject();
+            File.WriteAllText(path, json.EndObject().ToString(), new UTF8Encoding(false));
+        }
+
+        /// <summary>The snapshot folder of a snapshot tool, its meta (checked against this session and drawing) and its result file.</summary>
+        private static BridgeSnapshotMeta OpenSnapshot(Document document, string snapshot, string resultFile, string tool, string pythonTool,
+            out string folder, out string resultPath)
+        {
+            folder = BridgePaths.SnapshotFolder(snapshot);
+            string metaPath = Path.Combine(folder, BridgeSnapshotMeta.FileName);
+            resultPath = Path.Combine(folder, resultFile);
+            if (!File.Exists(metaPath))
+                throw new BridgeException(BridgeErrorCodes.BadArgs, "There is no snapshot " + snapshot +
+                    " in this CAD session. Call " + pythonTool + " again (it takes a new snapshot of the selection).");
+            if (!File.Exists(resultPath))
+                throw new BridgeException(BridgeErrorCodes.BadArgs, "The snapshot " + snapshot + " has no " + resultFile +
+                    " (" + pythonTool + " has not run its Python step on it).");
+            BridgeSnapshotMeta meta = BridgeJson.FromJson<BridgeSnapshotMeta>(File.ReadAllText(metaPath, Encoding.UTF8));
+            string mismatch = meta.Mismatch(BridgeEnvironment.Pid, BridgeEnvironment.DrawingName(document), pythonTool);
+            if (mismatch != null)
+                throw new BridgeException(BridgeErrorCodes.DocumentChanged, mismatch);
+            return meta;
+        }
+
+        // ---- apply_rooms --------------------------------------------------------------------------------------
+
+        internal static void ApplyRooms(BridgeHub hub, BridgeWork work, Document document)
+        {
+            BridgeApplyRoomsArgs args = work.ArgsAs<BridgeApplyRoomsArgs>();
+            Database db = document.Database;
+            Editor editor = document.Editor;
+            Messages log = new Messages(editor);
+            string folder;
+            string resultPath;
+            BridgeSnapshotMeta meta = OpenSnapshot(document, args.Snapshot, args.ResultFile, "apply_rooms", "propose_rooms",
+                out folder, out resultPath);
+            RoomsResult result = RoomsExchangeCore.ParseResult(File.ReadAllText(resultPath, Encoding.UTF8));
+            if (!result.IsOk)
+                throw new BridgeException(BridgeErrorCodes.Failed, "arch_rooms.py reported an error: " + result.Message);
+
+            RoomsSettings settings = RoomsSettingsStore.Load();
+            if (args.TextHeight.HasValue)
+                settings.TextHeight = args.TextHeight.Value;
+
+            log.Add(string.Format(CultureInfo.InvariantCulture, "\nAI bridge, apply_rooms: rooms found in a snapshot of {0} objects.", meta.Objects));
+            List<RoomItem> rooms = RoomsOperation.UsableRooms(result, log.Add);
+            bool keepText = BridgeReadJson.KeepsText(work.Privacy);
+            BridgeJsonWriter json = new BridgeJsonWriter().BeginObject();
+            if (rooms.Count == 0)
+            {
+                log.Add(RoomsOperation.NoRoomsMessage);
+                json.Prop("answer", "nothing_to_do")
+                    .Prop("message", "arch_rooms.py found no room in the selection: more wall layers (facade, glass, doors) may be " +
+                        "needed, or the user draws the missing walls on " + RoomsSettings.SplitLayer + ". Nothing was written.");
+                WriteRoomsPlan(json, rooms, result, settings, meta, keepText);
+                log.Write(json);
+                hub.Succeed(work, json.EndObject().ToString(), Outcome("nothing_to_do", new Dictionary<string, double> { { "rooms", 0 } }));
+                return;
+            }
+
+            hub.Progress(work, BridgeStages.WaitingYesNo);
+            ConfirmAnswer answer = RoomsOperation.Confirm(editor, rooms, result, settings);
+            string text = ProposalConfirm.ToText(answer);
+            json.Prop("answer", text);
+            WriteRoomsPlan(json, rooms, result, settings, meta, keepText);
+            Dictionary<string, double> counts = new Dictionary<string, double>
+            {
+                { "rooms", rooms.Count(r => !r.IsShaft) }, { "shafts", rooms.Count(r => r.IsShaft) }
+            };
+            if (answer != ConfirmAnswer.Yes)
+            {
+                log.Add("\nNothing was written.");
+                log.Write(json);
+                hub.Succeed(work, json.EndObject().ToString(), Outcome(text, counts));
+                return;
+            }
+
+            int written;
+            int erased;
+            double[][] region = meta.Box != null && meta.Box.Length == 4
+                ? RoomsExchangeCore.RegionFromPoints(new List<double[]> { new[] { meta.Box[0], meta.Box[1] }, new[] { meta.Box[2], meta.Box[3] } })
+                : null;
+            RoomsOperation.Write(db, editor, rooms, settings, region, log.Add, out written, out erased);
+            json.Name("written").BeginObject()
+                .Prop("rooms", (long)written)
+                .Prop("replaced_earlier", (long)erased)
+                .Prop("layer", RoomsSettings.RoomLayer)
+                .Prop("label_layer", RoomsSettings.TextLayer)
+                .EndObject()
+                .Prop("undo", Undo);
+            log.Write(json);
+            counts["written"] = written;
+            counts["replaced"] = erased;
+            hub.Succeed(work, json.EndObject().ToString(), Outcome(text, counts));
+        }
+
+        private static void WriteRoomsPlan(BridgeJsonWriter json, List<RoomItem> rooms, RoomsResult result, RoomsSettings settings,
+            BridgeSnapshotMeta meta, bool keepText)
+        {
+            json.Prop("snapshot_objects", (long)meta.Objects)
+                .Prop("rooms", (long)rooms.Count(r => !r.IsShaft))
+                .Prop("shafts", (long)rooms.Count(r => r.IsShaft))
+                .Prop("total_area_m2", Math.Round(rooms.Sum(r => r.AreaM2), 2))
+                .Prop("openings_closed", (long)(result.Stats != null ? result.Stats.Bridges : 0))
+                .Name("settings").BeginObject().Prop("text_height", settings.TextHeight).EndObject()
+                .Name("items").BeginArray();
+            foreach (RoomItem room in rooms.Take(MaxRows))
+            {
+                json.BeginObject().Prop("id", room.Id).Prop("kind", room.Kind).Prop("area_m2", Math.Round(room.AreaM2, 2));
+                if (keepText && !string.IsNullOrWhiteSpace(room.Name))
+                    json.Prop("name", room.Name);
+                json.EndObject();
+            }
+
+            json.EndArray();
+            WriteTexts(json, "warnings", result.Warnings);
+        }
+
+        // ---- apply_loads --------------------------------------------------------------------------------------
+
+        internal static void ApplyLoads(BridgeHub hub, BridgeWork work, Document document)
+        {
+            BridgeApplyLoadsArgs args = work.ArgsAs<BridgeApplyLoadsArgs>();
+            Database db = document.Database;
+            Editor editor = document.Editor;
+            Messages log = new Messages(editor);
+            string folder;
+            string resultPath;
+            BridgeSnapshotMeta meta = OpenSnapshot(document, args.Snapshot, args.ResultFile, "apply_loads", "propose_loads",
+                out folder, out resultPath);
+            string text = File.ReadAllText(resultPath, Encoding.UTF8);
+            LoadResult result = LoadCore.ParseResult(text);
+            if (!result.IsOk)
+                throw new BridgeException(BridgeErrorCodes.Failed, "heat_load.py reported an error: " + result.Message);
+            string[] handles = BridgeJson.FromJson<BridgeLoadsHandles>(text).Handles ?? new string[0];
+            if (handles.Length != result.Rooms.Length)
+                throw new BridgeException(BridgeErrorCodes.BadArgs, string.Format(CultureInfo.InvariantCulture,
+                    "{0} has {1} rooms but {2} handles.", args.ResultFile, result.Rooms.Length, handles.Length));
+
+            // The rooms by handle; a room erased or changed since the snapshot is left out (counted as missing).
+            List<LoadRoomRef> rooms = new List<LoadRoomRef>();
+            List<LoadRoomOut> rows = new List<LoadRoomOut>();
+            int missing = 0;
+            using (Transaction transaction = db.TransactionManager.StartOpenCloseTransaction())
+            {
+                for (int i = 0; i < handles.Length; i++)
+                {
+                    ObjectId id = IdOf(db, handles[i]);
+                    LoadRoomRef room = id.IsNull || id.IsErased ? null : LoadWriter.ReadRoom(transaction, id);
+                    if (room == null || !string.Equals(room.Id ?? "", result.Rooms[i].Id ?? "", StringComparison.Ordinal))
+                    {
+                        missing++;
+                        continue;
+                    }
+
+                    rooms.Add(room);
+                    rows.Add(result.Rooms[i]);
+                }
+
+                transaction.Commit();
+            }
+
+            if (missing > 0)
+            {
+                result.Rooms = rows.ToArray();
+                result.TotalKw = Math.Round(rows.Sum(r => r.LoadKw), 4, MidpointRounding.AwayFromZero);
+            }
+
+            bool keepText = BridgeReadJson.KeepsText(work.Privacy);
+            log.Add(string.Format(CultureInfo.InvariantCulture, "\nAI bridge, apply_loads: {0} rooms (safety factor {1:0.###}; the W/m2 table holds PLACEHOLDER values).",
+                rooms.Count, result.SafetyFactor));
+            BridgeJsonWriter json = new BridgeJsonWriter().BeginObject();
+            if (rooms.Count == 0)
+            {
+                json.Prop("answer", "nothing_to_do")
+                    .Prop("message", "None of the rooms of the snapshot is still a room outline in the drawing; nothing was written.");
+                WriteLoadsPlan(json, result, missing, keepText);
+                log.Write(json);
+                hub.Succeed(work, json.EndObject().ToString(), Outcome("nothing_to_do", new Dictionary<string, double> { { "rooms", 0 }, { "missing", missing } }));
+                return;
+            }
+
+            foreach (string warning in result.Warnings)
+                log.Add("\nWarning: " + warning);
+            log.Add(LoadsTable(result));
+            hub.Progress(work, BridgeStages.WaitingYesNo);
+            ConfirmAnswer answer = ConfirmLoads(editor, db, rooms, result);
+            string answerText = ProposalConfirm.ToText(answer);
+            json.Prop("answer", answerText);
+            WriteLoadsPlan(json, result, missing, keepText);
+            Dictionary<string, double> counts = new Dictionary<string, double>
+            {
+                { "rooms", rooms.Count }, { "total_kw", Math.Round(result.TotalKw, 3) }, { "missing", missing }
+            };
+            if (answer != ConfirmAnswer.Yes)
+            {
+                log.Add("\nNothing was written.");
+                log.Write(json);
+                hub.Succeed(work, json.EndObject().ToString(), Outcome(answerText, counts));
+                return;
+            }
+
+            int labels;
+            string csvPath;
+            int tagged = LoadOperation.Write(db, editor, rooms, result, folder, log.Add, out labels, out csvPath);
+            json.Name("written").BeginObject()
+                .Prop("rooms_tagged", (long)tagged)
+                .Prop("labels_updated", (long)labels)
+                .EndObject();
+            if (keepText)
+                json.Prop("csv_path", csvPath);
+            json.Prop("csv_file", Path.GetFileName(csvPath)).Prop("undo", Undo);
+            log.Write(json);
+            counts["tagged"] = tagged;
+            hub.Succeed(work, json.EndObject().ToString(), Outcome(answerText, counts));
+        }
+
+        private static ObjectId IdOf(Database db, string handle)
+        {
+            long value;
+            if (string.IsNullOrEmpty(handle) || !long.TryParse(handle, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out value))
+                return ObjectId.Null;
+            try
+            {
+                return db.GetObjectId(false, new Handle(value), 0);
+            }
+            catch (System.Exception)
+            {
+                return ObjectId.Null;
+            }
+        }
+
+        /// <summary>The command-line table of the loads (HVACLOAD shows it in its dialog).</summary>
+        private static string LoadsTable(LoadResult result)
+        {
+            StringBuilder text = new StringBuilder();
+            text.Append("\n  Room       Type          Area m2   W/m2      kW");
+            foreach (LoadRoomOut room in result.Rooms)
+            {
+                text.Append(string.Format(CultureInfo.InvariantCulture, "\n  {0,-10} {1,-12} {2,8:0.0} {3,6:0} {4,7:0.00}{5}",
+                    Clip(room.Id, 10), Clip(room.RoomType, 12), room.AreaM2, room.WPerM2, room.LoadKw, room.Cooled ? "" : "  (not cooled)"));
+            }
+
+            text.Append(string.Format(CultureInfo.InvariantCulture, "\n  Total {0:0.00} kW, safety factor {1:0.###}.", result.TotalKw, result.SafetyFactor));
+            return text.ToString();
+        }
+
+        private static string Clip(string text, int length)
+        {
+            text = text ?? "";
+            return text.Length <= length ? text : text.Substring(0, length);
+        }
+
+        /// <summary>The preview (type and kW at the middle of each room) and the Yes/No question.</summary>
+        private static ConfirmAnswer ConfirmLoads(Editor editor, Database db, List<LoadRoomRef> rooms, LoadResult result)
+        {
+            List<KeyValuePair<Vec2, string>> labels = new List<KeyValuePair<Vec2, string>>();
+            using (Transaction transaction = db.TransactionManager.StartOpenCloseTransaction())
+            {
+                for (int i = 0; i < rooms.Count; i++)
+                {
+                    Entity entity = transaction.GetObject(rooms[i].Polyline, OpenMode.ForRead) as Entity;
+                    Extents3d extents;
+                    if (entity == null || !TryExtents(entity, out extents))
+                        continue;
+                    LoadRoomOut row = result.Rooms[i];
+                    labels.Add(new KeyValuePair<Vec2, string>(
+                        new Vec2((extents.MinPoint.X + extents.MaxPoint.X) / 2, (extents.MinPoint.Y + extents.MaxPoint.Y) / 2),
+                        row.RoomType + " " + LoadCore.KwText(row.LoadKw) + " kW"));
+                }
+
+                transaction.Commit();
+            }
+
+            string message = string.Format(CultureInfo.InvariantCulture,
+                "\nWrite the loads of {0} rooms, {1:0.0} kW in total? [Yes/No] <Yes>: ", rooms.Count, result.TotalKw);
+            return ProposalConfirm.Ask(editor, message, preview =>
+            {
+                double height = Math.Max(PipeTransients.ViewSize() / 80.0, 1.0);
+                foreach (KeyValuePair<Vec2, string> label in labels)
+                    preview.AddText(label.Key, label.Value, height, 2, 0);
+            });
+        }
+
+        private static bool TryExtents(Entity entity, out Extents3d extents)
+        {
+            try
+            {
+                extents = entity.GeometricExtents;
+                return true;
+            }
+            catch (System.Exception)
+            {
+                extents = new Extents3d();
+                return false;
+            }
+        }
+
+        private static void WriteLoadsPlan(BridgeJsonWriter json, LoadResult result, int missing, bool keepText)
+        {
+            json.Prop("rooms", (long)result.Rooms.Length)
+                .Prop("cooled", (long)result.Rooms.Count(r => r.Cooled))
+                .Prop("total_kw", Math.Round(result.TotalKw, 3))
+                .Prop("safety_factor", result.SafetyFactor)
+                .Prop("missing", (long)missing)
+                .Prop("table_is_placeholder", true)
+                .Name("items").BeginArray();
+            foreach (LoadRoomOut room in result.Rooms.Take(MaxRows))
+            {
+                json.BeginObject().Prop("id", room.Id).Prop("type", room.RoomType).Prop("cooled", room.Cooled)
+                    .Prop("area_m2", Math.Round(room.AreaM2, 2)).Prop("w_per_m2", room.WPerM2).Prop("load_kw", Math.Round(room.LoadKw, 3));
+                if (keepText && !string.IsNullOrWhiteSpace(room.Name))
+                    json.Prop("name", room.Name);
+                json.EndObject();
+            }
+
+            json.EndArray();
+            WriteTexts(json, "warnings", result.Warnings);
+        }
+
+        // ---- propose_units ------------------------------------------------------------------------------------
+
+        /// <summary>The HVACPLACEUNITS settings: the remembered ones with the AI's fields laid over them, or null + error.</summary>
+        internal static UnitSettings UnitSettingsFor(UnitSettings baseSettings, BridgeUnitsArgs args, out string error)
+        {
+            UnitSettings settings = UnitSettings.Deserialize(baseSettings.Serialize());
+            UnitFamily family = UnitCatalog.Find(settings.Family);
+            if (args.MaxKw.HasValue)
+            {
+                UnitModel largest = family.Models.LastOrDefault(m => m.Kw <= args.MaxKw.Value + 1e-9);
+                if (largest == null)
+                {
+                    error = string.Format(CultureInfo.InvariantCulture, "max_kw must be at least {0:0.0} kW (the smallest {1} unit).",
+                        family.Models[0].Kw, family.Name);
+                    return null;
+                }
+
+                settings.MaxIndex = largest.Index;
+            }
+
+            if (args.MaxUnits.HasValue)
+                settings.MaxUnitsPerRoom = args.MaxUnits.Value;
+            if (args.Clearance.HasValue)
+                settings.Clearance = args.Clearance.Value;
+            if (args.TolerancePct.HasValue)
+                settings.Tolerance = args.TolerancePct.Value / 100.0;
+            return settings.IsValid(out error) ? settings : null;
+        }
+
+        internal static void ProposeUnits(BridgeHub hub, BridgeWork work, Document document, BridgeSelection selection)
+        {
+            BridgeUnitsArgs args = work.ArgsAs<BridgeUnitsArgs>();
+            Database db = document.Database;
+            Editor editor = document.Editor;
+            Messages log = new Messages(editor);
+            string error;
+            UnitSettings settings = UnitSettingsFor(UnitSettingsStore.Load(), args, out error);
+            if (settings == null)
+                throw new BridgeException(BridgeErrorCodes.BadArgs, error);
+
+            int shafts;
+            List<RoomUnitInput> rooms = UnitOperation.ReadRooms(db, Live(selection), out shafts);
+            bool keepText = BridgeReadJson.KeepsText(work.Privacy);
+            if (rooms.Count == 0)
+            {
+                string data = new BridgeJsonWriter().BeginObject()
+                    .Prop("answer", "nothing_to_do")
+                    .Prop("message", string.Format(CultureInfo.InvariantCulture,
+                        "None of the {0} selected objects is a room outline ({1} with {2} data; {3} shafts skipped). Run propose_rooms first, " +
+                        "or ask the user to select the rooms.", selection.Ids.Length, UnitSettings.RoomLayer, UnitSettings.RoomApp, shafts))
+                    .Prop("selected", (long)selection.Ids.Length)
+                    .EndObject().ToString();
+                hub.Succeed(work, data, Outcome("nothing_to_do", new Dictionary<string, double> { { "rooms", 0 } }));
+                return;
+            }
+
+            log.Add("\nAI bridge, propose_units:");
+            log.Add(UnitOperation.RoomsReadMessage(rooms.Count, shafts));
+            List<RoomUnitPlan> plans = UnitOperation.DefaultPlans(rooms, settings);
+            List<RoomUnitInput> noLoad = rooms.Where(r => double.IsNaN(r.LoadKw) || r.LoadKw <= 0).ToList();
+            BridgeJsonWriter json = new BridgeJsonWriter().BeginObject();
+            if (plans.Count == 0)
+            {
+                json.Prop("answer", "nothing_to_do")
+                    .Prop("message", "None of the selected rooms has a cooling load (HVACAI_LOAD): run propose_loads first. Nothing was written.");
+                WriteUnitsPlan(json, settings, plans, new List<PlannedUnit>(), noLoad, shafts, keepText);
+                hub.Succeed(work, json.EndObject().ToString(), Outcome("nothing_to_do", new Dictionary<string, double> { { "rooms", rooms.Count } }));
+                return;
+            }
+
+            UnitFamily family;
+            List<string> roomIds;
+            List<PlannedUnit> units = UnitOperation.Place(plans, settings, log.Add, out family, out roomIds);
+            hub.Progress(work, BridgeStages.WaitingYesNo);
+            ConfirmAnswer answer = UnitOperation.Confirm(editor, units, family, plans.Count);
+            string text = ProposalConfirm.ToText(answer);
+            json.Prop("answer", text);
+            WriteUnitsPlan(json, settings, plans, units, noLoad, shafts, keepText);
+            Dictionary<string, double> counts = new Dictionary<string, double> { { "rooms", plans.Count }, { "units", units.Count } };
+            if (answer != ConfirmAnswer.Yes)
+            {
+                log.Add("\nNothing was written.");
+                log.Write(json);
+                hub.Succeed(work, json.EndObject().ToString(), Outcome(text, counts));
+                return;
+            }
+
+            UnitWriteResult written = UnitOperation.Write(db, editor, units, roomIds, log.Add);
+            json.Name("written").BeginObject()
+                .Prop("inserted", (long)written.Inserted)
+                .Prop("replaced_earlier", (long)written.Erased)
+                .Prop("layer", UnitSettings.UnitLayer)
+                .EndObject();
+            WriteTexts(json, "notes", written.Notes);
+            json.Prop("undo", Undo);
+            log.Write(json);
+            counts["inserted"] = written.Inserted;
+            hub.Succeed(work, json.EndObject().ToString(), Outcome(text, counts));
+        }
+
+        private static void WriteUnitsPlan(BridgeJsonWriter json, UnitSettings settings, List<RoomUnitPlan> plans, List<PlannedUnit> units,
+            List<RoomUnitInput> noLoad, int shafts, bool keepText)
+        {
+            UnitFamily family = UnitCatalog.Find(settings.Family);
+            UnitModel largest = family.Models.LastOrDefault(m => m.Index <= settings.MaxIndex) ?? family.Models[0];
+            json.Name("settings").BeginObject()
+                .Prop("family", family.Name)
+                .Prop("max_index", (long)settings.MaxIndex)
+                .Prop("max_kw", largest.Kw)
+                .Prop("max_units", (long)settings.MaxUnitsPerRoom)
+                .Prop("clearance", settings.Clearance)
+                .Prop("tolerance_pct", Math.Round(settings.Tolerance * 100.0, 3))
+                .EndObject()
+                .Prop("rooms", (long)plans.Count)
+                .Prop("units", (long)units.Count)
+                .Prop("shafts_skipped", (long)shafts)
+                .Name("items").BeginArray();
+            foreach (RoomUnitPlan plan in plans.Take(MaxRows))
+            {
+                json.BeginObject()
+                    .Prop("room", plan.Room.Id)
+                    .Prop("load_kw", Math.Round(plan.Room.LoadKw, 3))
+                    .Prop("units", (long)plan.Choice.Units)
+                    .Prop("model", plan.Choice.Model.BlockName)
+                    .Prop("index", (long)plan.Choice.Model.Index)
+                    .Prop("unit_kw", plan.Choice.Model.Kw)
+                    .Prop("undersized", plan.Choice.Undersized)
+                    .Prop("not_fitting", (long)units.Count(u => u.RoomId == plan.Room.Id && !u.Pose.Fits));
+                if (keepText && !string.IsNullOrWhiteSpace(plan.Room.Name))
+                    json.Prop("name", plan.Room.Name);
+                json.EndObject();
+            }
+
+            json.EndArray().Name("rooms_without_load").BeginArray();
+            foreach (RoomUnitInput room in noLoad.Take(MaxRows))
+                json.String(room.Id);
+            json.EndArray();
+        }
+
+        // ---- propose_routes -----------------------------------------------------------------------------------
+
+        /// <summary>The HVACROUTEDRAFT settings: the remembered ones with the AI's fields laid over them, or null + error.</summary>
+        internal static RouteDraftSettings RouteSettingsFor(RouteDraftSettings baseSettings, BridgeRoutesArgs args, out string error)
+        {
+            RouteDraftSettings settings = baseSettings;
+            if (args.Kinds != null)
+            {
+                settings.DrawRefrig = args.Kinds.Contains("refrig");
+                settings.DrawDrain = args.Kinds.Contains("drain");
+                settings.DrawPower = args.Kinds.Contains("power");
+            }
+
+            if (args.Mode != null)
+                settings.Mode = args.Mode;
+            if (args.PortMode != null)
+                settings.PortMode = args.PortMode;
+            if (args.MinStub.HasValue)
+                settings.MinStub = args.MinStub.Value;
+            return settings.IsValid(out error) ? settings : null;
+        }
+
+        internal static void ProposeRoutes(BridgeHub hub, BridgeWork work, Document document, BridgeSelection selection)
+        {
+            BridgeRoutesArgs args = work.ArgsAs<BridgeRoutesArgs>();
+            Database db = document.Database;
+            Editor editor = document.Editor;
+            Messages log = new Messages(editor);
+            string error;
+            RouteDraftSettings settings = RouteSettingsFor(RouteDraftSettingsStore.Load(), args, out error);
+            if (settings == null)
+                throw new BridgeException(BridgeErrorCodes.BadArgs, error);
+
+            List<RouteDraftOperation.UnitRef> units = RouteDraftOperation.ReadUnits(db, Live(selection), log.Add);
+            if (units.Count == 0)
+            {
+                string data = new BridgeJsonWriter().BeginObject()
+                    .Prop("answer", "nothing_to_do")
+                    .Prop("message", string.Format(CultureInfo.InvariantCulture,
+                        "None of the {0} selected objects is a block reference (indoor unit); nothing was drawn.", selection.Ids.Length))
+                    .Prop("selected", (long)selection.Ids.Length)
+                    .EndObject().ToString();
+                hub.Succeed(work, data, Outcome("nothing_to_do", new Dictionary<string, double> { { "units", 0 } }));
+                return;
+            }
+
+            log.Add(string.Format(CultureInfo.InvariantCulture, "\nAI bridge, propose_routes: {0} unit block(s).", units.Count));
+            Vec2 centroid = RouteDraftOperation.Centroid(units);
+            Vec2 target;
+            string targetHow = args.Target ?? BridgeRoutesArgs.TargetPick;
+            if (!ResolveTarget(hub, work, editor, db, targetHow, args.Point, "Pick the riser or outdoor-unit connection point", centroid, log, out target))
+            {
+                EscRoutes(hub, work, units.Count, "The user did not pick the target point; nothing was drawn.");
+                return;
+            }
+
+            Vec2 drainTarget = target;
+            Vec2 powerTarget = target;
+            if (settings.DrawDrain && args.DrainTarget != null
+                && !ResolveTarget(hub, work, editor, db, args.DrainTarget, args.DrainPoint, "Pick the drain target", centroid, log, out drainTarget))
+            {
+                EscRoutes(hub, work, units.Count, "The user did not pick the drain target; nothing was drawn.");
+                return;
+            }
+
+            if (settings.DrawPower && args.PowerTarget != null
+                && !ResolveTarget(hub, work, editor, db, args.PowerTarget, args.PowerPoint, "Pick the power supply point", centroid, log, out powerTarget))
+            {
+                EscRoutes(hub, work, units.Count, "The user did not pick the power supply point; nothing was drawn.");
+                return;
+            }
+
+            int pieces;
+            List<RouteDraftSet> sets = RouteDraftOperation.Build(editor, db, units, settings, target, drainTarget, powerTarget, log.Add, out pieces);
+            BridgeJsonWriter json = new BridgeJsonWriter().BeginObject();
+            if (pieces == 0)
+            {
+                log.Add("\nNothing to draw: every unit lies on its target.");
+                json.Prop("answer", "nothing_to_do").Prop("message", "Every unit lies on its target; nothing to draw.");
+                WriteRoutesPlan(json, settings, sets, units.Count, target, targetHow);
+                hub.Succeed(work, json.EndObject().ToString(), Outcome("nothing_to_do", new Dictionary<string, double> { { "units", units.Count } }));
+                return;
+            }
+
+            hub.Progress(work, BridgeStages.WaitingYesNo);
+            ConfirmAnswer answer = RouteDraftOperation.Confirm(editor, sets, units.Count);
+            string text = ProposalConfirm.ToText(answer);
+            json.Prop("answer", text);
+            WriteRoutesPlan(json, settings, sets, units.Count, target, targetHow);
+            Dictionary<string, double> counts = new Dictionary<string, double> { { "units", units.Count }, { "polylines", pieces } };
+            if (answer != ConfirmAnswer.Yes)
+            {
+                log.Add("\nNothing was written.");
+                log.Write(json);
+                hub.Succeed(work, json.EndObject().ToString(), Outcome(text, counts));
+                return;
+            }
+
+            int written;
+            int erased;
+            bool ok = RouteDraftOperation.Write(db, editor, sets, units, log.Add, out written, out erased);
+            json.Name("written").BeginObject()
+                .Prop("polylines", (long)(ok ? written : 0))
+                .Prop("replaced_earlier", (long)(ok ? erased : 0))
+                .EndObject()
+                .Name("next_steps").BeginArray();
+            foreach (RouteDraftSet set in sets.Where(s => s.Result.Polylines.Count > 0))
+                json.String(string.Format(CultureInfo.InvariantCulture, "{0} on the {1} lines, root at {2:0.###},{3:0.###}",
+                    RouteDraftOperation.CleanerCommand(set.Kind), RouteDraftWriter.LayerOf(set.Kind), set.Result.Root.X, set.Result.Root.Y));
+            json.EndArray().Prop("undo", Undo);
+            log.Write(json);
+            counts["written"] = ok ? written : 0;
+            hub.Succeed(work, json.EndObject().ToString(), Outcome(text, counts));
+        }
+
+        /// <summary>pick (the user picks it in CAD, or types Shaft there), shaft (the nearest shaft) or point. False = Esc at the pick.</summary>
+        private static bool ResolveTarget(BridgeHub hub, BridgeWork work, Editor editor, Database db, string how, double[] point, string prompt,
+            Vec2 centroid, Messages log, out Vec2 target)
+        {
+            if (how == BridgeRoutesArgs.TargetPoint)
+            {
+                target = new Vec2(point[0], point[1]);
+                return true;
+            }
+
+            if (how == BridgeRoutesArgs.TargetShaft)
+            {
+                if (!RouteDraftOperation.NearestShaft(editor, db, centroid, log.Add, out target))
+                    throw new BridgeException(BridgeErrorCodes.Failed, "The drawing has no shaft (an HVAC-ROOM outline of kind shaft): run " +
+                        "propose_rooms first, or call again with target = pick or a point. Nothing was drawn.");
+                return true;
+            }
+
+            hub.Progress(work, BridgeStages.WaitingUserPick, prompt + " in CAD (or type Shaft there).");
+            return RouteDraftOperation.PickTarget(editor, db, prompt, centroid, out target);
+        }
+
+        private static void EscRoutes(BridgeHub hub, BridgeWork work, int units, string message)
+        {
+            string data = new BridgeJsonWriter().BeginObject()
+                .Prop("answer", "esc")
+                .Prop("message", message)
+                .Prop("units", (long)units)
+                .EndObject().ToString();
+            hub.Succeed(work, data, Outcome("esc", new Dictionary<string, double> { { "units", units } }));
+        }
+
+        private static void WriteRoutesPlan(BridgeJsonWriter json, RouteDraftSettings settings, List<RouteDraftSet> sets, int units,
+            Vec2 target, string targetHow)
+        {
+            json.Prop("units", (long)units)
+                .Name("target").Numbers(Round(target.X), Round(target.Y))
+                .Prop("target_from", targetHow)
+                .Name("settings").BeginObject()
+                .Name("kinds").BeginArray();
+            if (settings.DrawRefrig)
+                json.String("refrig");
+            if (settings.DrawDrain)
+                json.String("drain");
+            if (settings.DrawPower)
+                json.String("power");
+            json.EndArray()
+                .Prop("mode", settings.Mode)
+                .Prop("port_mode", settings.PortMode)
+                .Prop("min_stub", settings.MinStub)
+                .EndObject()
+                .Name("drafts").BeginArray();
+            foreach (RouteDraftSet set in sets)
+            {
+                RouteDraftResult r = set.Result;
+                json.BeginObject()
+                    .Prop("kind", set.Kind)
+                    .Prop("layer", RouteDraftWriter.LayerOf(set.Kind))
+                    .Prop("polylines", (long)r.Polylines.Count)
+                    .Prop("length_m", Math.Round(r.TotalLength / 1000.0, 2))
+                    .Prop("farthest_m", Math.Round(RouteDraftOperation.Farthest(r) / 1000.0, 2))
+                    .Prop("mode_used", r.ModeUsed)
+                    .Name("root").Numbers(Round(r.Root.X), Round(r.Root.Y));
+                WriteTexts(json, "warnings", r.Warnings);
+                json.EndObject();
+            }
+
+            json.EndArray()
+                .Prop("ports_note", settings.PortMode == RouteDraftSettings.PortsBlock
+                    ? "The cassette port positions (FCU-CAS / IU-CAS: refrigerant 475,-300, drain 475,-650 in block units) are ASSUMPTIONS: " +
+                      "the template blocks show no ports. Check them on the real units."
+                    : "The pipes end at the block insertion points.");
+        }
+
         // ---- shared -------------------------------------------------------------------------------------------
+
+        private const int MaxRows = 200;
 
         /// <summary>The selected objects that still exist (an earlier proposal in the same command may have erased some).</summary>
         private static ObjectId[] Live(BridgeSelection selection)

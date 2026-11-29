@@ -981,7 +981,8 @@ namespace HvacAiCadAddin.Commands
         private static BridgeSelectionModel CollectSelection(BridgeWork work, Document document, BridgeSelection selection)
         {
             Database db = document.Database;
-            ObjectId[] ids = selection.Ids;
+            // Objects an earlier proposal erased (split curves, replaced rooms) may still be in the pickfirst set.
+            ObjectId[] ids = selection.Ids.Where(id => !id.IsNull && !id.IsErased).ToArray();
             BridgeSelectionModel model = new BridgeSelectionModel { Source = selection.Source, Count = ids.Length };
             double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
             using (Transaction transaction = db.TransactionManager.StartOpenCloseTransaction())
@@ -1012,12 +1013,12 @@ namespace HvacAiCadAddin.Commands
 
             BridgeSelectionArgs args = work.ArgsAs<BridgeSelectionArgs>();
             if (args != null && args.Snapshot)
-                model.Snapshot = WriteSnapshot(work, db, ids);
+                model.Snapshot = WriteSnapshot(work, db, ids, model.Box);
             return model;
         }
 
         // DXF of the selection (as HVACNORM's snapshot) and handles.json: snapshot handle -> drawing handle.
-        private static BridgeSnapshotInfo WriteSnapshot(BridgeWork work, Database db, ObjectId[] ids)
+        private static BridgeSnapshotInfo WriteSnapshot(BridgeWork work, Database db, ObjectId[] ids, double[] box)
         {
             string folder = BridgePaths.SnapshotFolder(work.Id);
             Directory.CreateDirectory(folder);
@@ -1036,9 +1037,12 @@ namespace HvacAiCadAddin.Commands
                 Drawing = BridgeEnvironment.DrawingName(Application.DocumentManager.MdiActiveDocument),
                 Pid = BridgeEnvironment.Pid,
                 Created = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
-                Objects = handles.Count
+                Objects = handles.Count,
+                Box = box
             };
             File.WriteAllText(Path.Combine(folder, BridgeSnapshotMeta.FileName), BridgeJson.ToJson(meta), new UTF8Encoding(false));
+            // The remembered dialog values the Python side of propose_rooms / propose_loads starts from (local only).
+            BridgeHandlers.WriteDefaults(db, ids, Path.Combine(folder, BridgeHandlers.DefaultsFileName));
             return new BridgeSnapshotInfo { Folder = folder, Dxf = dxf, Handles = handlesPath, Objects = handles.Count };
         }
 
@@ -1204,6 +1208,18 @@ namespace HvacAiCadAddin.Commands
                     return;
                 case BridgeToolNames.ExportBoq:
                     BridgeHandlers.ExportBoq(hub, work, document, selection);
+                    return;
+                case BridgeToolNames.ApplyRooms:
+                    BridgeHandlers.ApplyRooms(hub, work, document);
+                    return;
+                case BridgeToolNames.ApplyLoads:
+                    BridgeHandlers.ApplyLoads(hub, work, document);
+                    return;
+                case BridgeToolNames.ProposeUnits:
+                    BridgeHandlers.ProposeUnits(hub, work, document, selection);
+                    return;
+                case BridgeToolNames.ProposeRoutes:
+                    BridgeHandlers.ProposeRoutes(hub, work, document, selection);
                     return;
             }
 
