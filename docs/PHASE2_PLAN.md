@@ -2,8 +2,8 @@
 
 Lập ngày 29/11/2026 theo quyết định A6 của người dùng. **Đã duyệt ngày 29/11/2026, làm MVP trước**
 (cầu nối + `propose_norm`, `propose_ductline`, `export_boq`), rồi mới đến phòng → tải → dàn lạnh →
-tuyến. Các câu trả lời của người dùng nằm ở mục 8; các mục dưới đã sửa theo đó. **Bước 1, 2 và 3 xong
-29/11** (xem "Tiến độ" cuối mục 7); bước 4 trở đi chưa làm.
+tuyến. Các câu trả lời của người dùng nằm ở mục 8; các mục dưới đã sửa theo đó. **Bước 1, 2, 3 và 4 xong
+29/11** (xem "Tiến độ" cuối mục 7); bước 5 trở đi chưa làm.
 Bản này chi tiết
 hoá mục "Phase 2" trong `docs/AI_MCP_PLAN.md` và chọn **cách B** ở mục 4.1.7 của
 `docs/SESSION_HANDOFF.md`: `HVACNORM`, `HVACDUCTLINE` và `HVACQTO` thành tool chạy trên **bản vẽ
@@ -486,6 +486,61 @@ trả lời được.
   - Để bước 4: `propose_norm`, `propose_ductline`, `export_boq` (C# `BridgeHandlers.cs` + Python `aitools/bridge.py`,
     `aitools/cad_tools.py`), `test_bridge.py`, các tình huống replay trong `tests/Scripted`. Client Python nên tôn trọng
     `HVACAI_BRIDGE_HOME` như add-in.
+- **Bước 4 xong (29/11, máy PC).** Ba tool MVP (C# + Python) và các tool MCP cho Copilot:
+  - File mới `cad_addin/src/BridgeHandlers.cs`: `apply_norm`, `propose_ductline`, `export_boq` chạy trong `HVACAIRUN` (một
+    lệnh, một nhóm Undo), gọi đúng các lớp của bước 1. Thiết lập = giá trị nhớ của lệnh (`NormSettingsStore`,
+    `DuctLineSettingsStore`, `TakeoffSettingsStore`; trong TestMode là mặc định) rồi đè các trường AI truyền; không gọi
+    `Save()`, không hiện dialog. `propose_ductline`: đọc template và kiểm `default_layer` **trước** khi hỏi điểm gốc (args sai
+    không bắt người dùng bấm điểm), chọn layer như dialog (layer nhớ, rồi `EIA_1 SUPPLY AIR`, rồi layer đầu), `progress
+    waiting_user_pick` → `GetPoint` (Esc → `answer:"esc"`) → `Plan` (không được → `failed` kèm lý do) → `waiting_yes_no` →
+    Writer. `export_boq`: đọc + tổng hợp trước (không có dòng nào → `nothing_to_do`, không hiện hộp Save), `waiting_save_dialog`
+    → `TakeoffRun.AskWorkbookPath` (hộp Save của CAD, tên gợi ý `file_name` + `.xml`) → Cancel = `answer:"cancelled"`; lỗi ghi
+    file → `failed` kèm lời nhắc đóng Excel. `apply_norm`: đọc `snapshot.json`/`handles.json`/`norm.json` trong
+    `work\bridge\<id>\`, từ chối snapshot của bản vẽ hoặc phiên CAD khác (`document_changed`), rồi Plan → preview màu →
+    Yes/No → nạp layer template → `NormWriter`. Kết quả: `answer`, thiết lập đã dùng, số đếm `planned`/`written`, các dòng
+    lỗi đầu, `messages` (20 dòng cuối của dòng lệnh), `undo:"U once"`.
+  - `BridgeCore.cs`: các kiểu args (`BridgeApplyNormArgs`, `BridgeDuctLineArgs`, `BridgeBoqArgs` ...), kiểm tra hình dạng
+    (`BridgeProposalArgs`) và móc `BridgeArgChecks` để add-in kiểm thêm bằng core của nó (cỡ ống gió, `TakeoffOptions`): mọi
+    args sai bị trả `bad_args` **trước khi** vào hàng. `BridgeSnapshotMeta` (`snapshot.json`: bản vẽ, pid), `BridgePaths.SnapshotFolder`
+    / `IsFolderId` (id kiểu `..` không thành thư mục). `BridgePaths.Home` trong TestMode khi không có `HVACAI_BRIDGE_HOME` là
+    `<HVACAI_TEST_WORK>\bridge-home`, nên các suite scripted (AutoCAD và ZWCAD) không ghi vào `%LOCALAPPDATA%` của người dùng.
+    `cad_selection(snapshot=true)` ghi thêm `snapshot.json`. `_Replay` nhận tên file trả lời không có thư mục (ghi vào
+    `HVACAI_TEST_WORK`).
+  - Python: `aitools/bridge.py` (client pywin32: đọc file phiên, bỏ pid chết, `hello` kiểm version, mỗi lần gọi một kết
+    nối, đọc có timeout bằng `PeekNamedPipe`, hết `queue_timeout_s + user_timeout_s + 2 s` → `pending`; log
+    `<work>\bridge.jsonl`; tôn trọng `HVACAI_BRIDGE_HOME`), `aitools/cad_tools.py` (8 tool, lọc bảo mật, lời nhắc tiếng
+    Việt cho `nothing_selected`, hai phiên, `busy`...), `mcp_server.py` (`@cad_tool`: tool đọc `readOnlyHint`, ba tool đề
+    xuất `destructiveHint`; INSTRUCTIONS và prompt `hvac_assistant` có luồng cầu nối), `aitools/schemas.py`, `aitools/config.py`
+    (`bridge_queue_timeout_s` 120, `bridge_user_timeout_s` 240), `requirements.txt` có `pywin32==312`.
+  - `propose_norm` (Python) = `cad_selection(snapshot=true)` → `mep_normalize.run_request` trong MCP server trên thư mục
+    snapshot (CAD không bị treo khi Python chạy) với map đã lưu (`map_name`), hoặc `layer_map` (lưu dưới `map_name` vào
+    `<work>\..\mep_maps`), hoặc không có map → `status:"needs_map"` cùng `proposal`, `system_codes`, `saved_maps` (không gửi gì
+    sang CAD); `dry_run` chỉ phân tích → `apply_norm` (kèm `expect_drawing`).
+  - Đã kiểm (AutoCAD 2021): build 0 lỗi, 0 cảnh báo; `BridgeCoreTests` 640 × 3 = 1 920 qua (thêm `ProposalArgsTests.cs`;
+    `--fake-server` thêm `cad_result` thật); `run-core-tests.ps1` 92 439 qua; Python 99 qua (thêm `tests/test_bridge.py`, 17 test:
+    CAD giả bằng pywin32 trong một luồng, và `BridgeCoreTests --fake-server` thật: chọn phiên 0/1/2, pid chết, version khác,
+    `nothing_selected` thành lời nhắc, `export_boq` saved/cancelled, `pending` rồi `cad_result` khi hộp Save còn mở, che chữ,
+    luồng `propose_norm` needs_map/lưu map/apply, `busy`, tool MCP trong tiến trình; vòng stdio có `cad_sessions`);
+    `run-replay.ps1` 208/208 (4 phiên accoreconsole: replay trống/có chọn, đề xuất (`propose_ductline` vẽ thật sau điểm gõ
+    trong script, `export_boq` ghi workbook có hệ số 1,05), Cancel hộp Save, rồi `_Serve` với client là chính các hàm tool MCP:
+    `propose_norm` không map → needs_map, có map → ống WS được gắn tag, ống CHWS sang `EIA_1 CHWS DN50`, `export_boq` ra dòng
+    thép và dòng "WS - ... PPR"); scripted 16 tình huống 106/106 (thêm `ductline`, `bridge_ductline`, `bridge_qto`: dump của
+    cầu nối giống hệt dump của `HVACDUCTLINE`/`HVACQTO` với cùng thiết lập, workbook giống từng dòng; `compare.py` thêm
+    `same_as` và `reply_checks`). Không có gì ghi vào `%APPDATA%`/`%LOCALAPPDATA%` của người dùng.
+  - Lựa chọn khi kế hoạch chưa nói rõ:
+    - Tool add-in của chuẩn hoá tên là `apply_norm` (như mục 3 "→ apply_norm"); `propose_norm` chỉ có phía Python.
+      `apply_norm` không đòi pickfirst (làm trên snapshot đã chụp từ vùng chọn); `propose_norm` vẫn bị từ chối
+      `nothing_selected` vì bước đầu là `cad_selection`.
+    - Không có tình huống `bridge_norm` trong `tests/Scripted`: `HVACNORM` chưa chạy được bằng script (dialog đòi tên map, xem
+      bước 1) nên không có dump lệnh gốc để so, và Python phải chạy giữa hai yêu cầu. Luồng đầy đủ của `propose_norm` được
+      kiểm trong `run-replay.ps1` (run 4) với client là hàm tool thật.
+    - `user_timeout_s` mặc định 240 s (không phải 600) để Copilot ít bị ngắt; quá hạn → `pending` + `cad_result(id)`.
+    - `export_boq` ở `numbers_only` không gửi đường dẫn; Python bỏ thư mục ở `redact`/`numbers_only` (chỉ tên file).
+    - `nothing_to_do` của `export_boq` không tính 4 dòng dải tôn luôn có; `duct_bands` chỉ đếm dải có diện tích.
+  - Chưa kiểm (chỉ thử tay được): đường Idle → `HVACAIRUN` với Copilot thật, hộp Save thật (kể cả hỏi ghi đè), bấm điểm bằng
+    chuột, preview transient, câu hỏi Yes/No mà người dùng trả lời, thời gian chờ tối đa của Copilot. Build ZWCAD và mọi
+    phần trên ZWCAD (máy Admin): `ductline`, `bridge_ductline`, `bridge_qto` sẽ chạy trong `run-zw-tests.ps1 -Suite scripted`.
+  - Để bước 5: build hai bản (máy Admin), người dùng thử tay MVP qua Copilot, tài liệu.
 
 **Tổng: khoảng 6,5 session**, trong đó MVP (bước 1–5) là 4,5. Con số này lớn hơn ước tính "2 session"
 trước đây, vì phạm vi nay gồm 7 tool đề xuất, phần tách logic và test trên hai CAD.
