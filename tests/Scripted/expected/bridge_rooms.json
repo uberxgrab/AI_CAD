@@ -1,0 +1,15 @@
+{
+ "scenario": "bridge_rooms",
+ "about": "propose_rooms through the AI bridge (docs/PHASE2_PLAN.md section 3, step 6) on the rooms drawing: the same crossing is the pickfirst set, the real MCP tool function (tests/Scripted/bridge_client.py) takes the cad_selection snapshot, runs arch_rooms.py in its own process with wall_layers A-WALL and the HVACROOMS dialog's values from defaults.json, then apply_rooms previews and the script answers Yes. The drawing must be identical to the one HVACROOMS writes (same_as rooms).",
+ "same_as": "rooms",
+ "checks": [
+  {"name": "thirteen entities, as rooms", "where": {}, "count": 13}
+ ],
+ "reply_checks": [
+  {"name": "answer yes: two rooms and a shaft written, one undo step", "id": "rooms", "data": {
+   "status": "done", "answer": "yes", "wall_layers": ["A-WALL"],
+   "settings": {"max_opening": 1800, "min_room_area_m2": 1, "min_room_width": 400},
+   "found": {"rooms": 2, "shafts": 1, "total_area_m2": 60},
+   "rooms": 2, "shafts": 1, "written": {"rooms": 3, "replaced_earlier": 0, "layer": "HVAC-ROOM"}, "undo": "U once"}}
+ ]
+}

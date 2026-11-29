@@ -14,13 +14,17 @@
 # Run 2 (proposals, HVACAI_TEST_ANSWER=yes): requests_duct.jsonl with the duct lines selected (propose_ductline: the
 #   next script line answers "Pick the start of the network", then the ducts are drawn; apply_norm of run 1's snapshot is
 #   refused as another session), and requests_boq.jsonl with the CHWS line selected (export_boq saves the workbook in
-#   the test work folder, where test mode puts it instead of the Save dialog).
+#   the test work folder, where test mode puts it instead of the Save dialog); then (step 6) requests_units.jsonl with the
+#   BRIDGE-TEST room selected (propose_units places one cassette for its 3 kW load) and requests_routes.jsonl with that
+#   cassette selected (propose_routes: no shaft in the copy -> failed; target pick -> the next script line, a draft).
 # Run 3 (cancel, HVACAI_TEST_ANSWER=cancel): export_boq as if the user cancelled the Save dialog: answer cancelled, no file.
 # Run 4 (pipe, unless -NoPipe, HVACAI_TEST_ANSWER=yes): "HVACAIBRIDGE _Serve" starts the real bridge (named pipe +
 #   session file) and runs its requests inside that command for up to 120 s, while bridge_acad_check.py connects as a
 #   real client: first with the standard library (protocol), then through the real MCP tool functions of
 #   aitools/cad_tools.py (cad_sessions, propose_norm without and with a map -> snapshot, mep_normalize.py here,
-#   apply_norm in CAD; cad_tagged, cad_drawing_info, export_boq); then "HVACAIBRIDGE _Status" and "_Stop".
+#   apply_norm in CAD; cad_tagged, cad_drawing_info, export_boq; step 6: propose_loads with no HVAC-ROOM outline,
+#   propose_units, propose_rooms without and with wall layers -> arch_rooms.py here, apply_rooms in CAD); then
+#   "HVACAIBRIDGE _Status" and "_Stop".
 # accoreconsole has no Idle loop for a user, so the Idle / timer dispatcher and SendStringToExecute("_.HVACAIRUN ")
 # are NOT exercised here, nor the real Save dialog, picking with a mouse or the preview; they need a manual test.
 #
@@ -63,7 +67,8 @@ $dll = Join-Path $dllDir 'HvacAiCadAddin.dll'
 
 $drawing = Join-Path $work 'bridge_work.dwg'
 Copy-Item -LiteralPath (Join-Path $repo 'CAD\MEP_DWT_3.dwg') $drawing -Force
-foreach ($f in @('requests_empty.jsonl', 'requests_selected.jsonl', 'requests_duct.jsonl', 'requests_boq.jsonl', 'requests_cancel.jsonl')) {
+foreach ($f in @('requests_empty.jsonl', 'requests_selected.jsonl', 'requests_duct.jsonl', 'requests_boq.jsonl', 'requests_cancel.jsonl',
+        'requests_units.jsonl', 'requests_routes.jsonl')) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) $work -Force
 }
 
@@ -100,6 +105,7 @@ $setup = @(
 $selectTest = "(sssetfirst nil (ssget `"_X`" '((8 . `"BRIDGE-TEST`"))))"
 $selectDuct = "(sssetfirst nil (ssget `"_X`" '((8 . `"BRIDGE-DUCT`"))))"
 $selectBoq = '(sssetfirst nil (ssadd hvbq))'
+$selectPlaced = "(sssetfirst nil (ssget `"_X`" '((0 . `"INSERT`") (-3 (`"HVACAI_PLACED`")))))"
 $selectServe = "(sssetfirst nil (ssget `"_X`" '((8 . `"BRIDGE-TEST,M-P-WS,M-HVAC-CHWS,BRIDGE-NOTE`"))))"
 $header = @('SECURELOAD', '0', 'NETLOAD', "`"$dll`"") + $setup
 $footer = @('SECURELOAD', '1', '_.QUIT', '_Y')
@@ -145,7 +151,12 @@ $proposals = $header + @(
     'HVACAIBRIDGE', '_Replay', (Join-Path $work 'requests_duct.jsonl'), (Join-Path $work 'responses_duct.jsonl'),
     '-500000,-500000',
     $selectBoq,
-    'HVACAIBRIDGE', '_Replay', (Join-Path $work 'requests_boq.jsonl'), (Join-Path $work 'responses_boq.jsonl')
+    'HVACAIBRIDGE', '_Replay', (Join-Path $work 'requests_boq.jsonl'), (Join-Path $work 'responses_boq.jsonl'),
+    $selectTest,
+    'HVACAIBRIDGE', '_Replay', (Join-Path $work 'requests_units.jsonl'), (Join-Path $work 'responses_units.jsonl'),
+    $selectPlaced,
+    'HVACAIBRIDGE', '_Replay', (Join-Path $work 'requests_routes.jsonl'), (Join-Path $work 'responses_routes.jsonl'),
+    '2500,-3000'
 ) + $footer
 $ok = Invoke-Acc -Label 'proposals' -ScriptLines $proposals
 if (-not $ok) { exit 2 }

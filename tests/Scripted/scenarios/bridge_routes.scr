@@ -1,0 +1,10 @@
+; propose_routes through the AI bridge (HVACAIBRIDGE _Replay) on the drawing of "routedraft": both cassettes selected
+; first (pickfirst), target shaft (as typing Shaft at the command's pick), Yes to the preview. The dump must equal the
+; routedraft dump.
+(setvar "PICKFIRST" 1)
+(sssetfirst nil (ssget "_X" '((0 . "INSERT"))))
+HVACAIBRIDGE
+_Replay
+%SCENARIOS%\bridge_routes.requests.jsonl
+bridge_routes.responses.jsonl
+Yes

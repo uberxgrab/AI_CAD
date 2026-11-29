@@ -1,0 +1,17 @@
+{
+ "scenario": "bridge_units",
+ "about": "propose_units through the AI bridge (HVACAIBRIDGE _Replay; docs/PHASE2_PLAN.md step 6) on the units drawing with the room outlines selected, no args, so the settings are the HVACPLACEUNITS dialog's defaults; Yes in CAD (script line). The drawing must be identical to the one HVACPLACEUNITS writes (same_as units).",
+ "same_as": "units",
+ "checks": [
+  {"name": "nine entities, as units", "where": {}, "count": 9}
+ ],
+ "reply_checks": [
+  {"name": "the Yes/No question only", "id": "units", "stages": ["waiting_yes_no"]},
+  {"name": "answer yes: 2 rooms, 3 units, the dialog defaults", "id": "units", "data": {
+   "answer": "yes", "rooms": 2, "units": 3, "shafts_skipped": 1,
+   "settings": {"family": "FCU-CAS", "max_index": 140, "max_kw": 16, "max_units": 6, "clearance": 600, "tolerance_pct": 3},
+   "items": [{"room": "R2", "load_kw": 5.94, "units": 1, "model": "FCU-CAS-7.1 kW", "index": 63, "undersized": false},
+             {"room": "R3", "load_kw": 20, "units": 2, "model": "FCU-CAS-11.2 kW", "index": 100, "undersized": false}],
+   "rooms_without_load": [], "written": {"inserted": 3, "replaced_earlier": 0}, "undo": "U once"}}
+ ]
+}

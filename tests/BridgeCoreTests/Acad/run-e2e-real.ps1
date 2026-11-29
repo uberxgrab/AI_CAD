@@ -3,7 +3,8 @@
 # list (docs/MANUAL_TESTS.md, part 1) while AutoCAD's core console serves the bridge.
 #
 #   powershell -File tests\BridgeCoreTests\Acad\run-e2e-real.ps1 -Drawings <folder> [-NormDrawing 'M-1-07*']
-#       [-DuctDrawing 'M-4-12*'] [-AcadDir <AutoCAD folder>] [-TimeoutSec 600] [-NoBuild] [-Run norm_yes,norm_no,boq_cancel,duct]
+#       [-DuctDrawing 'M-4-12*'] [-ArchDrawing <dwg>] [-AcadDir <AutoCAD folder>] [-TimeoutSec 600] [-NoBuild]
+#       [-Run norm_yes,norm_no,boq_cancel,duct,rooms_chain]
 #
 # -Drawings is the folder of the tender drawings (nothing in it is changed: the two drawings are COPIED into
 # %TEMP%\HvacAcadTests\bridge-e2e; neither the originals nor the copies ever go into the repository). The wastewater
@@ -23,6 +24,12 @@
 #              selected (chosen beforehand from the DXF copy by "prepare") and propose_ductline: the script answers the
 #              pick prompt with a LISP expression that waits 20 s and then returns the fan end, so the tool (user timeout
 #              3 s) returns pending and cad_result reads the drawn result later; then export_boq of the drawn ducts.
+#   rooms_chain (yes)  step 6 on a COPY of the architecture drawing -ArchDrawing (default CAD\P-KT_dieu chinh_2.11.dwg, its
+#              floor 9 plan; the wall layers are this test's choice, see ARCH_WALLS in bridge_e2e_real.py): phase 1, a crossing
+#              around the plan: propose_rooms without wall_layers -> needs_wall_layers, then with them -> yes; phase 2, the
+#              HVAC-ROOM outlines selected: propose_loads -> yes (CSV next to the copy), propose_units -> yes; phase 3, the
+#              placed units selected: propose_routes(target shaft) -> yes; then the script types U: phase 4, the drafts are
+#              gone and the units are still there (one undo group per step).
 # Finally "check": the CAD request log and Python's bridge.jsonl, and every run's checks. Exit code 0 = all passed.
 #
 # What this cannot cover (needs a person at a screen): the real Save dialog, a mouse pick with osnap, the preview
@@ -38,10 +45,11 @@ param(
     [Parameter(Mandatory = $true)][string]$Drawings,
     [string]$NormDrawing = 'M-1-07*',
     [string]$DuctDrawing = 'M-4-12*',
+    [string]$ArchDrawing = '',
     [string]$AcadDir = 'C:\Program Files\Autodesk\AutoCAD 2021',
     [int]$TimeoutSec = 600,
     [switch]$NoBuild,
-    [string[]]$Run = @('norm_yes', 'norm_no', 'boq_cancel', 'duct')
+    [string[]]$Run = @('norm_yes', 'norm_no', 'boq_cancel', 'duct', 'rooms_chain')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -61,6 +69,9 @@ $normSrc = Find-Drawing $NormDrawing
 $ductSrc = Find-Drawing $DuctDrawing
 Write-Output "wastewater drawing: $(Split-Path $normSrc -Leaf)"
 Write-Output "ventilation drawing: $(Split-Path $ductSrc -Leaf)"
+if (-not $ArchDrawing) { $ArchDrawing = Join-Path $repo 'CAD\P-KT_dieu chinh_2.11.dwg' }
+if (-not (Test-Path -LiteralPath $ArchDrawing)) { Write-Error "architecture drawing not found: $ArchDrawing"; exit 2 }
+Write-Output "architecture drawing: $(Split-Path $ArchDrawing -Leaf)"
 
 $work = Join-Path $env:TEMP 'HvacAcadTests\bridge-e2e'
 $iso = Join-Path $env:TEMP 'HvacAcadTests\iso-bridge-e2e'
@@ -93,6 +104,8 @@ $normDwg = Join-Path $work 'norm_work.dwg'
 $ductDwg = Join-Path $work 'duct_work.dwg'
 Copy-Item -LiteralPath $normSrc $normDwg -Force
 Copy-Item -LiteralPath $ductSrc $ductDwg -Force
+$archDwg = Join-Path $work 'arch_work.dwg'
+Copy-Item -LiteralPath $ArchDrawing $archDwg -Force
 Copy-Item -LiteralPath (Join-Path $repo 'CAD\MEP_DWT_3.dwg') (Join-Path $work 'template.dwg') -Force
 
 function Invoke-Acc {
@@ -115,7 +128,7 @@ function Invoke-Acc {
 
 # ---- DXF copies (the input of "prepare" and of the mep_map tool)
 $dxfout = @()
-foreach ($pair in @(@($normDwg, 'norm_copy.dxf'), @($ductDwg, 'duct_copy.dxf'))) {
+foreach ($pair in @(@($normDwg, 'norm_copy.dxf'), @($ductDwg, 'duct_copy.dxf'), @($archDwg, 'arch_copy.dxf'))) {
     $lines = @('_.DXFOUT', ('"' + (Join-Path $work $pair[1]) + '"'), '16', '_.QUIT', '_Y')
     $null = Invoke-Acc -Label ('dxfout_' + [IO.Path]::GetFileNameWithoutExtension($pair[1])) -Drawing $pair[0] -ScriptLines $lines
     if (-not (Test-Path -LiteralPath (Join-Path $work $pair[1]))) { Write-Error "DXFOUT of $($pair[0]) failed"; exit 2 }
@@ -129,6 +142,7 @@ $env:AITOOLS_CONFIG = $aiConfig
 & $python -I $driver prepare $work
 if ($LASTEXITCODE -ne 0) { Write-Error 'prepare failed'; exit 2 }
 $plan = Get-Content -Raw -LiteralPath (Join-Path $work 'plan.json') | ConvertFrom-Json
+$arch = Get-Content -Raw -LiteralPath (Join-Path $work 'arch_plan.json') | ConvertFrom-Json
 
 $env:HVACAI_TEST = '1'
 $env:HVACAI_TEST_LOG = Join-Path $work 'testmode.log'
@@ -148,6 +162,11 @@ $selNet = [string]::Format($inv, "(progn (setq hvss (ssadd) hvall (ssget `"_X`" 
     "(repeat (sslength hvall) (setq hve (ssname hvall hvi) hvi (1+ hvi) hvok T) (foreach hvg (entget hve) " +
     "(if (member (car hvg) '(10 11)) (if (not (and (>= (cadr hvg) {1}) (<= (cadr hvg) {3}) (>= (caddr hvg) {2}) (<= (caddr hvg) {4}))) (setq hvok nil)))) " +
     "(if hvok (ssadd hve hvss))) (sssetfirst nil hvss) (princ))", $plan.layer, $b[0], $b[1], $b[2], $b[3])
+$ab = $arch.bbox
+$zoomArch = [string]::Format($inv, '(command "_.ZOOM" "_W" (list {0} {1}) (list {2} {3}))', $ab[0], $ab[1], $ab[2], $ab[3])
+$selArch = [string]::Format($inv, '(sssetfirst nil (ssget "_C" (list {0} {1}) (list {2} {3})))', $ab[0], $ab[1], $ab[2], $ab[3])
+$selRooms = "(sssetfirst nil (ssget `"_X`" '((0 . `"LWPOLYLINE`") (8 . `"HVAC-ROOM`"))))"
+$selUnits = "(sssetfirst nil (ssget `"_X`" '((0 . `"INSERT`") (-3 (`"HVACAI_PLACED`")))))"
 $slowPick = [string]::Format($inv, '(progn (setq hvt0 (getvar "MILLISECS")) (while (< (- (getvar "MILLISECS") hvt0) 20000)) (list {0} {1} 0.0))',
     $plan.root[0], $plan.root[1])
 
@@ -156,6 +175,7 @@ $runs = [ordered]@{
     norm_no    = @{ answer = 'no'; dwg = $normDwg; lines = $header + @($selAll) + $serve + $footer }
     boq_cancel = @{ answer = 'cancel'; dwg = $normDwg; lines = $header + @($selAll) + $serve + $footer }
     duct       = @{ answer = 'yes'; dwg = $ductDwg; lines = $header + @($selAll) + $serve + @($selNet) + $serve + @($slowPick, $selAll) + $serve + $footer }
+    rooms_chain = @{ answer = 'yes'; dwg = $archDwg; lines = $header + @($zoomArch, $selArch) + $serve + @($selRooms) + $serve + @($selUnits) + $serve + @('_.U', $selNone) + $serve + $footer }
 }
 
 $workbook = Join-Path $work 'HVAC_Quantity_Takeoff.xml'

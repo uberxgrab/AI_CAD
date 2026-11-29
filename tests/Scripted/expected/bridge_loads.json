@@ -1,0 +1,15 @@
+{
+ "scenario": "bridge_loads",
+ "about": "propose_loads through the AI bridge (docs/PHASE2_PLAN.md section 3, step 6) on the load drawing: everything is the pickfirst set, the real MCP tool function takes the snapshot, reads the HVACAI_ROOM outlines of its DXF, runs heat_load here with the HVACLOAD dialog's safety factor (1.1, from defaults.json) and the PLACEHOLDER table, then apply_loads prints the table and the script answers Yes. The drawing must be identical to the one HVACLOAD writes (same_as load).",
+ "same_as": "load",
+ "checks": [
+  {"name": "six entities, as load", "where": {}, "count": 6}
+ ],
+ "reply_checks": [
+  {"name": "answer yes: three rooms tagged, labels updated, the placeholder note", "id": "loads", "data": {
+   "status": "done", "answer": "yes", "table_is_placeholder": true,
+   "found": {"rooms": 3, "total_kw": 10.3039, "safety_factor": 1.1},
+   "rooms": 3, "cooled": 2, "total_kw": 10.304, "safety_factor": 1.1, "missing": 0,
+   "written": {"rooms_tagged": 3, "labels_updated": 3}, "csv_file": "bridge_loads_HVACLOAD.csv", "undo": "U once"}}
+ ]
+}

@@ -1,0 +1,2 @@
+# propose_units with no args: the HVACPLACEUNITS dialog defaults (test mode), as in the units scenario.
+{"v":1,"type":"request","id":"units","tool":"propose_units","privacy":"normal"}

@@ -1,0 +1,2 @@
+# propose_routes with target shaft and otherwise the HVACROUTEDRAFT dialog defaults (test mode), as in routedraft.
+{"v":1,"type":"request","id":"routes","tool":"propose_routes","args":{"target":"shaft"},"privacy":"normal"}

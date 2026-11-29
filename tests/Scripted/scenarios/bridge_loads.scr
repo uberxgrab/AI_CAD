@@ -1,0 +1,9 @@
+; propose_loads through the AI bridge on the drawing of "load": everything selected first (pickfirst), then
+; HVACAIBRIDGE _Serve while tests\Scripted\bridge_client.py calls the real MCP tool (snapshot, heat_load in the client,
+; apply_loads in CAD); the Yes below answers the question after the table. The dump must equal the load dump.
+(setvar "PICKFIRST" 1)
+(sssetfirst nil (ssget "_X" '((410 . "Model"))))
+HVACAIBRIDGE
+_Serve
+120
+Yes

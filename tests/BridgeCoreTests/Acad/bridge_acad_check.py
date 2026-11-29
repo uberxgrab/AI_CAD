@@ -27,7 +27,7 @@ from pathlib import Path
 
 DRAWING = "bridge_work.dwg"
 TOOLS = ["cad_drawing_info", "cad_selection", "cad_tagged", "cad_result", "apply_norm", "propose_ductline", "export_boq",
-         "test_confirm"]
+         "apply_rooms", "apply_loads", "propose_units", "propose_routes", "test_confirm"]
 REPO = Path(__file__).resolve().parents[3]
 NORM_MAP = {"M-P-WS": "WS", "M-HVAC-CHWS": "CHWS"}
 
@@ -170,6 +170,20 @@ def check_replay_empty(c: Checker, work: Path) -> int | None:
     nosnap = final(groups.get("e-norm-nosnap", []))
     c.eq("e-norm-nosnap: apply_norm of a missing snapshot is bad_args", "bad_args", nosnap.get("code"))
     c.ok("e-norm-nosnap says to call propose_norm again", "propose_norm" in (nosnap.get("message") or ""), nosnap.get("message"))
+    # step 6
+    for rid in ("e-punits", "e-proutes"):
+        refused = groups.get(rid, [])
+        c.eq(f"{rid} (step 6, empty pickfirst): nothing_selected", "nothing_selected", final(refused).get("code"))
+        c.ok(f"{rid} never reached a prompt", not any(r.get("type") == "progress" for r in refused), refused)
+    for rid, words in (("e-units-badkw", "2.8"), ("e-routes-badtarget", "pick, shaft or point")):
+        bad = groups.get(rid, [])
+        c.eq(f"{rid} refused before it is queued", ["error"], [r.get("type") for r in bad])
+        c.eq(f"{rid} code", "bad_args", final(bad).get("code"))
+        c.ok(f"{rid} message", words in (final(bad).get("message") or ""), final(bad).get("message"))
+    for rid, tool in (("e-rooms-nosnap", "propose_rooms"), ("e-loads-nosnap", "propose_loads")):
+        nosnap = final(groups.get(rid, []))
+        c.eq(f"{rid}: a missing snapshot is bad_args", "bad_args", nosnap.get("code"))
+        c.ok(f"{rid} says to call {tool} again", tool in (nosnap.get("message") or ""), nosnap.get("message"))
     return hello.get("pid")
 
 
@@ -273,6 +287,37 @@ def check_proposals(c: Checker, work: Path) -> None:
     c.eq("c-boq replies", ["ack", "progress", "result"], [r.get("type") for r in cg])
     c.eq("c-boq: Save dialog cancelled is a result, not an error", "cancelled", data(cg).get("answer"))
     c.ok("c-boq wrote no file", not (work / "boq_after_cancel.xml").exists(), work / "boq_after_cancel.xml")
+
+    # step 6: propose_units on the BRIDGE-TEST room (HVACAI_LOAD 3 kW), then propose_routes on the placed cassette
+    units = by_id(read_jsonl(work / "responses_units.jsonl")).get("x-units", [])
+    c.eq("x-units replies", ["ack", "progress", "result"], [r.get("type") for r in units])
+    c.eq("x-units stage", "waiting_yes_no", (units[1] if len(units) > 1 else {}).get("stage"))
+    ud = data(units)
+    c.eq("x-units answer (HVACAI_TEST_ANSWER=yes)", "yes", ud.get("answer"))
+    item = (ud.get("items") or [{}])[0]
+    c.eq("x-units: 3 kW -> one 3.6 kW cassette (2.8 x 1.03 < 3)", ("R1", 1, "FCU-CAS-3.6 kW", 32),
+         (item.get("room"), item.get("units"), item.get("model"), item.get("index")))
+    c.eq("x-units: the room name (privacy normal)", "Office A", item.get("name"))
+    c.eq("x-units: inserted from the template", 1, (ud.get("written") or {}).get("inserted"))
+    c.eq("x-units undo", "U once", ud.get("undo"))
+    routes = by_id(read_jsonl(work / "responses_routes.jsonl"))
+    noshaft = final(routes.get("x-routes-noshaft", []))
+    c.eq("x-routes-noshaft: no shaft in the drawing -> failed", "failed", noshaft.get("code"))
+    c.ok("x-routes-noshaft says to run propose_rooms or pick", "propose_rooms" in (noshaft.get("message") or ""), noshaft.get("message"))
+    c.ok("x-routes-noshaft never reached a prompt", not any(r.get("type") == "progress" for r in routes.get("x-routes-noshaft", [])),
+         routes.get("x-routes-noshaft"))
+    xr = routes.get("x-routes", [])
+    c.eq("x-routes stages", ["waiting_user_pick", "waiting_yes_no"], [r.get("stage") for r in xr if r.get("type") == "progress"])
+    rd = data(xr)
+    c.eq("x-routes answer", "yes", rd.get("answer"))
+    c.eq("x-routes target is the typed pick", ([2500, -3000], "pick"), (rd.get("target"), rd.get("target_from")))
+    c.eq("x-routes only the refrigerant draft", ["refrig"], (rd.get("settings") or {}).get("kinds"))
+    drafts = rd.get("drafts") or [{}]
+    c.ok("x-routes refrigerant polylines on HVAC-DRAFT-REFRIG", drafts[0].get("layer") == "HVAC-DRAFT-REFRIG"
+         and (drafts[0].get("polylines") or 0) >= 1, drafts)
+    c.ok("x-routes written", ((rd.get("written") or {}).get("polylines") or 0) >= 1, rd.get("written"))
+    c.ok("x-routes states the port assumption", "ASSUMPTIONS" in (rd.get("ports_note") or ""), rd.get("ports_note"))
+    c.ok("x-routes next step names HVACREFRIG", any("HVACREFRIG" in n for n in rd.get("next_steps") or []), rd.get("next_steps"))
 
 
 def log_entries(home: Path) -> list[dict]:
@@ -412,6 +457,14 @@ def run_tools(work: Path) -> None:
     step("info_after", lambda: cad_tools.cad_drawing_info())
     step("boq", lambda: cad_tools.export_boq(contingency_factor=1.1, mode="redact"))
     step("unknown_session", lambda: cad_tools.cad_drawing_info(session=1))
+    # step 6 on the same selection: the BRIDGE-TEST room outline is on BRIDGE-TEST, not HVAC-ROOM, so propose_loads finds no
+    # room (as HVACLOAD); propose_units reads its HVACAI_ROOM + HVACAI_LOAD and places a cassette; propose_rooms without
+    # wall layers lists the layers; with BRIDGE-TEST it finds the 5 x 4 m room and replaces the tagged outline.
+    step("loads_none", lambda: cad_tools.propose_loads())
+    step("units", lambda: cad_tools.propose_units(max_kw=3.6, mode="numbers_only"))
+    step("rooms_need", lambda: cad_tools.propose_rooms())
+    step("rooms", lambda: cad_tools.propose_rooms(wall_layers=["bridge-test"]))
+    step("rooms_tagged", lambda: cad_tools.cad_tagged("rooms"))
     (work / "tools_results.json").write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
@@ -463,6 +516,32 @@ def check_tools(c: Checker, work: Path) -> None:
     c.ok("tools: the Python side logged its requests", {"cad_selection", "apply_norm", "export_boq"} <= tools_logged, tools_logged)
     real_maps = Path(os.environ.get("LOCALAPPDATA", "")) / "HvacAiCad" / "mep_maps" / "bridge-test.json"
     c.ok("tools: nothing saved in the user's mep_maps", not real_maps.exists(), real_maps)
+    # step 6
+    none = r.get("loads_none") or {}
+    c.eq("tools: propose_loads without HVAC-ROOM outlines -> nothing_to_do (nothing sent)", "nothing_to_do", none.get("status"))
+    c.ok("tools: propose_loads names the placeholder table", none.get("table_is_placeholder") is True, sorted(none))
+    units = r.get("units") or {}
+    c.eq("tools: propose_units -> yes", ("done", "yes"), (units.get("status"), units.get("answer")))
+    c.eq("tools: propose_units max_kw 3.6 -> index 32", 32, (units.get("settings") or {}).get("max_index"))
+    c.eq("tools: one cassette inserted", 1, (units.get("written") or {}).get("inserted"))
+    c.ok("tools: numbers_only drops the room name", "name" not in ((units.get("items") or [{}])[0]), units.get("items"))
+    need = r.get("rooms_need") or {}
+    c.eq("tools: propose_rooms without wall layers -> needs_wall_layers", "needs_wall_layers", need.get("status"))
+    listed = {row.get("layer") for row in need.get("layers") or []}
+    c.ok("tools: the layers of the selection are listed", {"BRIDGE-TEST", "M-P-WS", "BRIDGE-NOTE"} <= listed, sorted(listed))
+    rooms = r.get("rooms") or {}
+    c.eq("tools: propose_rooms(BRIDGE-TEST) -> yes", ("done", "yes"), (rooms.get("status"), rooms.get("answer")))
+    c.eq("tools: the exact layer name is used", ["BRIDGE-TEST"], rooms.get("wall_layers"))
+    c.eq("tools: one 20 m2 room found", (1, 0, 20.0), ((rooms.get("found") or {}).get("rooms"), (rooms.get("found") or {}).get("shafts"),
+                                                      (rooms.get("found") or {}).get("total_area_m2")))
+    c.eq("tools: written, the earlier tagged outline in the area replaced", (1, 1),
+         ((rooms.get("written") or {}).get("rooms"), (rooms.get("written") or {}).get("replaced_earlier")))
+    tagged = r.get("rooms_tagged") or {}
+    room_items = [i for i in tagged.get("items") or [] if i.get("layer") == "HVAC-ROOM"]
+    c.eq("tools: the new outline is on HVAC-ROOM", 1, len(room_items))
+    snap = work / "home" / "work" / "bridge" / str(rooms.get("snapshot_id") or "x")
+    c.ok("tools: arch_rooms ran on the snapshot in the MCP server (rooms.json, defaults.json)",
+         (snap / "rooms.json").is_file() and (snap / "defaults.json").is_file(), snap)
 
 
 def check_pipe(c: Checker, work: Path) -> None:

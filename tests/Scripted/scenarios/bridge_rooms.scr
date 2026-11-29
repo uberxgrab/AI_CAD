@@ -1,0 +1,9 @@
+; propose_rooms through the AI bridge on the drawing of "rooms": the same crossing selected first (pickfirst), then
+; HVACAIBRIDGE _Serve while tests\Scripted\bridge_client.py calls the real MCP tool (snapshot, arch_rooms.py in the
+; client, apply_rooms in CAD); the Yes below answers the preview. The dump must equal the rooms dump.
+(setvar "PICKFIRST" 1)
+(sssetfirst nil (ssget "_C" '(-1000 -1000) '(11000 7000)))
+HVACAIBRIDGE
+_Serve
+120
+Yes

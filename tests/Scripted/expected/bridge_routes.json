@@ -1,0 +1,16 @@
+{
+ "scenario": "bridge_routes",
+ "about": "propose_routes through the AI bridge (HVACAIBRIDGE _Replay; docs/PHASE2_PLAN.md step 6) on the routedraft drawing with both cassettes selected, target shaft (the command's [Shaft]) and otherwise the HVACROUTEDRAFT dialog's defaults; Yes in CAD (script line). The drawing must be identical to the one HVACROUTEDRAFT writes (same_as routedraft); the reply names the port assumption and the cleaner to run next.",
+ "same_as": "routedraft",
+ "checks": [
+  {"name": "fourteen entities, as routedraft", "where": {}, "count": 14}
+ ],
+ "reply_checks": [
+  {"name": "no pick (target shaft), then the Yes/No question", "id": "routes", "stages": ["waiting_yes_no"]},
+  {"name": "answer yes: two drafts to the shaft centre", "id": "routes", "data": {
+   "answer": "yes", "units": 2, "target": [6700, 5300], "target_from": "shaft",
+   "settings": {"kinds": ["refrig", "drain"], "mode": "corridor", "port_mode": "port", "min_stub": 1500},
+   "written": {"polylines": 6, "replaced_earlier": 0},
+   "ports_note": "re:ASSUMPTIONS", "undo": "U once"}}
+ ]
+}

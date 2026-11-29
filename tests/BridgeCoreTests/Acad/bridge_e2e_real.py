@@ -35,6 +35,13 @@ NORM_MAP_NAME = "e2e-wastewater"
 DUCT_MAP_NAME = "e2e-ventilation"
 DUCT_LAYER = "M-HVAC-DUCT-EA"
 WELD = 100.0
+# rooms_chain (step 6) on the copy of CAD\P-KT_dieu chinh_2.11.dwg: the floor 9 furnished plan (view V39 of
+# drawing_overview) and its wall layers. No HVACROOMS wall-layer choice of the user is recorded for this drawing, so these
+# are this test's choice: the layers layer_profile suggests as walls (aH-Wall, Cot, VACH KINH, A-Tuong) plus the two line
+# layers the walls are drawn on there (Net cat, A-Netthay; docs/SESSION_HANDOFF.md 7.2). Room finding on P-KT is known
+# to be rough; the test needs rooms and a shaft, not a correct room list.
+ARCH_BOX = [1422307.0, -659343.0, 1453716.0, -647358.0]
+ARCH_WALLS = ["aH-Wall", "Cot", "VACH KINH", "A-Tuong", "Net cat", "A-Netthay"]
 
 
 # ---- checks -------------------------------------------------------------------------------------------------------
@@ -160,6 +167,29 @@ def prepare(work: Path) -> int:
             "root_size": free[0][0], "networks": len(comps), "candidates": len(candidates)}
     (work / "plan.json").write_text(json.dumps(plan, indent=1), encoding="utf-8")
     print("prepare: " + json.dumps(plan))
+    return prepare_arch(work)
+
+
+def prepare_arch(work: Path) -> int:
+    """arch_plan.json: the floor 9 plan of the architecture copy (bbox for the crossing in CAD, the wall layers), with
+    what arch_rooms finds there on the DXF copy (for the log only: the bridge works on its own snapshot)."""
+    import arch_rooms
+    import arch_extract as ax
+    dxf = work / "arch_copy.dxf"
+    if not dxf.is_file():
+        print("prepare: no arch_copy.dxf", file=sys.stderr)
+        return 2
+    x1, y1, x2, y2 = ARCH_BOX
+    req = dict(arch_rooms.REQUEST_DEFAULTS)
+    req.update({"wall_layers": ARCH_WALLS, "region": [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]})
+    result = arch_rooms.extract(ax.load_drawing(dxf), req)
+    stats = result.get("stats") or {}
+    plan = {"bbox": ARCH_BOX, "walls": ARCH_WALLS, "dxf_rooms": stats.get("rooms"), "dxf_shafts": stats.get("shafts")}
+    (work / "arch_plan.json").write_text(json.dumps(plan, indent=1), encoding="utf-8")
+    print("prepare: " + json.dumps(plan))
+    if not stats.get("rooms") or not stats.get("shafts"):
+        print("prepare: the architecture plan gives no rooms or no shaft", file=sys.stderr)
+        return 2
     return 0
 
 
@@ -507,7 +537,86 @@ async def run_duct(run: Run, call: Tools, c: Checks) -> None:
     await run.end_phase()
 
 
-RUNS = {"norm_yes": run_norm_yes, "norm_no": run_norm_no, "boq_cancel": run_boq_cancel, "duct": run_duct}
+async def run_rooms_chain(run: Run, call: Tools, c: Checks) -> None:
+    arch = json.loads((run.work / "arch_plan.json").read_text(encoding="utf-8"))
+    s = "16 propose_rooms (crossing around the floor 9 plan)"
+    await run.wait_session()
+    await run.open_phase()
+    err, sel, t = await call("arch_selection", "cad_selection")
+    c.ok(s, "the plan is selected", not err and (sel.get("count") or 0) > 100, sel.get("count") if not err else t)
+    err, need, t = await call("rooms_need", "propose_rooms")
+    c.ok(s, "propose_rooms without wall_layers returns", not err, t)
+    c.eq(s, "status needs_wall_layers", "needs_wall_layers", need.get("status"))
+    listed = {row.get("layer") for row in need.get("layers") or []}
+    c.ok(s, "the selection's layers include every chosen wall layer", set(ARCH_WALLS) <= listed, sorted(listed)[:40])
+    c.ok(s, "suggested walls (the HVACROOMS dialog's rule) include A-Tuong and Cot",
+         {"A-Tuong", "Cot"} <= set(need.get("suggested_walls") or []), need.get("suggested_walls"))
+    c.ok(s, "nothing sent to CAD for writing", "answer" not in need, need.get("answer"))
+    err, rooms, t = await call("rooms_yes", "propose_rooms", {"wall_layers": ARCH_WALLS})
+    c.ok(s, "propose_rooms with wall_layers returns", not err, t)
+    c.eq(s, "status done, answer yes", ("done", "yes"), (rooms.get("status"), rooms.get("answer")))
+    found = rooms.get("found") or {}
+    c.ok(s, "rooms and a shaft found", (found.get("rooms") or 0) >= 1 and (found.get("shafts") or 0) >= 1, found.get("stats"))
+    written = rooms.get("written") or {}
+    c.eq(s, "every room and shaft written", (found.get("rooms") or 0) + (found.get("shafts") or 0), written.get("rooms"))
+    c.eq(s, "undo hint", "U once", rooms.get("undo"))
+    c.ok(s, "progress reached the Yes/No stage", any("Yes / No" in (m or "") for m in call.progress.get("rooms_yes", [])),
+         call.progress.get("rooms_yes"))
+    err, tagged, t = await call("rooms_tagged", "cad_tagged", {"kind": "rooms"})
+    c.eq(s, "cad_tagged rooms = the written outlines", written.get("rooms"), tagged.get("total", tagged.get("count")))
+    run.results_extra["rooms"] = {"found": found, "written": written}
+    await run.end_phase()
+
+    s = "17 propose_loads, propose_units (the room outlines selected)"
+    await run.open_phase()
+    err, loads, t = await call("loads", "propose_loads")
+    c.ok(s, "propose_loads returns", not err, t)
+    c.eq(s, "status done, answer yes", ("done", "yes"), (loads.get("status"), loads.get("answer")))
+    c.eq(s, "every room outline tagged", written.get("rooms"), (loads.get("written") or {}).get("rooms_tagged"))
+    c.ok(s, "a cooling load", (loads.get("total_kw") or 0) > 0, loads.get("total_kw"))
+    c.ok(s, "the W/m2 table is called a placeholder", loads.get("table_is_placeholder") is True
+         and "PLACEHOLDER" in (loads.get("table_note") or ""), loads.get("table_note"))
+    csv = Path(loads.get("csv_path") or "")
+    c.ok(s, "CSV next to the drawing copy, as HVACLOAD", csv.name == "arch_work_HVACLOAD.csv" and csv.is_file(), csv)
+    err, units, t = await call("units", "propose_units")
+    c.ok(s, "propose_units returns", not err, t)
+    c.eq(s, "status done, answer yes", ("done", "yes"), (units.get("status"), units.get("answer")))
+    inserted = (units.get("written") or {}).get("inserted") or 0
+    c.ok(s, "cassettes inserted, one row per cooled room", inserted >= 1 and inserted == units.get("units"),
+         (inserted, units.get("units"), units.get("rooms")))
+    run.results_extra["loads"] = {"total_kw": loads.get("total_kw"), "rooms": loads.get("rooms")}
+    run.results_extra["units"] = {"rooms": units.get("rooms"), "units": units.get("units"), "items": units.get("items")}
+    await run.end_phase()
+
+    s = "18 propose_routes (the placed units selected, target shaft)"
+    await run.open_phase()
+    err, routes, t = await call("routes", "propose_routes", {"target": "shaft"})
+    c.ok(s, "propose_routes returns", not err, t)
+    c.eq(s, "status done, answer yes", ("done", "yes"), (routes.get("status"), routes.get("answer")))
+    c.eq(s, "every placed unit routed", inserted, routes.get("units"))
+    c.eq(s, "target from the nearest shaft", "shaft", routes.get("target_from"))
+    drafted = (routes.get("written") or {}).get("polylines") or 0
+    c.ok(s, "draft polylines written", drafted >= 2, routes.get("drafts"))
+    c.ok(s, "the port assumption is stated", "GIẢ ĐỊNH" in (routes.get("ports_assumption") or ""), routes.get("ports_assumption"))
+    c.ok(s, "next steps name the cleaners", any("HVACREFRIG" in n for n in routes.get("next_steps") or []), routes.get("next_steps"))
+    err, drafts, t = await call("drafts", "cad_tagged", {"kind": "drafts"})
+    c.eq(s, "cad_tagged drafts = the written polylines", drafted, drafts.get("total", drafts.get("count")))
+    run.results_extra["routes"] = {"drafts": routes.get("drafts"), "written": routes.get("written")}
+    await run.end_phase()
+
+    s = "19 U once undoes the routes only"
+    await run.open_phase()
+    err, drafts, t = await call("drafts_after_undo", "cad_tagged", {"kind": "drafts"})
+    c.eq(s, "no draft left", 0, drafts.get("total", drafts.get("count")))
+    err, placed, t = await call("units_after_undo", "cad_tagged", {"kind": "units"})
+    c.eq(s, "the units of the step before are still there", inserted, placed.get("total", placed.get("count")))
+    err, loaded, t = await call("loads_after_undo", "cad_tagged", {"kind": "loads"})
+    c.eq(s, "the loads of the step before are still there", written.get("rooms"), loaded.get("total", loaded.get("count")))
+    await run.end_phase()
+
+
+RUNS = {"norm_yes": run_norm_yes, "norm_no": run_norm_no, "boq_cancel": run_boq_cancel, "duct": run_duct,
+        "rooms_chain": run_rooms_chain}
 
 
 async def drive_async(name: str, work: Path) -> int:
@@ -520,8 +629,8 @@ async def drive_async(name: str, work: Path) -> int:
         async with Client(_server_params(work)) as client:
             tools = await client.list_tools()
             names = {t.name for t in (tools.tools if hasattr(tools, "tools") else tools)}
-            checks.ok("0 server", "the stdio MCP server lists the 17 tools", len(names) == 17 and "propose_norm" in names,
-                      sorted(names))
+            checks.ok("0 server", "the stdio MCP server lists the 21 tools", len(names) == 21 and "propose_norm" in names
+                      and "propose_routes" in names, sorted(names))
             await RUNS[name](run, Tools(client, results), checks)
     except Exception as exc:  # noqa: BLE001
         import traceback
@@ -566,7 +675,9 @@ def check(work: Path) -> int:
     seen = {(e.get("tool"), e.get("status"), e.get("answer")) for e in entries}
     for tool, status, answer in [("apply_norm", None, "yes"), ("apply_norm", None, "no"), ("propose_ductline", None, "yes"),
                                  ("export_boq", None, "saved"), ("export_boq", None, "cancelled"),
-                                 ("export_boq", "nothing_selected", None), ("cad_drawing_info", "busy", None)]:
+                                 ("export_boq", "nothing_selected", None), ("cad_drawing_info", "busy", None),
+                                 ("apply_rooms", None, "yes"), ("apply_loads", None, "yes"), ("propose_units", None, "yes"),
+                                 ("propose_routes", None, "yes")]:
         ok = any(t == tool and (status is None or s == status) and (answer is None or a == answer) for t, s, a in seen)
         log(f"CAD log has {tool} {status or ''}{answer or ''}".replace("  ", " "), ok, sorted(map(str, seen))[:40])
     yes = [e for e in entries if e.get("tool") == "apply_norm" and e.get("answer") == "yes"]

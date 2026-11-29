@@ -1,0 +1,5 @@
+# HVACAIBRIDGE _Replay with the cassette x-units placed selected, HVACAI_TEST_ANSWER=yes (run-replay.ps1, run 2).
+# x-routes-noshaft: the copy has no HVACROOMS shaft -> failed before any prompt; x-routes asks for the target (the next
+# script line) and drafts the refrigerant route through the BRIDGE-TEST room (corridor mode).
+{"v":1,"type":"request","id":"x-routes-noshaft","tool":"propose_routes","privacy":"normal","args":{"target":"shaft"}}
+{"v":1,"type":"request","id":"x-routes","tool":"propose_routes","privacy":"redact","args":{"kinds":["refrig"],"target":"pick"}}

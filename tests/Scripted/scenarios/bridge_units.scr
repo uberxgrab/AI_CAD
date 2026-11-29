@@ -1,0 +1,9 @@
+; propose_units through the AI bridge (HVACAIBRIDGE _Replay) on the drawing of "units": the room outlines selected
+; first (pickfirst), no args (the HVACPLACEUNITS dialog defaults), Yes to the preview. The dump must equal the units dump.
+(setvar "PICKFIRST" 1)
+(sssetfirst nil (ssget "_X" '((8 . "HVAC-ROOM"))))
+HVACAIBRIDGE
+_Replay
+%SCENARIOS%\bridge_units.requests.jsonl
+bridge_units.responses.jsonl
+Yes
