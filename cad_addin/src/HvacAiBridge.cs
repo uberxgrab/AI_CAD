@@ -160,6 +160,9 @@ namespace HvacAiCadAddin.Commands
             string responses = AskPath(editor, "\nResponses file: ");
             if (responses == null)
                 return;
+            // A bare responses name goes to the test work folder (HVACAI_TEST_WORK), beside the scripted dumps.
+            if (!Path.IsPathRooted(responses))
+                responses = TestMode.OutputPath(responses);
             editor.WriteMessage("{0}", BridgeDispatcher.Replay(document, requests, responses));
         }
 
@@ -401,7 +404,7 @@ namespace HvacAiCadAddin.Commands
                 return "The AI bridge is already listening on " + server.PipePath + ".";
             BridgeEnvironment.Init();
             int pid = BridgeEnvironment.Pid;
-            BridgeHub newHub = new BridgeHub(BridgeEnvironment.Hello, BridgeTools.CreateTable(TestMode.Enabled),
+            BridgeHub newHub = new BridgeHub(BridgeEnvironment.Hello, BridgeTools.CreateTable(TestMode.Enabled, BridgeHandlers.ArgChecks()),
                 new BridgeLog(BridgePaths.LogDirectory), null, pid);
             BridgePipeServer newServer = new BridgePipeServer(BridgeProtocol.PipeName(pid), newHub, diagnostics: Diagnose);
             try
@@ -814,7 +817,7 @@ namespace HvacAiCadAddin.Commands
         {
             BridgeEnvironment.Init();
             BridgeEnvironment.NoteDrawing(document);
-            BridgeHub hub = new BridgeHub(BridgeEnvironment.Hello, BridgeTools.CreateTable(TestMode.Enabled),
+            BridgeHub hub = new BridgeHub(BridgeEnvironment.Hello, BridgeTools.CreateTable(TestMode.Enabled, BridgeHandlers.ArgChecks()),
                 new BridgeLog(BridgePaths.LogDirectory), null, BridgeEnvironment.Pid);
             string[] lines = File.ReadAllLines(requestsPath, Encoding.UTF8);
             List<string> replies = BridgeReplay.Run(hub, lines, work => RunNow(hub, work, document, true));
@@ -1016,7 +1019,7 @@ namespace HvacAiCadAddin.Commands
         // DXF of the selection (as HVACNORM's snapshot) and handles.json: snapshot handle -> drawing handle.
         private static BridgeSnapshotInfo WriteSnapshot(BridgeWork work, Database db, ObjectId[] ids)
         {
-            string folder = Path.Combine(BridgePaths.WorkDirectory, work.Id);
+            string folder = BridgePaths.SnapshotFolder(work.Id);
             Directory.CreateDirectory(folder);
             string dxf = Path.Combine(folder, "selection.dxf");
             string handlesPath = Path.Combine(folder, "handles.json");
@@ -1027,6 +1030,15 @@ namespace HvacAiCadAddin.Commands
             foreach (KeyValuePair<string, ObjectId> pair in handles.OrderBy(p => p.Key, StringComparer.Ordinal))
                 json.Prop(pair.Key, pair.Value.Handle.ToString());
             File.WriteAllText(handlesPath, json.EndObject().ToString(), new UTF8Encoding(false));
+            // Which session and drawing it belongs to: apply_norm refuses a snapshot of another one.
+            BridgeSnapshotMeta meta = new BridgeSnapshotMeta
+            {
+                Drawing = BridgeEnvironment.DrawingName(Application.DocumentManager.MdiActiveDocument),
+                Pid = BridgeEnvironment.Pid,
+                Created = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
+                Objects = handles.Count
+            };
+            File.WriteAllText(Path.Combine(folder, BridgeSnapshotMeta.FileName), BridgeJson.ToJson(meta), new UTF8Encoding(false));
             return new BridgeSnapshotInfo { Folder = folder, Dxf = dxf, Handles = handlesPath, Objects = handles.Count };
         }
 
@@ -1174,14 +1186,27 @@ namespace HvacAiCadAddin.Commands
     }
 
     /// <summary>
-    /// The command tools, run inside HVACAIRUN (or _Replay / _Serve). Step 3 of the plan only wires the mechanism:
-    /// the proposals (propose_norm, propose_ductline, export_boq) come in step 4. test_confirm exists in test mode
-    /// only: it asks Yes/No (HVACAI_TEST_ANSWER answers it headless) and changes nothing.
+    /// The command tools, run inside HVACAIRUN (or _Replay / _Serve): the proposals of BridgeHandlers (apply_norm,
+    /// propose_ductline, export_boq). test_confirm exists in test mode only: it asks Yes/No (HVACAI_TEST_ANSWER answers
+    /// it headless) and changes nothing.
     /// </summary>
     internal static class BridgeCommandTools
     {
         internal static void Run(BridgeHub hub, BridgeWork work, Document document, BridgeSelection selection)
         {
+            switch (work.Tool.Name)
+            {
+                case BridgeToolNames.ApplyNorm:
+                    BridgeHandlers.ApplyNorm(hub, work, document);
+                    return;
+                case BridgeToolNames.ProposeDuctLine:
+                    BridgeHandlers.ProposeDuctLine(hub, work, document, selection);
+                    return;
+                case BridgeToolNames.ExportBoq:
+                    BridgeHandlers.ExportBoq(hub, work, document, selection);
+                    return;
+            }
+
             if (work.Tool.Name == BridgeToolNames.TestConfirm && TestMode.Enabled)
             {
                 int selected = selection == null ? 0 : selection.Ids.Length;

@@ -173,10 +173,10 @@ namespace BridgeCoreTests
         private static void ToolTable()
         {
             BridgeToolSpec[] production = BridgeTools.CreateTable(false);
-            Check.Equal("production tools", "cad_drawing_info,cad_selection,cad_tagged,cad_result",
+            Check.Equal("production tools", "cad_drawing_info,cad_selection,cad_tagged,cad_result,apply_norm,propose_ductline,export_boq",
                 string.Join(",", production.Select(t => t.Name)));
-            Check.Equal("kinds", "Read,Read,Read,Immediate", string.Join(",", production.Select(t => t.Kind)));
-            Check.Equal("needs selection", "False,True,False,False", string.Join(",", production.Select(t => t.NeedsSelection)));
+            Check.Equal("kinds", "Read,Read,Read,Immediate,Command,Command,Command", string.Join(",", production.Select(t => t.Kind)));
+            Check.Equal("needs selection", "False,True,False,False,False,True,True", string.Join(",", production.Select(t => t.NeedsSelection)));
             BridgeToolSpec[] test = BridgeTools.CreateTable(true);
             Check.Equal("test mode adds test_confirm", "test_confirm", test.Last().Name);
             Check.Equal("test_confirm is a command tool", BridgeToolKind.Command, test.Last().Kind);

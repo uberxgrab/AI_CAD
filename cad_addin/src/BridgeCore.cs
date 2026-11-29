@@ -1590,7 +1590,11 @@ namespace HvacAiCadAddin.Bridge
         /// </summary>
         public const string HomeVariable = "HVACAI_BRIDGE_HOME";
 
-        /// <summary>%LOCALAPPDATA%\HvacAiCad, or the folder in HVACAI_BRIDGE_HOME.</summary>
+        /// <summary>
+        /// %LOCALAPPDATA%\HvacAiCad, or the folder in HVACAI_BRIDGE_HOME. In test mode (HVACAI_TEST=1) without
+        /// HVACAI_BRIDGE_HOME it is &lt;HVACAI_TEST_WORK&gt;\bridge-home, so a test run (the scripted suites too) never writes
+        /// into the user's folder.
+        /// </summary>
         public static string Home
         {
             get
@@ -1598,8 +1602,25 @@ namespace HvacAiCadAddin.Bridge
                 string over = Environment.GetEnvironmentVariable(HomeVariable);
                 if (!string.IsNullOrWhiteSpace(over))
                     return Path.GetFullPath(over.Trim());
+                string testWork = Environment.GetEnvironmentVariable("HVACAI_TEST_WORK");
+                if (Environment.GetEnvironmentVariable("HVACAI_TEST") == "1" && !string.IsNullOrWhiteSpace(testWork))
+                    return Path.Combine(Path.GetFullPath(testWork.Trim()), "bridge-home");
                 return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HvacAiCad");
             }
+        }
+
+        /// <summary>work\bridge\&lt;id&gt;: the snapshot folder of one cad_selection(snapshot=true) request.</summary>
+        public static string SnapshotFolder(string requestId)
+        {
+            if (!IsFolderId(requestId))
+                throw new ArgumentException("Not a request id.", "requestId");
+            return Path.Combine(WorkDirectory, requestId);
+        }
+
+        /// <summary>A request id that is safe as one folder name (no "." or ".." that would leave workridge).</summary>
+        public static bool IsFolderId(string requestId)
+        {
+            return BridgeProtocol.IsValidId(requestId) && requestId.Trim('.').Length > 0 && !requestId.Contains("..");
         }
 
         /// <summary>%LOCALAPPDATA%\HvacAiCad\bridge (shared with the Python side).</summary>
@@ -1899,6 +1920,18 @@ namespace HvacAiCadAddin.Bridge
         public const string Tagged = "cad_tagged";
         public const string Result = "cad_result";
 
+        /// <summary>
+        /// HVACNORM on a snapshot of cad_selection(snapshot=true) that the MCP server already ran mep_normalize.py on
+        /// (the Python tool propose_norm sends it); preview + Yes/No, one undo group.
+        /// </summary>
+        public const string ApplyNorm = "apply_norm";
+
+        /// <summary>HVACDUCTLINE on the pickfirst set: the user picks the fan / AHU end, preview + Yes/No, one undo group.</summary>
+        public const string ProposeDuctLine = "propose_ductline";
+
+        /// <summary>HVACQTO on the pickfirst set: the CAD Save dialog every time; no change to the drawing.</summary>
+        public const string ExportBoq = "export_boq";
+
         /// <summary>Test mode only (HVACAI_TEST=1): a command tool that asks Yes/No in HVACAIRUN and changes nothing.</summary>
         public const string TestConfirm = "test_confirm";
     }
@@ -1938,6 +1971,209 @@ namespace HvacAiCadAddin.Bridge
         [DataMember(Name = "id", EmitDefaultValue = false)] public string Id;
     }
 
+    // ---- Proposal tools: args (docs/PHASE2_PLAN.md section 3, step 4) ---------------------------------------
+    // Every field is optional: a field left out keeps the value the command's dialog remembers (its settings store),
+    // and nothing the AI passes is ever saved as a dialog default (decision 29/11, question 5).
+
+    [DataContract]
+    public sealed class BridgeApplyNormArgs
+    {
+        public const string DefaultResultFile = "norm.json";
+
+        /// <summary>The id of the cad_selection(snapshot=true) request whose folder work\bridge\&lt;id&gt; holds the snapshot.</summary>
+        [DataMember(Name = "snapshot", EmitDefaultValue = false)] public string Snapshot;
+
+        /// <summary>The mep_normalize.py result in that folder (a file name only, default norm.json).</summary>
+        [DataMember(Name = "result", EmitDefaultValue = false)] public string Result;
+
+        /// <summary>The project map the result was made with (for the log and the reply only).</summary>
+        [DataMember(Name = "map_name", EmitDefaultValue = false)] public string MapName;
+
+        [DataMember(Name = "min_confidence", EmitDefaultValue = false)] public string MinConfidence;
+        [DataMember(Name = "fix_overrides", EmitDefaultValue = false)] public bool? FixOverrides;
+        [DataMember(Name = "erase_duplicates", EmitDefaultValue = false)] public bool? EraseDuplicates;
+        [DataMember(Name = "move_to_standard", EmitDefaultValue = false)] public bool? MoveToStandard;
+
+        public string ResultFile
+        {
+            get { return string.IsNullOrEmpty(Result) ? DefaultResultFile : Result; }
+        }
+    }
+
+    [DataContract]
+    public sealed class BridgeDuctLineArgs
+    {
+        /// <summary>Size of lines without an HVACNORM tag: 600x300, D250.</summary>
+        [DataMember(Name = "default_size", EmitDefaultValue = false)] public string DefaultSize;
+
+        /// <summary>Layer of runs whose system is unknown (a duct layer of the drawing or the template).</summary>
+        [DataMember(Name = "default_layer", EmitDefaultValue = false)] public string DefaultLayer;
+
+        [DataMember(Name = "weld_tolerance", EmitDefaultValue = false)] public double? WeldTolerance;
+        [DataMember(Name = "erase_lines", EmitDefaultValue = false)] public bool? EraseLines;
+    }
+
+    [DataContract]
+    public sealed class BridgeGaugeBandArgs
+    {
+        /// <summary>Largest side or diameter from (mm).</summary>
+        [DataMember(Name = "from", EmitDefaultValue = false)] public double? From;
+
+        /// <summary>Up to (mm); left out for the last band.</summary>
+        [DataMember(Name = "to", EmitDefaultValue = false)] public double? To;
+
+        /// <summary>Sheet thickness (mm).</summary>
+        [DataMember(Name = "thickness", EmitDefaultValue = false)] public double? Thickness;
+    }
+
+    [DataContract]
+    public sealed class BridgeShaftPipeArgs
+    {
+        /// <summary>duct, steel, condensate, ppr, hdpe, upvc (or the dialog's Vietnamese label).</summary>
+        [DataMember(Name = "kind", EmitDefaultValue = false)] public string Kind;
+
+        [DataMember(Name = "size", EmitDefaultValue = false)] public string Size;
+        [DataMember(Name = "height_m", EmitDefaultValue = false)] public double? HeightM;
+        [DataMember(Name = "count", EmitDefaultValue = false)] public int? Count;
+    }
+
+    [DataContract]
+    public sealed class BridgeBoqArgs
+    {
+        [DataMember(Name = "contingency_factor", EmitDefaultValue = false)] public double? ContingencyFactor;
+
+        /// <summary>The sheet thickness bands (replace the remembered ones when given).</summary>
+        [DataMember(Name = "gauge_bands", EmitDefaultValue = false)] public BridgeGaugeBandArgs[] GaugeBands;
+
+        /// <summary>Shaft risers (replace the remembered ones when given; [] = none).</summary>
+        [DataMember(Name = "shaft_pipes", EmitDefaultValue = false)] public BridgeShaftPipeArgs[] ShaftPipes;
+
+        /// <summary>The suggested file name in the Save dialog (no folder). The user chooses folder and name.</summary>
+        [DataMember(Name = "file_name", EmitDefaultValue = false)] public string FileName;
+    }
+
+    /// <summary>
+    /// Checks of proposal args that need the add-in's own cores (duct sizes, takeoff options). The add-in passes them to
+    /// <see cref="BridgeTools.CreateTable(bool, BridgeArgChecks)"/>, so bad args are refused before the request is queued.
+    /// Each returns null when the args are acceptable, otherwise the bad_args message.
+    /// </summary>
+    public sealed class BridgeArgChecks
+    {
+        public Func<BridgeDuctLineArgs, string> DuctLine { get; set; }
+        public Func<BridgeBoqArgs, string> Boq { get; set; }
+    }
+
+    /// <summary>The shape checks of the proposal args (no CAD, no add-in core).</summary>
+    public static class BridgeProposalArgs
+    {
+        public const int MaxFileNameLength = 120;
+        public const string WorkbookExtension = ".xml";
+
+        public static string CheckApplyNorm(BridgeApplyNormArgs args)
+        {
+            if (!BridgePaths.IsFolderId(args.Snapshot))
+                return "apply_norm needs snapshot: the id of a cad_selection(snapshot=true) request.";
+            if (args.Result != null && !IsPlainFileName(args.Result, ".json"))
+                return "result must be the file name of a .json file in the snapshot folder (no folder).";
+            if (args.MinConfidence != null && args.MinConfidence != "high" && args.MinConfidence != "medium" && args.MinConfidence != "low")
+                return "min_confidence must be high, medium or low.";
+            if (args.MapName != null && args.MapName.Length > 60)
+                return "map_name is too long.";
+            return null;
+        }
+
+        public static string CheckDuctLine(BridgeDuctLineArgs args)
+        {
+            if (args.DefaultSize != null && (args.DefaultSize.Trim().Length == 0 || args.DefaultSize.Length > 40))
+                return "default_size must look like 600x300 or D250.";
+            if (args.DefaultLayer != null && (args.DefaultLayer.Trim().Length == 0 || args.DefaultLayer.Length > 255))
+                return "default_layer must be the name of a duct layer.";
+            if (args.WeldTolerance.HasValue && !(args.WeldTolerance.Value >= 1 && args.WeldTolerance.Value <= 1000))
+                return "weld_tolerance must be between 1 and 1000 mm.";
+            return null;
+        }
+
+        public static string CheckBoq(BridgeBoqArgs args)
+        {
+            if (args.ContingencyFactor.HasValue)
+            {
+                double factor = args.ContingencyFactor.Value;
+                if (double.IsNaN(factor) || double.IsInfinity(factor) || factor <= 0 || factor > 100)
+                    return "contingency_factor must be more than 0 and at most 100.";
+            }
+
+            if (args.GaugeBands != null)
+            {
+                for (int i = 0; i < args.GaugeBands.Length; i++)
+                {
+                    BridgeGaugeBandArgs band = args.GaugeBands[i];
+                    string at = "gauge_bands[" + i.ToString(CultureInfo.InvariantCulture) + "]";
+                    if (band == null || !band.From.HasValue || !band.Thickness.HasValue)
+                        return at + " needs from and thickness (mm).";
+                    if (!Finite(band.From.Value) || !Finite(band.Thickness.Value) || (band.To.HasValue && !Finite(band.To.Value)))
+                        return at + " must hold finite numbers.";
+                }
+            }
+
+            if (args.ShaftPipes != null)
+            {
+                for (int i = 0; i < args.ShaftPipes.Length; i++)
+                {
+                    BridgeShaftPipeArgs shaft = args.ShaftPipes[i];
+                    string at = "shaft_pipes[" + i.ToString(CultureInfo.InvariantCulture) + "]";
+                    if (shaft == null || string.IsNullOrWhiteSpace(shaft.Kind) || string.IsNullOrWhiteSpace(shaft.Size) || !shaft.HeightM.HasValue)
+                        return at + " needs kind, size and height_m.";
+                    if (!Finite(shaft.HeightM.Value) || shaft.HeightM.Value <= 0)
+                        return at + ": height_m must be more than 0.";
+                    if (shaft.Count.HasValue && shaft.Count.Value < 1)
+                        return at + ": count must be 1 or more.";
+                }
+            }
+
+            if (args.FileName != null && WorkbookFileName(args.FileName) == null)
+                return "file_name must be a plain file name (no folder, no \\ / : * ? \" < > |), at most " +
+                    MaxFileNameLength.ToString(CultureInfo.InvariantCulture) + " characters.";
+            return null;
+        }
+
+        /// <summary>
+        /// The suggested workbook name: the given name with ".xml" added when it has another or no extension, or
+        /// null when it is not a plain file name. Null input gives the default HVAC_Quantity_Takeoff.xml.
+        /// </summary>
+        public static string WorkbookFileName(string name)
+        {
+            if (name == null)
+                return "HVAC_Quantity_Takeoff.xml";
+            string trimmed = name.Trim();
+            if (trimmed.Length == 0 || trimmed.Length > MaxFileNameLength || trimmed.StartsWith(".", StringComparison.Ordinal)
+                || trimmed.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || trimmed.IndexOf('/') >= 0 || trimmed.IndexOf('\\') >= 0)
+                return null;
+            if (!trimmed.EndsWith(WorkbookExtension, StringComparison.OrdinalIgnoreCase))
+                trimmed += WorkbookExtension;
+            return trimmed;
+        }
+
+        /// <summary>A file name of letters, digits, '.', '_' and '-' (no folder, no "..") with the given extension.</summary>
+        public static bool IsPlainFileName(string name, string extension)
+        {
+            if (string.IsNullOrEmpty(name) || name.Length > 64 || name.Contains("..") || name.StartsWith(".", StringComparison.Ordinal))
+                return false;
+            foreach (char c in name)
+            {
+                bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
+                if (!ok)
+                    return false;
+            }
+
+            return extension == null || name.EndsWith(extension, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool Finite(double value)
+        {
+            return !double.IsNaN(value) && !double.IsInfinity(value);
+        }
+    }
+
     /// <summary>The fixed tool table of the add-in (docs/PHASE2_PLAN.md, section 3) as far as it is built.</summary>
     public static class BridgeTools
     {
@@ -1945,18 +2181,29 @@ namespace HvacAiCadAddin.Bridge
         public const int MaxTaggedLimit = 20000;
 
         /// <summary>
-        /// The read tools of step 3 (cad_drawing_info, cad_selection, cad_tagged; cad_result is answered by the hub),
-        /// plus test_confirm when <paramref name="includeTestTools"/> (test mode). cad_sessions is a Python-side tool
-        /// (it reads the session files), so it is not here. The proposals (propose_*, export_boq) come in step 4.
+        /// The read tools (cad_drawing_info, cad_selection, cad_tagged; cad_result is answered by the hub), the MVP
+        /// command tools (apply_norm, propose_ductline, export_boq; step 4), plus test_confirm when
+        /// <paramref name="includeTestTools"/> (test mode). cad_sessions is a Python-side tool (it reads the session
+        /// files), and propose_norm is the Python tool that snapshots the selection, runs mep_normalize.py and then
+        /// sends apply_norm, so neither is here. <paramref name="checks"/> adds the add-in's own arg checks.
+        /// apply_norm works on its snapshot (taken from the selection), so it does not need the pickfirst set again.
         /// </summary>
-        public static BridgeToolSpec[] CreateTable(bool includeTestTools)
+        public static BridgeToolSpec[] CreateTable(bool includeTestTools, BridgeArgChecks checks = null)
         {
+            Func<BridgeDuctLineArgs, string> ductLine = checks == null ? null : checks.DuctLine;
+            Func<BridgeBoqArgs, string> boq = checks == null ? null : checks.Boq;
             List<BridgeToolSpec> table = new List<BridgeToolSpec>
             {
                 BridgeToolSpec.Create<BridgeNoArgs>(BridgeToolNames.DrawingInfo, BridgeToolKind.Read, false),
                 BridgeToolSpec.Create<BridgeSelectionArgs>(BridgeToolNames.Selection, BridgeToolKind.Read, true),
                 BridgeToolSpec.Create<BridgeTaggedArgs>(BridgeToolNames.Tagged, BridgeToolKind.Read, false, CheckTagged),
-                BridgeToolSpec.CreateImmediate<BridgeResultArgs>(BridgeToolNames.Result, (hub, args) => ResultData(hub, args.Id), CheckResult)
+                BridgeToolSpec.CreateImmediate<BridgeResultArgs>(BridgeToolNames.Result, (hub, args) => ResultData(hub, args.Id), CheckResult),
+                BridgeToolSpec.Create<BridgeApplyNormArgs>(BridgeToolNames.ApplyNorm, BridgeToolKind.Command, false,
+                    BridgeProposalArgs.CheckApplyNorm),
+                BridgeToolSpec.Create<BridgeDuctLineArgs>(BridgeToolNames.ProposeDuctLine, BridgeToolKind.Command, true,
+                    args => BridgeProposalArgs.CheckDuctLine(args) ?? (ductLine == null ? null : ductLine(args))),
+                BridgeToolSpec.Create<BridgeBoqArgs>(BridgeToolNames.ExportBoq, BridgeToolKind.Command, true,
+                    args => BridgeProposalArgs.CheckBoq(args) ?? (boq == null ? null : boq(args)))
             };
             if (includeTestTools)
                 table.Add(BridgeToolSpec.Create<BridgeNoArgs>(BridgeToolNames.TestConfirm, BridgeToolKind.Command, true));
@@ -2182,6 +2429,36 @@ namespace HvacAiCadAddin.Bridge
 
         /// <summary>HVACAI_* xdata app -> number of model-space objects that carry it.</summary>
         public SortedDictionary<string, int> AppCounts { get; set; }
+    }
+
+    /// <summary>
+    /// snapshot.json beside selection.dxf and handles.json: which CAD session and drawing the snapshot was taken from.
+    /// apply_norm refuses a snapshot of another drawing or session (document_changed), so handles never hit the wrong
+    /// drawing (docs/PHASE2_PLAN.md section 5).
+    /// </summary>
+    [DataContract]
+    public sealed class BridgeSnapshotMeta
+    {
+        public const string FileName = "snapshot.json";
+
+        [DataMember(Name = "version", Order = 0)] public int Version = 1;
+        [DataMember(Name = "drawing", Order = 1)] public string Drawing;
+        [DataMember(Name = "pid", Order = 2)] public int Pid;
+        [DataMember(Name = "created", Order = 3)] public string Created;
+        [DataMember(Name = "objects", Order = 4)] public int Objects;
+
+        /// <summary>Null when the snapshot belongs to this session and drawing, otherwise the document_changed message.</summary>
+        public string Mismatch(int pid, string drawing)
+        {
+            if (Pid != pid)
+                return string.Format(CultureInfo.InvariantCulture,
+                    "The snapshot was taken in another CAD session (pid {0}, this is {1}). Call propose_norm again.", Pid, pid);
+            if (!BridgeChecks.SameDrawing(Drawing ?? "", drawing ?? ""))
+                return string.Format(CultureInfo.InvariantCulture,
+                    "The snapshot was taken from {0}, but the active drawing is {1}. Ask the user which drawing to work on.",
+                    string.IsNullOrEmpty(Drawing) ? "(unnamed)" : Drawing, string.IsNullOrEmpty(drawing) ? "(unnamed)" : drawing);
+            return null;
+        }
     }
 
     public sealed class BridgeSnapshotInfo

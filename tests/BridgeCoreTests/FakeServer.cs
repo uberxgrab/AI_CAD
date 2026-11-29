@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Globalization;
+using System.Linq;
 using System.Threading;
 using HvacAiCadAddin.Bridge;
 
@@ -9,6 +10,7 @@ namespace BridgeCoreTests
     /// <summary>
     /// A bridge with the fake tools (FakeTools.cs), for contract tests of the Python client (docs/PHASE2_PLAN.md, step 4):
     ///
+    ///   (tools: echo, slow, fail, needs_selection and cad_result)
     ///   BridgeCoreTests --fake-server [--pipe NAME] [--session-dir DIR] [--log-dir DIR] [--seconds N] [--paused]
     ///
     /// --pipe defaults to HvacAiCad-&lt;this pid&gt;; --session-dir writes &lt;pid&gt;.json there (removed at the end); --paused
@@ -41,7 +43,13 @@ namespace BridgeCoreTests
                 }
             }
 
-            BridgeHub hub = new BridgeHub(FakeTools.Hello, FakeTools.Table(), logDir == null ? null : new BridgeLog(logDir), null, pid);
+            // The fake tools plus the real cad_result (an Immediate tool of the hub), for pending / cad_result tests.
+            BridgeToolSpec[] table = FakeTools.Table().Concat(new[]
+            {
+                BridgeToolSpec.CreateImmediate<BridgeResultArgs>(BridgeToolNames.Result, (h, a) => BridgeTools.ResultData(h, a.Id),
+                    BridgeTools.CheckResult)
+            }).ToArray();
+            BridgeHub hub = new BridgeHub(FakeTools.Hello, table, logDir == null ? null : new BridgeLog(logDir), null, pid);
             using (BridgePipeServer server = new BridgePipeServer(pipe, hub, diagnostics: m => Console.Error.WriteLine(m)))
             using (FakeDispatcher dispatcher = new FakeDispatcher(hub) { Paused = paused })
             {
