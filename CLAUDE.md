@@ -632,17 +632,25 @@ prompts, on a scenario drawing, and compares the resulting model space with revi
   `.tmp_test_runs/`, `__pycache__/`, and `venv/`, but the four sample reports in
   `out/` are still in git. Running the CLI overwrites them, so check `git status`
   and do not stage them by accident.
-- **Machine-specific paths.** `start.scr` and the `.csproj` hard-code
-  `C:\Users\Admin\hvac_ai`; the `.csproj` takes the AutoCAD folder from `AcadDir`
-  (default 2023).
-- **The clone must be at `C:\Users\Admin\hvac_ai` on every machine.** `.mcp.json`
-  (the `hvac-cad` MCP server's `command` and `args`), `start.scr` and the `.csproj`
-  hard-code that path. The older machine still has its clone at
-  `C:\Users\Admin\AI_CAD`. There, after pulling, rename the folder to
-  `C:\Users\Admin\hvac_ai` (close VS Code, AutoCAD and Claude Code first), then
-  recreate `venv`, because a venv breaks when its folder moves. Until then
-  `hvac-cad` fails with `CONNECTION_CLOSED`. Do not change these paths back to
-  `AI_CAD` (user decision, 2026-11-28).
+- **The repo lives at `C:\Users\Admin\AI_CAD`** (user decision, 2026-11-29; it
+  reverses the 2026-11-28 decision to rename it to `hvac_ai`). Only three files
+  still hold that absolute path; a clone in another folder must edit them:
+  - `.mcp.json`: the `hvac-cad` server's `command` and `args` (Claude Code expands
+    `${VAR}` / `${VAR:-default}` there, but `CLAUDE_PROJECT_DIR` is only set in the
+    server's own environment, so it cannot name the repo; until edited, `hvac-cad`
+    fails with `CONNECTION_CLOSED`);
+  - `cad_addin\start.scr` and `cad_addin\start_zw.scr`: the `NETLOAD` path (a script
+    needs an absolute path).
+
+  Everything else is relative: both `.csproj` files pass
+  `$(MSBuildThisFileDirectory)start*.scr`, `.vscode/mcp.json` and
+  `.vscode/settings.json` use `${workspaceFolder}`, the PowerShell scripts use
+  `$PSScriptRoot`, and Python uses `Path(__file__)`. The `.csproj` takes the AutoCAD
+  folder from `AcadDir` (first installed of 2023, 2021, 2024; see
+  `cad_addin\AcadDir.props`). If a clone is moved or renamed (machine `Admin` may
+  still have it at `C:\Users\Admin\hvac_ai`: rename it back to `AI_CAD`), close VS
+  Code, AutoCAD and Claude Code first, then recreate `venv`, because a venv breaks
+  when its folder moves.
 - **Windows consoles are cp1252.** Python that prints Vietnamese must call
   `sys.stdout.reconfigure(encoding="utf-8")` (the CLIs do), and `python -I` ignores
   `PYTHONIOENCODING`.

@@ -1,5 +1,5 @@
 {
-    "cmake.sourceDirectory": "C:/Users/Admin/hvac_ai/cad_addin",
+    "cmake.sourceDirectory": "${workspaceFolder}/cad_addin",
 
     // Copilot agent mode: terminal commands that run without asking.
     // Keys are a command prefix or a /regex/; true = auto-approve, false = always ask.

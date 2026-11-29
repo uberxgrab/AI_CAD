@@ -19,7 +19,7 @@
   <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
     <StartAction>Program</StartAction>
     <StartProgram>$(AcadDir)\acad.exe</StartProgram>
-    <StartArguments>/nologo /b "C:\Users\Admin\hvac_ai\cad_addin\start.scr"</StartArguments>
+    <StartArguments>/nologo /b "$(MSBuildThisFileDirectory)start.scr"</StartArguments>
     <StartWorkingDirectory>$(AcadDir)</StartWorkingDirectory>
   </PropertyGroup>
 

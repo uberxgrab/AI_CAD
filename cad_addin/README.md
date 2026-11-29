@@ -56,8 +56,9 @@ A CAD keeps a loaded assembly until it exits, so restart it before loading a reb
 With the ZWCAD autoload key set, a running ZWCAD locks `bin\Zw\...\HvacAiCadAddin.dll` and
 the Zw build fails until ZWCAD exits.
 
-`start.scr` and the csproj's `StartArguments` hard-code `C:\Users\Admin\hvac_ai`; the clone
-must live there.
+`start.scr` and `start_zw.scr` hard-code the `NETLOAD` path under `C:\Users\Admin\AI_CAD`
+(the repo folder, user decision 2026-11-29); edit them if the clone lives elsewhere. The
+csproj files' `StartArguments` find the script through `$(MSBuildThisFileDirectory)`.
 
 ## Tests
 
