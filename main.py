@@ -56,7 +56,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--cad-status",
         action="store_true",
-        help="Show the separate AutoCAD ARX add-in build and installation status.",
+        help="Show the managed CAD add-in builds (AutoCAD, ZWCAD) and AutoCAD installations.",
     )
     return parser
 

@@ -1059,8 +1059,8 @@ Python tests live in `tests/test_pipeline.py`, and `HVACQTO` core tests live in
 `tests/HvacQtoCoreTests/`. The managed C# AutoCAD add-in is deliberately isolated
 in `cad_addin/`: source is in `cad_addin/src/`, and build and load steps are in
 `cad_addin/README.md`. `cad_addin/python_bridge.py` is a read-only discovery
-helper. It still looks for an `.arx` file, so `--cad-status` reports
-`built_addin: null`.
+helper: `--cad-status` lists the managed add-in DLLs (AutoCAD and ZWCAD builds)
+with their modified times, and the AutoCAD installations.
 
 ## Planning and Approval for Major Changes
 
