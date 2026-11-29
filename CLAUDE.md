@@ -76,6 +76,10 @@ Foundation for an MEP design-assistance toolkit, focused first on HVAC:
     serves the bridge (`_Serve`, one per selection) on COPIES of the tender drawings M-1-07~10 and M-4-12~14 (never in
     the repo): sessions (1 and 2), `nothing_selected`, `needs_map`, `mep_map` save, `propose_norm` yes/no, U once, `busy`,
     `export_boq` saved/cancelled, `propose_ductline` with a slow (LISP-delayed) pick -> `pending` -> `cad_result`, logs.
+    Step 6 (30/11): `Step6ArgsTests.cs` (args of `apply_rooms` / `apply_loads` / `propose_units` / `propose_routes`,
+    the table, the snapshot box); `run-replay.ps1` adds `requests_units/routes.jsonl` and, through the pipe, `propose_rooms`
+    / `propose_loads` / `propose_units`; `run-e2e-real.ps1` adds the run `rooms_chain` on a copy of
+    `CAD\P-KT_dieu chinh_2.11.dwg` (floor 9; rooms -> loads -> units -> routes -> U).
   - `tests/Zw/`: tests that run inside ZWCAD 2026 (no headless ZWCAD exists, so a separate
     `ZWCAD.exe` instance per suite). `run-zw-tests.ps1` builds and runs them. `ZwSmokeTests`
     is native ZWCAD code (load check, `HVACZWSMOKE`, the drawing providers and
@@ -91,7 +95,11 @@ Foundation for an MEP design-assistance toolkit, focused first on HVAC:
     `run-acad-scripted.ps1` the AutoCAD runner (accoreconsole); the ZWCAD runner is
     `tests/Zw/run-zw-tests.ps1 -Suite scripted`. `bridge_ductline` / `bridge_qto` run the AI-bridge tools
     through `HVACAIBRIDGE _Replay` (`scenarios/<name>.requests.jsonl`) on the drawings of `ductline` / `qto`,
-    and must dump identically (`"same_as"` in the expectations; `"reply_checks"` check the replies).
+    and must dump identically (`"same_as"` in the expectations; `"reply_checks"` check the replies). Step 6:
+    `rooms`, `load`, `units`, `routedraft` (the commands; HVACROOMS/HVACLOAD find python.exe and their script through
+    `HVACAI_TEST_SETTINGS`, written by `New-ScenarioSettings` in `ScriptedCommon.ps1`) and `bridge_rooms`, `bridge_loads`
+    (`HVACAIBRIDGE _Serve` while `bridge_client.py`, started by `Start-ScenarioClient` from `scenarios/<name>.calls.json`,
+    calls the real MCP tool functions), `bridge_units`, `bridge_routes` (`_Replay`), each `same_as` its command.
   - `mcp_server.py` + `aitools/`: AI plan Phase 1, an MCP server (mcp 2.x:
     `MCPServer` from `mcp.server.mcpserver`, not v1 `FastMCP`; stdio, never print to
     stdout) with tools `list_drawings`, `convert_dwg` (accoreconsole on a copy,
@@ -109,6 +117,12 @@ Foundation for an MEP design-assistance toolkit, focused first on HVAC:
     `cad_result(id)` reads the end. `propose_norm` = `cad_selection(snapshot=true)`, then
     `mep_normalize.run_request` here on the snapshot folder (saved map `map_name`, or `layer_map` saved
     under `map_name`, or `status: needs_map` with the proposal), then the add-in tool `apply_norm`.
+    Step 6 (30/11): `propose_rooms` (snapshot -> `arch_rooms.run_request` here -> `apply_rooms`; without
+    `wall_layers` it returns `status: needs_wall_layers` with the selection's layers and the dialog's suggestions,
+    read from the snapshot's local `defaults.json`), `propose_loads` (the HVAC-ROOM outlines of the snapshot DXF ->
+    `heat_load.calculate` here, `w_per_m2` / `type_overrides` for that call only -> `loads.json` with the drawing
+    handles -> `apply_loads`; PLACEHOLDER table note), `propose_units` and `propose_routes` (add-in tools; route
+    `target` = `pick` / `shaft` / `[x, y]`, port offsets are assumptions). 21 MCP tools in all.
     Each request is logged in `<work>\bridge.jsonl`. Privacy modes `normal` / `redact` / `numbers_only`; the
     mode in `aitools_config.json` (git-ignored; see `aitools_config.example.json`)
     is a minimum that a call may only tighten. Failures must be raised as
@@ -161,6 +175,10 @@ Foundation for an MEP design-assistance toolkit, focused first on HVAC:
       commands call them unchanged in behaviour; the AI bridge (`BridgeHandlers.cs`) calls them too.
       `ProposalConfirm.cs` is the shared transient preview + `[Yes/No] <Yes>` question (`ConfirmAnswer`
       Yes/No/Esc).
+    - Phase 2 step 6 (30/11): the same for `HVACROOMS` (`RoomsOperation` in `HvacRooms.cs`), `HVACLOAD`
+      (`LoadOperation`), `HVACPLACEUNITS` (`UnitOperation`, with `DefaultPlans` = what the dialog accepts as it opens)
+      and `HVACROUTEDRAFT` (`RouteDraftOperation`, with `PickTarget` / `NearestShaft`); their Yes/No now goes through
+      `ProposalConfirm` (same prompt). Scripted dumps of the four commands were byte-identical before and after.
   - `python_bridge.py`: read-only add-in and AutoCAD discovery helper.
   - `start.scr`: `NETLOAD` script used when debugging.
   - `HvacAiCadAddin.Zw.csproj`, `ZwDir.props`, `ZwMap.targets`, `start_zw.scr`,
@@ -175,11 +193,13 @@ Foundation for an MEP design-assistance toolkit, focused first on HVAC:
   section lists the decisions made and those still open.
 - `docs/PHASE2_PLAN.md`: the Phase 2 plan (named-pipe bridge to the open drawing;
   `HVACNORM`, `HVACDUCTLINE`, `HVACQTO` and the room chain as host tools). Approved 29/11 with
-  the answers in its section 8; steps 1-5 (the MVP) are done on machine PC (see "Tiến độ" in its section 7);
-  the ZWCAD build/checks and the user's manual test remain.
+  the answers in its section 8; steps 1-5 (the MVP) and step 6 (rooms -> loads -> units -> routes, 30/11, before
+  the user's MVP test, at the user's request) are done on machine PC (see "Tiến độ" in its section 7); the ZWCAD
+  build/checks (step 7) and the user's manual tests remain.
 - `docs/AI_BRIDGE_GUIDE.md`: user guide (Vietnamese) for the Phase 2 MVP through Copilot: setup, flows with
   example prompts, logs, troubleshooting.
-- `docs/MANUAL_TESTS.md`: the consolidated checklist (Vietnamese, T1-T34) of every manual test still owed, from
+- `docs/MANUAL_TESTS.md`: the consolidated checklist (Vietnamese, T1-T40; T35-T39 the step 6 bridge tools, T40 step 6
+  on ZWCAD) of every manual test still owed, from
   `HVACPIPESIZE` on, by priority (bridge MVP via Copilot, then `HVACNORM`/`HVACDUCTLINE`/`HVACQTO`, then the older
   commands, then ZWCAD on machine Admin), each with what is already automated.
 - `.claude/agents/research.md`: read-only `research` subagent for AutoCAD .NET API,
@@ -250,7 +270,7 @@ parser.load_dxf -> extract_entities      RawEntity
 | `HVACROUTEDRAFT` | `cad_addin/src/HvacRouteDraft.cs`, `RouteDraftCore.cs`, `RouteDraftWriter.cs`, `RouteDraftForm.cs` | Draws rough orthogonal trees from selected unit blocks to a picked target or the nearest `HVAC-ROOM` shaft (`[Shaft]`), on `HVAC-DRAFT-REFRIG`/`-DRAIN`/`-POWER` with xdata `HVACAI_DRAFT`, for the user to run `HVACREFRIG`/`HVACDRAIN`/`HVACPOWERWIRE` on. Leaves end at the unit's refrigerant / drain port: insertion + R(rot)·S(scale, mirroring)·offset per block-name pattern. The template cassettes show no ports, so the `FCU-CAS`/`IU-CAS` defaults (refrigerant (475,-300), drain (475,-650), leaving +X) are ASSUMPTIONS to check; the power wire and unknown blocks use the insertion point. Default mode "corridor" when rooms exist: Dijkstra on a cost grid (200 mm, coarsened to 120000 cells; corridor/shaft 1, room 5, outside 3, wall crossing 2, bend 2; corridors = `HVACAI_LOAD` type lobby or names hành lang/sảnh/corridor/lobby/hall), grown from a ≥1500 mm target stub, no 4-way joints, branch starts kept ~2 m apart for refnets. Units in one room often chain inside the room. Older modes (best of trunk-and-branches and rectilinear Prim) remain and are the fallback without rooms. Outputs pass `RefrigCleaner`/`NetworkTopologyBuilder` in tests (about 120 ms for 30 units). |
 | `HVACPLACEODU` | `cad_addin/src/HvacPlaceOdu.cs`, `OduCore.cs`, `OduWriter.cs`, `OduForm.cs` | Selects the indoor units of one VRV system (capacity from `HVACAI_PLACED`, a `n kW` block name or the `HVAC-NAME OF EQUIPMENTS` attribute), sums the Daikin indices and picks the outdoor HP with the existing `VrvTables` rules (smallest HP covering the total, ratio 50-130%). Above 54 HP (index 1350) it prints a balanced split proposal instead of splitting. Template blocks `ODU-6 HP`…`ODU-24 HP` (even HP only; nearest used with a warning; base point mid top edge) on `EIA_1 MECHANICAL EQUIPMENT`, with a label on `EIA_1 MECHANICAL EQUIPMENT ANNOTATIONS`. User picks the point (`Rotate90`); xdata `HVACAI_ODU` [1070 HP][1071 ODU index][1071 indoor index][1040 ratio %][1070 units]; `Replace` swaps an existing ODU. |
 | `HVACAIBRIDGE` | `cad_addin/src/HvacAiBridge.cs`, `BridgeCore.cs`, `BridgePipeServer.cs`, `BridgeHandlers.cs` | AI bridge (Phase 2 steps 3-4, `docs/PHASE2_PLAN.md`; the MCP side is `aitools/cad_tools.py`). `[Start/Stop/Status/Autostart]`: Start opens `\\.\pipe\HvacAiCad-<pid>` (current user only) and writes `%LOCALAPPDATA%\HvacAiCad\bridge\sessions\<pid>.json`; Stop closes it and removes the file (also on quit). Autostart (remembered in `%APPDATA%\HvacAiCadAddin\HVACAIBRIDGE.settings`, default off) starts it when the add-in loads (`HvacAiExtension`). Dispatcher on `Application.Idle` plus a 250 ms main-thread timer: takes a request only when CMDACTIVE is 0 and the editor is quiescent; refuses with `no_document` / `document_changed` (`expect_drawing`) / `nothing_selected` (pickfirst only: `SelectImplied`, else the copy kept from `ImpliedSelectionChanged`; never `GetSelection`). Read tools `cad_drawing_info`, `cad_selection` (`snapshot=true`: DXF + `handles.json` in `%LOCALAPPDATA%\HvacAiCad\work\bridge\<id>\`) and `cad_tagged` (rooms/loads/units/odu/risers/drafts/norm_tags) run under `LockDocument` with no undo step; `cad_result` is answered on the pipe thread. Every request is a line in `bridge\log\<date>.jsonl`. `numbers_only` drops free text (drawing, block, room/floor names); layer names stay. `HVACAI_BRIDGE_HOME` replaces `%LOCALAPPDATA%\HvacAiCad` (tests); in test mode without it the home is `<HVACAI_TEST_WORK>\bridge-home`. Command tools (step 4): `apply_norm`, `propose_ductline`, `export_boq` (see `HVACAIRUN`); `cad_selection(snapshot=true)` also writes `snapshot.json` (drawing, pid). Test mode only: hidden `_Replay <requests.jsonl> <responses.jsonl>` and `_Serve <s>` run requests inside the command, plus the tool `test_confirm`. Headless-verified in AutoCAD 2021 accoreconsole (also end to end through the stdio MCP server on copies of real drawings, `run-e2e-real.ps1`); the Idle path in a real AutoCAD needs manual testing (`docs/MANUAL_TESTS.md` part 1). User guide: `docs/AI_BRIDGE_GUIDE.md`. |
-| `HVACAIRUN` | `cad_addin/src/HvacAiBridge.cs` | Hidden (`NoHistory`, `UsePickSet`): the bridge sends `_.HVACAIRUN ` with `SendStringToExecute` to run a command tool (prompts, preview, Yes/No, one undo group) in command context; it re-checks the drawing and the pickfirst set. A request whose HVACAIRUN does not start within 5 s ends with `failed`. Typed by hand it does nothing. It runs the proposals of `BridgeHandlers.cs` (step 4): `apply_norm` (the MCP tool `propose_norm` sends it after running `mep_normalize.py` on a `cad_selection` snapshot; refuses a snapshot of another drawing or CAD session via `snapshot.json`), `propose_ductline` (asks "Pick the start of the network (the fan / AHU end)", then preview + Yes/No) and `export_boq` (aggregates first, then the CAD Save dialog every time; Cancel = answer `cancelled`). Settings = the command's remembered values (test mode: defaults) with the AI's fields over them, never saved; no dialog is shown. One undo group each. Test mode: `HVACAI_TEST_ANSWER=yes/no/esc`, and `cancel` for the Save dialog; `test_confirm`. |
+| `HVACAIRUN` | `cad_addin/src/HvacAiBridge.cs` | Hidden (`NoHistory`, `UsePickSet`): the bridge sends `_.HVACAIRUN ` with `SendStringToExecute` to run a command tool (prompts, preview, Yes/No, one undo group) in command context; it re-checks the drawing and the pickfirst set. A request whose HVACAIRUN does not start within 5 s ends with `failed`. Typed by hand it does nothing. It runs the proposals of `BridgeHandlers.cs` (step 4): `apply_norm` (the MCP tool `propose_norm` sends it after running `mep_normalize.py` on a `cad_selection` snapshot; refuses a snapshot of another drawing or CAD session via `snapshot.json`), `propose_ductline` (asks "Pick the start of the network (the fan / AHU end)", then preview + Yes/No) and `export_boq` (aggregates first, then the CAD Save dialog every time; Cancel = answer `cancelled`). Step 6 (30/11): `apply_rooms` (after `propose_rooms` ran `arch_rooms.py` in the MCP server on a snapshot: preview + Yes/No, `RoomsWriter`, earlier rooms inside the snapshot's bbox replaced), `apply_loads` (after `propose_loads` ran heat_load: rooms by drawing handle, table on the command line + Yes/No, `LoadWriter` + CSV as HVACLOAD), `propose_units` (selected room outlines with a load; the dialog's default choice) and `propose_routes` (selected unit blocks; target `pick` asks `Pick the riser or outdoor-unit connection point or [Shaft]`, `shaft` = the nearest shaft, or a point). Settings = the command's remembered values (test mode: defaults) with the AI's fields over them, never saved; no dialog is shown. One undo group each. Test mode: `HVACAI_TEST_ANSWER=yes/no/esc`, and `cancel` for the Save dialog; `test_confirm`. |
 | `HVACRISER` | `cad_addin/src/HvacRiser.cs`, `RiserCore.cs`, `RiserWriter.cs` | Multi-floor refrigerant riser: per floor (farthest from the ODU first) the user selects that floor's units, picks its riser point (or `[Shaft]`) and names it; then picks the ODU or types its HP. Cumulative index per riser segment, sizes from `VrvTables.BetweenRefnets` capped by the main pipe (`MainByHp`, up-size asked when the estimated 90 m equivalent length is reached; floor height 3600 mm assumed, settable), refnets `FirstKit`/`LaterKit`. Writes circle + MText markers on `HVAC-RISER` at each floor and a schedule Table, xdata `HVACAI_RISER`; rerun with the same riser name replaces. Each floor's horizontal network is then run through HVACREFRIG with its root at that floor's riser point. |
 
 `HVACQTO` classification:
@@ -288,7 +308,7 @@ parser.load_dxf -> extract_entities      RawEntity
 | Rooms → units → rough routes | `HVACROOMS` → `HVACLOAD` → `HVACPLACEUNITS` → `HVACPLACEODU` → `HVACROUTEDRAFT` → `HVACRISER` → existing `HVACREFRIG`/`HVACDRAIN`/`HVACPOWERWIRE` → `HVACQTO` | Each step is a separate command with preview and one undo group. None of them has been tested by hand yet (an earlier note of a 2026-11-22 user test was wrong; corrected 2026-11-29); see `docs/MANUAL_TESTS.md` T25-T30. |
 | DXF validation / AI error detection | Rule-based foundation | Deterministic checks only. AI inference, labelled data, and CAD-facing review workflows are planned. |
 | Room extraction (tầng 0) | Prototype + `HVACROOMS` | Geometry only. Real-drawing limits: open-plan spaces merge (use `HVAC-ROOM-SPLIT`), openings wider than 1800 mm or single-line walls leak, the room name is the longest text inside. `DT. x M2` labels in the sample drawing are whole-unit areas, so they only roughly score rooms. |
-| Automated tests | Python, C# cores, headless writers | 99 Python tests (`discover -s tests`, incl. the MCP stdio round trips); C# cores in `tests/HvacQtoCoreTests/`, `PipeCoreTests/`, `DuctCoreTests/`, `RoomsCoreTests/`, `LoadCoreTests/`, `UnitCoreTests/`, `RouteCoreTests/`, `OduRiserCoreTests/`, `NormCoreTests/`, `BridgeCoreTests/` (AI bridge, incl. real pipe round trips). `tests/BridgeCoreTests/Acad/` runs `HVACAIBRIDGE _Replay` / `_Serve` (the proposals too, and the real MCP tool functions as the pipe client) in accoreconsole; `run-e2e-real.ps1` drives the MVP through the real stdio MCP server on copies of two tender drawings (103 checks, 29/11). `tests/DuctAcadTests/`, `tests/UnitCoreTests/Acad/`, `tests/OduRiserCoreTests/Acad/` and `tests/NormCoreTests/Acad/` run non-interactive writer code in `accoreconsole`. `tests/Scripted/` drives 14 commands and 2 AI-bridge tools (16 scenarios) from `.scr` scripts in accoreconsole and in ZWCAD (see "Scripted end-to-end tests"). Jigs, previews with a real mouse, osnap and dialogs as a user sees them have no automated tests, so commands must still be tested manually in AutoCAD. |
+| Automated tests | Python, C# cores, headless writers | 105 Python tests (`discover -s tests`, incl. the MCP stdio round trips); C# cores in `tests/HvacQtoCoreTests/`, `PipeCoreTests/`, `DuctCoreTests/`, `RoomsCoreTests/`, `LoadCoreTests/`, `UnitCoreTests/`, `RouteCoreTests/`, `OduRiserCoreTests/`, `NormCoreTests/`, `BridgeCoreTests/` (AI bridge, incl. real pipe round trips). `tests/BridgeCoreTests/Acad/` runs `HVACAIBRIDGE _Replay` / `_Serve` (the proposals too, and the real MCP tool functions as the pipe client) in accoreconsole; `run-e2e-real.ps1` drives the MVP through the real stdio MCP server on copies of two tender drawings (103 checks, 29/11), and since 30/11 also the step 6 chain on a copy of `CAD\P-KT_dieu chinh_2.11.dwg` (141 checks). `tests/DuctAcadTests/`, `tests/UnitCoreTests/Acad/`, `tests/OduRiserCoreTests/Acad/` and `tests/NormCoreTests/Acad/` run non-interactive writer code in `accoreconsole`. `tests/Scripted/` drives 18 commands and 6 AI-bridge tools (24 scenarios, 155 checks on 30/11) from `.scr` scripts in accoreconsole and in ZWCAD (see "Scripted end-to-end tests"). Jigs, previews with a real mouse, osnap and dialogs as a user sees them have no automated tests, so commands must still be tested manually in AutoCAD. |
 
 ## Next steps
 
@@ -448,7 +468,7 @@ dotnet build cad_addin\HvacAiCadAddin.Zw.csproj -p:Configuration=Debug -p:Platfo
 # ZWCAD 2026: smoke test and the writer suites, each in its own ZWCAD.exe instance (exit 0 = all pass)
 powershell -File tests\Zw\run-zw-tests.ps1 [-Suite smoke|writers|all] [-ZwDir D:\ZWCAD] [-TimeoutSec 300] [-NoBuild]
 
-# Scripted end-to-end tests of the commands and AI-bridge tools (16 scenarios), on ZWCAD 2026 and on AutoCAD 2023 (accoreconsole)
+# Scripted end-to-end tests of the commands and AI-bridge tools (24 scenarios), on ZWCAD 2026 and on AutoCAD 2023 (accoreconsole)
 powershell -File tests\Zw\run-zw-tests.ps1 -Suite scripted [-Scenario name,name] [-TimeoutSec 60] [-StrictKnown]
 powershell -File tests\Scripted\run-acad-scripted.ps1 [-Scenario name,name] [-TimeoutSec 60] [-ZwDump <zw dump folder>] [-StrictKnown]
 
@@ -592,7 +612,7 @@ below were checked on 2026-11-28 by `tests\Zw\run-zw-tests.ps1`; "unverified" is
   behaviour (Undo across commands, `LockDocument`, `MdiActiveDocument.Editor`) is not exercised.
 - **Results** (ZWCAD 2026, 2026-11-28): smoke 16/16, duct 516/516, unit 28/28, oduriser 33/33,
   norm 37/37 (`NORMTEST` 22 and `DUCTLINETEST` 15). No assertion was weakened or skipped.
-- **Scripted suite** (`run-zw-tests.ps1 -Suite scripted`, see "Scripted end-to-end tests"): 13 scenarios, 78 checks pass and 9 are KNOWN failures (2026-11-28). Pass on ZWCAD: `duct_elbow`, `align_edge`, `align_merge`, `pipesize`, `refrig`, `drain`, `powerwire`, `ctrlwire`, `qto` (each also with its AutoCAD accoreconsole result: identical expectations, same checks). The four `stretch_*` scenarios fail their stretch checks (the 9 KNOWN): see "ZWCAD difference found". Each scenario instance takes about 10 s; the suite about 3 minutes. `ductline`, `bridge_ductline` and `bridge_qto` (added 29/11, Phase 2 step 4) have NOT been run on ZWCAD yet.
+- **Scripted suite** (`run-zw-tests.ps1 -Suite scripted`, see "Scripted end-to-end tests"): 13 scenarios, 78 checks pass and 9 are KNOWN failures (2026-11-28). Pass on ZWCAD: `duct_elbow`, `align_edge`, `align_merge`, `pipesize`, `refrig`, `drain`, `powerwire`, `ctrlwire`, `qto` (each also with its AutoCAD accoreconsole result: identical expectations, same checks). The four `stretch_*` scenarios fail their stretch checks (the 9 KNOWN): see "ZWCAD difference found". Each scenario instance takes about 10 s; the suite about 3 minutes. `ductline`, `bridge_ductline` and `bridge_qto` (added 29/11, Phase 2 step 4) and the eight step 6 scenarios (30/11: `rooms`, `load`, `units`, `routedraft`, `bridge_rooms`, `bridge_loads`, `bridge_units`, `bridge_routes`; two of them run `bridge_client.py` beside ZWCAD) have NOT been run on ZWCAD yet (`docs/MANUAL_TESTS.md` T40).
 - **Autoload.** `cad_addin\register-zwcad.ps1` writes `HKCU\Software\ZWSOFT\ZWCAD\2026\en-US\Applications\HvacAiCadAddin`
   (`LOADER`, `LOADCTRLS` 2, `MANAGED` 1). It was written but NOT run during development.
   `start_zw.scr` NETLOADs `bin\Zw\Debug\net48\HvacAiCadAddin.dll` for the Visual Studio start action.
@@ -653,7 +673,8 @@ prompts, on a scenario drawing, and compares the resulting model space with revi
   registration dialog, and `acad.exe` loads the stale add-in from the `HKCU ... Applications\HvacAiCadAddin`
   key (a locked, older DLL). Result (2026-11-28): all 13 scenarios pass their expectations in accoreconsole
   (85 checks); 2026-11-29 with AutoCAD 2021's accoreconsole (`-Acc`): 16 scenarios, 106 checks (`ductline`,
-  `bridge_ductline`, `bridge_qto` added; the bridge dumps and workbook equal the commands'). With `-ZwDump <ZWCAD dump folder>` the dumps of the two CADs are identical within 0.01 mm
+  `bridge_ductline`, `bridge_qto` added; the bridge dumps and workbook equal the commands'); 2026-11-30: 24 scenarios,
+  155 checks (the eight step 6 scenarios added; the 16 older dumps byte-identical to before the step 6 split). With `-ZwDump <ZWCAD dump folder>` the dumps of the two CADs are identical within 0.01 mm
   for the 9 non-stretch scenarios (including the `HVACQTO` workbook checks); the four `stretch_*` dumps differ
   (known, see below). Jigs, `PointMonitor` with a real mouse, and dialogs as a user sees them are still
   not covered: accoreconsole has no screen, and `HVACSTRETCH`'s dynamic-block part is therefore exercised with

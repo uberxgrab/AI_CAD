@@ -29,7 +29,7 @@ màn hình: preview, dialog, bấm chuột, osnap, giao diện Copilot). Các l�
 ## Lộ trình ngắn đề xuất
 
 Nếu chỉ có một buổi: T1 → T4 → T5 → T6 → T7 → T8 (cầu nối qua Copilot), rồi T11 → T12 → T13 (ba lệnh gốc). Phần
-còn lại làm dần theo thứ tự trong file.
+còn lại làm dần theo thứ tự trong file. Chuỗi phòng → tải → dàn lạnh → tuyến qua Copilot (bước 6, 30/11): T35 → T39.
 
 ---
 
@@ -165,6 +165,71 @@ người: preview trên màn hình, câu Yes/No do người trả lời, hộp S
 - Mong đợi: mỗi yêu cầu một dòng, có tool, tham số (không có hình học), thời lượng, trạng thái và câu trả lời
   yes/no/esc/saved/cancelled.
 - Tự động: E2E phần "log" (cả hai file).
+
+---
+
+## Phần 1b. Cầu nối AI bước 6: phòng → tải → dàn lạnh → tuyến nháp (30/11)
+
+Người dùng cho làm bước 6 ngày 30/11 khi **chưa thử tay MVP** (phần 1). Làm phần 1 trước. Hướng dẫn: `docs/AI_BRIDGE_GUIDE.md`
+mục 3.5. Tự động đã có: scripted `rooms`, `load`, `units`, `routedraft` (lệnh gốc: dump giống từng byte trước và sau khi tách
+logic) và `bridge_rooms`, `bridge_loads`, `bridge_units`, `bridge_routes` (dump của cầu nối giống hệt dump lệnh gốc với cùng
+thiết lập); `run-replay.ps1` (từ chối khi chưa chọn, args sai, snapshot thiếu, không có shaft; `propose_units` + `propose_routes`
+với điểm bấm gõ trong script; qua pipe thật: `propose_rooms` needs_wall_layers rồi Yes, `propose_loads` không có phòng);
+`run-e2e-real.ps1` chuỗi `rooms_chain` trên bản sao `KT` tầng 9 (layer tường do test chọn: aH-Wall, Cot, VACH KINH, A-Tuong,
+Net cat, A-Netthay) với `U` cuối. Cần người: preview trên màn hình, câu Yes/No do người trả lời, bấm điểm đích bằng chuột/osnap,
+đường Idle + `HVACAIRUN`, Copilot thật, và **chất lượng phòng trên bản vẽ thật** (tìm phòng trên `KT` còn thô).
+
+### T35. `propose_rooms` trên `KT`
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: mở bản sao `KT`, quét chọn (crossing) một mặt bằng. Hỏi Copilot "Tìm phòng trong vùng đang chọn". Xem danh sách
+  layer và gợi ý; trả lời các layer tường của bạn. Xem preview, bấm Yes; gõ `U` một lần; làm lại, bấm No.
+- Mong đợi: lần đầu `needs_wall_layers`, bản vẽ không đổi; gợi ý giống dialog `HVACROOMS` (layer đã tick lần trước nếu có);
+  CAD không bị treo khi `arch_rooms.py` chạy (Python chạy trong MCP server); preview xanh lá / tím; Yes ghi `HVAC-ROOM` và nhãn;
+  U một lần mất hết phòng của lần đó; No không ghi gì. Giá trị nhớ của dialog `HVACROOMS` không đổi.
+- Tự động: scripted `bridge_rooms`, replay qua pipe, E2E bước 16. Cần người: preview, layer tường thật của bạn, độ đúng của phòng.
+
+### T36. `propose_loads`
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: chọn các phòng của T35; "Tính tải lạnh các phòng đang chọn"; rồi thử "phòng R3 là phòng họp, W/m2 phòng ngủ 160".
+- Mong đợi: Copilot nói rõ W/m2 là **giá trị tạm**; CAD in bảng tải trên dòng lệnh, preview "loại kW" ở giữa phòng; Yes ghi
+  `HVACAI_LOAD`, dòng kW trên nhãn, `<bản vẽ>_HVACLOAD.csv` cạnh bản sao; `heat_load_table.json` không đổi; hệ số an toàn
+  mặc định = hệ số nhớ của dialog `HVACLOAD`.
+- Tự động: scripted `bridge_loads`, E2E bước 17. Cần người: bảng trên dòng lệnh dễ đọc không, preview.
+
+### T37. `propose_units`
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: vẫn chọn các phòng; "Đặt dàn cassette, tối đa 14 kW một dàn". Thử thêm một phòng chưa có tải trong vùng chọn.
+- Mong đợi: preview khung dàn (đỏ nếu không đủ chỗ); Yes chèn block template; phòng chưa có tải được Copilot nêu; chạy lại thì
+  dàn cũ của cùng phòng bị thay.
+- Tự động: scripted `bridge_units`, replay x-units, E2E bước 17. Cần người: preview, vị trí dàn có hợp lý không.
+
+### T38. `propose_routes` (bấm điểm đích thật)
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: chọn các dàn của T37; "Vẽ tuyến nháp gas và nước ngưng về điểm tôi bấm" → bấm điểm trong CAD (thử osnap); làm lại
+  và gõ `Shaft` ở dấu nhắc; làm lại với "về hộp kỹ thuật gần nhất" (`target="shaft"`); bấm Esc ở dấu nhắc điểm.
+- Mong đợi: dấu nhắc `Pick the riser or outdoor-unit connection point or [Shaft]`; Esc → `answer: esc`, không ghi gì; preview
+  các cây ống; Yes ghi `HVAC-DRAFT-*`; Copilot nói vị trí cổng ống là **giả định** và chỉ lệnh làm sạch tiếp theo. Kiểm
+  `HVACREFRIG` trên tuyến nháp với gốc Copilot báo.
+- Tự động: scripted `bridge_routes` (shaft), replay x-routes (điểm gõ trong script), E2E bước 18. Cần người: bấm chuột/osnap,
+  Esc thật, preview, cổng ống trên dàn thật.
+
+### T39. U từng bước, và bốn lệnh gốc sau khi tách logic
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: sau T35–T38 gõ `U` bốn lần, mỗi lần xem đúng một bước mất. Rồi gõ trực tiếp `HVACROOMS`, `HVACLOAD`,
+  `HVACPLACEUNITS`, `HVACROUTEDRAFT` (T25–T27, T29) và xem dialog mở với giá trị nhớ như trước 30/11.
+- Mong đợi: mỗi đề xuất là một nhóm Undo; các lệnh gốc chạy như cũ (cùng dialog, cùng dấu nhắc, cùng kết quả).
+- Tự động: E2E bước 19 (U sau tuyến nháp), scripted 4 lệnh gốc (dump giống từng byte trước và sau khi tách). Cần người:
+  dialog thật và giá trị nhớ thật (test mode không đọc `%APPDATA%`).
 
 ---
 
@@ -403,7 +468,8 @@ dialog, osnap và các lựa chọn khác mặc định** đều phải thử ta
 - Các bước: `git pull`; `dotnet build cad_addin\HvacAiCadAddin.Zw.csproj -p:Configuration=Debug -p:Platform=x64`;
   `powershell -File tests\run-core-tests.ps1 -Only Bridge`; `powershell -File tests\Zw\run-zw-tests.ps1 -Suite all`.
 - Mong đợi: build 0 lỗi 0 cảnh báo (mọi file mới của Phase 2 tự đổi namespace qua `ZwMap.targets`, không có `#if ZWCAD`);
-  suite scripted có thêm 3 tình huống `ductline`, `bridge_ductline`, `bridge_qto`; chỉ 9 lỗi đã biết của `stretch_*`.
+  suite scripted có thêm 3 tình huống `ductline`, `bridge_ductline`, `bridge_qto` (29/11) và 8 tình huống của bước 6 (30/11,
+  xem T40); chỉ 9 lỗi đã biết của `stretch_*`.
 - Tự động: đây chính là phần tự động; chỉ chạy được trên máy Admin (Phase 2 bước 7 sẽ thêm suite `bridge`).
 
 ### T32. Cầu nối AI trên ZWCAD
@@ -433,3 +499,19 @@ dialog, osnap và các lựa chọn khác mặc định** đều phải thử ta
   mở ZWCAD, gõ một lệnh `HVAC...`; rồi `-Unregister`.
 - Mong đợi: add-in tự nạp một lần; gỡ thì không nạp nữa. Script đã viết nhưng chưa chạy lần nào.
 - Tự động: không có.
+
+### T40. Bước 6 trên ZWCAD (30/11, chưa kiểm)
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: sau T31, `powershell -File tests\Zw\run-zw-tests.ps1 -Suite scripted -Scenario rooms,load,units,routedraft,bridge_rooms,bridge_loads,bridge_units,bridge_routes`;
+  rồi `run-acad-scripted.ps1 -ZwDump <thư mục dump ZWCAD>` trên máy có AutoCAD; rồi T35–T39 trong ZWCAD.
+- Mong đợi: 8 tình huống qua như AutoCAD và dump hai CAD giống nhau (0,01 mm). Điểm cần xem riêng trên ZWCAD (chưa kiểm):
+  - `HVACROOMS` / `HVACLOAD` chạy `python.exe` riêng từ ZWCAD (đường dẫn lấy từ `HVACAI_TEST_SETTINGS`, runner ghi);
+  - `bridge_rooms` / `bridge_loads` dùng `HVACAIBRIDGE _Serve` + `tests\Scripted\bridge_client.py` song song với ZWCAD (pipe
+    thật trong ZWCAD, file phiên ở `<work>\bridge-home`): chưa chạy lần nào trên ZWCAD;
+  - `Editor.SelectAll` với bộ lọc xdata (phòng cũ, tuyến nháp cũ), `GetPoint` có từ khoá `Shaft` trong `_Replay`, preview
+    `PipeTransients`, `RegionFromPoints` của vùng crossing (`CrossingOrWindowSelectedObject.GetPickPoints`);
+  - `ssget "_C"` trong script ZWCAD (tình huống `bridge_rooms`).
+  Không có `#if ZWCAD` mới; mọi API dùng ở bước 6 đã có sẵn trong các lệnh cũ.
+- Tự động: chỉ chạy được trên máy Admin (bước 7 thêm suite `bridge`).

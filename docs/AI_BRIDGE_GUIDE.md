@@ -2,7 +2,7 @@
 
 Tài liệu cho người dùng, viết ngày 29/11/2026 (Phase 2 bước 5, `docs/PHASE2_PLAN.md`). Cầu nối cho phép
 GitHub Copilot (VS Code, agent mode) làm việc trên **bản vẽ đang mở** trong AutoCAD: chuẩn hoá ống của tư vấn
-khác, vẽ ống gió từ nét đơn, xuất BOQ. Mọi thay đổi đều hiện preview trong CAD và chỉ được ghi khi bạn bấm
+khác, vẽ ống gió từ nét đơn, xuất BOQ, và (bước 6, 30/11) tìm phòng → tính tải → đặt dàn lạnh → vẽ tuyến nháp. Mọi thay đổi đều hiện preview trong CAD và chỉ được ghi khi bạn bấm
 **Yes trong CAD**. AI không bao giờ nhận file DWG; nó chỉ thấy số liệu tóm tắt.
 
 Danh sách thử tay (đánh dấu từng bước) nằm ở `docs/MANUAL_TESTS.md`, phần 1.
@@ -15,8 +15,9 @@ Danh sách thử tay (đánh dấu từng bước) nằm ở `docs/MANUAL_TESTS.
 2. **VS Code:** mở thư mục `C:\Users\Admin\AI_CAD`. File `.vscode/mcp.json` đã có server `hvac-cad`
    (chạy `venv\Scripts\python.exe mcp_server.py`). Sau mỗi lần cập nhật repo: `Ctrl+Shift+P` →
    **Developer: Reload Window**, rồi `Ctrl+Shift+P` → **MCP: List Servers** → `hvac-cad` phải ở trạng thái
-   Running. Trong khung chat Copilot chọn chế độ **Agent**, bấm biểu tượng công cụ: phải thấy 17 tool, trong
-   đó có `cad_sessions`, `cad_selection`, `propose_norm`, `propose_ductline`, `export_boq`, `cad_result`.
+   Running. Trong khung chat Copilot chọn chế độ **Agent**, bấm biểu tượng công cụ: phải thấy 21 tool, trong
+   đó có `cad_sessions`, `cad_selection`, `propose_norm`, `propose_ductline`, `export_boq`, `cad_result`, và (bước 6,
+   30/11) `propose_rooms`, `propose_loads`, `propose_units`, `propose_routes`.
 3. **AutoCAD 2021 (máy PC):** đóng AutoCAD nếu đang nạp bản add-in cũ (AutoCAD không thay được DLL đã nạp).
    Mở AutoCAD, gõ `NETLOAD` và chọn
    `C:\Users\Admin\AI_CAD\cad_addin\bin\x64\Debug\net48\HvacAiCadAddin.dll`.
@@ -82,7 +83,48 @@ CAD mở **hộp Save** (như `HVACQTO`): bạn chọn thư mục và tên file 
 nhóm (thiết bị, ống gió theo cỡ, thép, đồng, uPVC, ống khác). Bấm Cancel ở hộp Save thì Copilot nhận
 `cancelled`, không có file nào được ghi. Bản vẽ không bị đổi.
 
-### 3.5 Khi bạn trả lời chậm
+### 3.5 Phòng → tải lạnh → dàn lạnh → tuyến nháp (bước 6, 30/11)
+
+Trên **bản sao** một mặt bằng kiến trúc (ví dụ `CAD\P-KT_dieu chinh_2.11.dwg`). Mỗi bước là một nhóm Undo riêng và
+cần **vùng chọn riêng** trong CAD; chọn trước rồi mới hỏi Copilot.
+
+1. **Tìm phòng (`propose_rooms`).** Quét chọn (crossing) quanh một mặt bằng, rồi:
+   > "Tìm phòng trong vùng đang chọn."
+
+   Lần đầu Copilot nhận `needs_wall_layers`: danh sách layer của vùng chọn (đếm cả đối tượng trong block) và các
+   layer gợi ý (giống dialog `HVACROOMS`: layer đã tick lần trước, hoặc theo tên tường / cột / kính / cửa). Bạn xác
+   nhận: "Layer tường là A-Tuong, Cot, VACH KINH, aH-Wall, Net cat, A-Netthay." Copilot gọi lại với `wall_layers`;
+   `arch_rooms.py` chạy trong MCP server (CAD không bị treo), rồi CAD hiện preview phòng (xanh lá) và hộp kỹ thuật
+   (tím) với tên và diện tích. Bấm **Yes**: các đường bao lên `HVAC-ROOM`, nhãn lên `HVAC-ROOM-TEXT`; phòng cũ của
+   lần chạy trước trong vùng đó được thay. Phòng bị dính nhau: vẽ thêm nét trên layer `HVAC-ROOM-SPLIT` rồi làm lại.
+2. **Tính tải (`propose_loads`).** Chọn các đường bao phòng (ví dụ quét chọn cả mặt bằng: Copilot chỉ lấy các
+   đường bao `HVAC-ROOM`), rồi:
+   > "Tính tải lạnh các phòng đang chọn, hệ số an toàn 1,1. Phòng R5 là phòng họp."
+
+   Loại phòng lấy theo tên phòng; `type_overrides` sửa loại (theo mã phòng R5 hoặc handle), `w_per_m2` sửa W/m²
+   của một loại **chỉ cho lần gọi này** (file `heat_load_table.json` không bị đổi). Không nói hệ số thì dùng hệ số
+   nhớ của dialog `HVACLOAD`. **Các giá trị W/m² hiện là GIÁ TRỊ TẠM (placeholder)**: kết quả kW chỉ để tham khảo.
+   CAD in bảng phòng / loại / m² / W/m² / kW trên dòng lệnh và preview "loại kW" ở giữa mỗi phòng; bấm **Yes**:
+   mỗi phòng có dữ liệu `HVACAI_LOAD`, nhãn thêm dòng "x.x kW", file `<bản vẽ>_HVACLOAD.csv` cạnh bản vẽ.
+3. **Đặt dàn lạnh (`propose_units`).** Vẫn chọn các phòng, rồi:
+   > "Đặt dàn cassette cho các phòng đang chọn, tối đa 14 kW một dàn, cách tường 600."
+
+   Mỗi phòng có tải: dàn nhỏ nhất đủ tải (sai số 3 %), quá `max_kw` thì chia đều nhiều dàn (tối đa `max_units`).
+   Phòng chưa có tải được liệt kê trong `rooms_without_load`. Preview khung dàn (đỏ = không đủ chỗ), bấm **Yes**:
+   block `FCU-CAS-n kW` của template trên `EIA_1 MECHANICAL EQUIPMENT`; dàn cũ của cùng phòng được thay.
+4. **Tuyến nháp (`propose_routes`).** Chọn các block dàn lạnh, rồi:
+   > "Vẽ tuyến nháp gas và nước ngưng từ các dàn đang chọn về hộp kỹ thuật gần nhất."
+
+   `target="shaft"`: tâm hộp kỹ thuật (`HVAC-ROOM` loại shaft) gần nhất. Hoặc "… về điểm tôi bấm" (`target="pick"`,
+   mặc định): CAD hỏi `Pick the riser or outdoor-unit connection point or [Shaft]`, **bạn bấm điểm trong CAD** (hoặc
+   gõ `Shaft`). Hoặc toạ độ `[x, y]` mm. Preview các cây ống theo màu layer, bấm **Yes**: polyline trên
+   `HVAC-DRAFT-REFRIG` / `-DRAIN` / `-POWER`. **Vị trí cổng ống của cassette là GIẢ ĐỊNH** (block mẫu không có cổng):
+   kiểm tra trên dàn thật. Sau đó chạy `HVACREFRIG` / `HVACDRAIN` / `HVACPOWERWIRE` trên tuyến nháp, gốc ở điểm
+   Copilot báo (`next_steps`).
+
+Gõ `U` một lần sau mỗi bước là bỏ đúng bước đó (ví dụ sau bước 4: mất tuyến nháp, dàn lạnh vẫn còn).
+
+### 3.6 Khi bạn trả lời chậm
 
 Nếu bạn để preview hoặc hộp Save mở quá 240 s, tool trả `pending` để Copilot khỏi bị ngắt. Trả lời trong CAD
 xong thì nói: "Tôi đã bấm Yes, đọc kết quả đi." Copilot gọi `cad_result(id)` và nhận kết quả cuối.
@@ -118,6 +160,7 @@ xong thì nói: "Tôi đã bấm Yes, đọc kết quả đi." Copilot gọi `ca
 `tests\BridgeCoreTests\Acad\run-e2e-real.ps1 -Drawings <thư mục bản vẽ thầu>` chạy toàn bộ luồng trên **bản sao**
 M-1-07~10 và M-4-12~14 trong `accoreconsole` của AutoCAD 2021, với Copilot được thay bằng chính client MCP stdio:
 mọi tool ở mục 3, câu trả lời yes/no/cancel giả lập, `pending` → `cad_result`, `busy`, hai phiên, Undo, log. Kết
-quả 29/11: 103/103 qua. Những gì **chỉ thử tay được**: preview trên màn hình, hộp Save thật (kể cả hỏi ghi đè),
+quả 29/11: 103/103 qua. Từ 30/11 (bước 6) nó chạy thêm chuỗi phòng → tải → dàn lạnh → tuyến nháp → `U` trên bản sao
+mặt bằng tầng 9 của `P-KT` (mục 3.5). Những gì **chỉ thử tay được**: preview trên màn hình, hộp Save thật (kể cả hỏi ghi đè),
 bấm điểm bằng chuột/osnap, câu Yes/No do người trả lời, đường Idle + `HVACAIRUN` trong AutoCAD thật, giao diện và
 giới hạn thời gian của Copilot, ZWCAD. Xem `docs/MANUAL_TESTS.md`.

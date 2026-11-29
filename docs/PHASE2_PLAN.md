@@ -4,7 +4,8 @@ Lập ngày 29/11/2026 theo quyết định A6 của người dùng. **Đã duy�
 (cầu nối + `propose_norm`, `propose_ductline`, `export_boq`), rồi mới đến phòng → tải → dàn lạnh →
 tuyến. Các câu trả lời của người dùng nằm ở mục 8; các mục dưới đã sửa theo đó. **Bước 1–5 xong 29/11: MVP
 xong phần máy PC** (xem "Tiến độ" cuối mục 7); còn build/kiểm ZWCAD trên máy Admin và người dùng thử tay
-(`docs/MANUAL_TESTS.md`, phần 1). Hướng dẫn dùng: `docs/AI_BRIDGE_GUIDE.md`. Bước 6–7 chưa làm.
+(`docs/MANUAL_TESTS.md`, phần 1). Hướng dẫn dùng: `docs/AI_BRIDGE_GUIDE.md`. **Bước 6 xong 30/11 phần máy PC**
+(người dùng cho làm trước khi thử tay MVP); bước 7 (ZWCAD) chưa làm.
 Bản này chi tiết
 hoá mục "Phase 2" trong `docs/AI_MCP_PLAN.md` và chọn **cách B** ở mục 4.1.7 của
 `docs/SESSION_HANDOFF.md`: `HVACNORM`, `HVACDUCTLINE` và `HVACQTO` thành tool chạy trên **bản vẽ
@@ -573,6 +574,61 @@ trả lời được.
   - Để bước 6 (sau khi người dùng thử MVP): tách Rooms/Load/Units/RouteDraft (`RoomsOperation`, `LoadOperation`,
     `UnitOperation`, `RouteDraftOperation`), tool `propose_rooms` / `propose_loads` / `propose_units` / `propose_routes` + replay.
     Bước 7: suite `bridge` cho ZWCAD trên máy Admin.
+- **Bước 6 xong phần máy PC (30/11).** Người dùng nói "làm tiếp bước 6" ngày 30/11, **biết là chưa thử tay MVP** (kế hoạch
+  ghi "sau khi người dùng thử MVP"; người dùng chọn làm trước). Phần thử tay MVP (T1–T10) vẫn còn nợ.
+  - Tách logic, giữ nguyên hành vi lệnh: `RoomsOperation` (`HvacRooms.cs`: `FindRooms`, `UsableRooms`, `Confirm`, `Write`,
+    `SelectionAreaPoints`, `EarlierRoomEntities`, `ReplaceBox`), `LoadOperation` (`HvacLoad.cs`: `ReadRooms`, `LabelCandidates`,
+    `RunPython`, `Checked`, `Write` = `LoadWriter` + CSV, `CsvPath`), `UnitOperation` (`HvacPlaceUnits.cs`: `ReadRooms`,
+    `AllRoomPolylines`, `DefaultPlans` = lựa chọn của dialog khi bấm OK ngay, `Place`, `Confirm`, `Write`), `RouteDraftOperation`
+    (`HvacRouteDraft.cs`: `ReadUnits`, `PickTarget`, `NearestShaft`, `Build`, `Confirm`, `Write`). Câu Yes/No của bốn lệnh nay qua
+    `ProposalConfirm` (cùng câu hỏi, cùng từ khoá). Kiểm: viết trước 4 tình huống scripted cho lệnh gốc (`rooms`, `load`, `units`,
+    `routedraft`, bản vẽ dựng từ `Database` trống), chạy trên mã **trước khi tách** lấy dump gốc, rồi tách: 24 dump (cả 16 tình
+    huống cũ và workbook `qto`) **giống từng byte**, chỉ khác đường dẫn thư mục work trong `bridge_qto.responses.jsonl`.
+  - Tool add-in (`BridgeHandlers.cs`, chạy trong `HVACAIRUN`, mỗi tool một nhóm Undo): `apply_rooms` và `apply_loads` (tool
+    snapshot như `apply_norm`, không cần pickfirst, từ chối snapshot của phiên/bản vẽ khác: `document_changed` nêu đúng tool
+    Python cần gọi lại), `propose_units` và `propose_routes` (cần pickfirst). Args kiểm trước khi vào hàng (`BridgeProposalArgs`
+    + móc `BridgeArgChecks.Units/Routes`); mọi trường đều nullable nên không cần `[OnDeserializing]`.
+  - Python (`aitools/cad_tools.py`, 4 tool MCP mới, tổng 21): `propose_rooms` = `cad_selection(snapshot=true)` → `arch_rooms.run_request`
+    trong MCP server → `apply_rooms`; `propose_loads` = snapshot → đọc đường bao `HVAC-ROOM` (xdata `HVACAI_ROOM`) trong DXF
+    bằng ezdxf, handle bản vẽ từ `handles.json` → `heat_load.calculate` trong MCP server → `loads.json` (+ `handles`) → `apply_loads`;
+    `propose_units`, `propose_routes` gửi thẳng sang add-in.
+  - Lựa chọn khi kế hoạch chưa nói rõ:
+    - **Giá trị nhớ cho phần Python:** `cad_selection(snapshot=true)` ghi thêm `defaults.json` (file cục bộ, không gửi AI): giá trị
+      nhớ của dialog `HVACROOMS` (layer tường đã tick, khoảng hở, diện tích/bề rộng nhỏ nhất, cỡ chữ) và hệ số an toàn của `HVACLOAD`,
+      cùng danh sách layer của vùng chọn (đếm cả trong block, `RoomsExchange.CollectLayers`) và layer gợi ý theo đúng quy tắc
+      dialog. Nhờ đó "giá trị nền = `Store.Load()`" giữ được cho cả phần chạy trong MCP server. `snapshot.json` có thêm `box`
+      (bbox vùng chọn) để `apply_rooms` thay phòng cũ trong vùng đó.
+    - `propose_rooms` không có `wall_layers` → `status: needs_wall_layers` (giống `needs_map`): danh sách layer + gợi ý, không gửi
+      gì sang CAD; layer truyền vào phải có trong vùng chọn (không phân biệt hoa thường, trả tên chính xác). `region` của
+      `arch_rooms` là `null` (cả vùng chọn), vì pickfirst không giữ khung window/crossing.
+    - Tên phòng cần cho phân loại tải nên Python đọc từ snapshot DXF (cục bộ, như `propose_norm` đọc chữ), không qua
+      `cad_tagged` (ở `numbers_only` add-in bỏ tên). Kết quả trả AI vẫn lọc theo chế độ bảo mật.
+    - `w_per_m2` sửa bảng **chỉ cho lần gọi đó** (bản sao trong bộ nhớ; `heat_load_table.json` không đổi, không có "lưu bảng" như
+      dialog). Tool luôn kèm `table_is_placeholder` và lời nhắc W/m² là giá trị tạm.
+    - `apply_loads` thay dialog của `HVACLOAD` bằng bảng trên dòng lệnh + preview "loại kW" + Yes/No (kế hoạch: "bảng tóm tắt trên
+      dòng lệnh → Yes"); phòng bị xoá/đổi từ lúc chụp bị bỏ và đếm `missing`.
+    - `propose_units`: `max_kw` → chỉ số lớn nhất có kW ≤ `max_kw`; phòng không có tải bị bỏ qua và liệt kê (`rooms_without_load`),
+      như dialog để chúng không tick; không chọn được phòng nào thì `nothing_to_do` (không lấy mọi phòng như lệnh gốc khi vùng chọn
+      không có phòng: cầu nối chỉ dùng vùng chọn).
+    - `propose_routes`: `target` = `pick` (mặc định, dấu nhắc của lệnh có `[Shaft]`, `progress waiting_user_pick`) / `shaft` (tâm hộp
+      kỹ thuật gần nhất; không có → `failed` khuyên chạy `propose_rooms`) / `point` + `point`; `drain_target` / `power_target` cùng
+      dạng, mặc định trùng `target` (cầu nối không dùng tuỳ chọn "đích riêng" nhớ trong dialog). Kết quả có `ports_note` / 
+      `ports_assumption`: vị trí cổng cassette là giả định.
+    - `cad_selection` bỏ các id đã bị xoá khỏi pickfirst (một đề xuất trước đó có thể đã xoá/cắt đối tượng).
+  - Test: `BridgeCoreTests` 708 × 3 = 2 124 (thêm `Step6ArgsTests.cs`); `run-core-tests.ps1` 92 643 qua; Python 105 qua (thêm 6 test
+    `Step6Tests` trong `test_bridge.py`: nothing_selected cho 4 tool, needs_wall_layers → apply, không tìm được phòng, tải với giá
+    trị nhớ / `w_per_m2` / `type_overrides` / bảng không đổi, không có phòng, args của units/routes); scripted 24 tình huống
+    155/155 (AutoCAD 2021 accoreconsole; thêm `rooms`, `load`, `units`, `routedraft` và `bridge_rooms`, `bridge_loads` (`_Serve` +
+    `tests/Scripted/bridge_client.py` gọi tool MCP thật), `bridge_units`, `bridge_routes` (`_Replay`): dump của cầu nối giống hệt
+    dump lệnh gốc); `run-replay.ps1` 254/254; `NormCoreTests/Acad` 37/37; `run-e2e-real.ps1` 141/141 (thêm run `rooms_chain` trên bản
+    sao `CAD\P-KT_dieu chinh_2.11.dwg`, mặt bằng tầng 9, layer tường do test chọn vì chưa có lựa chọn nào của người dùng được ghi
+    lại: aH-Wall, Cot, VACH KINH, A-Tuong, Net cat, A-Netthay → 8 phòng + 2 hộp kỹ thuật, tải 9,08 kW (bảng tạm), 8 dàn, 30 polyline
+    tuyến nháp về hộp kỹ thuật, `U` một lần chỉ mất tuyến nháp). Không có gì ghi vào `%APPDATA%`/`%LOCALAPPDATA%` của người dùng.
+  - Hai CAD: không thêm API CAD mới (mọi API đã dùng trong các lệnh cũ), không có `#if ZWCAD`; file mới tự vào bản ZWCAD qua
+    `ZwMap.targets`. `run-zw-tests.ps1` đã được sửa theo (settings Python, client của `bridge_rooms`/`bridge_loads`) nhưng **chưa chạy
+    trên ZWCAD**; build ZWCAD chưa làm (máy PC không có ZWCAD): `docs/MANUAL_TESTS.md` T31, T40.
+  - Còn thử tay: T35–T39 (`docs/MANUAL_TESTS.md` phần 1b), sau T1–T10.
+  - Để bước 7: suite `bridge` cho ZWCAD trên máy Admin (build hai bản, replay + scripted trên ZWCAD, sửa khác biệt).
 
 **Tổng: khoảng 6,5 session**, trong đó MVP (bước 1–5) là 4,5. Con số này lớn hơn ước tính "2 session"
 trước đây, vì phạm vi nay gồm 7 tool đề xuất, phần tách logic và test trên hai CAD.
