@@ -153,8 +153,12 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
   - **Phase 2 bước 1 xong (29/11, máy PC):** tách logic khỏi UI cho `HVACNORM` (`NormOperation`),
     `HVACDUCTLINE` (`DuctLineOperation`), `HVACQTO` (`TakeoffReader`, `TakeoffRun`, `TakeoffSettingsStore`),
     thêm `ProposalConfirm.cs` (preview + Yes/No dùng chung, `HVACAI_TEST_ANSWER` trong TestMode). Hành vi
-    lệnh không đổi: scripted 13 tình huống trên AutoCAD 2021 cho dump giống hệt bản trước. Chưa có cầu nối
-    (`HVACAIBRIDGE` là bước 2–3). Chi tiết ở `docs/PHASE2_PLAN.md`, "Tiến độ".
+    lệnh không đổi: scripted 13 tình huống trên AutoCAD 2021 cho dump giống hệt bản trước. Chi tiết ở
+    `docs/PHASE2_PLAN.md`, "Tiến độ".
+  - **Phase 2 bước 2 xong (29/11, máy PC):** lõi cầu nối không phụ thuộc CAD (`BridgeCore.cs`: giao thức NDJSON
+    v1, hàng đợi, log JSONL, file phiên; `BridgePipeServer.cs`: pipe `HvacAiCad-<pid>` chỉ cho user hiện tại) và
+    `tests/BridgeCoreTests` (1 161 kiểm tra, có vòng pipe thật; `--fake-server` cho test Python). Chưa có lệnh
+    nào dùng nó: `HVACAIBRIDGE`/`HVACAIRUN` là bước 3, nên chưa có gì để thử tay trong CAD.
 - `main.py --cad-status` (29/11): `cad_addin/python_bridge.py` nay tìm DLL managed ở
   `bin\x64\Debug\net48`, `bin\Debug\net48` và `bin\Zw\Debug\net48`, báo giờ sửa của từng file;
   bỏ trường `objectarx_sdk`. Chỉ đọc file, không nạp hay mở CAD.
@@ -218,8 +222,9 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
    CAD mỗi lần** (không tự lưu vào `%LOCALAPPDATA%`), Cancel trả `cancelled` cho AI; (4) chưa
    chọn gì thì **tool từ chối** (`nothing_selected`) và AI nhắc người dùng chọn trước, CAD không
    hỏi chọn; (5) thiết lập AI truyền vào **không** lưu thành giá trị nhớ của dialog. Bước 1 (tách
-   logic khỏi UI cho Norm, DuctLine, QTO) xong 29/11. Việc tiếp: bước 2 (`BridgeCore`,
-   `BridgePipeServer`, `tests/BridgeCoreTests`).
+   logic khỏi UI cho Norm, DuctLine, QTO) và bước 2 (`BridgeCore`, `BridgePipeServer`,
+   `tests/BridgeCoreTests`) xong 29/11. Việc tiếp: bước 3 (`HVACAIBRIDGE`/`HVACAIRUN`, Idle, tool đọc,
+   log, `_Replay`). Máy `Admin`: build bản ZWCAD và chạy `tests\run-core-tests.ps1 -Only Bridge`.
 7. ~~Chọn cách bọc `HVACNORM`, `HVACDUCTLINE`, `HVACQTO` thành tool cho host~~ **Đã chốt 29/11
    (A7): cách B**, qua cầu nối Phase 2 trên bản vẽ đang mở; người dùng tự chọn điểm gốc ống
    gió, preview và Yes/No ở trong CAD. Cách A (`process_drawing` chạy accoreconsole headless

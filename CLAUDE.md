@@ -55,6 +55,13 @@ Foundation for an MEP design-assistance toolkit, focused first on HVAC:
     `tests/PipeCoreTests/Check.cs`. Same rule. `tests/UnitCoreTests/Acad/` (no run
     script yet) and `tests/OduRiserCoreTests/Acad/run-tests.ps1 -WorkDwg <copy>` are
     headless accoreconsole tests of the writers.
+  - `tests/BridgeCoreTests/`: C# console tests for the AutoCAD-free AI bridge core of Phase 2
+    step 2 (`docs/PHASE2_PLAN.md`): `cad_addin/src/BridgeCore.cs` (NDJSON protocol v1, messages,
+    framing, `BridgeQueue`, `BridgeHub`, request log, session file) and `cad_addin/src/BridgePipeServer.cs`
+    (named pipe `\\.\pipe\HvacAiCad-<pid>`, current-user ACL, two connections). Includes ACL checks
+    and real pipe round trips inside the process. `--fake-server` runs a bridge with fake tools
+    (`echo`, `slow`, `fail`, `needs_selection`) for contract tests of the Python client. Links
+    `tests/PipeCoreTests/Check.cs`. Same rule: outside `cad_addin/`.
   - `tests/Zw/`: tests that run inside ZWCAD 2026 (no headless ZWCAD exists, so a separate
     `ZWCAD.exe` instance per suite). `run-zw-tests.ps1` builds and runs them. `ZwSmokeTests`
     is native ZWCAD code (load check, `HVACZWSMOKE`, the drawing providers and
@@ -245,7 +252,7 @@ parser.load_dxf -> extract_entities      RawEntity
 | Rooms → units → rough routes | `HVACROOMS` → `HVACLOAD` → `HVACPLACEUNITS` → `HVACPLACEODU` → `HVACROUTEDRAFT` → `HVACRISER` → existing `HVACREFRIG`/`HVACDRAIN`/`HVACPOWERWIRE` → `HVACQTO` | Each step is a separate command with preview and one undo group. The user tested the first four in AutoCAD on 2026-11-22 (relatively few bugs, not listed yet). `HVACPLACEODU`, `HVACRISER` and the port/corridor routing were added the same day and are not yet tested interactively. |
 | DXF validation / AI error detection | Rule-based foundation | Deterministic checks only. AI inference, labelled data, and CAD-facing review workflows are planned. |
 | Room extraction (tầng 0) | Prototype + `HVACROOMS` | Geometry only. Real-drawing limits: open-plan spaces merge (use `HVAC-ROOM-SPLIT`), openings wider than 1800 mm or single-line walls leak, the room name is the longest text inside. `DT. x M2` labels in the sample drawing are whole-unit areas, so they only roughly score rooms. |
-| Automated tests | Python, C# cores, headless writers | 82 Python tests (`discover -s tests`, incl. the MCP stdio round trips); C# cores in `tests/HvacQtoCoreTests/`, `PipeCoreTests/`, `DuctCoreTests/`, `RoomsCoreTests/`, `LoadCoreTests/`, `UnitCoreTests/`, `RouteCoreTests/`, `OduRiserCoreTests/`, `NormCoreTests/`. `tests/DuctAcadTests/`, `tests/UnitCoreTests/Acad/`, `tests/OduRiserCoreTests/Acad/` and `tests/NormCoreTests/Acad/` run non-interactive writer code in `accoreconsole`. `tests/Scripted/` drives 13 commands from `.scr` scripts in accoreconsole and in ZWCAD (see "Scripted end-to-end tests"). Jigs, previews with a real mouse, osnap and dialogs as a user sees them have no automated tests, so commands must still be tested manually in AutoCAD. |
+| Automated tests | Python, C# cores, headless writers | 82 Python tests (`discover -s tests`, incl. the MCP stdio round trips); C# cores in `tests/HvacQtoCoreTests/`, `PipeCoreTests/`, `DuctCoreTests/`, `RoomsCoreTests/`, `LoadCoreTests/`, `UnitCoreTests/`, `RouteCoreTests/`, `OduRiserCoreTests/`, `NormCoreTests/`, `BridgeCoreTests/` (AI bridge, incl. real pipe round trips). `tests/DuctAcadTests/`, `tests/UnitCoreTests/Acad/`, `tests/OduRiserCoreTests/Acad/` and `tests/NormCoreTests/Acad/` run non-interactive writer code in `accoreconsole`. `tests/Scripted/` drives 13 commands from `.scr` scripts in accoreconsole and in ZWCAD (see "Scripted end-to-end tests"). Jigs, previews with a real mouse, osnap and dialogs as a user sees them have no automated tests, so commands must still be tested manually in AutoCAD. |
 
 ## Next steps
 
@@ -357,6 +364,11 @@ dotnet run --project tests\UnitCoreTests\UnitCoreTests.csproj -c Debug
 dotnet run --project tests\RouteCoreTests\RouteCoreTests.csproj -c Debug
 dotnet run --project tests\OduRiserCoreTests\OduRiserCoreTests.csproj -c Debug
 dotnet run --project tests\NormCoreTests\NormCoreTests.csproj -c Debug
+
+# AI bridge core (Phase 2): protocol, queue, log, session file, pipe ACL and loopback (no CAD needed)
+dotnet run --project tests\BridgeCoreTests\BridgeCoreTests.csproj -c Debug
+# ... or a fake bridge for Python contract tests (prints "READY <pipe path>"; stops after N s, on stdin EOF or "quit")
+dotnet run --project tests\BridgeCoreTests\BridgeCoreTests.csproj -c Debug -- --fake-server [--pipe NAME] [--session-dir DIR] [--log-dir DIR] [--seconds N] [--paused]
 
 # HVACNORM end to end in accoreconsole (blank drawing), or on a copy of a real drawing
 powershell -File tests\NormCoreTests\Acad\run-tests.ps1 [-AcadDir "C:\Program Files\Autodesk\AutoCAD 2021"] [-RealDwg <dwg>]

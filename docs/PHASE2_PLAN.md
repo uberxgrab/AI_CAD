@@ -2,8 +2,8 @@
 
 Lập ngày 29/11/2026 theo quyết định A6 của người dùng. **Đã duyệt ngày 29/11/2026, làm MVP trước**
 (cầu nối + `propose_norm`, `propose_ductline`, `export_boq`), rồi mới đến phòng → tải → dàn lạnh →
-tuyến. Các câu trả lời của người dùng nằm ở mục 8; các mục dưới đã sửa theo đó. **Bước 1 xong 29/11**
-(xem "Tiến độ" cuối mục 7); bước 2 trở đi chưa làm.
+tuyến. Các câu trả lời của người dùng nằm ở mục 8; các mục dưới đã sửa theo đó. **Bước 1 và 2 xong
+29/11** (xem "Tiến độ" cuối mục 7); bước 3 trở đi chưa làm.
 Bản này chi tiết
 hoá mục "Phase 2" trong `docs/AI_MCP_PLAN.md` và chọn **cách B** ở mục 4.1.7 của
 `docs/SESSION_HANDOFF.md`: `HVACNORM`, `HVACDUCTLINE` và `HVACQTO` thành tool chạy trên **bản vẽ
@@ -402,6 +402,40 @@ trả lời được.
     cad_addin\HvacAiCadAddin.Zw.csproj` và `run-zw-tests.ps1 -Suite all`).
   - Có sẵn từ trước, chưa sửa: câu hỏi Yes/No của `HVACNORM`/`HVACDUCTLINE` hiện `[Yes/No] <Yes>` hai lần trên
     AutoCAD (thông điệp đã có chữ đó, `AppendKeywordsToMessage` lại thêm lần nữa).
+- **Bước 2 xong (29/11, máy PC).** Lõi cầu nối, không phụ thuộc CAD, chưa có lệnh nào dùng nó:
+  - `cad_addin/src/BridgeCore.cs`: giao thức v1 (mục 2.2), các thông điệp DataContract, khung NDJSON
+    (`BridgeLineReader`/`BridgeFrame`, tối đa 4 MB một dòng, dòng quá dài bị bỏ đến dấu xuống dòng kế tiếp
+    rồi trả `bad_request`, kết nối vẫn dùng được), mã lỗi, bảng tool cố định (`BridgeToolSpec`: tên, loại
+    Read/Command, cần vùng chọn, đọc args lượt hai `BridgeRequest<TArgs>` và kiểm tra → `bad_args` ngay khi
+    nhận), `BridgeQueue` (FIFO, mỗi lúc một yêu cầu chạy, tối đa 16 chờ, giữ dòng kết quả cuối của 64 yêu
+    cầu gần nhất cho `cad_result`), `BridgeHub` (hello, request → ack, cancel, hết `queue_timeout_s` → `busy`,
+    `TakeNext`/`Progress`/`Succeed`/`Fail` cho bộ điều phối Idle của bước 3; mỗi yêu cầu đúng một
+    result/error), log JSONL (`<ngày>.jsonl`, args giữ nguyên như client gửi, quá 64 KB thì chỉ ghi kích
+    thước), file phiên (`<pid>.json`, ghi qua file tạm), `BridgePaths`.
+  - `cad_addin/src/BridgePipeServer.cs`: `\\.\pipe\HvacAiCad-<pid>`, 2 instance, DACL được bảo vệ: chỉ user
+    hiện tại (FullControl) và chặn NETWORK. `Start` tạo sẵn cả hai instance, nên server thứ hai cùng tên
+    báo lỗi ngay. Mỗi kết nối có một luồng ghi riêng, nên luồng chính của CAD không bao giờ bị chặn khi
+    ghi; client không đọc (quá 256 dòng chờ) bị ngắt. Một timer (1 s) xử lý `busy`, vì `Application.Idle`
+    không chạy khi CAD đang có lệnh.
+  - `tests/BridgeCoreTests/` (trong `run-core-tests.ps1`): 387 kiểm tra × 3 culture = 1 161 qua; có ACL
+    (quy tắc trong `PipeSecurity` và trên pipe thật), vòng pipe thật (hello, ack/progress/result, dòng hỏng,
+    UTF-8 sai, dòng 4 MB + 10 byte, 2 kết nối và kết nối thứ ba phải chờ, `busy`, huỷ từ kết nối khác, client
+    bỏ đi giữa chừng mà kết quả vẫn giữ, Stop khi còn client, Start lại cùng tên), client không đọc bị ngắt.
+    Chế độ `--fake-server` đã thử với một client pywin32 (hello, ack, progress, result, file phiên).
+  - Đã kiểm (AutoCAD 2021): build 0 lỗi, 0 cảnh báo; `run-core-tests.ps1` 91 680 qua (10 project); Python 82
+    qua; scripted 13 tình huống 87/87 (accoreconsole 2021).
+  - Lựa chọn khi kế hoạch chưa nói rõ: trả lời bắt tay có `type:"hello"`; `privacy` là bắt buộc trong
+    request (thiếu → `bad_request`); trường phong bì sai → `bad_request`, args sai → `bad_args`; hàng đầy →
+    `busy` ngay; `cancel` một yêu cầu đang chạy hoặc không có thì không trả lời gì (yêu cầu đang chạy vẫn tự
+    trả kết quả của nó); `cancel` yêu cầu còn chờ thì `error cancelled` đến kết nối đã gửi yêu cầu đó.
+    `DataContractJsonSerializer` không chạy hàm khởi tạo lẫn giá trị khởi đầu của trường, và đọc `"args":[1]`
+    thành đối tượng rỗng: lõi từ chối args không phải đối tượng; kiểu args nào có giá trị mặc định phải đặt
+    chúng trong `[OnDeserializing]` (xem `SlowArgs` trong test).
+  - Để bước 3: lệnh `HVACAIBRIDGE`/`HVACAIRUN`, bộ điều phối Idle, kiểm tra `nothing_selected`/`no_document`/
+    `document_changed`, tool đọc và `cad_result`, ghi/xoá file phiên khi Start/Stop, `autostart`, `_Replay`.
+    Hàm `hello` của add-in chạy trên luồng pipe, nên tên bản vẽ phải được lưu sẵn từ luồng chính.
+  - Chưa kiểm: build ZWCAD (máy PC không có ZWCAD). Lõi chỉ dùng .NET 4.8 (`System.IO.Pipes`,
+    `System.Security.AccessControl`), không có `#if ZWCAD`; hai file mới tự vào bản ZWCAD qua `ZwMap.targets`.
 
 **Tổng: khoảng 6,5 session**, trong đó MVP (bước 1–5) là 4,5. Con số này lớn hơn ước tính "2 session"
 trước đây, vì phạm vi nay gồm 7 tool đề xuất, phần tách logic và test trên hai CAD.
