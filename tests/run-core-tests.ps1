@@ -21,6 +21,7 @@ $projects = [ordered]@{
     Route   = 'tests\RouteCoreTests\RouteCoreTests.csproj'
     OduRiser = 'tests\OduRiserCoreTests\OduRiserCoreTests.csproj'
     Norm    = 'tests\NormCoreTests\NormCoreTests.csproj'
+    Bridge  = 'tests\BridgeCoreTests\BridgeCoreTests.csproj'
 }
 
 $rows = @()

@@ -1,0 +1,37 @@
+<Project>
+  <!--
+    Console tests for the AutoCAD-free AI bridge core (cad_addin/src/BridgeCore.cs, BridgePipeServer.cs): the NDJSON
+    protocol and its versioning, request ids, malformed and oversized messages, the queue (timeout, cancel), the
+    request log, the session file, the per-user pipe ACL and a real named-pipe round trip inside this process.
+    The fake-server mode (see FakeServer.cs) runs a bridge with fake tools for contract tests of the Python
+    client. Build folders stay in %TEMP%, outside cad_addin/ (whose SDK glob would compile this project into the add-in).
+  -->
+  <PropertyGroup>
+    <BridgeCoreBuildRoot>$([System.IO.Path]::GetTempPath())BridgeCoreTests\</BridgeCoreBuildRoot>
+    <BaseIntermediateOutputPath>$(BridgeCoreBuildRoot)obj\</BaseIntermediateOutputPath>
+    <BaseOutputPath>$(BridgeCoreBuildRoot)bin\</BaseOutputPath>
+  </PropertyGroup>
+
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>BridgeCoreTests</RootNamespace>
+    <AssemblyName>BridgeCoreTests</AssemblyName>
+    <LangVersion>7.3</LangVersion>
+    <Platforms>x64</Platforms>
+    <PlatformTarget>x64</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Runtime.Serialization" />
+    <Compile Include="..\..\cad_addin\src\BridgeCore.cs" Link="BridgeCore.cs" />
+    <Compile Include="..\..\cad_addin\src\BridgePipeServer.cs" Link="BridgePipeServer.cs" />
+    <Compile Include="..\PipeCoreTests\Check.cs" Link="Check.cs" />
+  </ItemGroup>
+
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+</Project>
