@@ -2,7 +2,8 @@
 
 Lập ngày 29/11/2026 theo quyết định A6 của người dùng. **Đã duyệt ngày 29/11/2026, làm MVP trước**
 (cầu nối + `propose_norm`, `propose_ductline`, `export_boq`), rồi mới đến phòng → tải → dàn lạnh →
-tuyến. Các câu trả lời của người dùng nằm ở mục 8; các mục dưới đã sửa theo đó. Chưa bắt đầu code.
+tuyến. Các câu trả lời của người dùng nằm ở mục 8; các mục dưới đã sửa theo đó. **Bước 1 xong 29/11**
+(xem "Tiến độ" cuối mục 7); bước 2 trở đi chưa làm.
 Bản này chi tiết
 hoá mục "Phase 2" trong `docs/AI_MCP_PLAN.md` và chọn **cách B** ở mục 4.1.7 của
 `docs/SESSION_HANDOFF.md`: `HVACNORM`, `HVACDUCTLINE` và `HVACQTO` thành tool chạy trên **bản vẽ
@@ -375,6 +376,32 @@ trả lời được.
 | 5 | **MVP xong:** build hai bản, replay trên AutoCAD, tài liệu, người dùng thử tay | 0,5 |
 | 6 | Tách Rooms/Load/Units/RouteDraft; `propose_rooms`/`loads`/`units`/`routes` + replay | 1,5 |
 | 7 | Suite `bridge` cho ZWCAD (máy Admin), sửa khác biệt | 0,5 |
+
+**Tiến độ:**
+- **Bước 1 xong (29/11, máy PC).** Tách logic, giữ nguyên hành vi lệnh:
+  - `HvacNorm.cs`: `NormOperation` (`Snapshot`, `LoadSavedMap`, `Analyze`, `SameSystems`, `Report`, `Plan`,
+    `NothingToChangeMessage`, `Confirm`, `Apply`, `DrawingLayers`) và `NormSnapshot`.
+  - `HvacDuctLine.cs`: `DuctLineOperation` (`CurveFilter`, `ReadCurves`, `ReadCatalog`, `DuctLayers`,
+    `SelectionSummary`, `Settings`, `Plan`, `Confirm`, `Write`).
+  - `HvacQuantityTakeoff.cs`: `TakeoffReader.Read(transaction, ids)` → `TakeoffReading`, `TakeoffRun`
+    (`AskWorkbookPath` = hộp Save hoặc `HVACAI_TEST_WORK`, `Export`, `Report`). `TakeoffSettingsForm.cs`: phần
+    đọc/ghi giá trị nhớ thành `TakeoffSettingsStore` (`Load`/`Save`). Phần kiểm tra của dialog đã nằm sẵn ở
+    `TakeoffOptions.TryParse`/`TryValidate` trong core, nên không cần thêm `Validate`.
+  - File mới `ProposalConfirm.cs`: `ProposalConfirm.Ask(editor, message, preview)` → `ConfirmAnswer`
+    Yes/No/Esc, `ToText` cho log. `HVACAI_TEST_ANSWER` chỉ có tác dụng khi được đặt (trong TestMode); không đặt
+    thì vẫn hỏi như cũ, để các tình huống scripted gõ `Yes` vẫn chạy.
+  - Đã kiểm (AutoCAD 2021, accoreconsole): build 0 lỗi, 0 cảnh báo; scripted 13 tình huống 87/87, dump
+    (kể cả workbook `qto`) giống hệt từng byte với bản trước khi tách; `NormCoreTests/Acad` 37/37;
+    `run-core-tests.ps1` 90 519 qua; Python 82 qua. Thêm một kiểm tra tạm (không commit) chạy `HVACDUCTLINE`
+    và `HVACNORM` bằng script trên bản vẽ trống, trước và sau khi tách: dump `HVACDUCTLINE` giống hệt, dòng
+    lệnh giống hệt; `HVACAI_TEST_ANSWER=no` không vẽ gì, `=yes` cho đúng kết quả của `Yes` gõ tay.
+    `HVACNORM` chỉ kiểm được đến dialog: với giá trị mặc định, dialog đòi tên map (sẽ ghi vào
+    `%LOCALAPPDATA%\HvacAiCad\mep_maps` của người dùng), nên phần Plan/Confirm/Apply của lệnh chưa chạy
+    headless (phần planner/writer vẫn có `NormCoreTests/Acad`).
+  - Chưa kiểm: build ZWCAD (máy PC không có ZWCAD; máy Admin cần `dotnet build
+    cad_addin\HvacAiCadAddin.Zw.csproj` và `run-zw-tests.ps1 -Suite all`).
+  - Có sẵn từ trước, chưa sửa: câu hỏi Yes/No của `HVACNORM`/`HVACDUCTLINE` hiện `[Yes/No] <Yes>` hai lần trên
+    AutoCAD (thông điệp đã có chữ đó, `AppendKeywordsToMessage` lại thêm lần nữa).
 
 **Tổng: khoảng 6,5 session**, trong đó MVP (bước 1–5) là 4,5. Con số này lớn hơn ước tính "2 session"
 trước đây, vì phạm vi nay gồm 7 tool đề xuất, phần tách logic và test trên hai CAD.

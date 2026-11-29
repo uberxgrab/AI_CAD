@@ -149,7 +149,12 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
     registry (`AcadLocation`).
   - Chưa chạy thử trong Copilot. Ngày 24/11 người dùng hỏi cách cho Copilot tự duyệt tool; câu trả lời ở mục 8.
   - Các lệnh trong AutoCAD chưa được bọc thành tool cho host. Người dùng chọn **cách B** (29/11,
-    A7): làm qua cầu nối Phase 2; kế hoạch chi tiết ở `docs/PHASE2_PLAN.md`, chờ trả lời 5 câu hỏi.
+    A7): làm qua cầu nối Phase 2; kế hoạch chi tiết ở `docs/PHASE2_PLAN.md` (đã duyệt 29/11).
+  - **Phase 2 bước 1 xong (29/11, máy PC):** tách logic khỏi UI cho `HVACNORM` (`NormOperation`),
+    `HVACDUCTLINE` (`DuctLineOperation`), `HVACQTO` (`TakeoffReader`, `TakeoffRun`, `TakeoffSettingsStore`),
+    thêm `ProposalConfirm.cs` (preview + Yes/No dùng chung, `HVACAI_TEST_ANSWER` trong TestMode). Hành vi
+    lệnh không đổi: scripted 13 tình huống trên AutoCAD 2021 cho dump giống hệt bản trước. Chưa có cầu nối
+    (`HVACAIBRIDGE` là bước 2–3). Chi tiết ở `docs/PHASE2_PLAN.md`, "Tiến độ".
 - `main.py --cad-status` (29/11): `cad_addin/python_bridge.py` nay tìm DLL managed ở
   `bin\x64\Debug\net48`, `bin\Debug\net48` và `bin\Zw\Debug\net48`, báo giờ sửa của từng file;
   bỏ trường `objectarx_sdk`. Chỉ đọc file, không nạp hay mở CAD.
@@ -205,15 +210,16 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 5. ~~Duyệt đợt chỉnh nhỏ cho `mcp_server.py`~~ **Đã duyệt và làm xong 29/11 (A5, `a8db2cf`).**
    Giữ số mục để các chỗ khác tham chiếu không lệch.
 6. ~~Kế hoạch Phase 2 (A6): chờ trả lời 5 câu hỏi~~ **Đã duyệt 29/11** (`docs/PHASE2_PLAN.md`,
-   mục 8 "Quyết định 29/11"; chưa bắt đầu code). Cầu nối named pipe tới bản vẽ đang mở (AutoCAD
+   mục 8 "Quyết định 29/11"; bước 1 xong 29/11). Cầu nối named pipe tới bản vẽ đang mở (AutoCAD
    và ZWCAD), tool đề xuất có preview/Yes/No trong CAD; khoảng 6,5 session. Câu trả lời:
    (1) "làm lần lượt": MVP trước (cầu nối + `propose_norm`, `propose_ductline`, `export_boq`,
    khoảng 4,5 session), rồi phòng → tải → dàn lạnh → tuyến; (2) cầu nối bật bằng tay với
    `HVACAIBRIDGE`, `autostart` là tuỳ chọn, mặc định tắt; (3) `export_boq` **hiện hộp Save trong
    CAD mỗi lần** (không tự lưu vào `%LOCALAPPDATA%`), Cancel trả `cancelled` cho AI; (4) chưa
    chọn gì thì **tool từ chối** (`nothing_selected`) và AI nhắc người dùng chọn trước, CAD không
-   hỏi chọn; (5) thiết lập AI truyền vào **không** lưu thành giá trị nhớ của dialog. Việc tiếp:
-   bước 1 của kế hoạch (tách logic khỏi UI cho Norm, DuctLine, QTO).
+   hỏi chọn; (5) thiết lập AI truyền vào **không** lưu thành giá trị nhớ của dialog. Bước 1 (tách
+   logic khỏi UI cho Norm, DuctLine, QTO) xong 29/11. Việc tiếp: bước 2 (`BridgeCore`,
+   `BridgePipeServer`, `tests/BridgeCoreTests`).
 7. ~~Chọn cách bọc `HVACNORM`, `HVACDUCTLINE`, `HVACQTO` thành tool cho host~~ **Đã chốt 29/11
    (A7): cách B**, qua cầu nối Phase 2 trên bản vẽ đang mở; người dùng tự chọn điểm gốc ống
    gió, preview và Yes/No ở trong CAD. Cách A (`process_drawing` chạy accoreconsole headless
@@ -245,6 +251,9 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
    - `HVACDUCTLINE` trên M-4-12~14, chọn một mạng EA rồi bấm đầu quạt;
    - `HVACQTO` trên cùng vùng đó, kiểm tra nhóm "Ống cấp thoát nước và ống khác" và phần ống gió tính từ block.
    - Thử `mep_map` trong Copilot.
+2a. **Sau Phase 2 bước 1 (29/11):** thử tay lại `HVACNORM`, `HVACDUCTLINE`, `HVACQTO` trên AutoCAD 2021 (mã
+   đã tách, hành vi phải như cũ; chỉ có kiểm tra bằng script). Máy `Admin`: build bản ZWCAD và chạy
+   `tests\Zw\run-zw-tests.ps1 -Suite all` (máy `PC` không có ZWCAD).
 2b. **Commit:** phần `mep_map` / `HVACNORM` / `HVACDUCTLINE` / tag `HVACQTO` của 23–24/11 đã được
    commit (`d36fbff`) và đã lên `origin/main`. Không còn file nào của đợt đó chưa commit.
 2c. **Giới hạn của chuỗi mới, chưa sửa:**
