@@ -43,6 +43,7 @@ namespace HvacAiCadAddin.Commands
         {
             Database db = document.Database;
             Editor editor = document.Editor;
+            Action<string> log = text => editor.WriteMessage("{0}", text);
 
             // 1. The rooms: the pickfirst set when it holds room polylines, otherwise every room of the space.
             List<ObjectId> candidates = new List<ObjectId>();
@@ -50,20 +51,18 @@ namespace HvacAiCadAddin.Commands
             if (implied.Status == PromptStatus.OK && implied.Value != null)
                 candidates.AddRange(implied.Value.GetObjectIds());
             int shafts;
-            List<RoomUnitInput> rooms = ReadRooms(db, candidates, out shafts);
+            List<RoomUnitInput> rooms = UnitOperation.ReadRooms(db, candidates, out shafts);
             if (rooms.Count == 0 && candidates.Count > 0)
-                rooms = ReadRooms(db, AllRoomPolylines(editor), out shafts);
+                rooms = UnitOperation.ReadRooms(db, UnitOperation.AllRoomPolylines(editor), out shafts);
             if (rooms.Count == 0 && candidates.Count == 0)
-                rooms = ReadRooms(db, AllRoomPolylines(editor), out shafts);
+                rooms = UnitOperation.ReadRooms(db, UnitOperation.AllRoomPolylines(editor), out shafts);
             if (rooms.Count == 0)
             {
-                editor.WriteMessage("\nNo rooms found. Run HVACROOMS first (closed polylines on {0} with {1} data).",
-                    UnitSettings.RoomLayer, UnitSettings.RoomApp);
+                log(UnitOperation.NoRoomsMessage);
                 return;
             }
 
-            editor.WriteMessage("\nHVACPLACEUNITS: {0} rooms read{1}.", rooms.Count,
-                shafts > 0 ? string.Format(CultureInfo.InvariantCulture, " ({0} shafts skipped)", shafts) : "");
+            log(UnitOperation.RoomsReadMessage(rooms.Count, shafts));
 
             // 2. Dialog.
             UnitSettings settings;
@@ -77,102 +76,44 @@ namespace HvacAiCadAddin.Commands
             }
 
             // 3. Place inside each polygon.
-            UnitFamily family = UnitCatalog.Find(settings.Family);
-            List<PlannedUnit> units = new List<PlannedUnit>();
-            List<string> roomIds = new List<string>();
-            foreach (RoomUnitPlan plan in plans)
-            {
-                roomIds.Add(plan.Room.Id);
-                List<PlacedUnitPose> poses = UnitPlacer.Place(
-                    plan.Room.Polygon, plan.Choice.Units, family.Width, family.Height, settings.Clearance);
-                int tight = 0;
-                for (int i = 0; i < poses.Count; i++)
-                {
-                    if (!poses[i].Fits)
-                        tight++;
-                    units.Add(new PlannedUnit
-                    {
-                        RoomId = plan.Room.Id,
-                        Family = family,
-                        Model = plan.Choice.Model,
-                        Number = i + 1,
-                        OfCount = poses.Count,
-                        Pose = poses[i]
-                    });
-                }
-
-                if (tight > 0)
-                    editor.WriteMessage("\nWarning: room {0}: {1} unit(s) do not fit with the {2:0} mm clearance (placed anyway).",
-                        plan.Room.Id, tight, settings.Clearance);
-                if (plan.Choice.Undersized)
-                    editor.WriteMessage("\nWarning: room {0}: the units are smaller than the load.", plan.Room.Id);
-            }
+            UnitFamily family;
+            List<string> roomIds;
+            List<PlannedUnit> units = UnitOperation.Place(plans, settings, log, out family, out roomIds);
 
             // 4. Preview and confirm.
-            bool write;
-            using (PipeTransients preview = new PipeTransients())
-            {
-                foreach (PlannedUnit unit in units)
-                {
-                    double[][] corners = UnitPlacer.Corners(unit.Pose, family.Width, family.Height);
-                    Outline outline = new Outline { Closed = true };
-                    foreach (double[] corner in corners)
-                        outline.Add(new Vec2(corner[0], corner[1]));
-                    short colour = unit.Pose.Fits ? (short)4 : (short)1;
-                    preview.AddOutline(outline, 0, colour, 0);
-                    preview.AddPolyline(new[] { new Vec2(corners[0][0], corners[0][1]), new Vec2(corners[2][0], corners[2][1]) }, 0, colour, 0);
-                    preview.AddPolyline(new[] { new Vec2(corners[1][0], corners[1][1]), new Vec2(corners[3][0], corners[3][1]) }, 0, colour, 0);
-                    preview.AddText(new Vec2(unit.Pose.X - family.Width / 2 + 40, unit.Pose.Y - 60),
-                        unit.Model.Kw.ToString("0.0", CultureInfo.InvariantCulture) + " kW", 120, colour, 0);
-                }
-
-                PromptKeywordOptions confirm = new PromptKeywordOptions(string.Format(
-                    CultureInfo.InvariantCulture,
-                    "\nPlace {0} indoor units in {1} rooms? [Yes/No] <Yes>: ", units.Count, plans.Count));
-                confirm.Keywords.Add("Yes");
-                confirm.Keywords.Add("No");
-                confirm.Keywords.Default = "Yes";
-                confirm.AllowNone = true;
-                PromptResult answer = editor.GetKeywords(confirm);
-                write = answer.Status == PromptStatus.None
-                    || (answer.Status == PromptStatus.OK && answer.StringResult == "Yes");
-            }
-
-            if (!write)
+            if (UnitOperation.Confirm(editor, units, family, plans.Count) != ConfirmAnswer.Yes)
             {
                 editor.WriteMessage("\nNothing was written.");
                 return;
             }
 
             // 5. Write in one undo group; the template supplies missing blocks and the layer.
-            string error;
-            TemplateSource template = null;
-            string templatePath = TemplateLocator.GetTemplatePath(editor, false);
-            if (templatePath != null)
-                template = TemplateSource.TryOpen(templatePath, out error);
-            else
-                editor.WriteMessage("\nTemplate drawing not selected: missing unit blocks are drawn as simple blocks.");
+            UnitOperation.Write(db, editor, units, roomIds, log);
+        }
+    }
 
-            UnitWriteResult result;
-            try
+    // HVACPLACEUNITS without its dialog (docs/PHASE2_PLAN.md section 3, step 6): reading the rooms, the dialog's default
+    // choice of units, placing them in the polygons, the preview with Yes/No and the writer. The command and the AI
+    // bridge (propose_units) both call it; messages go through log (the command line).
+    internal static class UnitOperation
+    {
+        internal static string NoRoomsMessage
+        {
+            get
             {
-                result = UnitPlacementWriter.Write(db, db.CurrentSpaceId, units, roomIds, template);
+                return string.Format(CultureInfo.CurrentCulture,
+                    "\nNo rooms found. Run HVACROOMS first (closed polylines on {0} with {1} data).",
+                    UnitSettings.RoomLayer, UnitSettings.RoomApp);
             }
-            finally
-            {
-                if (template != null)
-                    template.Dispose();
-            }
-
-            foreach (string note in result.Notes)
-                editor.WriteMessage("\nNote: " + note);
-            editor.WriteMessage("\nHVACPLACEUNITS: inserted {0} indoor units on {1}{2}.", result.Inserted, UnitSettings.UnitLayer,
-                result.Erased > 0
-                    ? string.Format(CultureInfo.InvariantCulture, " and replaced {0} units of an earlier run", result.Erased)
-                    : "");
         }
 
-        private static List<ObjectId> AllRoomPolylines(Editor editor)
+        internal static string RoomsReadMessage(int rooms, int shafts)
+        {
+            return string.Format(CultureInfo.CurrentCulture, "\nHVACPLACEUNITS: {0} rooms read{1}.", rooms,
+                shafts > 0 ? string.Format(CultureInfo.InvariantCulture, " ({0} shafts skipped)", shafts) : "");
+        }
+
+        internal static List<ObjectId> AllRoomPolylines(Editor editor)
         {
             SelectionFilter filter = new SelectionFilter(new[]
             {
@@ -185,8 +126,8 @@ namespace HvacAiCadAddin.Commands
                 : new List<ObjectId>();
         }
 
-        // Closed polylines that carry HVACAI_ROOM data. Shafts are counted, not returned.
-        private static List<RoomUnitInput> ReadRooms(Database db, IList<ObjectId> ids, out int shafts)
+        /// <summary>Closed polylines that carry HVACAI_ROOM data, sorted by room id. Shafts are counted, not returned.</summary>
+        internal static List<RoomUnitInput> ReadRooms(Database db, IList<ObjectId> ids, out int shafts)
         {
             shafts = 0;
             List<RoomUnitInput> rooms = new List<RoomUnitInput>();
@@ -229,6 +170,120 @@ namespace HvacAiCadAddin.Commands
 
             rooms.Sort((a, b) => string.Compare(a.Id, b.Id, StringComparison.OrdinalIgnoreCase));
             return rooms;
+        }
+
+        /// <summary>
+        /// What the dialog settles on when it is accepted as it opens: every room with a load is ticked and gets
+        /// UnitSelector.Choose with the settings and no fixed number of units; rooms without a load are left out.
+        /// </summary>
+        internal static List<RoomUnitPlan> DefaultPlans(IList<RoomUnitInput> rooms, UnitSettings settings)
+        {
+            UnitFamily family = UnitCatalog.Find(settings.Family);
+            List<RoomUnitPlan> plans = new List<RoomUnitPlan>();
+            foreach (RoomUnitInput room in rooms)
+            {
+                if (double.IsNaN(room.LoadKw) || room.LoadKw <= 0)
+                    continue;
+                UnitChoice choice = UnitSelector.Choose(room.LoadKw, family, settings, 0);
+                if (choice != null)
+                    plans.Add(new RoomUnitPlan { Room = room, Choice = choice });
+            }
+
+            return plans;
+        }
+
+        /// <summary>The units of each plan placed inside its room polygon (warnings for tight and undersized rooms).</summary>
+        internal static List<PlannedUnit> Place(List<RoomUnitPlan> plans, UnitSettings settings, Action<string> log,
+            out UnitFamily family, out List<string> roomIds)
+        {
+            family = UnitCatalog.Find(settings.Family);
+            List<PlannedUnit> units = new List<PlannedUnit>();
+            roomIds = new List<string>();
+            foreach (RoomUnitPlan plan in plans)
+            {
+                roomIds.Add(plan.Room.Id);
+                List<PlacedUnitPose> poses = UnitPlacer.Place(
+                    plan.Room.Polygon, plan.Choice.Units, family.Width, family.Height, settings.Clearance);
+                int tight = 0;
+                for (int i = 0; i < poses.Count; i++)
+                {
+                    if (!poses[i].Fits)
+                        tight++;
+                    units.Add(new PlannedUnit
+                    {
+                        RoomId = plan.Room.Id,
+                        Family = family,
+                        Model = plan.Choice.Model,
+                        Number = i + 1,
+                        OfCount = poses.Count,
+                        Pose = poses[i]
+                    });
+                }
+
+                if (tight > 0)
+                    log(string.Format(CultureInfo.CurrentCulture,
+                        "\nWarning: room {0}: {1} unit(s) do not fit with the {2:0} mm clearance (placed anyway).",
+                        plan.Room.Id, tight, settings.Clearance));
+                if (plan.Choice.Undersized)
+                    log(string.Format(CultureInfo.CurrentCulture, "\nWarning: room {0}: the units are smaller than the load.", plan.Room.Id));
+            }
+
+            return units;
+        }
+
+        /// <summary>The preview (unit outlines with their diagonals and kW, red when a unit does not fit) and Yes/No.</summary>
+        internal static ConfirmAnswer Confirm(Editor editor, List<PlannedUnit> units, UnitFamily family, int rooms)
+        {
+            string message = string.Format(
+                CultureInfo.InvariantCulture,
+                "\nPlace {0} indoor units in {1} rooms? [Yes/No] <Yes>: ", units.Count, rooms);
+            return ProposalConfirm.Ask(editor, message, preview =>
+            {
+                foreach (PlannedUnit unit in units)
+                {
+                    double[][] corners = UnitPlacer.Corners(unit.Pose, family.Width, family.Height);
+                    Outline outline = new Outline { Closed = true };
+                    foreach (double[] corner in corners)
+                        outline.Add(new Vec2(corner[0], corner[1]));
+                    short colour = unit.Pose.Fits ? (short)4 : (short)1;
+                    preview.AddOutline(outline, 0, colour, 0);
+                    preview.AddPolyline(new[] { new Vec2(corners[0][0], corners[0][1]), new Vec2(corners[2][0], corners[2][1]) }, 0, colour, 0);
+                    preview.AddPolyline(new[] { new Vec2(corners[1][0], corners[1][1]), new Vec2(corners[3][0], corners[3][1]) }, 0, colour, 0);
+                    preview.AddText(new Vec2(unit.Pose.X - family.Width / 2 + 40, unit.Pose.Y - 60),
+                        unit.Model.Kw.ToString("0.0", CultureInfo.InvariantCulture) + " kW", 120, colour, 0);
+                }
+            });
+        }
+
+        /// <summary>Inserts the units (one undo group; the template supplies missing blocks and the layer) and reports it.</summary>
+        internal static UnitWriteResult Write(Database db, Editor editor, List<PlannedUnit> units, List<string> roomIds, Action<string> log)
+        {
+            string error;
+            TemplateSource template = null;
+            string templatePath = TemplateLocator.GetTemplatePath(editor, false);
+            if (templatePath != null)
+                template = TemplateSource.TryOpen(templatePath, out error);
+            else
+                log("\nTemplate drawing not selected: missing unit blocks are drawn as simple blocks.");
+
+            UnitWriteResult result;
+            try
+            {
+                result = UnitPlacementWriter.Write(db, db.CurrentSpaceId, units, roomIds, template);
+            }
+            finally
+            {
+                if (template != null)
+                    template.Dispose();
+            }
+
+            foreach (string note in result.Notes)
+                log("\nNote: " + note);
+            log(string.Format(CultureInfo.CurrentCulture, "\nHVACPLACEUNITS: inserted {0} indoor units on {1}{2}.", result.Inserted, UnitSettings.UnitLayer,
+                result.Erased > 0
+                    ? string.Format(CultureInfo.InvariantCulture, " and replaced {0} units of an earlier run", result.Erased)
+                    : ""));
+            return result;
         }
 
         private static IList<object> ReadXData(Entity entity, string app)

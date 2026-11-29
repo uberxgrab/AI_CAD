@@ -64,3 +64,50 @@ function New-ScenarioScript {
     Set-Content -Encoding ASCII -Path $TailPath -Value @($after + @('HVACTESTDUMP') + $Footer)
     return [pscustomobject]@{ Lines = @($Pre + @('HVACTESTDEFER', $TailPath) + $before); Deferred = $true }
 }
+# Test-mode settings of the commands that run Python as a separate python.exe (HVACROOMS, HVACLOAD): the repository's
+# venv interpreter and script, because the add-in DLL runs from a copy in the work folder, where it cannot find the
+# repository by walking up. Only those two files are written (HVACAI_TEST_SETTINGS), so no other command changes.
+function New-ScenarioSettings {
+    param([string]$Repo, [string]$Work)
+    $dir = Join-Path $Work 'settings'
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $python = Join-Path $Repo 'venv\Scripts\python.exe'
+    Set-Content -Encoding ASCII -Path (Join-Path $dir 'HVACROOMS.settings') -Value @("python=$python", "script=$(Join-Path $Repo 'arch_rooms.py')")
+    Set-Content -Encoding ASCII -Path (Join-Path $dir 'HVACLOAD.settings') -Value @("python=$python", "script=$(Join-Path $Repo 'heat_load.py')")
+    return $dir
+}
+
+# The AI-bridge scenarios whose tool has a Python step in the MCP server (tests\Scripted\scenarios\<name>.calls.json:
+# bridge_rooms, bridge_loads): their script runs "HVACAIBRIDGE _Serve", and tests\Scripted\bridge_client.py calls the
+# real MCP tool functions against it, beside the CAD run. The client gets the bridge home of the add-in in test mode
+# (<work>\bridge-home) and an aitools config whose work folder is <work>\aiwork, so nothing reaches the user's
+# %LOCALAPPDATA%. It writes <work>\<name>.responses.jsonl, which HVACTESTDUMP copies next to the dump. Returns the
+# process, or $null when the scenario has no calls file.
+function Start-ScenarioClient {
+    param([string]$Repo, [string]$ScenarioDir, [string]$Name, [string]$Work, [int]$TimeoutSec = 120)
+    $calls = Join-Path $ScenarioDir "$Name.calls.json"
+    if (-not (Test-Path -LiteralPath $calls)) { return $null }
+    $config = Join-Path $Work 'aitools_config.json'
+    if (-not (Test-Path -LiteralPath $config)) {
+        @{ work_dir = (Join-Path $Work 'aiwork'); drawing_dirs = @($Work); bridge_queue_timeout_s = 60; bridge_user_timeout_s = 120 } |
+            ConvertTo-Json | Set-Content -Encoding ASCII -Path $config
+    }
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = Join-Path $Repo 'venv\Scripts\python.exe'
+    $info.Arguments = "-I `"$(Join-Path $Repo 'tests\Scripted\bridge_client.py')`" `"$calls`" `"$(Join-Path $Work "$Name.responses.jsonl")`" $TimeoutSec"
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.EnvironmentVariables['HVACAI_BRIDGE_HOME'] = Join-Path $Work 'bridge-home'
+    $info.EnvironmentVariables['AITOOLS_CONFIG'] = $config
+    return [System.Diagnostics.Process]::Start($info)
+}
+
+# Waits for a client of Start-ScenarioClient (it ends when its calls are done); stops only that process.
+function Stop-ScenarioClient {
+    param($Process)
+    if ($null -eq $Process) { return }
+    if (-not $Process.WaitForExit(30000)) {
+        Write-Host "bridge client did not finish: stopping my python pid $($Process.Id)"
+        Stop-Process -Id $Process.Id -Force -ErrorAction SilentlyContinue
+    }
+}

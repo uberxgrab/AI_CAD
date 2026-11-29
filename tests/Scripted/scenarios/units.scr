@@ -1,0 +1,3 @@
+; HVACPLACEUNITS: nothing selected, so every room is read; the dialog defaults (rooms with a load ticked), then Yes.
+HVACPLACEUNITS
+Yes

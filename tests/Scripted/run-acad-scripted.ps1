@@ -70,6 +70,7 @@ $env:HVACTEST_LOG = $log
 $env:HVACTEST_CAD = 'acad'
 $env:HVACTEST_CAD_VERSION = 'AutoCAD 2023 accoreconsole'
 Remove-Item Env:HVACAI_TEST_SETTINGS, Env:HVACTEST_ONLY -ErrorAction SilentlyContinue
+$env:HVACAI_TEST_SETTINGS = New-ScenarioSettings -Repo $repo -Work $Work
 
 function Invoke-Acc {
     param([string]$Label, [string]$Drawing, [string[]]$ScriptLines)
@@ -117,7 +118,9 @@ foreach ($name in $names) {
     $tail = Join-Path $Work "$name\tail.scr"
     New-Item -ItemType Directory -Force (Join-Path $Work $name) | Out-Null
     $script = New-ScenarioScript -Pre ($header + @('HVACTESTINFO', 'HVACTESTTRACE', 'HVACTESTSAFE', '_.ZOOM', '_E')) -Body $body -Footer $footer -TailPath $tail
+    $client = Start-ScenarioClient -Repo $repo -ScenarioDir $scenarioDir -Name $name -Work $Work -TimeoutSec $TimeoutSec
     $ok = Invoke-Acc -Label $name -Drawing $dwg -ScriptLines $script.Lines
+    Stop-ScenarioClient $client
     if (-not (Test-Path (Join-Path $dumpDir "$name.acad.json"))) { $notFinished += $name }
 }
 

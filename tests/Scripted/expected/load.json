@@ -1,0 +1,13 @@
+{
+ "scenario": "load",
+ "about": "HVACLOAD (CLAUDE.md): the three rooms HVACROOMS writes for the rooms plan (outlines with HVACAI_ROOM, labels), all selected; the dialog defaults (type guessed from the name, the W/m2 of heat_load_table.json, which are PLACEHOLDERS, safety factor 1.1). Each outline gets HVACAI_LOAD [type][W/m2][kW][safety]: PHONG NGU = bedroom 150 W/m2, 36 x 150 x 1.1 = 5.94 kW; VAN PHONG = office 180 W/m2, 22.04 x 180 x 1.1 = 4.36 kW; the shaft is not cooled (0 kW). The labels of cooled rooms get a 'x.x kW' line. Geometry unchanged.",
+ "checks": [
+  {"name": "bedroom 150 W/m2, 5.94 kW", "where": {"type": "LWPOLYLINE", "xdata": {"HVACAI_LOAD": ["bedroom", 150, 5.94, 1.1], "HVACAI_ROOM": ["R2", "room", "PHONG NGU", 36]}}, "count": 1},
+  {"name": "office 180 W/m2, 4.36 kW", "where": {"type": "LWPOLYLINE", "xdata": {"HVACAI_LOAD": ["office", 180, 4.3639, 1.1], "HVACAI_ROOM": ["R3", "room", "VAN PHONG", 22.04]}}, "count": 1},
+  {"name": "shaft not cooled", "where": {"type": "LWPOLYLINE", "color": "6", "xdata": {"HVACAI_LOAD": ["shaft", 0, 0, 1.1]}}, "count": 1},
+  {"name": "bedroom label with its kW line", "where": {"type": "MTEXT", "text": "re:^PHONG NGU\\\\P36\\.0 m.\\\\P5\\.9 kW$"}, "count": 1},
+  {"name": "office label with its kW line", "where": {"type": "MTEXT", "text": "re:^VAN PHONG\\\\P22\\.0 m.\\\\P4\\.4 kW$"}, "count": 1},
+  {"name": "shaft label without a kW line", "where": {"type": "MTEXT", "text": "re:^HKT\\\\P2\\.0 m.$"}, "count": 1},
+  {"name": "nothing added", "where": {}, "count": 6}
+ ]
+}

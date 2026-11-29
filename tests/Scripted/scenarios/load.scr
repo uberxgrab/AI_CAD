@@ -1,0 +1,5 @@
+; HVACLOAD: select every room outline (the prompt filters HVAC-ROOM polylines), accept the dialog defaults (types
+; guessed from the names, safety factor 1.1, the W/m2 table as it is; heat_load.py from HVACAI_TEST_SETTINGS).
+HVACLOAD
+ALL
+

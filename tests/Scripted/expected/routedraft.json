@@ -1,0 +1,17 @@
+{
+ "scenario": "routedraft",
+ "about": "HVACROUTEDRAFT (CLAUDE.md): both cassettes selected, dialog defaults (refrigerant and drain drafts, corridor mode on the HVAC-ROOM polygons, pipes end at the unit ports: FCU-CAS refrigerant (475,-300), drain (475,-650) leaving +X, which are ASSUMPTIONS), target = the centre of the shaft nearest to the units ([Shaft]: 6700,5300). Yes writes one connected orthogonal tree per kind on HVAC-DRAFT-REFRIG / HVAC-DRAFT-DRAIN with HVACAI_DRAFT [kind], from the shaft centre to each unit's port. [run-derived]: the polylines.",
+ "checks": [
+  {"name": "three refrigerant polylines", "where": {"type": "LWPOLYLINE", "layer": "HVAC-DRAFT-REFRIG", "xdata": {"HVACAI_DRAFT": ["refrig"]}}, "count": 3},
+  {"name": "three drain polylines", "where": {"type": "LWPOLYLINE", "layer": "HVAC-DRAFT-DRAIN", "xdata": {"HVACAI_DRAFT": ["drain"]}}, "count": 3},
+  {"name": "the refrigerant tree starts at the shaft centre", "where": {"layer": "HVAC-DRAFT-REFRIG", "vertices": [[6700, 5300, 0], [6700, 6900, 0], [6300, 6900, 0], [6300, 4700, 0]]}, "count": 1},
+  {"name": "refrigerant leaf at the 7.1 kW unit's port (3000+475, 3475-300)", "where": {"layer": "HVAC-DRAFT-REFRIG", "vertices": [[3475, 3175, 0], [3900, 3175, 0], [3900, 4700, 0], [6300, 4700, 0]]}, "count": 1},
+  {"name": "refrigerant leaf at the 11.2 kW unit's port (8500+475, 2775-300)", "where": {"layer": "HVAC-DRAFT-REFRIG", "vertices": [[6300, 4700, 0], [9300, 4700, 0], [9300, 2475, 0], [8975, 2475, 0]]}, "count": 1},
+  {"name": "drain leaves at the drain ports (y - 650)", "where": {"layer": "HVAC-DRAFT-DRAIN", "vertices": [[3475, 2825, 0], [3900, 2825, 0], [3900, 4700, 0], [6300, 4700, 0]]}, "count": 1},
+  {"name": "drain leaf of the second unit", "where": {"layer": "HVAC-DRAFT-DRAIN", "vertices": [[6300, 4700, 0], [9300, 4700, 0], [9300, 2125, 0], [8975, 2125, 0]]}, "count": 1},
+  {"name": "drafts are orthogonal", "orthogonal": {"layer": "HVAC-DRAFT-REFRIG"}},
+  {"name": "drain drafts are orthogonal", "orthogonal": {"layer": "HVAC-DRAFT-DRAIN"}},
+  {"name": "no power draft (not ticked by default)", "where": {"layer": "HVAC-DRAFT-POWER"}, "count": 0},
+  {"name": "units and rooms unchanged: 2 + 6 + 6", "where": {}, "count": 14}
+ ]
+}

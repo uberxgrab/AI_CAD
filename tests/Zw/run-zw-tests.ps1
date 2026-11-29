@@ -249,7 +249,7 @@ if ($suites -contains 'scripted') {
     $testEnv = @{
         HVACAI_TEST = '1'; HVACAI_TEST_TEMPLATE = $template; HVACAI_TEST_LOG = $sLog; HVACAI_TEST_WORK = $sWork
         HVACTEST_WORK = $sWork; HVACTEST_LOG = $sLog; HVACTEST_CAD = 'zwcad'; HVACTEST_CAD_VERSION = 'ZWCAD 2026'
-        HVACTEST_ONLY = ($names -join ',') }
+        HVACTEST_ONLY = ($names -join ','); HVACAI_TEST_SETTINGS = (New-ScenarioSettings -Repo $repo -Work $sWork) }
     # Instance 1 builds the scenario drawings; then one instance per scenario.
     $null = Invoke-ZwSuite -Name 'scripted-build' -Netload @($dlls['smoke'], $dlls['scripted']) -Commands @('HVACTESTBUILD') -Env $testEnv -Log (Join-Path $sWork 'build.zwlog') -NoSummary
     $notFinished = @()
@@ -258,7 +258,9 @@ if ($suites -contains 'scripted') {
         if (-not (Test-Path -LiteralPath $dwg)) { Write-Host "[scripted] scenario drawing not built: $name"; $notFinished += $name; continue }
         $body = Get-ScenarioBody -ScenarioDir $scenarioDir -Name $name -Cad 'zwcad'
         $built = New-ScenarioScript -Pre @('HVACTESTINFO', 'HVACTESTTRACE', 'HVACTESTSAFE', '_.ZOOM', '_E') -Body $body -Footer @('HVACTESTRESTORE', 'HVACZWFINISH') -TailPath (Join-Path $sWork "$name.tail.scr")
+        $client = Start-ScenarioClient -Repo $repo -ScenarioDir $scenarioDir -Name $name -Work $sWork -TimeoutSec $TimeoutSec
         $null = Invoke-ZwSuite -Name "s_$name" -Netload @($dlls['addin'], $dlls['smoke'], $dlls['scripted']) -Commands $built.Lines -NoFinish:$built.Deferred -Drawing $dwg -Env $testEnv -Log (Join-Path $sWork "$name.zwlog") -NoSummary
+        Stop-ScenarioClient $client
         if (-not (Test-Path (Join-Path $dumpDir "$name.zwcad.json"))) { $notFinished += $name }
     }
     # HVACTESTSAFE sets OSMODE 0 in the user's ZWCAD profile and HVACTESTRESTORE puts it back; a killed instance leaves

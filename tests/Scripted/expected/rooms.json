@@ -1,0 +1,17 @@
+{
+ "scenario": "rooms",
+ "about": "HVACROOMS (CLAUDE.md): a 10 x 6 m plan of single lines on A-WALL (suggested as a wall layer by its name, so the dialog defaults tick it) with an inner wall at x = 6000 and a 1.4 x 1.4 m corner with the text HKT, selected by a crossing. arch_rooms.py runs as a separate python.exe; Yes writes one closed LWPOLYLINE per room on HVAC-ROOM (the shaft in colour 6) with HVACAI_ROOM [id][kind][name][area m2] and an MText 'name\\Parea m2' on HVAC-ROOM-TEXT (height 250, HVACAI_ROOM [id][label]); the plan is not changed. [run-derived]: the room ids and vertex order (arch_rooms.py).",
+ "checks": [
+  {"name": "the plan is untouched: the outline and three lines on A-WALL", "where": {"layer": "A-WALL"}, "count": 4},
+  {"name": "the three name texts are untouched", "where": {"type": "TEXT", "layer": "A-TEXT"}, "count": 3},
+  {"name": "three closed outlines on HVAC-ROOM", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "closed": true}, "count": 3},
+  {"name": "the 1.96 m2 corner with HKT is a shaft, in colour 6", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "color": "6", "xdata": {"HVACAI_ROOM": ["re:^R\\d+$", "shaft", "HKT", 1.96]}}, "count": 1},
+  {"name": "the 6 x 6 m room named by its text", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "color": null, "xdata": {"HVACAI_ROOM": ["re:^R\\d+$", "room", "PHONG NGU", 36]}}, "count": 1},
+  {"name": "the L-shaped room: 24 - 1.96 m2", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "xdata": {"HVACAI_ROOM": ["re:^R\\d+$", "room", "VAN PHONG", 22.04]}}, "count": 1},
+  {"name": "[run-derived] the L-shaped room's six corners", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "vertices": [[7400, 4600, 0], [7400, 6000, 0], [10000, 6000, 0], [10000, 0, 0], [6000, 0, 0], [6000, 4600, 0]]}, "count": 1},
+  {"name": "three labels on HVAC-ROOM-TEXT, height 250", "where": {"type": "MTEXT", "layer": "HVAC-ROOM-TEXT", "height": 250, "xdata": {"HVACAI_ROOM": ["re:^R\\d+$", "label"]}}, "count": 3},
+  {"name": "label: name and area", "where": {"type": "MTEXT", "text": "re:^PHONG NGU\\\\P36\\.0 m"}, "count": 1},
+  {"name": "shaft label", "where": {"type": "MTEXT", "text": "re:^HKT\\\\P2\\.0 m"}, "count": 1},
+  {"name": "nothing else: 3 + 4 + 3 + 3 entities", "where": {}, "count": 13}
+ ]
+}

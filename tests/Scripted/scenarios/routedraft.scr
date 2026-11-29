@@ -1,0 +1,7 @@
+; HVACROUTEDRAFT: select every block (the prompt filters INSERTs), the dialog defaults (refrigerant + drain, corridor
+; mode, unit ports), the target is the shaft nearest to the units ([Shaft]), then Yes.
+HVACROUTEDRAFT
+ALL
+
+Shaft
+Yes

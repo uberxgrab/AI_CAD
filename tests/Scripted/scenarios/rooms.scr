@@ -1,0 +1,8 @@
+; HVACROOMS: crossing around the whole plan, the dialog defaults (test mode: A-WALL is ticked as suggested; python and
+; arch_rooms.py from HVACAI_TEST_SETTINGS), arch_rooms.py runs as a separate python.exe, then Yes to the preview.
+HVACROOMS
+_C
+-1000,-1000
+11000,7000
+
+Yes

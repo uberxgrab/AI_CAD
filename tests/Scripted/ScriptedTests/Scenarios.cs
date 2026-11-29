@@ -116,6 +116,100 @@ namespace ScriptedTests
             });
         }
 
+        internal void RegApp(string name)
+        {
+            using (Transaction transaction = Db.TransactionManager.StartTransaction())
+            {
+                RegAppTable table = (RegAppTable)transaction.GetObject(Db.RegAppTableId, OpenMode.ForWrite);
+                if (!table.Has(name))
+                {
+                    RegAppTableRecord record = new RegAppTableRecord { Name = name };
+                    table.Add(record);
+                    transaction.AddNewlyCreatedDBObject(record, true);
+                }
+
+                transaction.Commit();
+            }
+        }
+
+        internal void Text(string layer, double x, double y, double height, string text)
+        {
+            Append(t =>
+            {
+                DBText entity = new DBText();
+                entity.SetDatabaseDefaults(Db);
+                SetLayer(t, entity, layer);
+                entity.Position = new Point3d(x, y, 0);
+                entity.Height = height;
+                entity.TextString = text;
+                return entity;
+            });
+        }
+
+        // A room as HVACROOMS writes it (RoomsWriter): a closed LWPOLYLINE on HVAC-ROOM (a shaft in colour 6) with
+        // the HVACAI_ROOM xdata [id][kind][name][area] (and HVACAI_LOAD [type][W/m2][kW][safety] when load is given),
+        // and its MText label on HVAC-ROOM-TEXT with [id]["label"]. The layers and apps must exist (RoomLayers).
+        internal void Room(string id, string kind, string name, double area, double labelX, double labelY,
+            double[] xy, string loadType = null, double wPerM2 = 0, double loadKw = 0, double safety = 0)
+        {
+            Append(t =>
+            {
+                Autodesk.AutoCAD.DatabaseServices.Polyline polyline = new Autodesk.AutoCAD.DatabaseServices.Polyline();
+                polyline.SetDatabaseDefaults(Db);
+                for (int i = 0; i + 1 < xy.Length; i += 2)
+                    polyline.AddVertexAt(i / 2, new Point2d(xy[i], xy[i + 1]), 0, 0, 0);
+                polyline.Closed = true;
+                SetLayer(t, polyline, "HVAC-ROOM");
+                if (kind == "shaft")
+                    polyline.ColorIndex = 6;
+                List<TypedValue> values = new List<TypedValue>
+                {
+                    new TypedValue((int)DxfCode.ExtendedDataRegAppName, "HVACAI_ROOM"),
+                    new TypedValue((int)DxfCode.ExtendedDataAsciiString, id),
+                    new TypedValue((int)DxfCode.ExtendedDataAsciiString, kind),
+                    new TypedValue((int)DxfCode.ExtendedDataAsciiString, name),
+                    new TypedValue((int)DxfCode.ExtendedDataReal, area)
+                };
+                if (loadType != null)
+                {
+                    values.Add(new TypedValue((int)DxfCode.ExtendedDataRegAppName, "HVACAI_LOAD"));
+                    values.Add(new TypedValue((int)DxfCode.ExtendedDataAsciiString, loadType));
+                    values.Add(new TypedValue((int)DxfCode.ExtendedDataReal, wPerM2));
+                    values.Add(new TypedValue((int)DxfCode.ExtendedDataReal, loadKw));
+                    values.Add(new TypedValue((int)DxfCode.ExtendedDataReal, safety));
+                }
+
+                using (ResultBuffer buffer = new ResultBuffer(values.ToArray()))
+                    polyline.XData = buffer;
+                return polyline;
+            });
+            Append(t =>
+            {
+                MText label = new MText();
+                label.SetDatabaseDefaults(Db);
+                SetLayer(t, label, "HVAC-ROOM-TEXT");
+                label.Location = new Point3d(labelX, labelY, 0);
+                label.TextHeight = 250;
+                label.Attachment = AttachmentPoint.MiddleCenter;
+                label.Contents = name + "\\P" + area.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " m²";
+                using (ResultBuffer buffer = new ResultBuffer(
+                    new TypedValue((int)DxfCode.ExtendedDataRegAppName, "HVACAI_ROOM"),
+                    new TypedValue((int)DxfCode.ExtendedDataAsciiString, id),
+                    new TypedValue((int)DxfCode.ExtendedDataAsciiString, "label")))
+                    label.XData = buffer;
+                return label;
+            });
+        }
+
+        internal void RoomLayers()
+        {
+            PlainLayer("HVAC-ROOM");
+            PlainLayer("HVAC-ROOM-TEXT");
+            PlainLayer("HVAC-ROOM-SPLIT");
+            RegApp("HVACAI_ROOM");
+            RegApp("HVACAI_LOAD");
+        }
+
         // A block reference; distance3 > 0 sets the dynamic property of a duct block. Attributes (tag -> text)
         // are filled from the definition's attribute definitions.
         internal void Insert(
@@ -301,7 +395,61 @@ namespace ScriptedTests
             // for, with the same settings (the dialogs' defaults): the dumps must be identical to those of the commands.
             new Scenario { Name = "bridge_ductline", Build = BuildDuctLine },
             new Scenario { Name = "bridge_qto", Build = BuildQto },
+
+            // HVACROOMS: a 10 x 6 m plan on A-WALL (single lines) split into two rooms and a shaft, with name texts.
+            new Scenario { Name = "rooms", Build = BuildRoomsPlan },
+
+            // HVACLOAD: the rooms HVACROOMS writes for that plan (outlines + labels, HVACAI_ROOM), no loads yet.
+            new Scenario { Name = "load", Build = b => BuildTaggedRooms(b, false) },
+
+            // HVACPLACEUNITS: the same rooms with HVACAI_LOAD loads (5.94 kW, and 20 kW that is split into two units).
+            new Scenario { Name = "units", Build = b => BuildTaggedRooms(b, true) },
+
+            // HVACROUTEDRAFT: the loaded rooms with one cassette in each room; the target is the shaft.
+            new Scenario { Name = "routedraft", Build = BuildRouteDraft },
+
+            // The step 6 bridge tools on the same drawings (docs/PHASE2_PLAN.md): propose_rooms and propose_loads through
+            // the real MCP tool functions (bridge_client.py) against HVACAIBRIDGE _Serve, propose_units and propose_routes
+            // through _Replay. Each dump must be identical to the one of the command it stands for.
+            new Scenario { Name = "bridge_rooms", Build = BuildRoomsPlan },
+            new Scenario { Name = "bridge_loads", Build = b => BuildTaggedRooms(b, false) },
+            new Scenario { Name = "bridge_units", Build = b => BuildTaggedRooms(b, true) },
+            new Scenario { Name = "bridge_routes", Build = BuildRouteDraft },
         };
+
+        private static void BuildRoomsPlan(ScenarioBuilder b)
+        {
+            b.PlainLayer("A-WALL");
+            b.PlainLayer("A-TEXT");
+            b.Poly("A-WALL", 0, 0, 10000, 0, 10000, 6000, 0, 6000, 0, 0);
+            b.Line("A-WALL", 6000, 0, 6000, 6000);
+            b.Line("A-WALL", 6000, 4600, 7400, 4600);
+            b.Line("A-WALL", 7400, 4600, 7400, 6000);
+            b.Text("A-TEXT", 2500, 3000, 250, "PHONG NGU");
+            b.Text("A-TEXT", 7800, 2000, 250, "VAN PHONG");
+            b.Text("A-TEXT", 6500, 5200, 250, "HKT");
+        }
+
+        private static void BuildTaggedRooms(ScenarioBuilder b, bool loads)
+        {
+            b.RoomLayers();
+            b.Room("R1", "shaft", "HKT", 1.96, 6700, 5300, new double[] { 6000, 4600, 7400, 4600, 7400, 6000, 6000, 6000 },
+                loads ? "shaft" : null, 0, 0, 1.1);
+            b.Room("R2", "room", "PHONG NGU", 36.0, 3000, 2300, new double[] { 0, 0, 6000, 0, 6000, 6000, 0, 6000 },
+                loads ? "bedroom" : null, 150, 5.94, 1.1);
+            b.Room("R3", "room", "VAN PHONG", 22.04, 8000, 2300,
+                new double[] { 6000, 0, 10000, 0, 10000, 6000, 7400, 6000, 7400, 4600, 6000, 4600 },
+                loads ? "meeting" : null, 250, 20.0, 1.1);
+        }
+
+        private static void BuildRouteDraft(ScenarioBuilder b)
+        {
+            BuildTaggedRooms(b, true);
+            b.ImportBlocks("FCU-CAS-7.1 kW", "FCU-CAS-11.2 kW");
+            b.ImportLayers(ScenarioBuilder.EquipmentLayer);
+            b.Insert("FCU-CAS-7.1 kW", ScenarioBuilder.EquipmentLayer, 3000, 3475);
+            b.Insert("FCU-CAS-11.2 kW", ScenarioBuilder.EquipmentLayer, 8500, 2775);
+        }
 
         private static void BuildQto(ScenarioBuilder b)
         {

@@ -27,21 +27,6 @@ namespace HvacAiCadAddin.Commands
     // before running the cleaner.
     public class HvacRouteDraftCommand
     {
-        private sealed class UnitRef
-        {
-            public string BlockName = "";
-            public Vec2 Insertion;
-            public double Rotation;
-            public double ScaleX = 1;
-            public double ScaleY = 1;
-        }
-
-        private sealed class Shaft
-        {
-            public string Name;
-            public Vec2 Centre;
-        }
-
         [CommandMethod("HVACROUTEDRAFT", CommandFlags.UsePickSet)]
         public void HvacRouteDraft()
         {
@@ -63,13 +48,13 @@ namespace HvacAiCadAddin.Commands
         {
             Database db = document.Database;
             Editor editor = document.Editor;
+            Action<string> log = text => editor.WriteMessage("{0}", text);
 
             // 1. The indoor units: the pickfirst set or a new selection, block references only.
-            List<UnitRef> units = SelectUnits(editor, db);
+            List<RouteDraftOperation.UnitRef> units = SelectUnits(editor, db, log);
             if (units == null || units.Count == 0)
                 return;
-            List<Vec2> insertions = units.ConvertAll(u => u.Insertion);
-            Vec2 centroid = RouteDraftCore.Centroid(insertions);
+            Vec2 centroid = RouteDraftOperation.Centroid(units);
 
             // 2. Settings.
             RouteDraftSettings settings;
@@ -82,103 +67,28 @@ namespace HvacAiCadAddin.Commands
 
             // 3. Targets.
             Vec2 target;
-            if (!PickTarget(editor, db, "Pick the riser or outdoor-unit connection point", centroid, out target))
+            if (!RouteDraftOperation.PickTarget(editor, db, "Pick the riser or outdoor-unit connection point", centroid, out target))
                 return;
             Vec2 drainTarget = target;
             Vec2 powerTarget = target;
             if (settings.DrawDrain && settings.SeparateDrainTarget
-                && !PickTarget(editor, db, "Pick the drain target", centroid, out drainTarget))
+                && !RouteDraftOperation.PickTarget(editor, db, "Pick the drain target", centroid, out drainTarget))
                 return;
             if (settings.DrawPower && settings.SeparatePowerTarget
-                && !PickTarget(editor, db, "Pick the power supply point", centroid, out powerTarget))
+                && !RouteDraftOperation.PickTarget(editor, db, "Pick the power supply point", centroid, out powerTarget))
                 return;
 
             // 4. Rooms for the corridor mode, then the trees.
-            List<RouteRoom> rooms = new List<RouteRoom>();
-            if (settings.Mode == RouteDraftSettings.ModeCorridor)
-            {
-                List<Vec2> around = new List<Vec2>(insertions);
-                around.Add(target);
-                if (settings.DrawDrain)
-                    around.Add(drainTarget);
-                if (settings.DrawPower)
-                    around.Add(powerTarget);
-                rooms = ReadRooms(editor, db, around, Math.Max(6000, settings.MinStub + 3000));
-                if (rooms.Count == 0)
-                    editor.WriteMessage("\nNo HVAC-ROOM polygons near the units (run HVACROOMS first): "
-                        + "the corridor mode falls back to the wall-blind trees.");
-                else
-                    editor.WriteMessage(string.Format(CultureInfo.InvariantCulture,
-                        "\nCorridor mode: {0} room polygon(s) near the units, {1} of them corridor or lobby.",
-                        rooms.Count, rooms.FindAll(r => r.Corridor).Count));
-            }
-
-            List<RouteDraftSet> sets = new List<RouteDraftSet>();
-            if (settings.DrawRefrig)
-                sets.Add(BuildSet(editor, "refrig", target, units, settings, rooms));
-            if (settings.DrawDrain)
-                sets.Add(BuildSet(editor, "drain", drainTarget, units, settings, rooms));
-            if (settings.DrawPower)
-                sets.Add(BuildSet(editor, "power", powerTarget, units, settings, rooms));
-
-            int pieces = 0;
-            foreach (RouteDraftSet set in sets)
-            {
-                RouteDraftResult r = set.Result;
-                pieces += r.Polylines.Count;
-                double farthest = 0;
-                foreach (double d in r.UnitPathLengths)
-                {
-                    if (d > farthest)
-                        farthest = d;
-                }
-
-                editor.WriteMessage(string.Format(CultureInfo.InvariantCulture,
-                    "\n{0}: {1} polyline(s), {2:0.0} m of pipe, farthest unit {3:0.0} m away ({4}{5}).",
-                    Describe(set.Kind), r.Polylines.Count, r.TotalLength / 1000.0, farthest / 1000.0, r.ModeUsed,
-                    r.CellSizeUsed > 0 ? string.Format(CultureInfo.InvariantCulture, ", {0:0} mm cells, cost {1:0}",
-                        r.CellSizeUsed, r.RouteCost) : ""));
-                foreach (string warning in r.Warnings)
-                    editor.WriteMessage("\n  Warning: " + warning);
-            }
-
+            int pieces;
+            List<RouteDraftSet> sets = RouteDraftOperation.Build(editor, db, units, settings, target, drainTarget, powerTarget, log, out pieces);
             if (pieces == 0)
             {
-                editor.WriteMessage("\nNothing to draw: every unit lies on its target.");
+                log("\nNothing to draw: every unit lies on its target.");
                 return;
             }
 
             // 5. Preview and confirm.
-            bool write;
-            using (PipeTransients preview = new PipeTransients())
-            {
-                double marker = PipeTransients.ViewSize() / 60.0;
-                foreach (RouteDraftSet set in sets)
-                {
-                    foreach (List<Vec2> line in set.Result.Polylines)
-                        preview.AddPolyline(line, 0, RouteDraftWriter.ColorOf(set.Kind), 0);
-                    preview.AddCircle(set.Result.Root, marker, 0, 2);
-                }
-
-                foreach (RouteDraftSet set in sets)
-                {
-                    foreach (Vec2 u in set.Points)
-                        preview.AddCircle(u, marker / 2, 0, 7);
-                }
-
-                PromptKeywordOptions confirm = new PromptKeywordOptions(string.Format(
-                    CultureInfo.InvariantCulture,
-                    "\nDraw {0} draft route(s) for {1} unit(s)? [Yes/No] <Yes>: ", sets.Count, units.Count));
-                confirm.Keywords.Add("Yes");
-                confirm.Keywords.Add("No");
-                confirm.Keywords.Default = "Yes";
-                confirm.AllowNone = true;
-                PromptResult answer = editor.GetKeywords(confirm);
-                write = answer.Status == PromptStatus.None
-                    || (answer.Status == PromptStatus.OK && answer.StringResult == "Yes");
-            }
-
-            if (!write)
+            if (RouteDraftOperation.Confirm(editor, sets, units.Count) != ConfirmAnswer.Yes)
             {
                 editor.WriteMessage("\nNothing was written.");
                 return;
@@ -187,30 +97,60 @@ namespace HvacAiCadAddin.Commands
             // 6. Write (one undo group), replacing earlier drafts that touch these units.
             int written;
             int erased;
-            // Earlier drafts that touch an insertion point or any port of these units are replaced.
-            List<Vec2> touch = new List<Vec2>(insertions);
-            foreach (RouteDraftSet set in sets)
-                touch.AddRange(set.Points);
-            bool ok = RouteDraftWriter.Write(db, db.CurrentSpaceId, sets, touch, EarlierDrafts(editor), out written, out erased);
-            if (!ok)
-            {
-                editor.WriteMessage("\nNothing was written.");
-                return;
-            }
-
-            editor.WriteMessage("\nHVACROUTEDRAFT: wrote {0} polyline(s){1}.", written,
-                erased > 0 ? string.Format(CultureInfo.InvariantCulture, " and replaced {0} of an earlier run", erased) : "");
-            foreach (RouteDraftSet set in sets)
-            {
-                if (set.Result.Polylines.Count == 0)
-                    continue;
-                editor.WriteMessage(string.Format(CultureInfo.InvariantCulture,
-                    "\n  Run {0} on the {1} lines and pick the root at {2:0.###},{3:0.###}.",
-                    CleanerCommand(set.Kind), RouteDraftWriter.LayerOf(set.Kind), set.Result.Root.X, set.Result.Root.Y));
-            }
+            RouteDraftOperation.Write(db, editor, sets, units, log, out written, out erased);
         }
 
-        private static string Describe(string kind)
+        // The selected block references (the pickfirst set when it has any).
+        private static List<RouteDraftOperation.UnitRef> SelectUnits(Editor editor, Database db, Action<string> log)
+        {
+            PromptSelectionResult selection = editor.SelectImplied();
+            List<RouteDraftOperation.UnitRef> units = selection.Status == PromptStatus.OK && selection.Value != null
+                ? RouteDraftOperation.ReadUnits(db, selection.Value.GetObjectIds(), log)
+                : new List<RouteDraftOperation.UnitRef>();
+            if (units.Count > 0)
+                return units;
+
+            PromptSelectionOptions options = new PromptSelectionOptions
+            {
+                MessageForAdding = "\nSelect the indoor units (blocks): "
+            };
+            SelectionFilter filter = new SelectionFilter(new[] { new TypedValue((int)DxfCode.Start, "INSERT") });
+            selection = editor.GetSelection(options, filter);
+            if (selection.Status != PromptStatus.OK)
+                return null;
+            units = RouteDraftOperation.ReadUnits(db, selection.Value.GetObjectIds(), log);
+            if (units.Count == 0)
+                editor.WriteMessage("\nNo blocks were selected.");
+            return units;
+        }
+    }
+
+    // HVACROUTEDRAFT without its dialog and selection prompt (docs/PHASE2_PLAN.md section 3, step 6): reading the units,
+    // the target (picked, the nearest shaft, or given), the trees, the preview with Yes/No and the writer. The command
+    // and the AI bridge (propose_routes) both call it; messages go through log (the command line).
+    internal static class RouteDraftOperation
+    {
+        internal sealed class UnitRef
+        {
+            public string BlockName = "";
+            public Vec2 Insertion;
+            public double Rotation;
+            public double ScaleX = 1;
+            public double ScaleY = 1;
+        }
+
+        internal sealed class Shaft
+        {
+            public string Name;
+            public Vec2 Centre;
+        }
+
+        internal static Vec2 Centroid(List<UnitRef> units)
+        {
+            return RouteDraftCore.Centroid(units.ConvertAll(u => u.Insertion));
+        }
+
+        internal static string Describe(string kind)
         {
             switch (kind)
             {
@@ -223,7 +163,7 @@ namespace HvacAiCadAddin.Commands
             }
         }
 
-        private static string CleanerCommand(string kind)
+        internal static string CleanerCommand(string kind)
         {
             switch (kind)
             {
@@ -236,31 +176,8 @@ namespace HvacAiCadAddin.Commands
             }
         }
 
-        // The selected block references (the pickfirst set when it has any).
-        private static List<UnitRef> SelectUnits(Editor editor, Database db)
-        {
-            PromptSelectionResult selection = editor.SelectImplied();
-            List<UnitRef> units = selection.Status == PromptStatus.OK && selection.Value != null
-                ? ReadUnits(db, selection.Value.GetObjectIds(), editor)
-                : new List<UnitRef>();
-            if (units.Count > 0)
-                return units;
-
-            PromptSelectionOptions options = new PromptSelectionOptions
-            {
-                MessageForAdding = "\nSelect the indoor units (blocks): "
-            };
-            SelectionFilter filter = new SelectionFilter(new[] { new TypedValue((int)DxfCode.Start, "INSERT") });
-            selection = editor.GetSelection(options, filter);
-            if (selection.Status != PromptStatus.OK)
-                return null;
-            units = ReadUnits(db, selection.Value.GetObjectIds(), editor);
-            if (units.Count == 0)
-                editor.WriteMessage("\nNo blocks were selected.");
-            return units;
-        }
-
-        private static List<UnitRef> ReadUnits(Database db, ObjectId[] ids, Editor editor)
+        /// <summary>The block references among the ids (the others are counted and reported).</summary>
+        internal static List<UnitRef> ReadUnits(Database db, ObjectId[] ids, Action<string> log)
         {
             List<UnitRef> units = new List<UnitRef>();
             int others = 0;
@@ -298,13 +215,133 @@ namespace HvacAiCadAddin.Commands
             }
 
             if (others > 0)
-                editor.WriteMessage("\n{0} selected object(s) were not blocks and are left out.", others);
+                log(string.Format(CultureInfo.CurrentCulture, "\n{0} selected object(s) were not blocks and are left out.", others));
             return units;
+        }
+
+        /// <summary>
+        /// The trees of every ticked kind (corridor mode: the HVAC-ROOM polygons near the units first), with the
+        /// command-line report of each. <paramref name="pieces"/> is the number of polylines of all trees.
+        /// </summary>
+        internal static List<RouteDraftSet> Build(Editor editor, Database db, List<UnitRef> units, RouteDraftSettings settings,
+            Vec2 target, Vec2 drainTarget, Vec2 powerTarget, Action<string> log, out int pieces)
+        {
+            List<Vec2> insertions = units.ConvertAll(u => u.Insertion);
+            List<RouteRoom> rooms = new List<RouteRoom>();
+            if (settings.Mode == RouteDraftSettings.ModeCorridor)
+            {
+                List<Vec2> around = new List<Vec2>(insertions);
+                around.Add(target);
+                if (settings.DrawDrain)
+                    around.Add(drainTarget);
+                if (settings.DrawPower)
+                    around.Add(powerTarget);
+                rooms = ReadRooms(editor, db, around, Math.Max(6000, settings.MinStub + 3000));
+                if (rooms.Count == 0)
+                    log("\nNo HVAC-ROOM polygons near the units (run HVACROOMS first): "
+                        + "the corridor mode falls back to the wall-blind trees.");
+                else
+                    log(string.Format(CultureInfo.InvariantCulture,
+                        "\nCorridor mode: {0} room polygon(s) near the units, {1} of them corridor or lobby.",
+                        rooms.Count, rooms.FindAll(r => r.Corridor).Count));
+            }
+
+            List<RouteDraftSet> sets = new List<RouteDraftSet>();
+            if (settings.DrawRefrig)
+                sets.Add(BuildSet(log, "refrig", target, units, settings, rooms));
+            if (settings.DrawDrain)
+                sets.Add(BuildSet(log, "drain", drainTarget, units, settings, rooms));
+            if (settings.DrawPower)
+                sets.Add(BuildSet(log, "power", powerTarget, units, settings, rooms));
+
+            pieces = 0;
+            foreach (RouteDraftSet set in sets)
+            {
+                RouteDraftResult r = set.Result;
+                pieces += r.Polylines.Count;
+                log(string.Format(CultureInfo.InvariantCulture,
+                    "\n{0}: {1} polyline(s), {2:0.0} m of pipe, farthest unit {3:0.0} m away ({4}{5}).",
+                    Describe(set.Kind), r.Polylines.Count, r.TotalLength / 1000.0, Farthest(r) / 1000.0, r.ModeUsed,
+                    r.CellSizeUsed > 0 ? string.Format(CultureInfo.InvariantCulture, ", {0:0} mm cells, cost {1:0}",
+                        r.CellSizeUsed, r.RouteCost) : ""));
+                foreach (string warning in r.Warnings)
+                    log("\n  Warning: " + warning);
+            }
+
+            return sets;
+        }
+
+        /// <summary>The longest target-to-unit pipe of a tree (mm).</summary>
+        internal static double Farthest(RouteDraftResult r)
+        {
+            double farthest = 0;
+            foreach (double d in r.UnitPathLengths)
+            {
+                if (d > farthest)
+                    farthest = d;
+            }
+
+            return farthest;
+        }
+
+        /// <summary>The preview (each tree in its layer colour, the root and the unit points circled) and Yes/No.</summary>
+        internal static ConfirmAnswer Confirm(Editor editor, List<RouteDraftSet> sets, int units)
+        {
+            string message = string.Format(
+                CultureInfo.InvariantCulture,
+                "\nDraw {0} draft route(s) for {1} unit(s)? [Yes/No] <Yes>: ", sets.Count, units);
+            return ProposalConfirm.Ask(editor, message, preview =>
+            {
+                double marker = PipeTransients.ViewSize() / 60.0;
+                foreach (RouteDraftSet set in sets)
+                {
+                    foreach (List<Vec2> line in set.Result.Polylines)
+                        preview.AddPolyline(line, 0, RouteDraftWriter.ColorOf(set.Kind), 0);
+                    preview.AddCircle(set.Result.Root, marker, 0, 2);
+                }
+
+                foreach (RouteDraftSet set in sets)
+                {
+                    foreach (Vec2 u in set.Points)
+                        preview.AddCircle(u, marker / 2, 0, 7);
+                }
+            });
+        }
+
+        /// <summary>
+        /// Writes the drafts (one undo group), replacing earlier drafts that touch an insertion point or any port of
+        /// these units, and reports where to run the cleaners. Returns false when nothing was written.
+        /// </summary>
+        internal static bool Write(Database db, Editor editor, List<RouteDraftSet> sets, List<UnitRef> units, Action<string> log,
+            out int written, out int erased)
+        {
+            List<Vec2> touch = units.ConvertAll(u => u.Insertion);
+            foreach (RouteDraftSet set in sets)
+                touch.AddRange(set.Points);
+            bool ok = RouteDraftWriter.Write(db, db.CurrentSpaceId, sets, touch, EarlierDrafts(editor), out written, out erased);
+            if (!ok)
+            {
+                log("\nNothing was written.");
+                return false;
+            }
+
+            log(string.Format(CultureInfo.CurrentCulture, "\nHVACROUTEDRAFT: wrote {0} polyline(s){1}.", written,
+                erased > 0 ? string.Format(CultureInfo.InvariantCulture, " and replaced {0} of an earlier run", erased) : ""));
+            foreach (RouteDraftSet set in sets)
+            {
+                if (set.Result.Polylines.Count == 0)
+                    continue;
+                log(string.Format(CultureInfo.InvariantCulture,
+                    "\n  Run {0} on the {1} lines and pick the root at {2:0.###},{3:0.###}.",
+                    CleanerCommand(set.Kind), RouteDraftWriter.LayerOf(set.Kind), set.Result.Root.X, set.Result.Root.Y));
+            }
+
+            return true;
         }
 
         // The end points of the pipes of one kind: the unit's connection port (with the direction the pipe
         // leaves it) when the port mode asks for it and the block has a rule, else the insertion point.
-        private static RouteDraftSet BuildSet(Editor editor, string kind, Vec2 target, List<UnitRef> units,
+        private static RouteDraftSet BuildSet(Action<string> log, string kind, Vec2 target, List<UnitRef> units,
             RouteDraftSettings settings, List<RouteRoom> rooms)
         {
             List<Vec2> points = new List<Vec2>();
@@ -338,8 +375,8 @@ namespace HvacAiCadAddin.Commands
 
             if (kind != "power" && settings.PortMode == RouteDraftSettings.PortsBlock)
             {
-                editor.WriteMessage("\n{0}: {1} of {2} unit(s) end at their {3} port.", Describe(kind), viaPort, units.Count,
-                    kind == "drain" ? "drain" : "refrigerant");
+                log(string.Format(CultureInfo.CurrentCulture, "\n{0}: {1} of {2} unit(s) end at their {3} port.", Describe(kind), viaPort, units.Count,
+                    kind == "drain" ? "drain" : "refrigerant"));
                 if (missing.Count > 0)
                 {
                     List<string> names = new List<string>();
@@ -349,8 +386,8 @@ namespace HvacAiCadAddin.Commands
                             names.Add(pair.Key + " x" + pair.Value);
                     }
 
-                    editor.WriteMessage("\n  No port rule for: {0}{1}; those end at the insertion point.",
-                        string.Join(", ", names), missing.Count > names.Count ? ", ..." : "");
+                    log(string.Format(CultureInfo.CurrentCulture, "\n  No port rule for: {0}{1}; those end at the insertion point.",
+                        string.Join(", ", names), missing.Count > names.Count ? ", ..." : ""));
                 }
             }
 
@@ -442,8 +479,8 @@ namespace HvacAiCadAddin.Commands
             return values;
         }
 
-        // The target point, or the centre of the shaft nearest to the units when the user types Shaft.
-        private static bool PickTarget(Editor editor, Database db, string prompt, Vec2 centroid, out Vec2 target)
+        /// <summary>The target point, or the centre of the shaft nearest to the units when the user types Shaft.</summary>
+        internal static bool PickTarget(Editor editor, Database db, string prompt, Vec2 centroid, out Vec2 target)
         {
             target = new Vec2(0, 0);
             while (true)
@@ -454,25 +491,12 @@ namespace HvacAiCadAddin.Commands
                 PromptPointResult result = editor.GetPoint(options);
                 if (result.Status == PromptStatus.Keyword)
                 {
-                    List<Shaft> shafts = ReadShafts(editor, db);
-                    if (shafts.Count == 0)
+                    if (!NearestShaft(editor, db, centroid, text => editor.WriteMessage("{0}", text), out target))
                     {
                         editor.WriteMessage("\nNo shafts found. Run HVACROOMS first, or pick the point.");
                         continue;
                     }
 
-                    List<Vec2> centres = shafts.ConvertAll(s => s.Centre);
-                    int nearest = RouteDraftCore.NearestIndex(centroid, centres);
-                    for (int i = 0; i < shafts.Count; i++)
-                    {
-                        editor.WriteMessage(string.Format(CultureInfo.InvariantCulture,
-                            "\n  {0}{1}: {2:0.###},{3:0.###}", i == nearest ? "> " : "  ",
-                            string.IsNullOrWhiteSpace(shafts[i].Name) ? "shaft " + (i + 1) : shafts[i].Name,
-                            shafts[i].Centre.X, shafts[i].Centre.Y));
-                    }
-
-                    target = shafts[nearest].Centre;
-                    editor.WriteMessage("\nUsing the centre of the shaft nearest to the units (>).");
                     return true;
                 }
 
@@ -483,6 +507,32 @@ namespace HvacAiCadAddin.Commands
                 target = new Vec2(wcs.X, wcs.Y);
                 return true;
             }
+        }
+
+        /// <summary>
+        /// The centre of the HVACROOMS shaft nearest to <paramref name="centroid"/>, after listing every shaft; false (and
+        /// nothing written) when the drawing has no shaft.
+        /// </summary>
+        internal static bool NearestShaft(Editor editor, Database db, Vec2 centroid, Action<string> log, out Vec2 target)
+        {
+            target = new Vec2(0, 0);
+            List<Shaft> shafts = ReadShafts(editor, db);
+            if (shafts.Count == 0)
+                return false;
+
+            List<Vec2> centres = shafts.ConvertAll(s => s.Centre);
+            int nearest = RouteDraftCore.NearestIndex(centroid, centres);
+            for (int i = 0; i < shafts.Count; i++)
+            {
+                log(string.Format(CultureInfo.InvariantCulture,
+                    "\n  {0}{1}: {2:0.###},{3:0.###}", i == nearest ? "> " : "  ",
+                    string.IsNullOrWhiteSpace(shafts[i].Name) ? "shaft " + (i + 1) : shafts[i].Name,
+                    shafts[i].Centre.X, shafts[i].Centre.Y));
+            }
+
+            target = shafts[nearest].Centre;
+            log("\nUsing the centre of the shaft nearest to the units (>).");
+            return true;
         }
 
         // Shaft outlines written by HVACROOMS: closed polylines with HVACAI_ROOM xdata of kind "shaft".

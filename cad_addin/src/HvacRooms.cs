@@ -24,8 +24,6 @@ namespace HvacAiCadAddin.Commands
     // the selected area. No changes are made before Yes.
     public class HvacRoomsCommand
     {
-        private const int PythonTimeoutMs = 300000;
-
         [CommandMethod("HVACROOMS", CommandFlags.UsePickSet)]
         public void HvacRooms()
         {
@@ -62,7 +60,7 @@ namespace HvacAiCadAddin.Commands
             }
 
             List<ObjectId> ids = new List<ObjectId>(selection.Value.GetObjectIds());
-            double[][] region = RoomsExchangeCore.RegionFromPoints(SelectionAreaPoints(selection.Value));
+            double[][] region = RoomsExchangeCore.RegionFromPoints(RoomsOperation.SelectionAreaPoints(selection.Value));
 
             // 2. Which layers are walls.
             SortedDictionary<string, int> layers = RoomsExchange.CollectLayers(db, ids);
@@ -80,33 +78,89 @@ namespace HvacAiCadAddin.Commands
             }
 
             // 3. Snapshot, request, Python.
+            Action<string> log = text => editor.WriteMessage("{0}", text);
+            RoomsResult result = RoomsOperation.FindRooms(db, ids, region, settings, python, script, log);
+            if (result == null)
+                return;
+
+            List<RoomItem> rooms = RoomsOperation.UsableRooms(result, log);
+            if (rooms.Count == 0)
+            {
+                log(RoomsOperation.NoRoomsMessage);
+                return;
+            }
+
+            // 4. Preview and confirm.
+            if (RoomsOperation.Confirm(editor, rooms, result, settings) != ConfirmAnswer.Yes)
+            {
+                editor.WriteMessage("\nNothing was written.");
+                return;
+            }
+
+            // 5. Write (one undo group), replacing earlier rooms inside the same area.
+            int written;
+            int erased;
+            RoomsOperation.Write(db, editor, rooms, settings, region, log, out written, out erased);
+        }
+    }
+
+    // HVACROOMS without its dialog and selection prompt (docs/PHASE2_PLAN.md section 3, step 6): the snapshot and the
+    // Python run, the usable rooms, the preview with Yes/No and the writer. The command and the AI bridge (apply_rooms)
+    // both call it; messages go through log (the command line).
+    internal static class RoomsOperation
+    {
+        internal const int PythonTimeoutMs = 300000;
+
+        internal static string NoRoomsMessage
+        {
+            get
+            {
+                return string.Format(CultureInfo.CurrentCulture,
+                    "\nNo rooms were found. Tick more wall layers (facade, glass, doors) or draw "
+                    + "the missing walls on {0}, then run HVACROOMS again.", RoomsSettings.SplitLayer);
+            }
+        }
+
+        /// <summary>
+        /// The DXF snapshot of the selection, the request and arch_rooms.py as a separate python.exe. Returns the parsed
+        /// result, or null after a message (no result file, or Python reported an error).
+        /// </summary>
+        internal static RoomsResult FindRooms(Database db, List<ObjectId> ids, double[][] region, RoomsSettings settings,
+            string python, string script, Action<string> log)
+        {
             string folder = RoomsExchange.NewWorkFolder();
             string requestPath = Path.Combine(folder, "request.json");
             RoomsRequest request = RoomsRequest.From(settings, region);
-            editor.WriteMessage("\nHVACROOMS: copying {0} objects to {1}", ids.Count, folder);
+            log(string.Format(CultureInfo.CurrentCulture, "\nHVACROOMS: copying {0} objects to {1}", ids.Count, folder));
             RoomsExchange.WriteSnapshot(db, ids, Path.Combine(folder, request.Dxf));
             RoomsExchange.WriteRequest(requestPath, request);
 
-            editor.WriteMessage("\nHVACROOMS: finding rooms (Python)... ");
+            log("\nHVACROOMS: finding rooms (Python)... ");
             System.Windows.Forms.Application.DoEvents();
             string output;
             int exitCode = RoomsExchange.RunPython(python, script, requestPath, PythonTimeoutMs, out output);
             string resultPath = Path.Combine(folder, request.Out);
             if (!File.Exists(resultPath))
             {
-                editor.WriteMessage("\nPython wrote no result (exit code {0}).\n{1}", exitCode, Shorten(output));
-                return;
+                log(string.Format(CultureInfo.CurrentCulture, "\nPython wrote no result (exit code {0}).\n{1}", exitCode, Shorten(output)));
+                return null;
             }
 
             RoomsResult result = RoomsExchangeCore.ParseResult(File.ReadAllText(resultPath));
             if (!result.IsOk)
             {
-                editor.WriteMessage("\nPython reported an error: {0}\nFiles kept in {1}", result.Message, folder);
-                return;
+                log(string.Format(CultureInfo.CurrentCulture, "\nPython reported an error: {0}\nFiles kept in {1}", result.Message, folder));
+                return null;
             }
 
+            return result;
+        }
+
+        /// <summary>The rooms with a usable polygon, after the result's warnings were written.</summary>
+        internal static List<RoomItem> UsableRooms(RoomsResult result, Action<string> log)
+        {
             foreach (string warning in result.Warnings)
-                editor.WriteMessage("\nWarning: " + warning);
+                log("\nWarning: " + warning);
 
             List<RoomItem> rooms = new List<RoomItem>();
             foreach (RoomItem room in result.Rooms)
@@ -115,13 +169,12 @@ namespace HvacAiCadAddin.Commands
                     rooms.Add(room);
             }
 
-            if (rooms.Count == 0)
-            {
-                editor.WriteMessage("\nNo rooms were found. Tick more wall layers (facade, glass, doors) or draw "
-                    + "the missing walls on {0}, then run HVACROOMS again.", RoomsSettings.SplitLayer);
-                return;
-            }
+            return rooms;
+        }
 
+        /// <summary>The preview (rooms green, shafts colour 6, name and area) and the Yes/No question.</summary>
+        internal static ConfirmAnswer Confirm(Editor editor, List<RoomItem> rooms, RoomsResult result, RoomsSettings settings)
+        {
             int shafts = 0;
             double total = 0;
             foreach (RoomItem room in rooms)
@@ -131,9 +184,11 @@ namespace HvacAiCadAddin.Commands
                     shafts++;
             }
 
-            // 4. Preview and confirm.
-            bool write;
-            using (PipeTransients preview = new PipeTransients())
+            string message = string.Format(
+                CultureInfo.InvariantCulture,
+                "\nFound {0} rooms and {1} shafts, {2:0.0} m2 in total ({3} openings closed). Write them? [Yes/No] <Yes>: ",
+                rooms.Count - shafts, shafts, total, result.Stats != null ? result.Stats.Bridges : 0);
+            return ProposalConfirm.Ask(editor, message, preview =>
             {
                 foreach (RoomItem room in rooms)
                 {
@@ -146,38 +201,25 @@ namespace HvacAiCadAddin.Commands
                     preview.AddText(new Vec2(at.X, at.Y), name + " " + room.AreaM2.ToString("0.0", CultureInfo.InvariantCulture),
                         settings.TextHeight, 2, 0);
                 }
+            });
+        }
 
-                PromptKeywordOptions confirm = new PromptKeywordOptions(string.Format(
-                    CultureInfo.InvariantCulture,
-                    "\nFound {0} rooms and {1} shafts, {2:0.0} m2 in total ({3} openings closed). Write them? [Yes/No] <Yes>: ",
-                    rooms.Count - shafts, shafts, total, result.Stats != null ? result.Stats.Bridges : 0));
-                confirm.Keywords.Add("Yes");
-                confirm.Keywords.Add("No");
-                confirm.Keywords.Default = "Yes";
-                confirm.AllowNone = true;
-                PromptResult answer = editor.GetKeywords(confirm);
-                write = answer.Status == PromptStatus.None
-                    || (answer.Status == PromptStatus.OK && answer.StringResult == "Yes");
-            }
-
-            if (!write)
-            {
-                editor.WriteMessage("\nNothing was written.");
-                return;
-            }
-
-            // 5. Write (one undo group), replacing earlier rooms inside the same area.
+        /// <summary>
+        /// Writes the rooms in one transaction, replacing the earlier HVACROOMS objects inside the region (or the box around
+        /// the new rooms when there is no region), and reports it.
+        /// </summary>
+        internal static void Write(Database db, Editor editor, List<RoomItem> rooms, RoomsSettings settings, double[][] region,
+            Action<string> log, out int written, out int erased)
+        {
             Extents3d? replaceBox = ReplaceBox(region, rooms);
-            int written;
-            int erased;
             RoomsWriter.Write(db, db.CurrentSpaceId, rooms, settings, EarlierRoomEntities(editor),
                 replaceBox, out written, out erased);
-            editor.WriteMessage("\nHVACROOMS: wrote {0} rooms on {1}{2}.", written, RoomsSettings.RoomLayer,
-                erased > 0 ? string.Format(CultureInfo.InvariantCulture, " and replaced {0} objects of an earlier run", erased) : "");
+            log(string.Format(CultureInfo.CurrentCulture, "\nHVACROOMS: wrote {0} rooms on {1}{2}.", written, RoomsSettings.RoomLayer,
+                erased > 0 ? string.Format(CultureInfo.InvariantCulture, " and replaced {0} objects of an earlier run", erased) : ""));
         }
 
         // Corners of the window/crossing areas of the selection, on the WCS XY plane.
-        private static List<double[]> SelectionAreaPoints(SelectionSet set)
+        internal static List<double[]> SelectionAreaPoints(SelectionSet set)
         {
             List<double[]> points = new List<double[]>();
             foreach (SelectedObject selected in set)
@@ -201,7 +243,7 @@ namespace HvacAiCadAddin.Commands
             return points;
         }
 
-        private static List<ObjectId> EarlierRoomEntities(Editor editor)
+        internal static List<ObjectId> EarlierRoomEntities(Editor editor)
         {
             SelectionFilter filter = new SelectionFilter(new[]
             {
@@ -214,7 +256,7 @@ namespace HvacAiCadAddin.Commands
         }
 
         // The selected area, or the box around the new rooms when the plan was picked object by object.
-        private static Extents3d? ReplaceBox(double[][] region, List<RoomItem> rooms)
+        internal static Extents3d? ReplaceBox(double[][] region, List<RoomItem> rooms)
         {
             List<double[]> points = new List<double[]>();
             if (region != null)
