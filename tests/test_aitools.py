@@ -2,10 +2,13 @@ import asyncio
 import json
 import os
 import shutil
+import subprocess
 import sys
+import types
 import unittest
 import uuid
 from pathlib import Path
+from unittest import mock
 
 import ezdxf
 
@@ -283,6 +286,255 @@ class McpEndToEndTests(Base):
         self.assertFalse(img.is_error)
         self.assertEqual({c.type for c in img.content}, {"image", "text"})
         self.assertTrue((self.tmp / "work" / "mcp_server.log").is_file())
+
+    def test_stdio_annotations_structured_output_prompt_and_progress(self):
+        from mcp import Client
+        from mcp.client.stdio import StdioServerParameters
+
+        params = StdioServerParameters(
+            command=sys.executable, args=[str(REPO / "mcp_server.py")], cwd=str(REPO),
+            env={"AITOOLS_CONFIG": os.environ["AITOOLS_CONFIG"]})
+        seen = []
+
+        async def on_progress(progress, total, message):
+            seen.append((progress, total, message))
+
+        async def go():
+            async with Client(params) as client:
+                tools = {t.name: t for t in (await client.list_tools()).tools}
+                prompts = {p.name: p for p in (await client.list_prompts()).prompts}
+                prompt = await client.get_prompt("hvac_assistant", {"drawing": "plan.dxf"})
+                bare_prompt = await client.get_prompt("hvac_assistant")
+                with_token = await client.call_tool("drawing_overview", {"drawing": str(self.dxf)},
+                                                    progress_callback=on_progress)
+                no_token = await client.call_tool("drawing_overview", {"drawing": str(self.dxf)})
+                conv = await client.call_tool("convert_dwg", {"drawing": str(self.dxf)})
+                privacy_mode = await client.call_tool("get_privacy_mode", {})
+                listed = await client.call_tool("list_drawings", {})
+                return tools, prompts, prompt, bare_prompt, with_token, no_token, conv, privacy_mode, listed
+
+        tools, prompts, prompt, bare_prompt, with_token, no_token, conv, privacy_mode, listed = asyncio.run(go())
+
+        self.assertEqual(len(tools), 9)
+        for name, t in tools.items():
+            a = t.annotations
+            self.assertIsNotNone(a, name)
+            self.assertTrue(a.read_only_hint, name)
+            self.assertFalse(a.destructive_hint, name)
+            self.assertFalse(a.open_world_hint, name)
+            self.assertIsNotNone(a.idempotent_hint, name)
+            self.assertNotIn("ctx", t.input_schema.get("properties", {}), name)
+        self.assertFalse(tools["render_region"].annotations.idempotent_hint)
+        self.assertTrue(tools["layer_profile"].annotations.idempotent_hint)
+        # structured output on every tool except the image tool
+        for name, t in tools.items():
+            if name == "render_region":
+                self.assertIsNone(t.output_schema)
+            else:
+                self.assertEqual(t.output_schema.get("type"), "object", name)
+        self.assertIn("views", tools["drawing_overview"].output_schema["properties"])
+        self.assertIn("mode", tools["get_privacy_mode"].output_schema["required"])
+
+        self.assertIn("hvac_assistant", prompts)
+        self.assertEqual([a.name for a in prompts["hvac_assistant"].arguments], ["drawing"])
+        self.assertFalse(prompts["hvac_assistant"].arguments[0].required)
+        text = prompt.messages[0].content.text
+        for word in ("get_privacy_mode", "list_drawings", "drawing_overview", "layer_profile", "render_region",
+                     "find_rooms", "cooling_load", "mep_map", "placeholder", "plan.dxf"):
+            self.assertIn(word, text)
+        self.assertNotIn("plan.dxf", bare_prompt.messages[0].content.text)
+
+        # the JSON text content is unchanged and structuredContent carries the same keys
+        for result in (with_token, no_token, conv, privacy_mode):
+            self.assertFalse(result.is_error, result.content)
+            self.assertEqual(result.structured_content, json.loads(result.content[0].text))
+        self.assertFalse(json.loads(with_token.content[0].text)["cached"])
+        self.assertTrue(json.loads(no_token.content[0].text)["cached"])
+        self.assertEqual(json.loads(conv.content[0].text)["note"], "already a DXF")
+        self.assertEqual(listed.structured_content, {"result": []})
+
+        # progress: sent with a token, increasing, ending at the total
+        self.assertGreaterEqual(len(seen), 3, seen)
+        values = [p for p, _, _ in seen]
+        self.assertEqual(values, sorted(set(values)))
+        self.assertTrue(all(total == 100 for _, total, _ in seen))
+        self.assertEqual(values[-1], 100)
+        self.assertTrue(any("DXF loaded" in (m or "") for _, _, m in seen))
+
+
+class StructuredOutputTests(Base):
+    def test_real_results_pass_the_output_schemas_in_process(self):
+        sys.path.insert(0, str(REPO))
+        import mcp_server
+        from mcp import Client
+        from tests.test_mep_normalize import build_mep
+        mep_dxf = self.tmp / "mep.dxf"
+        build_mep(mep_dxf)
+
+        async def go():
+            async with Client(mcp_server.server) as client:
+                prof = await client.call_tool("layer_profile", {"drawing": str(self.dxf), "region": REGION})
+                found = await client.call_tool("find_rooms", {"drawing": str(self.dxf), "region": REGION,
+                                                              "wall_layers": WALLS, "include_polygons": True})
+                rooms_json = json.loads(found.content[0].text)["rooms_json"]
+                cool = await client.call_tool("cooling_load", {"rooms_json": rooms_json})
+                mep = await client.call_tool("mep_map", {"drawing": str(mep_dxf)})
+                return prof, found, cool, mep
+
+        for result in asyncio.run(go()):
+            self.assertFalse(result.is_error, result.content)
+            self.assertEqual(result.structured_content, json.loads(result.content[0].text))
+
+
+class ProgressTests(Base):
+    def test_convert_reports_increasing_progress(self):
+        dwg = self.tmp / "CAD" / "P.dwg"
+        dwg.write_bytes(b"fake dwg")
+        seen = []
+        drawings.convert_dwg("P.dwg", lambda src, out: shutil.copyfile(self.dxf, out),
+                             progress=lambda f, m: seen.append((f, m)))
+        self.assertEqual(seen[0][0], 0.0)
+        self.assertEqual(seen[-1], (1.0, "DXF cached"))
+        seen.clear()
+        drawings.convert_dwg("P.dwg", progress=lambda f, m: seen.append((f, m)))   # cached, no converter run
+        self.assertEqual(seen, [(1.0, "converted DXF found in the cache")])
+
+    def test_scaled_maps_a_stage_into_its_range(self):
+        seen = []
+        part = drawings.scaled(lambda f, m: seen.append(f), 0.5, 1.0)
+        part(0.0, "a")
+        part(0.5, "b")
+        part(2.0, "c")
+        self.assertEqual(seen, [0.5, 0.75, 1.0])
+        drawings.scaled(None, 0, 1)(0.3, "nothing happens")
+
+    def test_running_accoreconsole_ticks_and_is_killed_on_timeout(self):
+        seen = []
+        with mock.patch.object(drawings, "ACCORE_TICK_S", 0.1):
+            drawings._run_accore([sys.executable, "-c", "import time; time.sleep(0.6)"], 30,
+                                 lambda f, m: seen.append(f))
+            self.assertGreaterEqual(len(seen), 2)
+            self.assertEqual(seen, sorted(seen))
+            self.assertTrue(all(0 < f < 1 for f in seen))
+            with self.assertRaises(subprocess.TimeoutExpired):
+                drawings._run_accore([sys.executable, "-c", "import time; time.sleep(30)"], 0.3,
+                                     drawings.no_progress)
+
+    def test_server_progress_is_a_no_op_without_a_request(self):
+        sys.path.insert(0, str(REPO))
+        import mcp_server
+        self.assertIsNone(mcp_server._progress(None))
+        result = mcp_server.drawings.convert_dwg(str(self.dxf), progress=mcp_server._progress(None))
+        self.assertEqual(result["note"], "already a DXF")
+
+
+class FakeKey:
+    def __init__(self, node):
+        self.node = node
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def fake_winreg(tree):
+    """A winreg stand-in over {"keys": {name: node}, "values": {name: value}} nodes."""
+    mod = types.ModuleType("winreg")
+    mod.HKEY_LOCAL_MACHINE = "HKLM"
+    mod.KEY_READ = 0x20019
+    mod.KEY_WOW64_64KEY = 0x0100
+    mod.access = []
+
+    def open_key(key, sub, reserved=0, access=0):
+        node = tree if key == "HKLM" else key.node
+        for part in sub.split("\\"):
+            if part not in node.get("keys", {}):
+                raise FileNotFoundError(sub)
+            node = node["keys"][part]
+        mod.access.append(access)
+        return FakeKey(node)
+
+    def enum_key(key, i):
+        names = list(key.node.get("keys", {}))
+        if i >= len(names):
+            raise OSError("no more")
+        return names[i]
+
+    def query_value(key, name):
+        values = key.node.get("values", {})
+        if name not in values:
+            raise FileNotFoundError(name)
+        return values[name], 1
+
+    mod.OpenKey, mod.EnumKey, mod.QueryValueEx = open_key, enum_key, query_value
+    return mod
+
+
+def product(location=None, name=None):
+    values = {}
+    if location is not None:
+        values["AcadLocation"] = location
+    if name is not None:
+        values["ProductName"] = name
+    return {"values": values}
+
+
+class RegistryDiscoveryTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.root = self.tmp / "Autodesk"
+        self.a21 = self.root / "AutoCAD 2021"
+        self.a24 = self.tmp / "elsewhere" / "AutoCAD 2024"
+        self.a25 = self.tmp / "elsewhere" / "AutoCAD 2025"
+        self.a23 = self.root / "AutoCAD 2023"
+        for folder in (self.a21, self.a24, self.a25, self.a23):
+            folder.mkdir(parents=True)
+            (folder / "accoreconsole.exe").write_bytes(b"")
+        self.tree = {"keys": {"SOFTWARE": {"keys": {"Autodesk": {"keys": {"AutoCAD": {"keys": {
+            "R24.0": {"keys": {"ACAD-4101": product(),
+                               "ACAD-4101:409": product(str(self.a21), "AutoCAD 2021 - English"),
+                               "InstalledProducts": product(str(self.tmp / "nope"))}},
+            "R24.3": {"keys": {"ACAD-7101:409": product(str(self.a24) + "\\")}},     # year from R24.3
+            "R25.0": {"keys": {"ACAD-8101:409": product(str(self.a25), "AutoCAD 2025 - English")}},
+            "R99.9": {"keys": {"ACAD-9101:409": product(str(self.tmp / "unknown"))}},  # no year: skipped
+        }}}}}}}}
+
+    def discover(self, tree):
+        reg = fake_winreg(tree)
+        with mock.patch.dict(sys.modules, {"winreg": reg}), mock.patch.object(drawings, "ACAD_ROOT", self.root):
+            return drawings.registry_installs(), drawings.find_accoreconsole(), reg
+
+    def test_registry_installs_and_years(self):
+        installs, _, reg = self.discover(self.tree)
+        self.assertEqual(sorted(y for y, _ in installs), ["2021", "2024", "2025"])
+        self.assertEqual(dict(installs)["2024"], self.a24)
+        self.assertTrue(reg.access)
+        self.assertTrue(all(a == reg.KEY_READ | reg.KEY_WOW64_64KEY for a in reg.access))   # read-only
+
+    def test_acad_order_first_then_other_versions_newest_first_no_duplicates(self):
+        _, exes, _ = self.discover(self.tree)
+        # default acad_order 2023, 2021, 2024: 2023 only from the folder fallback, 2021 found twice
+        self.assertEqual(exes, [self.a23 / "accoreconsole.exe", self.a21 / "accoreconsole.exe",
+                                self.a24 / "accoreconsole.exe", self.a25 / "accoreconsole.exe"])
+        self.write_config(acad_order=["2024"])
+        _, exes, _ = self.discover(self.tree)
+        self.assertEqual(exes, [self.a24 / "accoreconsole.exe", self.a25 / "accoreconsole.exe",
+                                self.a21 / "accoreconsole.exe"])
+
+    def test_without_registry_the_folder_fallback_remains(self):
+        _, exes, _ = self.discover({"keys": {}})
+        self.assertEqual(exes, [self.a23 / "accoreconsole.exe", self.a21 / "accoreconsole.exe"])
+
+    def test_release_year_mapping(self):
+        self.assertEqual(drawings._release_year("R24.0", None), "2021")
+        self.assertEqual(drawings._release_year("R24.1", None), "2022")
+        self.assertEqual(drawings._release_year("R24.2", None), "2023")
+        self.assertEqual(drawings._release_year("R24.3", ""), "2024")
+        self.assertEqual(drawings._release_year("R25.0", None), "2025")
+        self.assertEqual(drawings._release_year("R24.3", "AutoCAD 2024 - English"), "2024")
+        self.assertIsNone(drawings._release_year("R99.9", "AutoCAD LT"))
 
 
 if __name__ == "__main__":

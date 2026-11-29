@@ -77,9 +77,22 @@ Foundation for an MEP design-assistance toolkit, focused first on HVAC:
     `get_privacy_mode`. Privacy modes `normal` / `redact` / `numbers_only`; the
     mode in `aitools_config.json` (git-ignored; see `aitools_config.example.json`)
     is a minimum that a call may only tighten. Failures must be raised as
-    `ToolError` or the model only sees a generic error. Host: VS Code + GitHub
+    `ToolError` or the model only sees a generic error. Every tool is registered by
+    `@tool()` with `ToolAnnotations` read-only / not destructive / closed world
+    (`idempotent=False` for `render_region`, `find_rooms`, `mep_map`: each call writes a
+    new output file). Tools that take a drawing accept `ctx: Context | None = None`
+    (hidden from the schema) and report progress 0-100 through `_progress(ctx)`
+    (conversion stages and accoreconsole ticks every 5 s, DXF load, analysis; a no-op
+    without a progress token). Return types are TypedDicts in `aitools/schemas.py`
+    (extra keys allowed) that become the outputSchema; the JSON text content is
+    unchanged, `render_region` (image) stays unstructured. Prompt `hvac_assistant`
+    (Vietnamese, optional `drawing`) walks through the flow and the rules.
+    `find_accoreconsole()` reads `HKLM\SOFTWARE\Autodesk\AutoCAD\R<ver>\ACAD-*\AcadLocation`
+    (read-only; year from `ProductName`, else `RELEASE_YEARS`), `acad_order` years first,
+    then other installs newest first, `C:\Program Files\Autodesk\AutoCAD <year>` as the
+    fallback; never HKCR `AutoCAD.Application.*` (stale). Host: VS Code + GitHub
     Copilot agent mode via `.vscode/mcp.json`. Tests: `tests/test_aitools.py`
-    (includes a real stdio client round trip).
+    (includes real stdio client round trips, mocked `winreg`).
   - `mep_normalize.py`: pipe and single-line duct normalisation for drawings from other
     offices (back end of the `mep_map` MCP tool, and of the planned `HVACNORM` command via
     `--request`). A map (layer -> system code: CHWS, COND, RP, WS, WW, SA, ...) says which
@@ -221,7 +234,7 @@ parser.load_dxf -> extract_entities      RawEntity
 | Rooms → units → rough routes | `HVACROOMS` → `HVACLOAD` → `HVACPLACEUNITS` → `HVACPLACEODU` → `HVACROUTEDRAFT` → `HVACRISER` → existing `HVACREFRIG`/`HVACDRAIN`/`HVACPOWERWIRE` → `HVACQTO` | Each step is a separate command with preview and one undo group. The user tested the first four in AutoCAD on 2026-11-22 (relatively few bugs, not listed yet). `HVACPLACEODU`, `HVACRISER` and the port/corridor routing were added the same day and are not yet tested interactively. |
 | DXF validation / AI error detection | Rule-based foundation | Deterministic checks only. AI inference, labelled data, and CAD-facing review workflows are planned. |
 | Room extraction (tầng 0) | Prototype + `HVACROOMS` | Geometry only. Real-drawing limits: open-plan spaces merge (use `HVAC-ROOM-SPLIT`), openings wider than 1800 mm or single-line walls leak, the room name is the longest text inside. `DT. x M2` labels in the sample drawing are whole-unit areas, so they only roughly score rooms. |
-| Automated tests | Python, C# cores, headless writers | 69 Python tests (`discover -s tests`, incl. the MCP stdio round trip); C# cores in `tests/HvacQtoCoreTests/`, `PipeCoreTests/`, `DuctCoreTests/`, `RoomsCoreTests/`, `LoadCoreTests/`, `UnitCoreTests/`, `RouteCoreTests/`, `OduRiserCoreTests/`, `NormCoreTests/`. `tests/DuctAcadTests/`, `tests/UnitCoreTests/Acad/`, `tests/OduRiserCoreTests/Acad/` and `tests/NormCoreTests/Acad/` run non-interactive writer code in `accoreconsole`. `tests/Scripted/` drives 13 commands from `.scr` scripts in accoreconsole and in ZWCAD (see "Scripted end-to-end tests"). Jigs, previews with a real mouse, osnap and dialogs as a user sees them have no automated tests, so commands must still be tested manually in AutoCAD. |
+| Automated tests | Python, C# cores, headless writers | 79 Python tests (`discover -s tests`, incl. the MCP stdio round trips); C# cores in `tests/HvacQtoCoreTests/`, `PipeCoreTests/`, `DuctCoreTests/`, `RoomsCoreTests/`, `LoadCoreTests/`, `UnitCoreTests/`, `RouteCoreTests/`, `OduRiserCoreTests/`, `NormCoreTests/`. `tests/DuctAcadTests/`, `tests/UnitCoreTests/Acad/`, `tests/OduRiserCoreTests/Acad/` and `tests/NormCoreTests/Acad/` run non-interactive writer code in `accoreconsole`. `tests/Scripted/` drives 13 commands from `.scr` scripts in accoreconsole and in ZWCAD (see "Scripted end-to-end tests"). Jigs, previews with a real mouse, osnap and dialogs as a user sees them have no automated tests, so commands must still be tested manually in AutoCAD. |
 
 ## Next steps
 

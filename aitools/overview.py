@@ -10,13 +10,17 @@ import arch_extract as ax
 from . import config, drawings, privacy
 
 
-def _compute(dxf: Path) -> dict:
+def _compute(dxf: Path, progress: drawings.Progress) -> dict:
     cfg = dict(ax.DEFAULT_ARCH_CONFIG)
+    progress(0.0, f"loading the DXF ({dxf.stat().st_size / 1e6:.1f} MB)")
     doc = drawings.load_doc(dxf)
+    progress(0.4, "DXF loaded; collecting walls and texts")
     cross_lines: list = []
     marks: list = []
     lines, texts = ax.collect(doc, cfg, cross_lines, marks)
+    progress(0.6, f"{len(lines)} barrier curves; closing wall masses")
     masses = ax.wall_masses(lines, cfg)
+    progress(0.8, "finding views, titles and rooms")
     views = ax.build_views(masses, texts, cfg, cross_lines, marks)
     rows = []
     for v in views:
@@ -32,20 +36,24 @@ def _compute(dxf: Path) -> dict:
             "summary": ax.summarize(views)}
 
 
-def drawing_overview(dxf: str | Path, mode: str | None = None, max_views: int = 40) -> dict:
+def drawing_overview(dxf: str | Path, mode: str | None = None, max_views: int = 40,
+                     progress: drawings.Progress | None = None) -> dict:
     """Plan views (kind, title, floor, bbox, size, crossed-out flag, rooms found).
 
     The result is cached in the work folder; `rooms` is the number found by the
     automatic prototype (a rough count, not the HVACROOMS result)."""
     dxf = Path(dxf)
     mode = privacy.effective_mode(mode)
+    progress = progress or drawings.no_progress
     cache = config.work_dir() / "cache" / f"overview_{drawings.cache_key(dxf)}.json"
     t0 = time.perf_counter()
     cached = cache.is_file()
     if cached:
+        progress(1.0, "overview found in the cache")
         data = json.loads(cache.read_text(encoding="utf-8"))
     else:
-        data = _compute(dxf)
+        data = _compute(dxf, progress)
+        progress(1.0, f"{len(data['views'])} views found")
         cache.parent.mkdir(parents=True, exist_ok=True)
         cache.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     # plans first, then other titled views, crossed-out sheets, untitled fragments; larger first

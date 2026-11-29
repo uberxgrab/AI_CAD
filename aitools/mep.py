@@ -81,13 +81,17 @@ def _clean(obj):
 
 
 def mep_map(dxf: str | Path, layer_map: dict | None = None, map_name: str | None = None,
-            region=None, mode: str | None = None, max_issues: int = 40, max_rows: int = 60) -> dict:
+            region=None, mode: str | None = None, max_issues: int = 40, max_rows: int = 60,
+            progress: drawings.Progress | None = None) -> dict:
     from . import scan
     mode = privacy.effective_mode(mode)
+    progress = progress or drawings.no_progress
     box = scan.parse_region(region)
     dxf = Path(dxf)
     t0 = time.perf_counter()
+    progress(0.0, f"loading the DXF ({dxf.stat().st_size / 1e6:.1f} MB)")
     doc = drawings.load_doc(dxf)
+    progress(0.4, "DXF loaded; reading pipes, ducts and size labels")
     confirmed = True
     proposal_rows = None
     saved = None
@@ -101,7 +105,10 @@ def mep_map(dxf: str | Path, layer_map: dict | None = None, map_name: str | None
     else:
         mapping, proposal_rows, _ = mn.propose_map(doc, box, config.get_config()["max_block_depth"])
         confirmed = False
+        progress(0.6, "map proposed from labels and layer names")
+    progress(0.7, "normalising with the map (sizes, cuts, BOQ preview)")
     result = _clean(mn.run(doc, mapping, box, config.get_config()["max_block_depth"]))
+    progress(1.0, "normalisation done")
     folder = config.work_dir() / "mep" / f"{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
     folder.mkdir(parents=True)
     result_json = folder / "norm.json"
