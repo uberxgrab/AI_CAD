@@ -1,0 +1,435 @@
+# Danh sách thử tay còn nợ
+
+Lập ngày 29/11/2026 theo yêu cầu của người dùng: "những phần thử tay chưa làm được, hãy note lại để t làm vào lúc
+khác". Người dùng **chưa thử tay gì** từ khi xong `HVACPIPESIZE` (19/11). File này gom mọi thứ cần thử tay từ
+`HVACPIPESIZE` trở đi vào một chỗ, theo thứ tự ưu tiên. Đánh dấu `[x]` khi đạt, ghi chú lỗi ngay dưới mục đó.
+
+Mỗi mục có: điều kiện, các bước, kết quả mong đợi, và **phần đã kiểm tự động** (để chỉ tập trung vào những gì cần
+màn hình: preview, dialog, bấm chuột, osnap, giao diện Copilot). Các lệnh `HVACROOMS`, `HVACLOAD`, `HVACPLACEUNITS`,
+`HVACROUTEDRAFT` cũng **chưa từng thử tay** (bản ghi cũ nói đã thử 22/11 là sai, đã sửa 29/11).
+
+## Điều kiện chung
+
+- **CAD:** AutoCAD 2021 trên máy PC (máy PC không có 2023). Khởi động lại AutoCAD trước khi nạp DLL mới (DLL đã
+  nạp không thay được). `NETLOAD`:
+  `C:\Users\Admin\AI_CAD\cad_addin\bin\x64\Debug\net48\HvacAiCadAddin.dll`
+  (build: `dotnet build cad_addin\HvacAiCadAddin.csproj -p:Configuration=Debug -p:Platform=x64 "-p:AcadDir=C:\Program Files\Autodesk\AutoCAD 2021"`).
+  Nếu AutoCAD tự nạp add-in qua khoá registry `HKCU\...\Applications\HvacAiCadAddin`, xem khoá đó trỏ tới file nào:
+  bản cũ bị khoá sẽ được nạp thay bản mới.
+- **Bản vẽ:** chỉ dùng **bản sao** trong một thư mục nháp (ví dụ `C:\scratch\thu-tay\`). Không mở bản trong `CAD\`
+  của repo hay bản gốc của bộ bản vẽ thầu (đường dẫn ở `docs/SESSION_HANDOFF.md` mục 1). Bản vẽ dùng:
+  - `M1`: bản sao `M-1-07~10 WASTEWATER PIPING SYSTEM LAYOUT.dwg`;
+  - `M4`: bản sao `M-4-12~14 VENTILATION DUCTING SYSTEM LAYOUT.dwg`;
+  - `TPL`: bản sao `CAD\MEP_DWT_3.dwg` (template, có block ống gió, refnet, layer `EIA_1 ...`);
+  - `KT`: bản sao `CAD\P-KT_dieu chinh_2.11.dwg` (mặt bằng kiến trúc cho chuỗi phòng → tải → dàn lạnh).
+- **Copilot:** VS Code mở `C:\Users\Admin\AI_CAD`, `Developer: Reload Window`, `MCP: List Servers` → `hvac-cad`
+  Running, khung chat ở chế độ Agent. Hướng dẫn dùng: `docs/AI_BRIDGE_GUIDE.md`.
+- Mỗi lệnh có ghi bản vẽ: thử thêm **U một lần** (mất đúng bước đó) và **No/Esc** (không ghi gì).
+
+## Lộ trình ngắn đề xuất
+
+Nếu chỉ có một buổi: T1 → T4 → T5 → T6 → T7 → T8 (cầu nối qua Copilot), rồi T11 → T12 → T13 (ba lệnh gốc). Phần
+còn lại làm dần theo thứ tự trong file.
+
+---
+
+## Phần 1. Cầu nối AI (Phase 2 MVP) qua Copilot
+
+Tự động đã có cho cả phần này: `tests\BridgeCoreTests\Acad\run-e2e-real.ps1 -Drawings <thư mục bản vẽ thầu>`
+(29/11: **103/103 qua**) chạy đúng luồng của Copilot (server MCP qua stdio, gọi tool thật) trên bản sao M1 và M4
+trong `accoreconsole` của AutoCAD 2021, với Yes/No/Cancel giả lập: 1 phiên, 2 phiên (phiên thứ hai giả), chưa chọn
+gì → `nothing_selected`, `propose_norm` không map → `needs_map`, lưu map bằng `mep_map`, `propose_norm` Yes (M1: 155
+nét gắn tag, 111 đưa về ByLayer, 32 xoá trùng, 17 cắt) và No (không đổi gì), U một lần (về đúng như trước), CAD bận
+→ `busy`, `export_boq` Save (10 thiết bị, 4 thép, 5 ống khác; có dòng "WW - ..." và nhóm "Ống cấp thoát nước và ống
+khác") và Cancel (không có file), M4: chuẩn hoá rồi `propose_ductline` một mạng EA (4/4 tuyến, 9 ống, 4 phụ kiện, 3
+tap) với điểm bấm chậm → `pending` → `cad_result`, rồi BOQ có 11 dòng ống gió theo cỡ; log hai phía. Còn lại cần
+người: preview trên màn hình, câu Yes/No do người trả lời, hộp Save thật, bấm chuột/osnap, đường Idle +
+`HVACAIRUN` của AutoCAD thật (accoreconsole không có), giao diện và giới hạn thời gian của Copilot.
+
+### T1. `HVACAIBRIDGE` Start / Status / Stop
+- [ ] Đạt
+- Ghi chú:
+
+- Điều kiện: AutoCAD 2021, DLL mới, mở bản sao `TPL`.
+- Các bước:
+  1. Gõ `HVACAIBRIDGE` → `Start`.
+  2. Xem `%LOCALAPPDATA%\HvacAiCad\bridge\sessions\`: có `<pid>.json`.
+  3. `HVACAIBRIDGE` → `Status`; rồi `HVACAIBRIDGE` → `Stop`; xem lại thư mục sessions.
+  4. Gõ `HVACAIRUN` bằng tay.
+- Mong đợi: Start báo pipe `\\.\pipe\HvacAiCad-<pid>`; Status báo đang chạy, số kết nối, hàng đợi; Stop xoá file
+  phiên; `HVACAIRUN` gõ tay không làm gì.
+- Tự động: `run-replay.ps1` (208/208) và E2E chạy Start/Status/Stop trong accoreconsole (`_Serve`), file phiên có
+  khi chạy và mất sau Stop. Chưa có: AutoCAD thật có cửa sổ.
+
+### T2. `HVACAIBRIDGE` Autostart
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: `HVACAIBRIDGE` → `Autostart` → `On`; thoát AutoCAD; mở lại, `NETLOAD` (hoặc để registry tự nạp);
+  `HVACAIBRIDGE` → `Status`. Sau đó `Autostart` → `Off`.
+- Mong đợi: lần mở lại cầu nối tự chạy, có file phiên; khi thoát AutoCAD file phiên mất (`QuitWillStart`/`Terminate`).
+  Thiết lập lưu ở `%APPDATA%\HvacAiCadAddin\HVACAIBRIDGE.settings`.
+- Tự động: không có (TestMode không đọc/ghi file thiết lập này).
+
+### T3. Kiểm pipe bằng `bridge_acad_check.py` trên AutoCAD thật
+- [ ] Đạt
+- Ghi chú:
+
+- Điều kiện: T1 Start đang chạy, có chọn vài đối tượng.
+- Các bước (PowerShell ở thư mục repo):
+  `venv\Scripts\python.exe -I tests\BridgeCoreTests\Acad\bridge_acad_check.py client C:\scratch\pipecheck --home "$env:LOCALAPPDATA\HvacAiCad" --timeout 60`
+- Mong đợi: in dòng `hello` (cad AutoCAD, đúng tên bản vẽ), `cad_selection` (số đối tượng đang chọn, `source`
+  pickfirst hoặc implied_cache), `cad_tagged`, `cad_result`. Hai câu trả lời "lỗi" là đúng: `cad_drawing_info` →
+  `document_changed` (client hỏi tên bản vẽ của bộ test, `bridge_work.dwg`) và `test_confirm` → `unknown_tool` (chỉ có
+  trong TestMode). Kết quả ghi ở `C:\scratch\pipecheck\pipe_replies.jsonl`. Đây là phép thử đường **Idle/timer** của
+  AutoCAD thật: mỗi yêu cầu phải được trả lời trong vài giây mà không cần động chuột.
+- Tự động: cùng client chạy với `_Serve` trong accoreconsole. Đường Idle thật thì chưa.
+
+### T4. Copilot thấy phiên CAD
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: Start cầu nối (T1) trên bản sao `M1`; hỏi Copilot: "Kiểm tra phiên CAD đang chạy và bản vẽ đang mở."
+- Mong đợi: Copilot gọi `cad_sessions` (1 phiên, tên `M1`), `cad_drawing_info` (layer, `INSUNITS`). Nếu bật thêm cầu
+  nối ở một AutoCAD thứ hai: Copilot phải **hỏi** dùng phiên nào, không tự chọn.
+- Tự động: E2E bước 1–2 (1 phiên; 2 phiên với một cầu nối giả: tool không có `session` bị từ chối và liệt kê cả hai pid).
+
+### T5. Chưa chọn gì
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: bỏ chọn hết (Esc); hỏi Copilot "Xuất BOQ vùng đang chọn".
+- Mong đợi: tool bị từ chối ngay, CAD không hỏi gì, không có bước Undo; Copilot nhắc bằng tiếng Việt: chọn đối tượng
+  trong CAD rồi bảo lại. Copilot **không** tự gọi lại.
+- Tự động: E2E bước 3 (`export_boq`, `cad_selection` → lời nhắc "Chưa có đối tượng nào được chọn trong AutoCAD...").
+  Cần người: Copilot thật có làm theo lời dặn không.
+
+### T6. `propose_norm` trên `M1`
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước:
+  1. Quét chọn vùng ống thoát nước (cả nhãn). Hỏi: "Chuẩn hoá ống trong vùng đang chọn."
+  2. Copilot trình bày bảng layer → hệ thống (`needs_map`). Xác nhận, đặt tên map: "lưu map M1-thoat-nuoc rồi chuẩn hoá".
+  3. Xem preview màu trong CAD (xanh lá chuyển layer, cyan gắn tag, đỏ xoá trùng, tím reset màu/nét, xám không có cỡ,
+     vòng vàng chỗ hở). Bấm **Yes**.
+  4. Gõ `U` một lần. Chọn lại, bảo Copilot "chuẩn hoá theo map M1-thoat-nuoc", lần này bấm **No**.
+- Mong đợi: lần 1 bản vẽ không đổi; map lưu ở `%LOCALAPPDATA%\HvacAiCad\mep_maps\M1-thoat-nuoc.json`; Yes ghi đúng
+  như preview, Copilot báo số đếm; U một lần trả về đúng như trước; No không ghi gì và Copilot không tự gọi lại.
+- Tự động: E2E bước 4–8, 10, 11 (số đếm ở đầu phần 1). Cần người: preview có khớp với kết quả không, câu hỏi Yes/No
+  (đã biết: AutoCAD hiện `[Yes/No] <Yes>` hai lần), dialog không hiện.
+
+### T7. `propose_ductline` trên `M4`
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước:
+  1. Chuẩn hoá trước như T6 với map `M-HVAC-DUCT-EA → EA`, `M-HVAC-DUCT-SA → SA` (bấm Yes).
+  2. Quét chọn **một** mạng EA. Hỏi: "Vẽ ống gió cho mạng đang chọn, cỡ mặc định 300x300."
+  3. CAD hỏi `Pick the start of the network (the fan / AHU end)`: bấm đầu quạt bằng chuột (thử cả có osnap Endpoint).
+  4. Xem preview, bấm Yes. Thử lại một lần và bấm **Esc** ở câu hỏi bấm điểm.
+- Mong đợi: block `REC_`/`Round D` + cút, côn, tap trên layer `EIA_1 EXHAUST AIR`; Copilot báo số tuyến vẽ/lỗi; Esc ở
+  bước bấm điểm → `answer: esc`, không vẽ gì.
+- Tự động: E2E bước 13–14 (điểm gõ trong script, không phải chuột). Cần người: bấm chuột, osnap, preview, Esc thật.
+
+### T8. `export_boq` với hộp Save thật
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: chọn vùng của T6 hoặc T7; "Xuất BOQ vùng này, hệ số dự phòng 1,05". Trong hộp Save chọn thư mục và tên.
+  Làm lại với **cùng tên** (hộp Save phải hỏi ghi đè). Làm lần ba và bấm **Cancel**. Thử thêm: mở file trong Excel rồi
+  xuất đè lên nó.
+- Mong đợi: file `.xml` mở được trong Excel, ô F6 = 1,05; Copilot báo tên file và số dòng theo nhóm; Cancel → Copilot
+  nhận `cancelled`, không có file; file đang mở trong Excel → `failed` kèm lời nhắc đóng Excel. Bản vẽ không đổi.
+- Tự động: E2E bước 8, 12, 15 (trong TestMode đường dẫn lấy từ thư mục test thay cho hộp Save). Cần người: hộp Save
+  thật, hỏi ghi đè, Excel.
+
+### T9. Gõ lệnh khác khi AI đang chờ, và trả lời chậm
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước:
+  1. Khi Copilot đang chờ preview (T6), **không** trả lời mà gõ một lệnh khác (ví dụ `LINE`), Esc, rồi xem Copilot.
+  2. Gọi một tool trong lúc đang ở giữa lệnh `LINE`: tool chờ, quá 120 s thì `busy`.
+  3. Để preview mở hơn 240 s rồi mới bấm Yes: Copilot nhận `pending`; bảo "đọc kết quả" → `cad_result`.
+  4. Ghi lại Copilot có tự ngắt tool call trước 240 s không (giới hạn thời gian thật của VS Code chưa đo).
+- Mong đợi: không có gì bị ghi hai lần; `busy`/`pending` có lời nhắc tiếng Việt; `cad_result` trả kết quả cuối.
+- Tự động: E2E bước 9 (`busy` khi CAD bận một vòng LISP 12 s) và 14 (`pending` → `cad_result`). Cần người: lệnh gõ chen
+  thật (đường "HVACAIRUN không chạy trong 5 s"), Copilot thật.
+
+### T10. Log
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: sau T4–T9 mở `%LOCALAPPDATA%\HvacAiCad\bridge\log\<ngày>.jsonl` và `%LOCALAPPDATA%\HvacAiCad\work\bridge.jsonl`.
+- Mong đợi: mỗi yêu cầu một dòng, có tool, tham số (không có hình học), thời lượng, trạng thái và câu trả lời
+  yes/no/esc/saved/cancelled.
+- Tự động: E2E phần "log" (cả hai file).
+
+---
+
+## Phần 2. `HVACNORM`, `HVACDUCTLINE`, `HVACQTO` gõ trực tiếp (và kiểm lại sau khi tách logic 29/11)
+
+Ngày 29/11 (Phase 2 bước 1) phần logic của ba lệnh được tách khỏi giao diện để cầu nối dùng chung. Hành vi phải như
+cũ. Tự động đã có: scripted (`ductline`, `qto`: dump giống từng byte với trước khi tách), `NormCoreTests/Acad` 37/37
+(planner + writer của `HVACNORM` và `HVACDUCTLINE` trên bản vẽ trống), `-RealDwg` trên bản sao M1/M4 (không giao
+diện). Chưa có tự động: dialog của `HVACNORM` (map), preview, bấm điểm, hộp Save.
+
+### T11. `HVACNORM` trên `M1`
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: quét chọn vùng ống thoát nước, gõ `HVACNORM`. Trong dialog: xem đề xuất layer → mã hệ, đặt tên map, chọn
+  mức tin cậy thấp nhất, các sửa chữa; OK. Xem preview màu, bấm Yes. Gõ `U` một lần. Chạy lại, bấm No.
+- Mong đợi: như T6 (cùng planner/writer). Ống trùng vật liệu BOQ sang layer `EIA_1` có sẵn (nạp từ template), ống khác
+  vật liệu chỉ gắn tag; không tạo layer mới; U một lần về như cũ; map nhớ ở `%LOCALAPPDATA%\HvacAiCad\mep_maps`.
+- Tự động: planner/writer (xem đầu phần 2). Cần người: dialog, preview, chạy lại khi đổi map.
+
+### T12. `HVACDUCTLINE` trên `M4`
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: sau T11 trên `M4` (map EA/SA), chọn một mạng EA, gõ `HVACDUCTLINE`, xem dialog (cỡ mặc định, layer, dung sai
+  hàn, xoá nét đơn), bấm đầu quạt, xem preview, Yes. Thử một mạng có tuyến quá ngắn (tuyến đỏ phải giữ nét đơn).
+- Mong đợi: block và phụ kiện đúng cỡ theo tag; nét đơn giữ lại và bỏ tag (không bị `HVACQTO` đếm hai lần); tuyến lỗi
+  báo lý do.
+- Tự động: scripted `ductline`, `bridge_ductline`; `-RealDwg -Duct` trên M4 (89/89 tuyến). Cần người: dialog, bấm chuột,
+  preview.
+
+### T13. `HVACQTO` phần mở rộng 23/11
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: trên `M1` sau T11 và `M4` sau T12, chọn vùng, `HVACQTO`. Trong dialog thử thêm ống đứng (shaft) loại PPR,
+  HDPE, uPVC thoát nước. Lưu file, mở trong Excel.
+- Mong đợi: nhóm "Ống cấp thoát nước và ống khác" có dòng "`<mã hệ> - <mô tả>`" (PPR PN10/PN20, HDPE PE100 PN10,
+  uPVC Class 2...: tên đề xuất, cần người dùng duyệt, xem handoff 4.1 mục 8); ống gió nét đơn đã tag được tính như ống
+  gió; block ống gió vẽ ở T12 được tính theo cỡ; công thức và hệ số F6 đúng.
+- Tự động: `HvacQtoCoreTests` (19 311), scripted `qto`, `bridge_qto` (workbook giống từng dòng với `HVACQTO`). Cần người:
+  dialog, hộp Save, Excel.
+
+### T14. Kiểm lại sau khi tách logic (giá trị nhớ của dialog)
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: chạy `HVACNORM`, `HVACDUCTLINE`, `HVACQTO` mỗi lệnh hai lần, đổi vài giá trị trong dialog ở lần đầu.
+  Sau đó chạy một tool cầu nối tương ứng (T6–T8) với giá trị khác, rồi mở lại dialog của lệnh.
+- Mong đợi: lần hai dialog nhớ giá trị lần đầu; tool cầu nối **không** đổi giá trị nhớ (quyết định 29/11, câu 5).
+- Tự động: TestMode bỏ qua file thiết lập, nên phần nhớ giá trị chỉ thử tay được.
+
+### T15. Phase 1 trong Copilot (`mep_map`, các tool DXF, prompt `hvac_assistant`)
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: trong Copilot chọn prompt `hvac_assistant` (gõ `/` trong khung chat). Hỏi: "liệt kê bản vẽ, cho tôi các mặt
+  bằng của P-KT, thống kê layer tầng 9 và gợi ý layer tường, rồi tìm phòng và tính tải lạnh". Rồi: "map layer ống của
+  bản vẽ M-1-07 và lưu map". (Bản vẽ phải nằm trong `drawing_dirs` của `aitools_config.json`.)
+- Mong đợi: Copilot gọi `list_drawings`, `drawing_overview`, `layer_profile`, `render_region` (có ảnh nếu chế độ riêng tư
+  cho phép), `find_rooms`, `cooling_load` (nói rõ W/m² là giá trị tạm), `mep_map` (đề xuất → xác nhận → lưu). Tiến độ
+  hiện khi đổi DWG.
+- Tự động: `tests/test_aitools.py`, `tests/test_bridge.py` (vòng stdio thật, 99 test Python). Cần người: Copilot thật
+  (chọn tool, đọc ảnh, giới hạn của bản Free).
+
+---
+
+## Phần 3. Các lệnh cũ hơn (từ `HVACPIPESIZE`, theo thứ tự làm)
+
+Đã kiểm tự động chung: core test (`tests\run-core-tests.ps1`, 92 439 qua ngày 29/11), scripted 16 tình huống trên
+AutoCAD 2021 (106/106: `stretch_*` ×4, `duct_elbow`, `align_edge`, `align_merge`, `pipesize`, `refrig`, `drain`,
+`powerwire`, `ctrlwire`, `qto`, `ductline`, `bridge_*`), writer headless (`DuctAcadTests`, `UnitCoreTests/Acad`,
+`OduRiserCoreTests/Acad`). Scripted gõ toạ độ và dialog tự bấm OK với giá trị mặc định, nên **preview với chuột,
+dialog, osnap và các lựa chọn khác mặc định** đều phải thử tay.
+
+### T16. `HVACPIPESIZE` (19/11)
+- [ ] Đạt
+- Ghi chú:
+
+- Điều kiện: bản sao `TPL`, vẽ vài tuyến LINE/LWPOLYLINE có chữ T và đổi layer.
+- Các bước: `HVACPIPESIZE`, bấm một đoạn; xem tuyến được tô sáng (qua góc, dừng ở T và chỗ đổi layer); chọn loại và cỡ
+  ống trong dialog; OK. Thử lựa chọn `Weld`. Thử bấm một tuyến đã ở đúng layer.
+- Mong đợi: tuyến sang layer cỡ ống của template, cắt đúng chỗ (`GetSplitCurves`); tuyến đã đúng layer thì bỏ qua.
+- Tự động: scripted `pipesize`, `PipeCoreTests`.
+
+### T17. `HVACREFRIG` làm sạch + refnet (19–20/11)
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: vẽ mạng ga thô (đường xiên, gấp khúc, nút gần nhau) nối các dàn lạnh; `HVACREFRIG`, chọn mạng, bấm điểm gốc
+  (dàn nóng); xem dialog thiết lập (quy tắc refnet R1–R3, khoảng lùi), preview, cảnh báo quy tắc; Yes.
+- Mong đợi: mạng vuông góc, đầu ống không xê dịch, refnet `Branch Connection (1)` lùi khỏi nút T đúng thiết lập.
+- Tự động: scripted `refrig`, `PipeCoreTests`.
+
+### T18. `HVACREFRIG` sizing Daikin VRV IV (20/11)
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: như T17 với "Size pipes" bật; dàn lạnh có công suất ở tên block (`FCU-CAS-x kW`) hoặc nhãn
+  `HVAC-NAME OF EQUIPMENTS`. Trong `SizingForm`: xem cỡ từng đoạn, sửa tay một cỡ (dấu bút), "Clear sizes set by hand";
+  Apply. Thử Cancel.
+- Mong đợi: mỗi đoạn trên layer `EIA_1 RP ...`, nhãn `%%C<gas>/<liquid>` cao 150 mm, xdata công suất; Cancel không ghi gì;
+  dàn thiếu công suất thì nút Apply bị khoá.
+- Tự động: scripted `refrig` (dialog mặc định), `RefrigSizingCore` trong `PipeCoreTests`.
+
+### T19. `HVACDRAIN` (20/11)
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: vẽ mạng nước ngưng thô nối các dàn lạnh; `HVACDRAIN`, bấm điểm xả; dialog thiết lập (độ dốc), `SizingForm`; Apply.
+- Mong đợi: cút 90° và T vuông được cắt bằng đoạn 45° dài 300 mm (nhánh vào sau T theo chiều chảy); cỡ D27 cho một dàn,
+  D34…D110 theo tổng kW và độ dốc, không nhỏ dần về phía điểm xả; layer `EIA_1 Pipe condensated DN<n>`, nhãn `D<cỡ>-<dốc>%`.
+- Tự động: scripted `drain`, `PipeCoreTests`.
+
+### T20. `HVACPOWERWIRE` (20/11)
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: vẽ trục + nhánh thô tới các dàn; `HVACPOWERWIRE`, bấm đầu nguồn; dialog (layer SUPPLY/SIGNAL, chữ cáp); Yes.
+- Mong đợi: mỗi chỗ rẽ thành móc (xuống dàn, xiên 45° 300 mm, lên lại trục) theo thứ tự nối tiếp; dàn cuối chỉ có chân
+  xuống; chỗ không đủ chỗ thì chân thẳng có khoanh tròn và cảnh báo; chữ `2x1.5 MM2` cạnh chân lên.
+- Tự động: scripted `powerwire`, `PipeCoreTests`.
+
+### T21. `HVACCTRLWIRE` (20/11)
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: một thermostat, nhiều dàn, một tuyến mẫu LINE/LWPOLYLINE; `HVACCTRLWIRE`, chọn tuyến mẫu và các dàn; Yes.
+- Mong đợi: mỗi dàn một dây trên `EIA_5 CONTROL WIRE`, song song tuyến mẫu cách k × 150 mm, không cắt nhau, rẽ vuông góc
+  ở điểm gần cổng dàn; tuyến có cung bị từ chối.
+- Tự động: scripted `ctrlwire`, `PipeCoreTests`.
+
+### T22. `HVACDUCT` (19/11, mới thử một phần)
+- [ ] Đạt
+- Ghi chú:
+
+- Điều kiện: bản sao `TPL`.
+- Các bước: `HVACDUCT`, chọn cỡ/layer trong dialog, vẽ nhiều điểm (`Next point or [Size/Undo] <length>:`): đổi hướng (cút),
+  đổi cỡ giữa chừng (côn), `Undo`; nối tiếp từ đầu một ống có sẵn; rẽ nhánh từ thành ống (tap); dùng cỡ chưa có trong
+  template (block được tạo từ bản gốc).
+- Mong đợi: preview theo chuột (`PointMonitor`), block `REC_WxH`/`Round D` trên layer hệ thống, `Distance3` trừ phần phụ
+  kiện, phụ kiện là polyline có xdata `HVACAI_FITTING`.
+- Tự động: scripted `duct_elbow`, `DuctCoreTests`, `DuctAcadTests`.
+
+### T23. `HVACDUCTALIGN` (19/11, mới thử một phần)
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: bấm cạnh tham chiếu (cạnh ống hoặc nét thường), rồi một cạnh ống song song; thử `Multiple`; hai ống đồng trục
+  đối đầu cùng cỡ / khác cỡ; đầu ống vuông góc thành ống khác.
+- Mong đợi: ống dời cho thẳng hàng; ống đồng trục nối không hỏi (gộp, đổi cỡ hoặc côn lệch tâm); đầu vuông góc thành tap.
+- Tự động: scripted `align_edge`, `align_merge`, `DuctAcadTests`.
+
+### T24. `HVACSTRETCH` nghiệm thu đầy đủ
+- [ ] Đạt
+- Ghi chú:
+
+- Điều kiện: bản sao `TPL` (block ống gió động, có block lật X = −1).
+- Các bước: crossing/window kéo chuột, polygon (`CP`/`WP`), chọn nhiều lần, Shift bỏ chọn; ống ngang, dọc, xoay, lật;
+  kéo từng đầu riêng; chọn trọn block; chọn lẫn nét thường và block động; Esc giữa chừng; điểm thứ hai gõ toạ độ và bấm chuột.
+- Mong đợi: nét thường do STRETCH gốc xử lý; block động đổi `Distance3`, đầu không chọn đứng yên; block chọn trọn thì dời
+  nguyên; Esc trả lại như cũ. Block không ăn: kiểm trong Block Editor có Linear parameter + Stretch Action.
+- Tự động: scripted `stretch_*` ×4 (điểm gõ). Theo handoff, ngày 28/11 đã thử trên ZWCAD; trên AutoCAD chưa nghiệm thu
+  đủ danh sách này.
+
+### T25. `HVACROOMS` (21/11, chưa từng thử tay)
+- [ ] Đạt
+- Ghi chú:
+
+- Điều kiện: bản sao `KT`; `venv` có ezdxf/shapely.
+- Các bước: quét chọn một mặt bằng; `HVACROOMS`; tick layer tường/cột/kính/cửa (xem gợi ý theo tên); OK; chờ Python; xem
+  preview; Yes. Vẽ một nét trên `HVAC-ROOM-SPLIT` chia một không gian mở, chạy lại.
+- Mong đợi: polyline kín trên `HVAC-ROOM`, trục kỹ thuật màu 6, MText "tên / diện tích m²" trên `HVAC-ROOM-TEXT`; chạy lại
+  thì phòng cũ trong vùng bị thay; lần sau dialog nhớ layer.
+- Tự động: `RoomsCoreTests`, `tests/test_arch_rooms.py`, pipeline đã chạy headless trong accoreconsole 2024. Cần người:
+  dialog, preview, độ đúng của phòng trên bản vẽ thật.
+
+### T26. `HVACLOAD` (21/11, chưa từng thử tay)
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: sau T25, chọn các phòng, `HVACLOAD`; trong bảng đổi loại một phòng và W/m² một loại (thử cả "lưu vào bảng");
+  OK; Yes.
+- Mong đợi: nhãn phòng thêm dòng "x.x kW"; xdata `HVACAI_LOAD`; file `<bản vẽ>_HVACLOAD.csv`; WC/kho/kỹ thuật/thang/ban công/
+  trục không tính lạnh; W/m² là giá trị tạm cho tới khi có bảng của người dùng.
+- Tự động: `LoadCoreTests`, `tests` Python của `heat_load.py`.
+
+### T27. `HVACPLACEUNITS` (21/11, chưa từng thử tay)
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: sau T26, chọn phòng, `HVACPLACEUNITS`; dialog (kW tối đa 16, số dàn tối đa 6, khoảng hở 600/300 mm); preview; Yes.
+  Chạy lại trên cùng phòng.
+- Mong đợi: cassette `FCU-CAS-<kW> kW` trên `EIA_1 MECHANICAL EQUIPMENT`, nằm trong phòng, xoay theo tường chính; tag
+  `HVACAI_PLACED`; chạy lại thì thay dàn cũ của phòng đó.
+- Tự động: `UnitCoreTests`, `UnitCoreTests/Acad` (writer). Cần người: dialog, preview, vị trí trên bản vẽ thật.
+
+### T28. `HVACPLACEODU` (22/11)
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: chọn các dàn lạnh của một hệ; `HVACPLACEODU`; xem HP đề xuất (tỉ lệ 50–130%), bấm điểm đặt (thử `Rotate90`);
+  chạy lại với `Replace`. Thử tổng index > 1350 (54 HP).
+- Mong đợi: block `ODU-n HP` (HP chẵn; HP lẻ dùng block gần nhất kèm cảnh báo) và nhãn; xdata `HVACAI_ODU`; trên 54 HP chỉ in
+  đề xuất chia hệ.
+- Tự động: `OduRiserCoreTests`, `OduRiserCoreTests/Acad`.
+
+### T29. `HVACROUTEDRAFT` bản cổng dàn + hành lang (22/11)
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: sau T27 (có phòng và tải), chọn dàn, `HVACROUTEDRAFT`; chế độ "corridor"; đích `[Shaft]` và đích bấm điểm; loại
+  ga / nước ngưng / điện. Xem nét thô, rồi chạy `HVACREFRIG`/`HVACDRAIN`/`HVACPOWERWIRE` trên đó.
+- Mong đợi: cây vuông góc trên `HVAC-DRAFT-*`, đi theo hành lang, lá kết thúc ở cổng dàn (cổng ga (475, −300), nước ngưng
+  (475, −650) là GIẢ ĐỊNH, cần đối chiếu block thật), không có nút 4 nhánh, các điểm rẽ cách nhau ~2 m.
+- Tự động: `RouteCoreTests` (45 978, kể cả đầu ra qua `RefrigCleaner`). Cần người: dialog, kết quả trên bản vẽ thật.
+
+### T30. `HVACRISER` (22/11)
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: nhiều tầng; với từng tầng (xa dàn nóng nhất trước) chọn dàn của tầng, bấm điểm ống đứng hoặc `[Shaft]`, đặt tên;
+  rồi bấm dàn nóng hoặc gõ HP. Chạy lại cùng tên ống đứng.
+- Mong đợi: vòng tròn + MText trên `HVAC-RISER` mỗi tầng, bảng tổng hợp (Table), cỡ theo index cộng dồn, hỏi tăng cỡ khi
+  chiều dài tương đương ~90 m (tầng cao 3600 mm giả định); chạy lại thì thay.
+- Tự động: `OduRiserCoreTests`, `OduRiserCoreTests/Acad`.
+
+---
+
+## Phần 4. ZWCAD 2026 (máy Admin; máy PC không có ZWCAD)
+
+### T31. Build và test tự động trên ZWCAD
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: `git pull`; `dotnet build cad_addin\HvacAiCadAddin.Zw.csproj -p:Configuration=Debug -p:Platform=x64`;
+  `powershell -File tests\run-core-tests.ps1 -Only Bridge`; `powershell -File tests\Zw\run-zw-tests.ps1 -Suite all`.
+- Mong đợi: build 0 lỗi 0 cảnh báo (mọi file mới của Phase 2 tự đổi namespace qua `ZwMap.targets`, không có `#if ZWCAD`);
+  suite scripted có thêm 3 tình huống `ductline`, `bridge_ductline`, `bridge_qto`; chỉ 9 lỗi đã biết của `stretch_*`.
+- Tự động: đây chính là phần tự động; chỉ chạy được trên máy Admin (Phase 2 bước 7 sẽ thêm suite `bridge`).
+
+### T32. Cầu nối AI trên ZWCAD
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: như T1, T3–T9 nhưng trong ZWCAD (`NETLOAD` `cad_addin\bin\Zw\Debug\net48\HvacAiCadAddin.dll`). Thêm: bật cầu
+  nối ở cả AutoCAD và ZWCAD, Copilot phải hỏi phiên.
+- Mong đợi: như AutoCAD. Điểm rủi ro: `SendStringToExecute("_.HVACAIRUN ")` (khi chạy script ZWCAD từng bỏ dấu xuống dòng
+  đầu), `Application.Idle`, `CMDACTIVE`, `Editor.IsQuiescent`, `LockDocument`, `SelectImplied` ngoài lệnh. Nếu đề xuất báo
+  "HVACAIRUN did not start within 5 s" thì ghi lại.
+- Tự động: chưa có trên ZWCAD (bước 7).
+
+### T33. Các lệnh có preview / dialog / block động trên ZWCAD
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: lần lượt T11–T13, T16–T23, T25–T30 trong ZWCAD.
+- Mong đợi: như AutoCAD. Đã biết: file có font SHX thiếu mở ra hộp "Missing SHX Files"; `PointMonitor` đọc chuột thật.
+- Tự động: scripted 9 tình huống không phải stretch cho kết quả giống AutoCAD (28/11); writer suites qua.
+
+### T34. Tự nạp add-in trên ZWCAD (`register-zwcad.ps1`)
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước: `powershell -File cad_addin\register-zwcad.ps1 -Dll <bản chép của DLL>` (đăng ký bản chép để build không bị khoá),
+  mở ZWCAD, gõ một lệnh `HVAC...`; rồi `-Unregister`.
+- Mong đợi: add-in tự nạp một lần; gỡ thì không nạp nữa. Script đã viết nhưng chưa chạy lần nào.
+- Tự động: không có.
