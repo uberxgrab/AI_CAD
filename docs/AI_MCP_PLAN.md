@@ -2,20 +2,21 @@
 
 Lập ngày 22/11/2026, dựa trên đề xuất MCP ngày 21/11 (memory `ai-mcp-integration`) và chuỗi
 lệnh đã có: `HVACROOMS` → `HVACLOAD` → `HVACPLACEUNITS` → `HVACROUTEDRAFT` →
-`HVACREFRIG` / `HVACDRAIN` / `HVACPOWERWIRE` → `HVACQTO`. Chưa phase nào được làm.
+`HVACREFRIG` / `HVACDRAIN` / `HVACPOWERWIRE` → `HVACQTO`. Đến 29/11: Phase 1 xong, Phase 2 đã
+có bản kế hoạch chi tiết (`docs/PHASE2_PLAN.md`) đang chờ duyệt.
 
 ## Nguyên tắc (giữ ở mọi phase)
 
 - **AI nằm trên các lệnh đã có, không viết lại.** Hình học vẫn do code tất định (tầng 0,
   polygonize, các bộ làm sạch ống). AI chỉ chọn, gợi ý, kiểm tra và đặt tên.
-- **AI không chạy trong AutoCAD.** Model chạy ở host (Claude Desktop / Claude Code, hoặc
-  LM Studio khi cần offline). Add-in chỉ nói chuyện qua file hoặc named pipe.
+- **AI không chạy trong AutoCAD.** Model chạy ở host (đã chọn VS Code + GitHub Copilot; Claude
+  Desktop / Claude Code cũng dùng được, hoặc LM Studio khi cần offline). Add-in chỉ nói chuyện qua file hoặc named pipe.
 - **Mọi thao tác ghi vào bản vẽ đều qua preview và Yes/No trong AutoCAD**, một nhóm Undo.
   Không có tool chạy LISP hay lệnh tuỳ ý.
 - **Mỗi lần người dùng xác nhận được lưu lại làm dữ liệu** để đo và cải thiện về sau.
 
 ```
-Claude Desktop / Claude Code (model)
+VS Code + Copilot agent mode (model)
         │  MCP (stdio)
         ▼
 mcp_server.py (Python, venv) ── file tools ──► arch_rooms.py, heat_load.py, render PNG, accoreconsole
@@ -24,13 +25,23 @@ mcp_server.py (Python, venv) ── file tools ──► arch_rooms.py, heat_loa
 Add-in (AutoCAD) ── chạy Core/Writer có sẵn khi CMDACTIVE = 0 ── preview + Yes/No
 ```
 
-## Trạng thái (23/11/2026)
+## Trạng thái (cập nhật 29/11/2026)
 
 - Người dùng chọn host **VS Code + GitHub Copilot Free**, bắt đầu Phase 1 rồi Phase 2, và
   dùng 5 bản vẽ trong `CAD/` làm bộ đánh giá.
-- **Phase 1 đã xong**: `mcp_server.py` + `aitools/`, 46 test Python qua, chạy được trên cả 5
-  bản vẽ (chuyển DWG 2–13 s; tổng quan 8–118 s, có lưu đệm; thống kê layer 15–23 KB JSON).
-  Chưa chạy thử trong Copilot.
+- **Phase 1 đã xong** (23/11): `mcp_server.py` + `aitools/`, chạy được trên cả 5 bản vẽ (chuyển
+  DWG 2–13 s; tổng quan 8–118 s, có lưu đệm; thống kê layer 15–23 KB JSON). Chưa chạy thử trong
+  Copilot.
+- **Đợt chỉnh Phase 1 (A5) đã xong** (29/11, commit `a8db2cf`): đánh dấu tool chỉ đọc/phá huỷ,
+  báo tiến độ, đầu ra có cấu trúc (`aitools/schemas.py`), prompt mẫu `hvac_assistant`, dò
+  thư mục cài AutoCAD qua registry (`AcadLocation`) cho `accoreconsole`. Toàn bộ test Python:
+  82 qua (29/11).
+- **Phase 2 (A6):** bản kế hoạch chi tiết đã soạn ở `docs/PHASE2_PLAN.md` (khoảng 6,5 session;
+  MVP gồm cầu nối + `propose_norm`, `propose_ductline`, `export_boq`, khoảng 4,5 session; bỏ
+  đường đọc qua COM vì cầu nối đã làm được việc đó). **Chờ người dùng trả lời 5 câu hỏi** ở cuối
+  file đó trước khi làm.
+- **A7 = cách B** (29/11): `HVACNORM`, `HVACDUCTLINE`, `HVACQTO` thành tool cho host qua cầu nối
+  Phase 2, chạy trên bản vẽ đang mở. Cách A (`process_drawing` chạy headless trên bản sao) bị bỏ.
 - **Đang chờ người dùng quyết định**: có làm khung chat ngay trong AutoCAD (lệnh `HVACAI`,
   khung dock, gọi Claude API trả theo lượng dùng qua một tiến trình Python ngoài AutoCAD,
   đề xuất có nút Xem/Áp dụng/Bỏ) trong Phase 2 không, và có tạo tài khoản Claude API với
@@ -93,11 +104,19 @@ tầng 9 có bao nhiêu phòng, tải lạnh bao nhiêu".
 - **Xong khi:** trên `P-KT`, AI tự gợi ý được bộ layer tường gần với bộ bạn đã tick tay, và chạy
   ra phòng, tải lạnh mà không cần mở AutoCAD.
 - **Khối lượng:** nhỏ, khoảng một session.
+- **Đã làm:** Phase 1 xong 23/11 (9 tool, gồm `mep_map`); host thực tế là VS Code + Copilot
+  (`.vscode/mcp.json`), không phải Claude Desktop. Đợt chỉnh 29/11 (A5, `a8db2cf`): annotations
+  chỉ đọc/phá huỷ, tiến độ, đầu ra có cấu trúc, prompt `hvac_assistant`, dò `AcadLocation`.
 
 ## Phase 2 — Cầu nối add-in (AI thao tác trên bản vẽ đang mở)
 
-**Mục tiêu:** AI làm việc trên bản vẽ đang mở trong AutoCAD qua các lệnh có sẵn, bạn duyệt từng
-bước.
+> **Bản chi tiết:** `docs/PHASE2_PLAN.md` (29/11, chưa duyệt, chờ trả lời 5 câu hỏi). Phần dưới
+> là phác thảo ban đầu ngày 22/11; khi khác nhau thì theo bản chi tiết. Theo quyết định A7 (cách
+> B), `HVACNORM`, `HVACDUCTLINE` và `HVACQTO` cũng thành tool qua cầu nối này
+> (`propose_norm`, `propose_ductline`, `export_boq`).
+
+**Mục tiêu:** AI làm việc trên bản vẽ đang mở trong AutoCAD (hoặc ZWCAD) qua các lệnh có sẵn,
+bạn duyệt từng bước.
 
 - Trong add-in: lệnh `HVACAIBRIDGE` bật một named pipe server. Yêu cầu được xếp hàng và chạy
   trên luồng chính của AutoCAD khi không có lệnh nào đang chạy (`CMDACTIVE = 0`).
@@ -110,9 +129,10 @@ bước.
 - Mọi yêu cầu đều được ghi log (thời gian, tool, kết quả, bạn chọn Yes hay No).
 - **Kiểm tra:** test C# cho giao thức thông điệp (không cần AutoCAD), test Python với server
   giả, và thử tay trong AutoCAD.
-- **Xong khi:** từ Claude Desktop bạn nói "tìm phòng tầng đang chọn, tính tải, đặt dàn lạnh",
-  AI gọi lần lượt các bước, mỗi bước bạn bấm Yes trong AutoCAD.
-- **Khối lượng:** vừa đến lớn, khoảng hai session.
+- **Xong khi:** từ VS Code + Copilot (chế độ Agent) bạn nói "tìm phòng tầng đang chọn, tính tải,
+  đặt dàn lạnh", AI gọi lần lượt các bước, mỗi bước bạn bấm Yes trong AutoCAD.
+- **Khối lượng:** ước tính ban đầu khoảng hai session; bản chi tiết ước tính khoảng 6,5 session
+  (MVP khoảng 4,5).
 
 ## Phase 3 — AI hỗ trợ nhận dạng và vòng dữ liệu
 
@@ -147,11 +167,12 @@ bước.
   `HVACQTO` để ra bảng khối lượng.
 - **Khối lượng:** lớn.
 
-## Cần bạn quyết định trước khi bắt đầu
+## Các câu hỏi ban đầu (22/11) và quyết định
 
-1. **Host:** Claude Desktop (dễ dùng nhất), Claude Code, hay LM Studio (offline, model nhỏ hơn).
-2. **Dữ liệu bản vẽ gửi lên AI đám mây:** dùng Claude Desktop hay Claude Code thì ảnh và thống kê
-   bản vẽ của khách hàng được gửi đến nhà cung cấp model. Có dự án nào cần giữ kín, phải chạy
-   offline không?
-3. **Làm phase nào trước.** Đề xuất: Phase 1, rồi Phase 2, vì Phase 3 và 4 cần cả hai.
-4. **Bộ đánh giá cho Phase 3:** 3–5 bản vẽ mà bạn có thể xác nhận đáp án phòng.
+1. **Host:** đã chốt **VS Code + GitHub Copilot Free** (`.vscode/mcp.json`).
+2. **Dữ liệu bản vẽ gửi lên AI đám mây:** đã chốt bằng các chế độ bảo mật `normal` / `redact` /
+   `numbers_only` trong Phase 1; mức trong `aitools_config.json` là mức tối thiểu, mỗi lần gọi
+   chỉ được siết thêm. Dự án mật dùng `numbers_only`.
+3. **Làm phase nào trước:** đã chốt Phase 1 rồi Phase 2.
+4. **Bộ đánh giá cho Phase 3:** đã chốt là **5 bản vẽ trong `CAD/`**. Đáp án phòng cho từng bản
+   vẽ vẫn cần bạn xác nhận khi bắt đầu Phase 3.

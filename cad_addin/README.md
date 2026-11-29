@@ -1,79 +1,66 @@
-# AutoCAD managed add-in for HVAC AI
+# HVAC AI CAD add-in
 
-This directory is deliberately separate from the Python HVAC validation engine. It contains a C# managed AutoCAD add-in that runs *inside* AutoCAD and can later call the HVAC AI application through a stable JSON/file or local-HTTP contract.
+A managed C# add-in (not ObjectARX/C++) that runs inside AutoCAD 2021–2024 and ZWCAD 2026
+Professional. It targets .NET Framework 4.8, x64, C# 7.3. AutoCAD 2025 and later use .NET 8
+and cannot load it.
 
-## What to install
+The command list, what each command does, and its test status are in the "AutoCAD commands"
+table of the repository's `CLAUDE.md`, which is authoritative. This file only covers building
+and loading.
 
-Install a licensed AutoCAD for Windows, Visual Studio with the **.NET desktop development** workload, and the .NET Framework 4.8 targeting pack. This project targets AutoCAD 2023 and .NET Framework 4.8.
+## Layout
 
-The project references AutoCAD's installed managed assemblies directly:
+- `src/`: every AutoCAD API call and all CAD UI. Reusable HVAC analysis stays in the Python
+  modules at the repository root; commands that need it (for example `HVACROOMS`,
+  `HVACLOAD`, `HVACNORM`) start `python.exe` as a separate process and exchange JSON files.
+  No Python or AI code runs inside the CAD process.
+- `HvacAiCadAddin.csproj` + `AcadDir.props`: the AutoCAD build. Without `-p:AcadDir=...` it
+  references the first installed of AutoCAD 2023, 2021, 2024 (they share API R24).
+- `HvacAiCadAddin.Zw.csproj` + `ZwDir.props` + `ZwMap.targets`: the ZWCAD 2026 build of the
+  same `src/`, with the namespaces swapped at build time (`D:\ZWCAD` by default,
+  `-p:ZwDir=...` for another install).
+- `start.scr`, `start_zw.scr`: `NETLOAD` scripts for the debugger start action.
+- `register-zwcad.ps1`: autoload key for ZWCAD (current user only); `-Unregister` removes it.
+- `python_bridge.py`: read-only discovery helper behind `main.py --cad-status` (which add-in
+  DLLs exist, their modified times, and the AutoCAD installs). It never loads or starts a CAD.
 
-- `C:\Program Files\Autodesk\AutoCAD 2023\AcCoreMgd.dll`
-- `C:\Program Files\Autodesk\AutoCAD 2023\AcDbMgd.dll`
-- `C:\Program Files\Autodesk\AutoCAD 2023\AcMgd.dll`
-
-Each reference has `Copy Local` set to `False`, so the Autodesk DLLs are never copied beside the built add-in.
-
-For AutoCAD 2027, Autodesk documents Visual Studio 2026 / VC tools 14.44 and .NET 10 for managed code.  This project is native C++, but still needs the corresponding ObjectARX release and compiler toolset.  For a different AutoCAD version, use that release's matching SDK and set the database library name below.
+Autodesk and ZWCAD references are `Private=False`, so their DLLs are never copied to the
+output folder.
 
 ## Build
 
-Open `HvacAiCadAddin.csproj` in Visual Studio, select the `Debug|x64` configuration, and build. Or build from a Visual Studio developer prompt:
+From the repository root:
 
 ```powershell
-msbuild HvacAiCadAddin.csproj /p:Configuration=Release /p:Platform=x64
+dotnet build cad_addin\HvacAiCadAddin.csproj -p:Configuration=Debug -p:Platform=x64
+dotnet build cad_addin\HvacAiCadAddin.csproj -p:Configuration=Debug -p:Platform=x64 "-p:AcadDir=C:\Program Files\Autodesk\AutoCAD 2024"
+dotnet build cad_addin\HvacAiCadAddin.Zw.csproj -p:Configuration=Debug -p:Platform=x64
 ```
 
-The resulting assembly is `bin\x64\Release\HvacAiCadAddin.dll`. The `Debug|x64` project configuration launches `C:\Program Files\Autodesk\AutoCAD 2023\acad.exe` when debugging.
+Output folders:
 
-## Load and try it
-
-1. In AutoCAD, run `NETLOAD` and select the generated `HvacAiCadAddin.dll` file.
-2. Run `HVACAI` to invoke the main command, which obtains the active `Document`,
-   its `Database`, and its `Editor`.
-3. Run `ME` to write `Hello from HVAC AI!` to AutoCAD's command line.
-4. Select objects, then run `HVACQTO`, or run it and select objects when prompted.
-   In the settings dialog, set the contingency factor, the duct sheet thickness
-   table, and any shaft risers the drawing does not show. Then choose where to save
-   the Excel-compatible XML workbook. The dialog remembers the last values.
-
-`HVACQTO` writes one main sheet laid out like the VRV quotation template, with
-equipment, ducts, and pipes as groups, plus a duct appendix sheet. Only the
-description, unit, and quantity columns are filled. Prices, product codes, notes,
-and project details stay empty.
-
-Duct and pipe quantities are Excel formulas, for example `=(12.345+3.2+3.5*2)*R6C6`
-for a pipe with two drawn segments and two 3.5 m shaft runs. Every such formula
-multiplies by the contingency factor in cell `F6` of the main sheet, so editing
-that cell updates the BOQ. A row with too many segments for one Excel formula is
-listed segment by segment on an extra `PHU LUC DOAN ONG` sheet.
-
-Dynamic blocks with a positive `Distance3` and a block name containing a size such
-as `600x300`, `D250`, or `Ø250` are ducts. Duct area uses the rectangular perimeter
-or circular circumference multiplied by `Distance3`. The main sheet totals that
-area per sheet thickness, and the appendix lists each size with its count, length,
-and area.
-
-Lines and polylines are classified by layer, first match wins:
-
-| Layer contains | Exported as |
+| Build | DLL |
 | --- | --- |
-| `CHWS`, `CHWR`, `HWS`, `HWR`, `CWS`, `CWR` | Galvanized welded steel pipe, SCH40 |
-| A pair such as `15.9/9.5` or `RP 15.9-9.5` | Copper pipe, with the full length added to both sizes |
-| `CONDENSATED`, or a symbol such as `D34` or `DN50` | uPVC Class 1 condensate pipe |
+| AutoCAD, `-p:Platform=x64` | `bin\x64\Debug\net48\HvacAiCadAddin.dll` |
+| AutoCAD, no platform | `bin\Debug\net48\HvacAiCadAddin.dll` (the one `start.scr` loads) |
+| ZWCAD | `bin\Zw\Debug\net48\HvacAiCadAddin.dll` (the one `start_zw.scr` loads) |
 
-Other layers are not exported, and the command line reports them. A hyphen pair
-counts as copper only after `RP`, and text in parentheses is ignored, so
-`EIA_1 RP 28.6-12.7 (33.6-44.8)` gives sizes 28.6 and 12.7.
+## Load
 
-The export assumes drawing units are millimetres and converts lengths to metres
-and surface areas to square metres.
+1. In AutoCAD or ZWCAD run `NETLOAD` and pick the DLL of the build you just made. The two
+   AutoCAD folders above are easy to mix up; `venv\Scripts\python.exe main.py --cad-status`
+   shows which DLLs exist and when each was built.
+2. Run a command, for example `HVACQTO` or `HVACDUCT`.
 
-AutoCAD keeps a loaded add-in until it exits, so restart AutoCAD before you
-`NETLOAD` a rebuilt DLL.
+A CAD keeps a loaded assembly until it exits, so restart it before loading a rebuilt DLL.
+With the ZWCAD autoload key set, a running ZWCAD locks `bin\Zw\...\HvacAiCadAddin.dll` and
+the Zw build fails until ZWCAD exits.
 
-## Integration boundary
+`start.scr` and the csproj's `StartArguments` hard-code `C:\Users\Admin\hvac_ai`; the clone
+must live there.
 
-Keep CAD UI and AutoCAD database calls in `src/`. Put reusable HVAC analysis in the existing Python modules. The planned integration contract is a JSON request containing the active DWG path, selected object handles, and add-in options; Python returns a JSON result for the managed command to turn into AutoCAD annotations. This avoids embedding Python or AI dependencies in the AutoCAD process.
+## Tests
 
-`python_bridge.py` is an intentionally dependency-free discovery helper for a future HVAC AI UI/CLI option.  It identifies whether a generated ARX exists and which AutoCAD installation is available; it does not attempt to automate or alter a drawing.
+The AutoCAD-free cores, the headless `accoreconsole` writer tests, the ZWCAD suites and the
+scripted command tests are listed under "Commands" in `CLAUDE.md`. Dialogs, jigs and previews
+with a real mouse are not covered and must be tried by hand.

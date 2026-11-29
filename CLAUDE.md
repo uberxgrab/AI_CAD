@@ -129,7 +129,11 @@ Foundation for an MEP design-assistance toolkit, focused first on HVAC:
 - `docs/AI_MCP_PLAN.md`: the 4-phase plan for AI on top of the commands (MCP
   server, add-in bridge, AI-assisted recognition with a data flywheel, ducts and
   route ranking). Phase 1 is done (`mcp_server.py` + `aitools/`); its "Trạng thái"
-  section lists the decisions the user still has to make.
+  section lists the decisions made and those still open.
+- `docs/PHASE2_PLAN.md`: the detailed Phase 2 draft (named-pipe bridge to the open
+  drawing; `HVACNORM`, `HVACDUCTLINE`, `HVACQTO` and the room chain as host tools).
+  Not approved yet: it ends with 5 questions for the user. Do not implement from it
+  before they are answered.
 - `.claude/agents/research.md`: read-only `research` subagent for AutoCAD .NET API,
   HVAC reference, and ezdxf questions. It treats this file as authoritative.
 
@@ -234,30 +238,36 @@ parser.load_dxf -> extract_entities      RawEntity
 | Rooms → units → rough routes | `HVACROOMS` → `HVACLOAD` → `HVACPLACEUNITS` → `HVACPLACEODU` → `HVACROUTEDRAFT` → `HVACRISER` → existing `HVACREFRIG`/`HVACDRAIN`/`HVACPOWERWIRE` → `HVACQTO` | Each step is a separate command with preview and one undo group. The user tested the first four in AutoCAD on 2026-11-22 (relatively few bugs, not listed yet). `HVACPLACEODU`, `HVACRISER` and the port/corridor routing were added the same day and are not yet tested interactively. |
 | DXF validation / AI error detection | Rule-based foundation | Deterministic checks only. AI inference, labelled data, and CAD-facing review workflows are planned. |
 | Room extraction (tầng 0) | Prototype + `HVACROOMS` | Geometry only. Real-drawing limits: open-plan spaces merge (use `HVAC-ROOM-SPLIT`), openings wider than 1800 mm or single-line walls leak, the room name is the longest text inside. `DT. x M2` labels in the sample drawing are whole-unit areas, so they only roughly score rooms. |
-| Automated tests | Python, C# cores, headless writers | 79 Python tests (`discover -s tests`, incl. the MCP stdio round trips); C# cores in `tests/HvacQtoCoreTests/`, `PipeCoreTests/`, `DuctCoreTests/`, `RoomsCoreTests/`, `LoadCoreTests/`, `UnitCoreTests/`, `RouteCoreTests/`, `OduRiserCoreTests/`, `NormCoreTests/`. `tests/DuctAcadTests/`, `tests/UnitCoreTests/Acad/`, `tests/OduRiserCoreTests/Acad/` and `tests/NormCoreTests/Acad/` run non-interactive writer code in `accoreconsole`. `tests/Scripted/` drives 13 commands from `.scr` scripts in accoreconsole and in ZWCAD (see "Scripted end-to-end tests"). Jigs, previews with a real mouse, osnap and dialogs as a user sees them have no automated tests, so commands must still be tested manually in AutoCAD. |
+| Automated tests | Python, C# cores, headless writers | 82 Python tests (`discover -s tests`, incl. the MCP stdio round trips); C# cores in `tests/HvacQtoCoreTests/`, `PipeCoreTests/`, `DuctCoreTests/`, `RoomsCoreTests/`, `LoadCoreTests/`, `UnitCoreTests/`, `RouteCoreTests/`, `OduRiserCoreTests/`, `NormCoreTests/`. `tests/DuctAcadTests/`, `tests/UnitCoreTests/Acad/`, `tests/OduRiserCoreTests/Acad/` and `tests/NormCoreTests/Acad/` run non-interactive writer code in `accoreconsole`. `tests/Scripted/` drives 13 commands from `.scr` scripts in accoreconsole and in ZWCAD (see "Scripted end-to-end tests"). Jigs, previews with a real mouse, osnap and dialogs as a user sees them have no automated tests, so commands must still be tested manually in AutoCAD. |
 
 ## Next steps
 
-1. Manually test `HVACSTRETCH` after `NETLOAD`ing the rebuilt x64 DLL: horizontal,
-   vertical, and rotated blocks; each end independently; full block crossing;
-   mixed ordinary/dynamic selections; Esc; typed versus clicked second points.
-2. If a dynamic block does not respond, verify in Block Editor that `Distance3`
-   has a Linear parameter and an associated Stretch Action. Record each supported
-   block's property name and parameter direction.
-3. Harden `HVACSTRETCH` from those findings: typed second-point input if
-   `PointMonitor` gives no final cursor point, property limits/lookup tables, and
-   dynamic parameters not aligned to the block's local X/Y axes.
+1. `HVACSTRETCH`: dragging works in AutoCAD, and the user tested it by hand on ZWCAD
+   on 2026-11-28 without problems (`docs/SESSION_HANDOFF.md` §2). Not yet recorded:
+   the full acceptance list (rotated and mirrored blocks, each end independently,
+   mixed ordinary/dynamic selections, Esc, typed versus clicked second points). Harden
+   only from reported findings (typed second point when `PointMonitor` gives no final
+   cursor point, property limits/lookup tables, parameters not along local X/Y). If a
+   block does not respond, check in Block Editor that its property has a Linear
+   parameter with a Stretch Action.
+2. Manual tests of the newer commands (`HVACNORM`, `HVACDUCTLINE`, the `HVACQTO`
+   extensions, `HVACPLACEODU`, `HVACRISER`, `HVACROUTEDRAFT` ports/corridors) on
+   copies of drawings; the handoff §4.2 lists them.
+3. AI Phase 2: `docs/PHASE2_PLAN.md` waits for the user's answers to its 5 questions.
 4. Define a common MEP object/quantity schema before expanding takeoff to pipes,
    fittings, insulation, and further report exports.
-5. Specify the heat-load input model (rooms/areas, orientations, envelope,
-   occupancy, lighting, ventilation, weather/design conditions), then add
-   calculation tests before exposing an AutoCAD command.
+5. Heat load: `HVACLOAD` is area-based by user decision. Replace the placeholder
+   W/m² values in `heat_load_table.json` when the user sends their table. A detailed
+   model (envelope, orientation, occupancy, ventilation, design conditions) is
+   optional and only on request; specify its inputs and calculation tests first.
 6. Establish labelled drawing-error examples and evaluation criteria before
    adding AI prediction on top of the rule engine.
 
 ## `HVACSTRETCH` design decisions
 
-Do not reverse these without discussing it with the user.
+Do not reverse these without discussing it with the user. The two restore tags named
+below (`hvacstretch-before-selection`, `hvacstretch-before-s1`) were made on machine
+`Admin` and are neither in this clone nor on `origin` as of 2026-11-29.
 
 - Use native AutoCAD `STRETCH` for ordinary entities instead of reimplementing
   grip behavior. This preserves AutoCAD's Crossing selection and entity-specific
@@ -598,12 +608,9 @@ prompts, on a scenario drawing, and compares the resulting model space with revi
 - **Two Debug output folders.** The build above (`-p:Platform=x64`) writes to
   `cad_addin\bin\x64\Debug\net48\`, but `start.scr` loads
   `cad_addin\bin\Debug\net48\`, which is where a build without `-p:Platform` goes. Confirm which DLL AutoCAD loads, or a test can
-  silently run an older build.
-- **`--cad-status` reports `built_addin: null`.** `python_bridge.py` still looks
-  for `HvacAiCadAddin.arx` under `cad_addin/build/`, so it never finds the managed
-  DLL. The `objectarx_sdk` field is a leftover too.
-- **`cad_addin/README.md` is partly stale.** It lists `HVACAI` and `ME`, which do
-  not exist, and it still has ObjectARX/native C++ text.
+  silently run an older build. `main.py --cad-status` lists both folders and the ZWCAD
+  build (`bin\Zw\Debug\net48\`) with each DLL's modified time; `built_addin` is the
+  newest AutoCAD build, `built_addin_zwcad` the ZWCAD one.
 - **AutoCAD layer names cannot contain `/`.** Real copper layers look like
   `EIA_1 RP 15.9-9.5 (14)`, so `HVACQTO` also accepts `RP a-b`. Hyphen pairs without
   `RP` are not copper, and text in parentheses is ignored.
