@@ -1,0 +1,355 @@
+r"""Checks of the headless AI-bridge test in accoreconsole (tests/BridgeCoreTests/Acad/run-replay.ps1).
+
+    python bridge_acad_check.py client <work> [--timeout 120] [--home <folder>]
+        A real pipe client (standard library only): waits for the session file that HVACAIBRIDGE writes in
+        <home>/bridge/sessions (default <work>/home), connects to its pipe, sends hello and a few requests while
+        accoreconsole serves them inside "HVACAIBRIDGE _Serve", prints every reply and writes them to
+        <work>/pipe_replies.jsonl. For a manual check against a real AutoCAD after "HVACAIBRIDGE Start", pass
+        --home %LOCALAPPDATA%\HvacAiCad (test_confirm then answers unknown_tool: it exists in test mode only).
+    python bridge_acad_check.py check <work> [--no-pipe]
+        Checks the replay responses, the snapshot files, the request log and (unless --no-pipe) the pipe replies.
+        Prints PASS/FAIL lines and "SUMMARY passed=<n> failed=<m>"; exit code 0 when nothing failed.
+
+Not a unittest module (its name does not start with "test"), so the Python suite does not collect it.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+DRAWING = "bridge_work.dwg"
+TOOLS = ["cad_drawing_info", "cad_selection", "cad_tagged", "cad_result", "test_confirm"]
+
+
+class Checker:
+    def __init__(self) -> None:
+        self.passed = 0
+        self.failed = 0
+
+    def ok(self, name: str, condition: bool, detail: object = "") -> bool:
+        if condition:
+            self.passed += 1
+            print(f"PASS {name}")
+        else:
+            self.failed += 1
+            print(f"FAIL {name}: {detail}")
+        return bool(condition)
+
+    def eq(self, name: str, expected: object, actual: object) -> bool:
+        return self.ok(name, expected == actual, f"expected {expected!r}, got {actual!r}")
+
+
+def read_jsonl(path: Path) -> list[dict]:
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def by_id(replies: list[dict]) -> dict[str, list[dict]]:
+    groups: dict[str, list[dict]] = {}
+    for reply in replies:
+        groups.setdefault(reply.get("id") or "", []).append(reply)
+    return groups
+
+
+def final(replies: list[dict]) -> dict:
+    ends = [r for r in replies if r.get("type") in ("result", "error")]
+    return ends[-1] if ends else {}
+
+
+def data(replies: list[dict]) -> dict:
+    end = final(replies)
+    return end.get("data") or {} if end.get("type") == "result" else {}
+
+
+def check_hello(c: Checker, label: str, hello: dict, pid: int | None = None) -> None:
+    c.eq(f"{label} hello type", "hello", hello.get("type"))
+    c.eq(f"{label} hello cad", "AutoCAD", hello.get("cad"))
+    c.ok(f"{label} hello cad_version names accoreconsole", "(accoreconsole)" in (hello.get("cad_version") or ""), hello.get("cad_version"))
+    c.eq(f"{label} hello drawing", DRAWING, hello.get("drawing"))
+    c.eq(f"{label} hello protocols", [1], hello.get("protocols"))
+    c.eq(f"{label} hello tools (test mode)", TOOLS, hello.get("tools"))
+    c.ok(f"{label} hello addin_version", (hello.get("addin_version") or "").startswith("build "), hello.get("addin_version"))
+    if pid is not None:
+        c.eq(f"{label} hello pid is the session pid", pid, hello.get("pid"))
+    else:
+        c.ok(f"{label} hello pid", isinstance(hello.get("pid"), int) and hello["pid"] > 0, hello.get("pid"))
+
+
+def check_replay_empty(c: Checker, work: Path) -> int | None:
+    replies = read_jsonl(work / "responses_empty.jsonl")
+    if not c.ok("empty: responses written", len(replies) > 0, work / "responses_empty.jsonl"):
+        return None
+    groups = by_id(replies)
+    hello = replies[0]
+    check_hello(c, "empty:", hello)
+
+    for rid in ["e-info", "e-info-num", "e-info-case", "e-changed", "e-sel", "e-confirm", "e-rooms",
+                "e-loads-out", "e-loads-in", "e-units", "e-result", "e-result-unknown"]:
+        c.eq(f"empty: {rid} acked first", "ack", (groups.get(rid) or [{}])[0].get("type"))
+        c.eq(f"empty: {rid} has exactly one final reply", 1,
+             len([r for r in groups.get(rid, []) if r.get("type") in ("result", "error")]))
+
+    info = data(groups.get("e-info", []))
+    c.eq("e-info drawing", DRAWING, info.get("drawing"))
+    c.ok("e-info insunits", isinstance(info.get("insunits"), int), info.get("insunits"))
+    layers = info.get("layers") or []
+    c.ok("e-info has layers", len(layers) > 1, len(layers))
+    c.eq("e-info layers_total", len(layers), info.get("layers_total"))
+    test_layer = [l for l in layers if l.get("name") == "BRIDGE-TEST"]
+    c.ok("e-info BRIDGE-TEST layer with 2 objects", len(test_layer) == 1 and test_layer[0].get("objects") == 2, test_layer)
+    c.ok("e-info model space objects", (info.get("model_space_objects") or 0) >= 2, info.get("model_space_objects"))
+    c.eq("e-info HVACAI counts", {"HVACAI_LOAD": 1, "HVACAI_ROOM": 1}, info.get("hvacai"))
+    c.ok("e-info extents", info.get("extents") is None or set(info["extents"]) == {"min", "max"}, info.get("extents"))
+    c.ok("e-info current layer", isinstance(info.get("current_layer"), str) and info["current_layer"] != "", info.get("current_layer"))
+
+    num = data(groups.get("e-info-num", []))
+    c.ok("e-info-num drops the drawing name", "drawing" not in num and "layers" in num, sorted(num))
+    c.eq("e-info-case (expect_drawing in another case and folder) runs", "result", final(groups.get("e-info-case", [])).get("type"))
+
+    changed = final(groups.get("e-changed", []))
+    c.eq("e-changed is document_changed", "document_changed", changed.get("code"))
+    c.ok("e-changed names the active drawing", DRAWING in (changed.get("message") or ""), changed.get("message"))
+
+    sel = final(groups.get("e-sel", []))
+    c.eq("e-sel empty pickfirst: nothing_selected", "nothing_selected", sel.get("code"))
+    c.ok("e-sel message asks to select", "Ask the user to select" in (sel.get("message") or ""), sel.get("message"))
+    confirm = groups.get("e-confirm", [])
+    c.eq("e-confirm (command tool) refused: nothing_selected", "nothing_selected", final(confirm).get("code"))
+    c.ok("e-confirm never reached a prompt (no progress)", not any(r.get("type") == "progress" for r in confirm), confirm)
+
+    rooms = data(groups.get("e-rooms", []))
+    c.eq("e-rooms count", 1, rooms.get("count"))
+    item = (rooms.get("items") or [{}])[0]
+    c.eq("e-rooms item type", "LWPOLYLINE", item.get("type"))
+    c.eq("e-rooms item layer", "BRIDGE-TEST", item.get("layer"))
+    c.eq("e-rooms room", {"id": "R1", "kind": "room", "name": "Office A", "area_m2": 20}, item.get("room"))
+    c.eq("e-rooms load on the same object", {"room_type": "office", "w_per_m2": 150, "kw": 3, "safety": 1}, item.get("load"))
+    c.eq("e-rooms centre", [2500, 2000], item.get("center"))
+    c.ok("e-rooms handle", isinstance(item.get("handle"), str) and item["handle"] != "", item.get("handle"))
+    c.eq("e-loads-out (region elsewhere) count", 0, data(groups.get("e-loads-out", [])).get("count"))
+    loads_in = data(groups.get("e-loads-in", []))
+    c.eq("e-loads-in (reversed region corners) count", 1, loads_in.get("count"))
+    room_num = ((loads_in.get("items") or [{}])[0]).get("room") or {}
+    c.ok("e-loads-in numbers_only drops the room name", "name" not in room_num and room_num.get("id") == "R1", room_num)
+    c.eq("e-units count", 0, data(groups.get("e-units", [])).get("count"))
+
+    bad = groups.get("e-badkind", [])
+    c.eq("e-badkind is bad_args without ack", ["error"], [r.get("type") for r in bad])
+    c.eq("e-badkind code", "bad_args", final(bad).get("code"))
+
+    result = groups.get("e-result", [])
+    c.eq("e-result ack position 0", 0, (result or [{}])[0].get("position"))
+    rd = data(result)
+    c.eq("e-result state done", "done", rd.get("state"))
+    c.eq("e-result final is the e-info result", ("result", "e-info", True),
+         ((rd.get("final") or {}).get("type"), (rd.get("final") or {}).get("id"), (rd.get("final") or {}).get("ok")))
+    c.eq("e-result-unknown state", "unknown", data(groups.get("e-result-unknown", [])).get("state"))
+    c.eq("e-unknown tool", "unknown_tool", final(groups.get("e-unknown", [])).get("code"))
+    return hello.get("pid")
+
+
+def check_replay_selected(c: Checker, work: Path) -> None:
+    replies = read_jsonl(work / "responses_selected.jsonl")
+    if not c.ok("selected: responses written", len(replies) > 0, work / "responses_selected.jsonl"):
+        return
+    groups = by_id(replies)
+    check_hello(c, "selected:", replies[0])
+
+    sel = data(groups.get("s-sel", []))
+    c.eq("s-sel count", 2, sel.get("count"))
+    c.eq("s-sel source", "pickfirst", sel.get("source"))
+    c.eq("s-sel by type", {"LINE": 1, "LWPOLYLINE": 1}, sel.get("by_type"))
+    c.eq("s-sel by layer", {"BRIDGE-TEST": 2}, sel.get("by_layer"))
+    c.eq("s-sel bbox", {"min": [0, 0], "max": [5000, 4000]}, sel.get("bbox"))
+    c.ok("s-sel has no snapshot", "snapshot" not in sel, sorted(sel))
+    c.eq("s-sel-again: pickfirst still there", 2, data(groups.get("s-sel-again", [])).get("count"))
+
+    snap = data(groups.get("s-snap", [])).get("snapshot") or {}
+    folder = work / "home" / "work" / "bridge" / "s-snap"
+    c.eq("s-snap folder", str(folder), snap.get("folder"))
+    dxf = Path(snap.get("dxf") or "")
+    c.ok("s-snap DXF written", dxf.is_file() and dxf.stat().st_size > 0, dxf)
+    if dxf.is_file():
+        head = dxf.read_text(encoding="utf-8", errors="replace")[:200]
+        c.ok("s-snap DXF starts with a SECTION", "SECTION" in head, head[:40])
+    handles_path = Path(snap.get("handles") or "")
+    handles = json.loads(handles_path.read_text(encoding="utf-8")) if handles_path.is_file() else {}
+    c.eq("s-snap handles.json maps both objects", 2, len(handles))
+    c.eq("s-snap objects", 2, snap.get("objects"))
+
+    confirm = groups.get("s-confirm", [])
+    c.eq("s-confirm replies", ["ack", "progress", "result"], [r.get("type") for r in confirm])
+    c.eq("s-confirm progress stage", "waiting_yes_no", (confirm[1] if len(confirm) > 1 else {}).get("stage"))
+    c.eq("s-confirm answer (HVACAI_TEST_ANSWER=no)", {"answer": "no", "selected": 2}, data(confirm))
+    c.eq("s-info runs", "result", final(groups.get("s-info", [])).get("type"))
+
+
+def log_entries(home: Path) -> list[dict]:
+    entries: list[dict] = []
+    for path in sorted((home / "bridge" / "log").glob("*.jsonl")):
+        entries += read_jsonl(path)
+    return entries
+
+
+def check_log(c: Checker, work: Path, pid: int | None) -> None:
+    home = work / "home"
+    entries = log_entries(home)
+    ids = {e.get("id") for e in entries}
+    expected = {"e-info", "e-info-num", "e-info-case", "e-changed", "e-sel", "e-confirm", "e-rooms", "e-loads-out",
+                "e-loads-in", "e-units", "e-badkind", "e-result", "e-result-unknown", "e-unknown",
+                "s-sel", "s-sel-again", "s-snap", "s-confirm", "s-info"}
+    c.ok("log has every replayed request", expected <= ids, sorted(expected - ids))
+    get = {e.get("id"): e for e in entries}
+    c.eq("log e-sel status", "nothing_selected", (get.get("e-sel") or {}).get("status"))
+    c.eq("log e-badkind status", "bad_args", (get.get("e-badkind") or {}).get("status"))
+    c.eq("log s-confirm answer", "no", (get.get("s-confirm") or {}).get("answer"))
+    c.eq("log s-confirm counts", {"selected": 2}, (get.get("s-confirm") or {}).get("counts"))
+    c.eq("log e-rooms args", {"kind": "rooms"}, (get.get("e-rooms") or {}).get("args"))
+    if pid is not None:
+        c.eq("log session is the CAD pid", pid, (get.get("e-info") or {}).get("session"))
+    sessions = list((home / "bridge" / "sessions").glob("*.json")) if (home / "bridge" / "sessions").exists() else []
+    c.eq("no session file is left behind", [], [s.name for s in sessions])
+    real = Path(os.environ.get("LOCALAPPDATA", "")) / "HvacAiCad" / "bridge" / "log"
+    leaked = [p for p in real.glob("*.jsonl") if any(e.get("id") in expected for e in read_jsonl(p))] if real.exists() else []
+    c.eq("nothing written into the user's %LOCALAPPDATA% log", [], [str(p) for p in leaked])
+
+
+# ---- pipe client -------------------------------------------------------------------------------------------
+
+def run_client(work: Path, timeout: float, home: Path | None = None) -> int:
+    work.mkdir(parents=True, exist_ok=True)
+    sessions = (home or work / "home") / "bridge" / "sessions"
+    deadline = time.time() + timeout
+    session_file = None
+    while time.time() < deadline and session_file is None:
+        found = sorted(sessions.glob("*.json")) if sessions.exists() else []
+        session_file = found[0] if found else None
+        if session_file is None:
+            time.sleep(0.2)
+    if session_file is None:
+        print("client: no session file appeared", file=sys.stderr)
+        return 2
+    time.sleep(0.2)
+    session = json.loads(session_file.read_text(encoding="utf-8"))
+    (work / "pipe_session.json").write_text(json.dumps(session), encoding="utf-8")
+
+    pipe = None
+    while time.time() < deadline and pipe is None:
+        try:
+            pipe = open(session["pipe"], "r+b", buffering=0)
+        except OSError:
+            time.sleep(0.2)
+    if pipe is None:
+        print("client: could not open " + session["pipe"], file=sys.stderr)
+        return 2
+
+    replies: list[dict] = []
+
+    def send(obj: dict | str) -> None:
+        text = obj if isinstance(obj, str) else json.dumps(obj, ensure_ascii=False)
+        pipe.write((text + "\n").encode("utf-8"))
+
+    def read() -> dict:
+        line = pipe.readline()
+        if not line:
+            raise EOFError("the bridge closed the pipe")
+        reply = json.loads(line.decode("utf-8"))
+        replies.append(reply)
+        print(json.dumps(reply, ensure_ascii=False)[:400])
+        return reply
+
+    def request(rid: str, tool: str, args: dict | None = None, privacy: str = "normal", **extra) -> None:
+        message = {"v": 1, "type": "request", "id": rid, "tool": tool, "privacy": privacy, **extra}
+        if args is not None:
+            message["args"] = args
+        send(message)
+        while True:
+            reply = read()
+            if reply.get("id") == rid and reply.get("type") in ("result", "error"):
+                return
+            if reply.get("type") == "error" and not reply.get("id"):
+                return
+
+    try:
+        send({"v": 1, "type": "hello"})
+        read()
+        request("p-info", "cad_drawing_info", expect_drawing=DRAWING.upper())
+        request("p-sel", "cad_selection", {})
+        request("p-confirm", "test_confirm")
+        request("p-tagged", "cad_tagged", {"kind": "rooms"}, privacy="numbers_only")
+        request("p-result", "cad_result", {"id": "p-info"})
+        send("{oops")
+        read()
+    except (OSError, EOFError, ValueError) as ex:
+        print(f"client: {ex}", file=sys.stderr)
+    finally:
+        pipe.close()
+        with open(work / "pipe_replies.jsonl", "w", encoding="utf-8") as out:
+            for reply in replies:
+                out.write(json.dumps(reply, ensure_ascii=False) + "\n")
+    return 0
+
+
+def check_pipe(c: Checker, work: Path) -> None:
+    session_path = work / "pipe_session.json"
+    if not c.ok("pipe: the client found the session file", session_path.exists(), session_path):
+        return
+    session = json.loads(session_path.read_text(encoding="utf-8"))
+    pid = session.get("pid")
+    c.eq("pipe: session cad", "AutoCAD", session.get("cad"))
+    c.eq("pipe: session pipe name", rf"\\.\pipe\HvacAiCad-{pid}", session.get("pipe"))
+    c.ok("pipe: session started", (session.get("started") or "").endswith("Z"), session.get("started"))
+    replies = read_jsonl(work / "pipe_replies.jsonl")
+    if not c.ok("pipe: replies received", len(replies) > 0, work / "pipe_replies.jsonl"):
+        return
+    check_hello(c, "pipe:", replies[0], pid)
+    groups = by_id(replies)
+    c.eq("pipe: p-info result", "result", final(groups.get("p-info", [])).get("type"))
+    c.eq("pipe: p-info drawing", DRAWING, data(groups.get("p-info", [])).get("drawing"))
+    sel = data(groups.get("p-sel", []))
+    c.eq("pipe: p-sel count (pickfirst of the _Serve command)", 2, sel.get("count"))
+    c.eq("pipe: p-sel source", "pickfirst", sel.get("source"))
+    confirm = groups.get("p-confirm", [])
+    c.eq("pipe: p-confirm replies", ["ack", "progress", "result"], [r.get("type") for r in confirm])
+    c.eq("pipe: p-confirm answer (HVACAI_TEST_ANSWER=yes)", "yes", data(confirm).get("answer"))
+    tagged = data(groups.get("p-tagged", []))
+    c.eq("pipe: p-tagged count", 1, tagged.get("count"))
+    c.ok("pipe: p-tagged numbers_only has no room name", "name" not in (((tagged.get("items") or [{}])[0]).get("room") or {}), tagged)
+    rd = data(groups.get("p-result", []))
+    c.eq("pipe: p-result done", ("done", "p-info"), (rd.get("state"), (rd.get("final") or {}).get("id")))
+    broken = groups.get("", [])
+    c.ok("pipe: broken line answered with bad_request", any(r.get("code") == "bad_request" for r in broken), broken)
+    c.ok("pipe: session file removed after Stop", not (work / "home" / "bridge" / "sessions" / f"{pid}.json").exists(), pid)
+    entries = {e.get("id"): e for e in log_entries(work / "home")}
+    c.eq("pipe: log p-confirm answer", "yes", (entries.get("p-confirm") or {}).get("answer"))
+    c.eq("pipe: log session", pid, (entries.get("p-confirm") or {}).get("session"))
+
+
+def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("mode", choices=["client", "check"])
+    parser.add_argument("work", type=Path)
+    parser.add_argument("--timeout", type=float, default=120)
+    parser.add_argument("--no-pipe", action="store_true")
+    parser.add_argument("--home", type=Path, default=None)
+    args = parser.parse_args()
+    if args.mode == "client":
+        return run_client(args.work, args.timeout, args.home)
+    c = Checker()
+    pid = check_replay_empty(c, args.work)
+    check_replay_selected(c, args.work)
+    check_log(c, args.work, pid)
+    if not args.no_pipe:
+        check_pipe(c, args.work)
+    print(f"SUMMARY passed={c.passed} failed={c.failed}")
+    return 0 if c.failed == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

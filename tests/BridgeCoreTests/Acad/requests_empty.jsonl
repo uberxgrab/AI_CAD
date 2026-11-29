@@ -1,0 +1,16 @@
+# HVACAIBRIDGE _Replay with an EMPTY pickfirst set (tests/BridgeCoreTests/Acad/run-replay.ps1).
+{"v":1,"type":"hello"}
+{"v":1,"type":"request","id":"e-info","tool":"cad_drawing_info","privacy":"normal"}
+{"v":1,"type":"request","id":"e-info-num","tool":"cad_drawing_info","privacy":"numbers_only"}
+{"v":1,"type":"request","id":"e-info-case","tool":"cad_drawing_info","privacy":"redact","expect_drawing":"C:/jobs/BRIDGE_WORK.DWG"}
+{"v":1,"type":"request","id":"e-changed","tool":"cad_drawing_info","privacy":"normal","expect_drawing":"other.dwg"}
+{"v":1,"type":"request","id":"e-sel","tool":"cad_selection","privacy":"normal"}
+{"v":1,"type":"request","id":"e-confirm","tool":"test_confirm","privacy":"normal"}
+{"v":1,"type":"request","id":"e-rooms","tool":"cad_tagged","privacy":"normal","args":{"kind":"rooms"}}
+{"v":1,"type":"request","id":"e-loads-out","tool":"cad_tagged","privacy":"normal","args":{"kind":"loads","region":[100000,100000,200000,200000]}}
+{"v":1,"type":"request","id":"e-loads-in","tool":"cad_tagged","privacy":"numbers_only","args":{"kind":"loads","region":[6000,5000,-10,-10]}}
+{"v":1,"type":"request","id":"e-units","tool":"cad_tagged","privacy":"normal","args":{"kind":"units"}}
+{"v":1,"type":"request","id":"e-badkind","tool":"cad_tagged","privacy":"normal","args":{"kind":"walls"}}
+{"v":1,"type":"request","id":"e-result","tool":"cad_result","privacy":"normal","args":{"id":"e-info"}}
+{"v":1,"type":"request","id":"e-result-unknown","tool":"cad_result","privacy":"normal","args":{"id":"never-sent"}}
+{"v":1,"type":"request","id":"e-unknown","tool":"propose_norm","privacy":"normal"}

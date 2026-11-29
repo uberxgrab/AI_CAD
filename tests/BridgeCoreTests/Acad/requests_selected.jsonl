@@ -1,0 +1,7 @@
+# HVACAIBRIDGE _Replay with the two BRIDGE-TEST objects in the pickfirst set (tests/BridgeCoreTests/Acad/run-replay.ps1).
+{"v":1,"type":"hello"}
+{"v":1,"type":"request","id":"s-sel","tool":"cad_selection","privacy":"normal"}
+{"v":1,"type":"request","id":"s-sel-again","tool":"cad_selection","privacy":"numbers_only"}
+{"v":1,"type":"request","id":"s-snap","tool":"cad_selection","privacy":"normal","args":{"snapshot":true}}
+{"v":1,"type":"request","id":"s-confirm","tool":"test_confirm","privacy":"normal"}
+{"v":1,"type":"request","id":"s-info","tool":"cad_drawing_info","privacy":"normal"}
