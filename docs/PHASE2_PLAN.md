@@ -2,8 +2,9 @@
 
 Lập ngày 29/11/2026 theo quyết định A6 của người dùng. **Đã duyệt ngày 29/11/2026, làm MVP trước**
 (cầu nối + `propose_norm`, `propose_ductline`, `export_boq`), rồi mới đến phòng → tải → dàn lạnh →
-tuyến. Các câu trả lời của người dùng nằm ở mục 8; các mục dưới đã sửa theo đó. **Bước 1, 2, 3 và 4 xong
-29/11** (xem "Tiến độ" cuối mục 7); bước 5 trở đi chưa làm.
+tuyến. Các câu trả lời của người dùng nằm ở mục 8; các mục dưới đã sửa theo đó. **Bước 1–5 xong 29/11: MVP
+xong phần máy PC** (xem "Tiến độ" cuối mục 7); còn build/kiểm ZWCAD trên máy Admin và người dùng thử tay
+(`docs/MANUAL_TESTS.md`, phần 1). Hướng dẫn dùng: `docs/AI_BRIDGE_GUIDE.md`. Bước 6–7 chưa làm.
 Bản này chi tiết
 hoá mục "Phase 2" trong `docs/AI_MCP_PLAN.md` và chọn **cách B** ở mục 4.1.7 của
 `docs/SESSION_HANDOFF.md`: `HVACNORM`, `HVACDUCTLINE` và `HVACQTO` thành tool chạy trên **bản vẽ
@@ -362,7 +363,7 @@ trả lời được.
 - **Bước thử tay cho người dùng:** gõ `HVACAIBRIDGE` trên AutoCAD rồi trên ZWCAD, sau đó chạy 5 kịch
   bản ở mục 1 trong Copilot trên bản sao bản vẽ thầu. Mỗi bước kiểm: U một lần, No không ghi gì, gõ một
   lệnh khác khi AI đang chờ, gọi tool khi chưa chọn gì (AI phải nhắc chọn), Cancel ở hộp Save của
-  `export_boq`.
+  `export_boq`. Danh sách chi tiết, đã trừ phần tự động hoá được: `docs/MANUAL_TESTS.md` phần 1.
 
 **Các bước và khối lượng** (session ≈ một phiên làm việc của Claude). Thứ tự đã duyệt 29/11: bước
 1–5 (MVP) trước, người dùng thử tay MVP, rồi mới làm bước 6–7:
@@ -541,6 +542,37 @@ trả lời được.
     chuột, preview transient, câu hỏi Yes/No mà người dùng trả lời, thời gian chờ tối đa của Copilot. Build ZWCAD và mọi
     phần trên ZWCAD (máy Admin): `ductline`, `bridge_ductline`, `bridge_qto` sẽ chạy trong `run-zw-tests.ps1 -Suite scripted`.
   - Để bước 5: build hai bản (máy Admin), người dùng thử tay MVP qua Copilot, tài liệu.
+- **Bước 5 xong phần máy PC (29/11): MVP xong**, trừ ZWCAD và thử tay.
+  - Build AutoCAD 2021 (`-t:Rebuild`): 0 lỗi, 0 cảnh báo. Không thêm API CAD nào ở bước này, nên bản ZWCAD không có gì mới
+    phải đổi; **build ZWCAD chưa làm** (máy PC không có `D:\ZWCAD`), để máy Admin (`docs/MANUAL_TESTS.md` T31).
+  - Chạy lại toàn bộ (AutoCAD 2021): `run-core-tests.ps1` 92 439 qua (10 project); Python 99 qua; scripted 16 tình huống
+    106/106; `run-replay.ps1` 208/208; `NormCoreTests/Acad` 37/37.
+  - Mới: `tests/BridgeCoreTests/Acad/run-e2e-real.ps1 -Drawings <thư mục bản vẽ thầu>` + `bridge_e2e_real.py`: thay cho phần
+    lớn danh sách thử tay, chạy **như Copilot**: `mcp_server.py` qua stdio với client của gói `mcp`, gọi đúng các tool MCP,
+    trong khi accoreconsole 2021 phục vụ cầu nối (`HVACAIBRIDGE _Serve`, mỗi vùng chọn một `_Serve`) trên **bản sao** M-1-07~10
+    và M-4-12~14 (bản vẽ không vào repo). 4 phiên (`HVACAI_TEST_ANSWER` yes / no / cancel / yes), 103 kiểm tra qua, chạy hai lần
+    cho cùng kết quả. Nội dung: 1 phiên; 2 phiên (thêm một `BridgeCoreTests --fake-server`) → tool thiếu `session` bị từ chối,
+    liệt kê cả hai; chưa chọn gì → `nothing_selected` thành lời nhắc tiếng Việt (`export_boq`, `cad_selection`); chọn cả model
+    space (1 198 đối tượng) → `propose_norm` không map → `needs_map` (3 layer → WW), bản vẽ không đổi; `mep_map` trên bản DXF
+    của bản sao → đề xuất → lưu map; `propose_norm(map_name)` Yes: 155 gắn tag, 111 đưa về ByLayer, 32 xoá trùng, 17 cắt, 0
+    thiếu; `export_boq` 1,05 → saved (10 thiết bị, 4 thép, 5 ống khác; workbook có "WW - ..." và nhóm "Ống cấp thoát nước và ống
+    khác"); script gõ `U` rồi giữ CAD bận 12 s (vòng LISP) → yêu cầu lúc đó `busy` sau 3 s; sau U không còn tag, số đối tượng mọi
+    layer như trước; `propose_norm` No → không đổi gì; `export_boq` Cancel → `cancelled`, không có file; M-4-12: `propose_norm` với
+    `layer_map` EA/SA → Yes, rồi một mạng EA (chọn sẵn từ DXF bằng `prepare`, chọn trong CAD bằng bộ lọc LISP theo bbox) →
+    `propose_ductline`: dấu nhắc bấm điểm được trả bằng một biểu thức LISP chờ 20 s rồi trả đầu quạt, nên tool (user timeout 3 s)
+    trả `pending`, `cad_result` báo `running` rồi kết quả cuối: Yes, 4/4 tuyến, 9 ống, 4 phụ kiện, 3 tap, 0 tuyến lỗi; rồi
+    `export_boq` có 11 dòng ống gió theo cỡ; log CAD (`apply_norm` yes/no, `propose_ductline` yes, `export_boq`
+    saved/cancelled/`nothing_selected`, `busy`) và `bridge.jsonl` của Python (`pending`, `nothing_selected`, `busy`); không còn
+    file phiên; không có gì ghi vào `%LOCALAPPDATA%\HvacAiCad` / `%APPDATA%\HvacAiCadAddin` (so danh sách trước/sau).
+  - Không tìm thấy lỗi nào của bước 1–4 trong lúc chạy, nên không có commit sửa lỗi.
+  - Tài liệu: `docs/AI_BRIDGE_GUIDE.md` (hướng dẫn tiếng Việt: cài đặt, luồng và câu hỏi mẫu, log, xử lý sự cố) và
+    `docs/MANUAL_TESTS.md` (danh sách thử tay còn nợ của mọi lệnh từ `HVACPIPESIZE`, phần 1 là MVP qua Copilot).
+  - Còn thử tay (không tự động được): preview trên màn hình, câu Yes/No do người trả lời, hộp Save thật (kể cả hỏi ghi đè, file
+    đang mở trong Excel), bấm điểm bằng chuột/osnap, Esc thật, đường Idle/timer + `SendStringToExecute("_.HVACAIRUN ")` trong
+    acad.exe, lệnh gõ chen (hạn 5 s), autostart, giao diện và giới hạn thời gian của Copilot, toàn bộ phần ZWCAD.
+  - Để bước 6 (sau khi người dùng thử MVP): tách Rooms/Load/Units/RouteDraft (`RoomsOperation`, `LoadOperation`,
+    `UnitOperation`, `RouteDraftOperation`), tool `propose_rooms` / `propose_loads` / `propose_units` / `propose_routes` + replay.
+    Bước 7: suite `bridge` cho ZWCAD trên máy Admin.
 
 **Tổng: khoảng 6,5 session**, trong đó MVP (bước 1–5) là 4,5. Con số này lớn hơn ước tính "2 session"
 trước đây, vì phạm vi nay gồm 7 tool đề xuất, phần tách logic và test trên hai CAD.

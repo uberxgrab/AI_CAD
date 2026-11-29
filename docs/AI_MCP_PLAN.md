@@ -37,7 +37,9 @@ Add-in (AutoCAD) ── chạy Core/Writer có sẵn khi CMDACTIVE = 0 ── pr
   thư mục cài AutoCAD qua registry (`AcadLocation`) cho `accoreconsole`. Toàn bộ test Python:
   82 qua (29/11).
 - **Phase 2 (A6): kế hoạch đã duyệt 29/11** (`docs/PHASE2_PLAN.md`, mục 8 "Quyết định 29/11";
-  khoảng 6,5 session; bỏ đường đọc qua COM vì cầu nối đã làm được việc đó). Chưa bắt đầu code.
+  khoảng 6,5 session; bỏ đường đọc qua COM vì cầu nối đã làm được việc đó). **Bước 1–5 (MVP) xong
+  29/11 trên máy PC** (17 tool MCP; kiểm đầu-cuối như Copilot bằng `tests/BridgeCoreTests/Acad/run-e2e-real.ps1`);
+  hướng dẫn `docs/AI_BRIDGE_GUIDE.md`, thử tay `docs/MANUAL_TESTS.md`. Còn ZWCAD (máy Admin) và bước 6–7.
   - **Làm lần lượt, MVP trước:** cầu nối + `propose_norm`, `propose_ductline`, `export_boq`
     (khoảng 4,5 session), người dùng thử tay, rồi phòng → tải → dàn lạnh → tuyến.
   - Cầu nối bật bằng tay với `HVACAIBRIDGE` (`autostart` tuỳ chọn, mặc định tắt).
