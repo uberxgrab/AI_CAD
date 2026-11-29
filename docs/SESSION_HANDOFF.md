@@ -1,10 +1,11 @@
 # Bàn giao các session Claude Code: hvac_ai (AI_CAD)
 
-Cập nhật lúc 29/11/2026 (máy `PC`: đợt chỉnh MCP server A5, kế hoạch Phase 2, dọn các mục cũ).
+Cập nhật lúc 29/11/2026 (máy `PC`: đợt chỉnh MCP server A5, kế hoạch Phase 2 đã duyệt, giữ thư
+mục `AI_CAD`, dọn các mục cũ).
 Bản trước: 28/11 (phần ZWCAD, máy `Admin`). File này tóm tắt các session Claude Code của dự án, để có thể
 clone repo về máy khác và làm tiếp. Quy tắc và kiến trúc dự án nằm trong `CLAUDE.md`
 và `AGENTS.md`; kế hoạch phần AI nằm trong `docs/AI_MCP_PLAN.md`, bản chi tiết của Phase 2
-trong `docs/PHASE2_PLAN.md` (chưa duyệt). File này chỉ ghi phần
+trong `docs/PHASE2_PLAN.md` (đã duyệt 29/11, làm MVP trước). File này chỉ ghi phần
 không có ở đó: lịch sử, quyết định của người dùng, việc đang dở, và những thứ nằm ngoài
 git.
 
@@ -14,35 +15,41 @@ git.
 - Phần ZWCAD của 28/11 đã lên `origin/main` (đến `c4a9b44`).
 - **Máy `PC` (29/11): `main` đi trước `origin/main` các commit của ngày 29/11, chưa push:**
   `a8db2cf` (đợt chỉnh MCP server) và các commit dọn tài liệu, `python_bridge.py` cùng ngày.
-  Người dùng tự push. `docs/PHASE2_PLAN.md` cố ý chưa commit (chờ duyệt).
-- **5 bản vẽ đánh giá trong `CAD/` ĐANG có trong git** (thêm từ commit đầu `14d5d21`, cùng
-  `MEP_DWT_3.dwg` và `P-KT_dieu chinh_2.11_HVACLOAD.csv`), trái với ghi chú cũ "không có trong
-  git". Có giữ chúng trong git hay không là việc người dùng đang quyết định (mục 4.1.9);
-  không `git rm` khi chưa có quyết định.
+  Người dùng tự push. `docs/PHASE2_PLAN.md` đã duyệt và commit 29/11.
+- **5 bản vẽ đánh giá trong `CAD/` có trong git** (thêm từ commit đầu `14d5d21`, cùng
+  `MEP_DWT_3.dwg` và `P-KT_dieu chinh_2.11_HVACLOAD.csv`). **Người dùng chốt 29/11: giữ chúng
+  trong git** (mục 4.1.9). Không `git rm`.
 - Hai tag khôi phục HVACSTRETCH (`hvacstretch-before-s1`, `hvacstretch-before-selection`)
   **không có trong clone trên máy `PC` lẫn trên GitHub** (kiểm 29/11). Nếu còn trên máy
   `Admin`, người dùng push từ đó: `git push origin --tags`.
-- **Máy `PC` vẫn để repo ở `C:\Users\Admin\AI_CAD`.** `.mcp.json`, `start.scr` và csproj trỏ
-  tới `C:\Users\Admin\hvac_ai`, nên MCP server `hvac-cad` không kết nối được ở đây
-  (`CONNECTION_CLOSED`) cho tới khi người dùng đổi tên thư mục và tạo lại `venv` (bước 1 và 4
-  dưới). `.vscode/mcp.json` hiện có khối `"servers"` rỗng (file của người dùng, Claude không
-  sửa); cần thêm lại mục `hvac-cad` thì Copilot mới thấy tool.
+- **Thư mục repo là `C:\Users\Admin\AI_CAD` (người dùng chốt 29/11, đảo lại quyết định 28/11
+  đổi tên thành `hvac_ai`).** Từ 29/11 các đường dẫn trong repo đã trỏ về `AI_CAD` hoặc là
+  đường dẫn tương đối. Máy `PC` đã đúng thư mục này. **Máy `Admin`:** nếu đã đổi tên clone
+  thành `C:\Users\Admin\hvac_ai` thì đổi tên lại thành `AI_CAD` (đóng VS Code, AutoCAD, ZWCAD,
+  Claude Code trước) rồi tạo lại `venv` (bước 4), vì `venv` hỏng khi thư mục bị dời; hoặc giữ
+  thư mục đó và sửa 3 file có đường dẫn tuyệt đối ở bước 1.
 
 ### Trên máy mới
-1. Clone repo vào **đúng** `C:\Users\Admin\hvac_ai` (quyết định ngày 2026-11-28).
-   `.mcp.json`, `start.scr` và `StartArguments` trong `.csproj` gắn cứng đường dẫn này.
-   Máy cũ đang để repo ở `C:\Users\Admin\AI_CAD`: sau khi pull, đổi tên thư mục thành
-   `C:\Users\Admin\hvac_ai` rồi tạo lại `venv` (bước 4).
+1. Clone repo vào `C:\Users\Admin\AI_CAD` (quyết định 29/11).
    ```powershell
-   git clone https://github.com/uberxgrab/AI_CAD.git C:\Users\Admin\hvac_ai
+   git clone https://github.com/uberxgrab/AI_CAD.git C:\Users\Admin\AI_CAD
    ```
+   Chỉ còn 3 file có đường dẫn tuyệt đối tới thư mục này; clone ở chỗ khác thì sửa chúng:
+   - `.mcp.json` (MCP server `hvac-cad` của Claude Code: `command` và `args`); chưa sửa thì
+     `hvac-cad` báo `CONNECTION_CLOSED`;
+   - `cad_addin\start.scr` và `cad_addin\start_zw.scr` (đường dẫn `NETLOAD`).
+
+   Phần còn lại không phụ thuộc thư mục: hai file `.csproj` tìm `start*.scr` bằng
+   `$(MSBuildThisFileDirectory)`, `.vscode/mcp.json` và `.vscode/settings.json` dùng
+   `${workspaceFolder}`, script PowerShell dùng `$PSScriptRoot`, Python dùng `Path(__file__)`.
+   Dời hay đổi tên thư mục repo thì phải tạo lại `venv` (bước 4).
 2. Cài AutoCAD 2021–2024 (add-in build cho .NET Framework 4.8; **AutoCAD 2025 trở lên
    dùng .NET 8 nên không nạp được add-in này**), .NET SDK có targeting pack .NET
    Framework 4.8, và Python 3.12. `cad_addin\AcadDir.props` tự chọn bản đã cài theo thứ
    tự 2023 → 2021 → 2024; muốn chọn bản khác thì thêm `-p:AcadDir="..."`.
 3. Nếu repo nằm trong thư mục người dùng khác (máy hiện tại: repo ở `C:\Users\Admin`,
    tài khoản là `pc`) thì phải cấp quyền ghi, chạy PowerShell **Run as Administrator**:
-   `icacls "C:\Users\Admin\hvac_ai" /grant "pc:(OI)(CI)M" /T`.
+   `icacls "C:\Users\Admin\AI_CAD" /grant "pc:(OI)(CI)M" /T`.
 4. Tạo môi trường Python (`requirements.txt` là UTF-16 LE có BOM; đã có `mcp==2.3.0`
    và `matplotlib`):
    ```powershell
@@ -65,8 +72,8 @@ git.
    powershell -File cad_addin\register-zwcad.ps1     # ZWCAD tự nạp add-in khi khởi động
    ```
 7. Phần AI: mở thư mục repo trong VS Code, mở `.vscode/mcp.json`, bấm **Start** trên
-   `hvac-cad`, rồi dùng Copilot Chat ở chế độ **Agent**. (29/11: khối `servers` của file này
-   đang rỗng; thêm lại mục `hvac-cad` trước.) Cấu hình riêng máy: chép
+   `hvac-cad`, rồi dùng Copilot Chat ở chế độ **Agent**. (29/11: đã thêm lại mục `hvac-cad`,
+   dùng `${workspaceFolder}`; reload VS Code nếu đang mở.) Cấu hình riêng máy: chép
    `aitools_config.example.json` thành `aitools_config.json` (bị `.gitignore`).
 8. Mở Claude Code trong thư mục repo và gửi câu mở đầu:
    > Đọc CLAUDE.md, AGENTS.md, docs/SESSION_HANDOFF.md và docs/AI_MCP_PLAN.md. Tạo lại
@@ -179,7 +186,7 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 | 21/11–23/11 | `54890397` | **Session chính hiện tại** (máy mới `PC`). `/init` sửa `CLAUDE.md`; cài Python; tầng 0 (đọc kiến trúc); HVACROOMS; HVACLOAD, HVACPLACEUNITS, HVACROUTEDRAFT (3 agent song song); HVACPLACEODU, HVACRISER, cổng dàn lạnh và đi theo hành lang (agent tuần tự); commit lên `hvac-room-chain`; kế hoạch AI 4 phase; so sánh host và giá; bảo mật; Phase 1 MCP server; review repo CAD-MCP. |
 | 23/11 chiều–24/11 | `54890397` (tiếp, sau khi compact) | Khảo sát bộ bản vẽ thầu cơ điện (M-1 cấp thoát nước, M-4 ống gió). Bước 1: `mep_normalize.py` và tool `mep_map`. Bước 2: lệnh `HVACNORM` và phần mở rộng `HVACQTO`. Bước 3: lệnh `HVACDUCTLINE`. Trả lời câu hỏi bọc lệnh thành tool cho host, và cách cho Copilot tự duyệt tool. Xem mục 7.6. |
 | 28/11 | `f196b7b5` (máy `Admin`, session chính cũ, tiếp sau khi compact) | **Chạy add-in trên ZWCAD 2026.** Đọc và tóm tắt 3 tài liệu .NET của ZWCAD (mục 7.7). Biên dịch thử bản sao với DLL ZWCAD: chỉ cần đổi namespace. Bước 1: project ZWCAD và script chạy test lõi. Bước 2: test nạp DLL trong ZWCAD. Bước 3: chạy lại test ghi bản vẽ trong ZWCAD. Bước 4: chế độ test bỏ qua dialog và 13 tình huống test lệnh bằng script trên cả hai CAD. Đăng ký ZWCAD tự nạp add-in. |
-| 29/11 | `54890397` (máy `PC`, tiếp) | Người dùng duyệt A5: chỉnh MCP server (annotations, tiến độ, đầu ra có cấu trúc, prompt `hvac_assistant`, dò `AcadLocation`; `a8db2cf`, test Python 69 → 79). A6: soạn `docs/PHASE2_PLAN.md` (chưa duyệt, chưa commit). Chốt A7 = cách B. Dọn tài liệu cũ (`CLAUDE.md`, `AGENTS.md`, `cad_addin/README.md`, file này, `docs/AI_MCP_PLAN.md`); `python_bridge.py` tìm DLL managed (test Python 82). Phát hiện: bản vẽ trong `CAD/` đang có trong git, hai tag HVACSTRETCH không có ở máy `PC` lẫn GitHub. |
+| 29/11 | `54890397` (máy `PC`, tiếp) | Người dùng duyệt A5: chỉnh MCP server (annotations, tiến độ, đầu ra có cấu trúc, prompt `hvac_assistant`, dò `AcadLocation`; `a8db2cf`, test Python 69 → 79). A6: soạn `docs/PHASE2_PLAN.md`. Chốt A7 = cách B. Dọn tài liệu cũ (`CLAUDE.md`, `AGENTS.md`, `cad_addin/README.md`, file này, `docs/AI_MCP_PLAN.md`); `python_bridge.py` tìm DLL managed (test Python 82). Phát hiện: bản vẽ trong `CAD/` đang có trong git, hai tag HVACSTRETCH không có ở máy `PC` lẫn GitHub. Sau đó người dùng trả lời 5 câu hỏi của Phase 2 (kế hoạch **đã duyệt**, MVP trước; hộp Save mỗi lần cho `export_boq`; chưa chọn gì thì tool từ chối), chốt **giữ bản vẽ `CAD/` trong git** và **giữ thư mục `C:\Users\Admin\AI_CAD`** (đảo quyết định 28/11): đường dẫn trong repo về `AI_CAD` hoặc tương đối, `.vscode/mcp.json` có lại `hvac-cad`. |
 
 ## 4. Việc đang dở
 
@@ -197,13 +204,16 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
    hạn chi phí, ví dụ $30/tháng) không. Copilot Free không có API cho ứng dụng tự viết.
 5. ~~Duyệt đợt chỉnh nhỏ cho `mcp_server.py`~~ **Đã duyệt và làm xong 29/11 (A5, `a8db2cf`).**
    Giữ số mục để các chỗ khác tham chiếu không lệch.
-6. **Kế hoạch Phase 2 (A6): đã soạn, chờ trả lời 5 câu hỏi** ở cuối `docs/PHASE2_PLAN.md`
-   (chưa commit, chưa làm gì). Tóm tắt: cầu nối named pipe tới bản vẽ đang mở (AutoCAD và
-   ZWCAD), tool đề xuất có preview/Yes/No trong CAD; khoảng 6,5 session, MVP (cầu nối +
-   `propose_norm`, `propose_ductline`, `export_boq`) khoảng 4,5 session. Đường đọc qua COM
-   (`live_layers`, ...) bị bỏ vì cầu nối đã làm được việc đó. 5 câu hỏi: làm MVP trước hay cả 7
-   tool; cầu nối tự bật hay gõ `HVACAIBRIDGE`; nơi lưu file BOQ; khi chưa chọn gì thì CAD nhắc
-   hay tool từ chối; có lưu thiết lập AI truyền vào thành giá trị nhớ của dialog không.
+6. ~~Kế hoạch Phase 2 (A6): chờ trả lời 5 câu hỏi~~ **Đã duyệt 29/11** (`docs/PHASE2_PLAN.md`,
+   mục 8 "Quyết định 29/11"; chưa bắt đầu code). Cầu nối named pipe tới bản vẽ đang mở (AutoCAD
+   và ZWCAD), tool đề xuất có preview/Yes/No trong CAD; khoảng 6,5 session. Câu trả lời:
+   (1) "làm lần lượt": MVP trước (cầu nối + `propose_norm`, `propose_ductline`, `export_boq`,
+   khoảng 4,5 session), rồi phòng → tải → dàn lạnh → tuyến; (2) cầu nối bật bằng tay với
+   `HVACAIBRIDGE`, `autostart` là tuỳ chọn, mặc định tắt; (3) `export_boq` **hiện hộp Save trong
+   CAD mỗi lần** (không tự lưu vào `%LOCALAPPDATA%`), Cancel trả `cancelled` cho AI; (4) chưa
+   chọn gì thì **tool từ chối** (`nothing_selected`) và AI nhắc người dùng chọn trước, CAD không
+   hỏi chọn; (5) thiết lập AI truyền vào **không** lưu thành giá trị nhớ của dialog. Việc tiếp:
+   bước 1 của kế hoạch (tách logic khỏi UI cho Norm, DuctLine, QTO).
 7. ~~Chọn cách bọc `HVACNORM`, `HVACDUCTLINE`, `HVACQTO` thành tool cho host~~ **Đã chốt 29/11
    (A7): cách B**, qua cầu nối Phase 2 trên bản vẽ đang mở; người dùng tự chọn điểm gốc ống
    gió, preview và Yes/No ở trong CAD. Cách A (`process_drawing` chạy accoreconsole headless
@@ -211,15 +221,17 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 8. **Duyệt tên hạng mục BOQ đã đề xuất** cho ống khác vật liệu: PPR PN10, hoặc PN20 cho
    nước nóng; HDPE PE100 PN10; uPVC Class 2; inox SUS; thép; đồng. Cấp áp lực hiện là
    hằng số trong `TakeoffClassifier.DescribePlumbing`, chưa sửa được trong hộp thoại.
-9. **Có giữ các bản vẽ trong `CAD/` ở git không** (hỏi 29/11): 5 bản vẽ đánh giá của khách
-   hàng, `P-KT_dieu chinh_2.11_HVACLOAD.csv` và `MEP_DWT_3.dwg` đang được git theo dõi từ
-   commit đầu `14d5d21`. Nếu bỏ: `git rm --cached` rồi thêm vào `.gitignore` (file vẫn nằm trên
-   đĩa, nhưng vẫn còn trong lịch sử git đã push). Claude không tự làm.
+9. ~~Có giữ các bản vẽ trong `CAD/` ở git không~~ **Đã chốt 29/11: giữ trong git.** 5 bản vẽ
+   đánh giá, `P-KT_dieu chinh_2.11_HVACLOAD.csv` và `MEP_DWT_3.dwg` tiếp tục được git theo dõi
+   (từ commit đầu `14d5d21`). Không `git rm`. Vẫn không thêm bản vẽ khách hàng mới vào git.
 10. **Việc người dùng tự làm:**
-    - Máy `PC`: đổi tên thư mục `C:\Users\Admin\AI_CAD` thành `C:\Users\Admin\hvac_ai` (đóng
-      VS Code, AutoCAD, Claude Code trước) rồi tạo lại `venv`; tới lúc đó `hvac-cad` báo
-      `CONNECTION_CLOSED`.
-    - Thêm lại mục `hvac-cad` vào `.vscode/mcp.json` (khối `servers` đang rỗng).
+    - ~~Máy `PC`: đổi tên thư mục thành `hvac_ai`~~ **Bỏ (29/11): giữ `C:\Users\Admin\AI_CAD`**;
+      đường dẫn trong repo đã sửa theo. Khởi động lại Claude Code trên máy `PC` để `hvac-cad`
+      (`.mcp.json`) kết nối lại.
+    - Máy `Admin`: nếu clone đã đổi tên thành `C:\Users\Admin\hvac_ai` thì đổi tên lại thành
+      `AI_CAD` và tạo lại `venv` (hoặc sửa `.mcp.json`, `start.scr`, `start_zw.scr`), xem mục 1.
+    - ~~Thêm lại mục `hvac-cad` vào `.vscode/mcp.json`~~ Đã thêm 29/11 (`${workspaceFolder}`);
+      reload VS Code để Copilot thấy.
     - Push các commit ngày 29/11 từ máy `PC`.
     - Nếu hai tag `hvacstretch-before-*` còn trên máy `Admin`: `git push origin --tags` từ đó.
 
@@ -326,9 +338,16 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
   preview và Yes/No, không có tool chạy lệnh tuỳ ý.
 - Chế độ bảo mật `normal` / `redact` / `numbers_only`; mức trong cấu hình là mức tối thiểu.
 - **29/11:** duyệt và làm đợt chỉnh MCP server (A5). Phase 2 phải có kế hoạch chi tiết trước
-  (A6, `docs/PHASE2_PLAN.md`, chờ trả lời 5 câu hỏi). `HVACNORM`, `HVACDUCTLINE`, `HVACQTO` thành
-  tool cho host theo **cách B** (cầu nối Phase 2, bản vẽ đang mở), không làm `process_drawing`
-  headless (A7).
+  (A6, `docs/PHASE2_PLAN.md`). `HVACNORM`, `HVACDUCTLINE`, `HVACQTO` thành tool cho host theo
+  **cách B** (cầu nối Phase 2, bản vẽ đang mở), không làm `process_drawing` headless (A7).
+- **29/11, kế hoạch Phase 2 đã duyệt** (mục 8 của `docs/PHASE2_PLAN.md`):
+  - làm lần lượt: MVP (cầu nối + `propose_norm`, `propose_ductline`, `export_boq`) trước, rồi
+    phòng → tải → dàn lạnh → tuyến;
+  - cầu nối bật bằng tay với `HVACAIBRIDGE`; `autostart` là tuỳ chọn, mặc định tắt;
+  - `export_boq` hiện hộp Save trong CAD **mỗi lần**; Cancel trả `cancelled` cho AI;
+  - chưa chọn gì thì tool **từ chối** (`nothing_selected`), AI nhắc người dùng chọn trước; cầu
+    nối không bao giờ hỏi chọn trong CAD;
+  - thiết lập AI truyền vào **không** được lưu thành giá trị nhớ của dialog.
 
 **Chuẩn hoá ống, ống gió và lập lại BOQ (23/11)**
 - **Ít tool:**
@@ -367,8 +386,12 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
   - Lịch sử: từ 23/11 đến 28/11 người dùng tự làm mọi việc commit, push, gộp nhánh (Claude chỉ
     báo file đã đổi); trước đó Claude commit trên `hvac-room-chain`. Quy tắc 23/11 không còn
     hiệu lực.
-- Không thêm bản vẽ của khách hàng vào git. Các bản vẽ đang có trong `CAD/` đã nằm trong git từ
-  commit đầu; giữ hay bỏ chúng là quyết định đang chờ (mục 4.1.9).
+- Không thêm bản vẽ của khách hàng mới vào git. Các bản vẽ đang có trong `CAD/` (đã nằm trong git
+  từ commit đầu) **được giữ trong git** (người dùng chốt 29/11, mục 4.1.9).
+- **Thư mục repo là `C:\Users\Admin\AI_CAD`** (người dùng chốt 29/11; đảo lại quyết định 28/11
+  đổi tên thành `hvac_ai`). Sửa đường dẫn trong code ở chỗ cần; ưu tiên đường dẫn tương đối
+  (`$(MSBuildThisFileDirectory)`, `${workspaceFolder}`, `$PSScriptRoot`, `Path(__file__)`).
+  Chỉ `.mcp.json`, `start.scr`, `start_zw.scr` còn đường dẫn tuyệt đối (mục 1).
 - Session chính điều phối, được tự tạo agent con (Sonnet). Kế hoạch cho thay đổi lớn vẫn
   phải được duyệt. Agent chạy tuần tự; chỉ chạy song song khi người dùng yêu cầu.
 - Sửa trực tiếp trong thư mục chính. Không đụng AutoCAD hay Excel đang mở; `MEP_DWT_3.dwg`

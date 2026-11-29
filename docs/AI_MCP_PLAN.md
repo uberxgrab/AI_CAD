@@ -3,7 +3,7 @@
 Lập ngày 22/11/2026, dựa trên đề xuất MCP ngày 21/11 (memory `ai-mcp-integration`) và chuỗi
 lệnh đã có: `HVACROOMS` → `HVACLOAD` → `HVACPLACEUNITS` → `HVACROUTEDRAFT` →
 `HVACREFRIG` / `HVACDRAIN` / `HVACPOWERWIRE` → `HVACQTO`. Đến 29/11: Phase 1 xong, Phase 2 đã
-có bản kế hoạch chi tiết (`docs/PHASE2_PLAN.md`) đang chờ duyệt.
+có bản kế hoạch chi tiết (`docs/PHASE2_PLAN.md`), người dùng đã duyệt ngày 29/11 (làm MVP trước).
 
 ## Nguyên tắc (giữ ở mọi phase)
 
@@ -36,10 +36,16 @@ Add-in (AutoCAD) ── chạy Core/Writer có sẵn khi CMDACTIVE = 0 ── pr
   báo tiến độ, đầu ra có cấu trúc (`aitools/schemas.py`), prompt mẫu `hvac_assistant`, dò
   thư mục cài AutoCAD qua registry (`AcadLocation`) cho `accoreconsole`. Toàn bộ test Python:
   82 qua (29/11).
-- **Phase 2 (A6):** bản kế hoạch chi tiết đã soạn ở `docs/PHASE2_PLAN.md` (khoảng 6,5 session;
-  MVP gồm cầu nối + `propose_norm`, `propose_ductline`, `export_boq`, khoảng 4,5 session; bỏ
-  đường đọc qua COM vì cầu nối đã làm được việc đó). **Chờ người dùng trả lời 5 câu hỏi** ở cuối
-  file đó trước khi làm.
+- **Phase 2 (A6): kế hoạch đã duyệt 29/11** (`docs/PHASE2_PLAN.md`, mục 8 "Quyết định 29/11";
+  khoảng 6,5 session; bỏ đường đọc qua COM vì cầu nối đã làm được việc đó). Chưa bắt đầu code.
+  - **Làm lần lượt, MVP trước:** cầu nối + `propose_norm`, `propose_ductline`, `export_boq`
+    (khoảng 4,5 session), người dùng thử tay, rồi phòng → tải → dàn lạnh → tuyến.
+  - Cầu nối bật bằng tay với `HVACAIBRIDGE` (`autostart` tuỳ chọn, mặc định tắt).
+  - `export_boq` hiện hộp Save trong CAD mỗi lần; Cancel trả `cancelled` cho AI.
+  - Chưa chọn gì thì tool từ chối (`nothing_selected`), AI nhắc người dùng chọn trước.
+  - Thiết lập AI truyền vào không lưu thành giá trị nhớ của dialog.
+- `.vscode/mcp.json` có lại mục `hvac-cad` (29/11, `${workspaceFolder}`), nên Copilot thấy
+  các tool Phase 1 sau khi reload VS Code.
 - **A7 = cách B** (29/11): `HVACNORM`, `HVACDUCTLINE`, `HVACQTO` thành tool cho host qua cầu nối
   Phase 2, chạy trên bản vẽ đang mở. Cách A (`process_drawing` chạy headless trên bản sao) bị bỏ.
 - **Đang chờ người dùng quyết định**: có làm khung chat ngay trong AutoCAD (lệnh `HVACAI`,
@@ -110,7 +116,7 @@ tầng 9 có bao nhiêu phòng, tải lạnh bao nhiêu".
 
 ## Phase 2 — Cầu nối add-in (AI thao tác trên bản vẽ đang mở)
 
-> **Bản chi tiết:** `docs/PHASE2_PLAN.md` (29/11, chưa duyệt, chờ trả lời 5 câu hỏi). Phần dưới
+> **Bản chi tiết:** `docs/PHASE2_PLAN.md` (29/11, **đã duyệt 29/11**, MVP trước). Phần dưới
 > là phác thảo ban đầu ngày 22/11; khi khác nhau thì theo bản chi tiết. Theo quyết định A7 (cách
 > B), `HVACNORM`, `HVACDUCTLINE` và `HVACQTO` cũng thành tool qua cầu nối này
 > (`propose_norm`, `propose_ductline`, `export_boq`).
