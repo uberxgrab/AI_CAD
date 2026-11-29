@@ -1,0 +1,404 @@
+# Kế hoạch Phase 2: cầu nối add-in với bản vẽ đang mở
+
+Lập ngày 29/11/2026 theo quyết định A6 của người dùng. **Đã duyệt ngày 29/11/2026, làm MVP trước**
+(cầu nối + `propose_norm`, `propose_ductline`, `export_boq`), rồi mới đến phòng → tải → dàn lạnh →
+tuyến. Các câu trả lời của người dùng nằm ở mục 8; các mục dưới đã sửa theo đó. Chưa bắt đầu code.
+Bản này chi tiết
+hoá mục "Phase 2" trong `docs/AI_MCP_PLAN.md` và chọn **cách B** ở mục 4.1.7 của
+`docs/SESSION_HANDOFF.md`: `HVACNORM`, `HVACDUCTLINE` và `HVACQTO` thành tool chạy trên **bản vẽ
+đang mở**, không dùng `process_drawing` headless (cách A). Host là **VS Code + GitHub Copilot agent
+mode** (`.vscode/mcp.json`), không phải Claude Desktop. Phần chỉnh `mcp_server.py` đang làm song song
+(annotations, progress, structured output, prompt, dò registry) được coi là đã có.
+
+## 1. Mục tiêu và "Xong khi"
+
+**Mục tiêu:** từ Copilot, AI làm việc trên bản vẽ đang mở trong AutoCAD (hoặc ZWCAD) bằng các
+Core/Writer đã có. Mọi thao tác ghi vẫn được preview trong CAD và người dùng bấm Yes/No ngay tại CAD.
+AI không bao giờ nhận file DWG.
+
+**Xong khi** các kịch bản sau chạy được trong Copilot, trên AutoCAD 2021/2024 (máy PC) và trên ZWCAD
+2026 (máy Admin), với điều kiện add-in đã nạp và người dùng đã gõ `HVACAIBRIDGE`:
+
+1. **Phòng → tải → dàn lạnh trên vùng đang chọn.** Người dùng quét chọn một mặt bằng, rồi nói "tìm
+   phòng vùng đang chọn, layer tường là A-WALL và A-COLS, tính tải, đặt dàn lạnh".
+   - AI gọi `cad_selection`, rồi `propose_rooms`. CAD hiện preview, người dùng bấm Yes.
+   - AI gọi `cad_tagged(kind="rooms")`, rồi `propose_loads`. Người dùng bấm Yes.
+   - AI gọi `propose_units`. Người dùng bấm Yes.
+   - Mỗi bước là một nhóm Undo; bấm U một lần thì mất đúng bước đó.
+2. **Chuẩn hoá ống của tư vấn khác.** Trên bản sao M-1-07~10, người dùng chọn vùng thoát nước và nói
+   "chuẩn hoá theo map M1-thoat-nuoc".
+   - AI gọi `propose_norm(map_name=...)`. AI nhận thống kê và lỗi, CAD hiện preview màu như
+     `HVACNORM`, người dùng bấm Yes.
+   - Nếu chưa có map, lần gọi đầu trả về đề xuất (`needs_map`). AI hỏi người dùng, rồi gọi lại với
+     `layer_map` và `map_name`.
+3. **Vẽ ống gió nét đơn.** Trên bản sao M-4-12~14, người dùng chọn một mạng EA và nói "vẽ ống gió".
+   - AI gọi `propose_ductline`. CAD hỏi "Pick the start of the network", người dùng **bấm đầu quạt
+     trong CAD**.
+   - Preview hiện ra, người dùng bấm Yes. AI nhận số tuyến vẽ được, số tuyến lỗi và lý do.
+4. **Xuất BOQ cho vùng chọn.** Người dùng nói "xuất BOQ vùng này, hệ số dự phòng 1,05". AI gọi
+   `export_boq`. **CAD hiện hộp Save** (như `HVACQTO`), người dùng chọn thư mục và tên file. AI nhận
+   đường dẫn file `.xml` cùng tóm tắt số dòng theo nhóm. File giống hệt file `HVACQTO` ghi với cùng
+   thiết lập. Nếu người dùng bấm Cancel ở hộp Save, AI nhận `answer: "cancelled"` và không có file.
+5. Khi chạy hai CAD cùng lúc, AI hỏi người dùng muốn dùng phiên nào, không tự chọn. Khi CAD đang
+   bận lệnh khác, tool chờ có giới hạn rồi báo `busy`. Mọi yêu cầu và câu trả lời Yes/No có trong log.
+6. **Chưa chọn gì.** Nếu người dùng gọi một tool cần vùng chọn mà trong CAD chưa chọn gì, tool từ
+   chối ngay (`nothing_selected`), CAD không hỏi gì và không chạy lệnh nào. AI nhắc người dùng chọn
+   đối tượng trong CAD rồi gọi lại.
+
+## 2. Kiến trúc
+
+```
+Copilot (VS Code) ─MCP stdio─► mcp_server.py ─► aitools/bridge.py ─named pipe─► add-in (CAD)
+                                   │ chạy arch_rooms / heat_load / mep_normalize   │ Idle: đọc
+                                   ▼ trên DXF snapshot (thư mục work, cục bộ)        ▼ HVACAIRUN: preview, Yes/No, Writer
+```
+
+### 2.1 Kênh truyền: named pipe
+
+| Cách | Ưu | Nhược |
+|---|---|---|
+| **Named pipe** (chọn) | Chỉ trong máy. ACL theo user. Không mở cổng, không bị firewall hỏi. Có sẵn trong .NET 4.8 (`System.IO.Pipes`), pywin32 đã có trong venv | Cần tự chia khung thông điệp |
+| HTTP localhost (`HttpListener`) | Dễ thử bằng curl | Cần `netsh urlacl` hoặc quyền admin. Mọi tiến trình trong máy gọi được. Có thể đụng cổng |
+| COM của CAD (pywin32) | Không cần sửa add-in | Không gọi được Core/Writer của add-in. Chậm. Bị `RPC_E_CALL_REJECTED`. ROT dễ nối nhầm phiên (mục 7.5) |
+| Thả file + polling | Đơn giản nhất | Chậm, khó báo tiến độ và huỷ |
+
+- **Tên pipe theo từng phiên:** `\\.\pipe\HvacAiCad-<pid>`, không dùng một tên chung
+  `\\.\pipe\HvacAiCad`, vì hai CAD sẽ tranh nhau một tên.
+- **ACL:** `PipeSecurity` chỉ cho SID của user hiện tại và chặn SID `NETWORK` (S-1-5-2).
+  `PipeOptions.CurrentUserOnly` không có trong .NET 4.8.
+- **Số kết nối:** tối đa 2 instance (hai cửa sổ VS Code). Mọi yêu cầu vẫn đi qua một hàng đợi.
+
+### 2.2 Giao thức
+
+Mỗi dòng là một đối tượng JSON UTF-8 (NDJSON), tối đa 4 MB một dòng. Dữ liệu lớn đi qua file trong thư
+mục work, trong JSON chỉ có đường dẫn.
+
+- **Bắt tay:** client gửi `{"v":1,"type":"hello"}`. Server trả `cad` (AutoCAD/ZWCAD), `cad_version`,
+  `pid`, `addin_version`, `protocols:[1]`, danh sách tool, `drawing` (chỉ tên file).
+  Nếu không có version chung, Python báo `ToolError` "khởi động lại CAD với add-in mới".
+- **Yêu cầu:**
+  `{"v":1,"type":"request","id":"<uuid>","tool":"propose_norm","args":{...},"privacy":"redact","queue_timeout_s":120,"user_timeout_s":600,"expect_drawing":"M-1-07.dwg"}`.
+- **Trả lời** (cùng `id`), theo thứ tự:
+  - `ack` (đã xếp hàng, vị trí trong hàng);
+  - `progress` (`waiting_cad_idle`, `waiting_user_pick`, `waiting_yes_no`,
+    `waiting_save_dialog`, `running_python`). Không có `waiting_user_selection`: cầu nối không bao
+    giờ hỏi người dùng chọn đối tượng (quyết định 29/11, mục 8);
+  - đúng một `result {ok:true, data}` hoặc `error {code, message}`.
+- **Mã lỗi:** `bad_request`, `bad_args`, `unknown_tool`, `version`, `busy` (CAD bận quá
+  `queue_timeout_s`), `no_document`, `document_changed` (khác `expect_drawing`), `cancelled`
+  (yêu cầu bị huỷ trước khi chạy), `nothing_selected` (pickfirst trống, xem mục 2.3), `failed`.
+- **Từ chối của người dùng không phải lỗi.** No/Esc ở câu hỏi Yes/No, và Cancel ở hộp Save của
+  `export_boq`, trả `result {ok:true, data:{answer:"no"|"esc"|"cancelled"}}`, để AI biết người dùng
+  đã cố ý dừng và không tự gọi lại.
+- **Huỷ:** `{"type":"cancel","id":...}` bỏ yêu cầu còn trong hàng. Yêu cầu đã chạy thì không huỷ từ
+  xa; người dùng trả lời No hoặc Esc trong CAD.
+- **Quá `user_timeout_s`:** Python trả `{status:"pending", id}` cho AI. Add-in vẫn ghi kết quả cuối,
+  và tool `cad_result(id)` đọc lại được. Cách này phòng trường hợp Copilot ngắt tool call quá lâu (xem
+  Rủi ro).
+- **JSON phía C#:** dùng `DataContractJsonSerializer` (`UseSimpleDictionaryFormat`), như
+  `NormExchangeCore.ToJson`. Mỗi thông điệp được đọc hai lượt: lượt đầu lấy phong bì (`v`, `id`,
+  `tool`), lượt sau đọc `BridgeRequest<TArgs>` có kiểu riêng của tool. Không dùng
+  `JavaScriptSerializer`, vì .NET 8 không có nó (để mở đường cho AutoCAD 2025+).
+
+### 2.3 Đưa yêu cầu lên luồng chính của CAD
+
+- **Luồng pipe:** một luồng nền chỉ đọc và ghi pipe, đẩy yêu cầu vào `BridgeQueue`. Luồng này không
+  bao giờ đụng vào `Database`.
+- **Sự kiện `Application.Idle`** chạy trên luồng chính. Nó lấy một yêu cầu khi đủ cả năm điều kiện:
+  - hàng đợi có yêu cầu;
+  - không có yêu cầu nào đang chạy;
+  - `MdiActiveDocument != null`;
+  - `Application.GetSystemVariable("CMDACTIVE")` bằng 0;
+  - `Editor.IsQuiescent`.
+- **Tool đọc** (không prompt, không ghi) chạy ngay trong Idle, trong một
+  `using (doc.LockDocument())` và một transaction kiểu OpenClose. Vì không chạy lệnh nào, chúng
+  không tạo bước Undo.
+- **Tool cần prompt hoặc ghi** chạy theo các bước sau:
+  - Idle đặt yêu cầu vào `pending`, rồi gọi `doc.SendStringToExecute("_.HVACAIRUN ", true, false, false)`.
+    Chuỗi kết thúc bằng dấu cách, không dùng `\n` ở đầu. Lý do: Enter ở dấu nhắc trống sẽ lặp lại
+    lệnh trước.
+  - `HVACAIRUN` là lệnh ẩn với `CommandFlags.UsePickSet | NoHistory`. Nó lấy `pending` rồi chạy.
+    Ngữ cảnh lệnh tự khoá document, nên mỗi yêu cầu có đúng một document lock. Theo CLAUDE.md, một
+    lệnh là **một nhóm Undo**; việc nạp layer từ template cũng nằm trong nhóm đó.
+  - Nếu sau 5 s `HVACAIRUN` chưa chạy (người dùng gõ chen vào, hoặc ZWCAD làm mất chuỗi), add-in trả
+    `error failed` và ghi log.
+- **Vùng chọn:** vùng chọn chỉ đến tool qua **pickfirst** (vùng người dùng đã chọn trong CAD trước
+  khi hỏi AI). Đọc bằng `SelectImplied` (cần kiểm trong Idle; nếu không được thì giữ bản sao qua
+  `Document.ImpliedSelectionChanged`). Cầu nối **không bao giờ** gọi `GetSelection`.
+  - Khi pickfirst trống, tool cần vùng chọn (`cad_selection`, mọi `propose_*`, `export_boq`) bị từ
+    chối **ngay trong Idle**, trước khi đặt `pending` hay gửi
+    `HVACAIRUN`: add-in trả `error nothing_selected`, CAD không hiện dấu nhắc nào và không có bước
+    Undo nào.
+  - Python đổi lỗi đó thành `ToolError` có lời dặn cho AI: "Chưa có đối tượng nào được chọn trong
+    <CAD>. Hãy nhờ người dùng chọn vùng cần xử lý trong CAD (quét chọn), rồi gọi lại tool." AI không
+    được tự gọi lại khi người dùng chưa trả lời.
+  - `HVACAIRUN` có `CommandFlags.UsePickSet`, nên giữ được pickfirst khi vào lệnh. Nó đọc lại
+    `SelectImplied`; nếu lúc đó vùng chọn đã trống (người dùng bấm Esc giữa chừng) thì cũng trả
+    `nothing_selected`, không hỏi chọn.
+  - Thông tin gửi kèm (số đối tượng, bbox) lấy từ đúng vùng chọn này, để AI xác nhận lại với người
+    dùng nếu cần.
+
+### 2.4 Phiên, vòng đời, log
+
+- **Đăng ký phiên:** `HVACAIBRIDGE` có các lựa chọn `[Start/Stop/Status]`. Start ghi
+  `%LOCALAPPDATA%\HvacAiCad\bridge\sessions\<pid>.json` (`cad`, `version`, `pid`, `pipe`,
+  `started`). Stop xoá file đó. Python bỏ qua file có pid không còn sống, hoặc pid không trả lời
+  `hello`.
+- **Chọn phiên:**
+  - Một phiên thì dùng luôn.
+  - Từ hai phiên trở lên, mọi tool `cad_*`/`propose_*`/`export_boq` bắt buộc có `session` (pid). Thiếu
+    `session` thì lỗi kèm danh sách phiên (CAD, version, tên bản vẽ đang mở), để AI **hỏi người dùng**.
+    Không bao giờ tự chọn phiên mới nhất.
+- **Tự khởi động** (quyết định 29/11: bật bằng tay với `HVACAIBRIDGE`): có lựa chọn `autostart` trong `%APPDATA%\HvacAiCadAddin\HVACAIBRIDGE.settings`,
+  mặc định tắt. Add-in hiện chưa có `IExtensionApplication`. Nếu bật, cần thêm một lớp `Initialize`
+  nhỏ để start sau khi nạp. Server dừng khi CAD thoát, qua `Terminate` hoặc
+  `DocumentManager` / `QuitWillStart`.
+- **Log:** mỗi yêu cầu là một dòng trong `%LOCALAPPDATA%\HvacAiCad\bridge\log\<ngày>.jsonl`, gồm thời
+  gian, phiên, id, tool, args (map, layer, thiết lập; không có hình học), thời lượng, trạng thái,
+  **câu trả lời Yes/No/Esc**, các số đếm kết quả và file snapshot. Đây là dữ liệu cho vòng dữ liệu
+  của Phase 3. Python cũng ghi `bridge.jsonl` trong thư mục work.
+
+## 3. Danh sách tool
+
+Các tool mới (Python, trong `aitools/cad_tools.py`) đều nhận `session` (tuỳ chọn) và `privacy_mode`.
+
+**Đọc (`readOnlyHint`):**
+
+| Tool | Trả về |
+|---|---|
+| `cad_sessions()` | Các phiên đang chạy (không cần pipe nếu chỉ đọc file phiên, rồi `hello`) |
+| `cad_drawing_info()` | CAD và version, tên bản vẽ, `INSUNITS`, extents, layer (tên, số đối tượng, khoá/tắt), số đối tượng theo app `HVACAI_*` |
+| `cad_selection(snapshot=false)` | Vùng chọn hiện tại: số đối tượng theo loại và layer, bbox. `snapshot=true` ghi DXF của vùng chọn (`WblockCloneObjects`, như `NormExchange.WriteSnapshot`) cùng `handles.json` vào `work\bridge\<id>\`, và chỉ trả đường dẫn, để các tool Phase 1 (`layer_profile`, `render_region`, `mep_map`) chạy trên đó |
+| `cad_tagged(kind, region?)` | `rooms` / `loads` / `units` / `odu` / `risers` / `drafts` / `norm_tags`: giá trị xdata (`HVACAI_ROOM`, `_LOAD`, `_PLACED`, `_ODU`, `_RISER`, `_DRAFT`, `_PIPE`/`_DUCT`), handle, diện tích, kW |
+| `cad_result(id)` | Kết quả cuối của một yêu cầu đã trả `pending` |
+
+**Đề xuất (`destructiveHint`, preview + Yes/No trong CAD, một nhóm Undo):**
+
+| Tool | Đầu vào | Luồng |
+|---|---|---|
+| `propose_rooms` | `wall_layers`, `max_opening=1800`, `dry_run` | Snapshot vùng chọn → Python `arch_rooms.run_request` (do MCP server chạy, như `find_rooms`) → `apply_rooms(result.json)` → preview như `HVACROOMS` → Yes → `RoomsWriter.Write` (thay phòng cũ trong bbox) |
+| `propose_loads` | `type_overrides`, `w_per_m2`, `safety_factor`, `dry_run` | `cad_tagged rooms` trong vùng chọn → `heat_load.py` → `apply_loads` → bảng tóm tắt trên dòng lệnh → Yes → `LoadWriter.Write` + CSV như `HVACLOAD` |
+| `propose_units` | `max_kw=16`, `max_units=6`, khoảng hở | `UnitPlacementCore` trong add-in → preview → Yes → `UnitPlacementWriter.Write` |
+| `propose_routes` | `kinds[]` (refrig/drain/power), `target` = `"pick"`, `"shaft"` hoặc `[x,y]`, `mode` | `RouteDraftCore` → preview → Yes → `RouteDraftWriter.Write`. `"pick"` cho người dùng bấm điểm đích |
+| `propose_norm` | `map_name` hoặc `layer_map` (+ `map_name` để lưu), `min_confidence`, `fix_overrides`, `erase_duplicates`, `move_to_standard`, `dry_run` | Snapshot → `mep_normalize` (dùng lại `aitools/mep.py`) → nếu không có map thì trả `needs_map` cùng đề xuất → `apply_norm` → `NormPlanner.Plan` → preview màu như `HVACNORM` → Yes → nạp layer template → `NormWriter.Write` |
+| `propose_ductline` | `default_size="300x300"`, `default_layer`, `weld_tolerance=100`, `erase_lines=false` | Vùng chọn (lọc LINE...SPLINE) → **người dùng bấm đầu quạt/AHU trong CAD** → `DuctLinePlanner.Plan` → preview → Yes → `DuctLineWriter.Write` |
+| `export_boq` | `contingency_factor`, `gauge_bands?`, `shaft_pipes[]?`, `file_name?` (chỉ là tên gợi ý trong hộp Save, không có thư mục) | Chạy qua `HVACAIRUN` (vì có hộp Save). Đọc vùng chọn → `TakeoffAggregator.Aggregate` → **hộp Save của CAD** (`Editor.GetFileNameForSave`, như `HVACQTO`; tên gợi ý `file_name` hoặc `HVAC_Quantity_Takeoff.xml`) → OK → `TakeoffWorkbookWriter.Write` vào đúng file người dùng chọn → `answer:"saved"` + đường dẫn + số dòng theo nhóm. Cancel → `answer:"cancelled"`, không ghi file. Không ghi vào bản vẽ nên không có Yes/No. Xem "Luồng `export_boq`" bên dưới |
+
+**Kết quả trả về** của một đề xuất gồm:
+- `answer`: `yes` / `no` / `esc` / `nothing_to_do` (với `export_boq`: `saved` / `cancelled`);
+- các số đếm từ summary có sẵn: `NormWriteSummary`, `DuctLineWriteSummary`, số phòng, số dàn,
+  `TakeoffResult` theo nhóm;
+- các lỗi đầu tiên, có toạ độ;
+- `undo: "U một lần"`.
+
+**Chạy lệnh có dialog mà không hiện dialog:**
+- Tool truyền thiết lập. Dialog thiết lập (vd. `TakeoffSettingsForm`) không hiện. Add-in dựng đối
+  tượng thiết lập có sẵn: `NormSettings`, `DuctLineOptions`,
+  `TakeoffOptions`, `RoomsSettings`, `LoadSettings`, `UnitSettings`, `RouteDraftSettings`.
+  - Giá trị nền là `XxxSettingsStore.Load()`, tức giá trị người dùng nhớ lần trước.
+  - Tool chỉ ghi đè những trường được truyền vào.
+  - Giá trị sai bị trả `bad_args`, dùng các hàm kiểm tra như `DuctLineOptions.IsValid`.
+- Cầu nối **không** gọi `Save()`, nên không đổi giá trị nhớ của dialog (quyết định 29/11, câu 5).
+  Ngoại lệ duy nhất là map dự án, khi người dùng đồng ý lưu với `map_name`.
+- **Không dùng `DialogHost`/`TestMode` để tự bấm OK.** Hai thứ đó dành cho test: chúng lấy giá trị mặc
+  định và che mất lựa chọn của người dùng.
+- Có thể thêm lựa chọn `show_dialog=true` để mở dialog thật, điền sẵn giá trị của AI, cho người dùng
+  sửa. Phần này không thuộc MVP.
+
+**Những gì vẫn tương tác trong CAD:**
+- chọn đối tượng, **trước khi** hỏi AI (cầu nối không hỏi chọn; vùng chọn trống thì tool từ chối,
+  mục 2.3);
+- điểm gốc ống gió;
+- điểm đích của tuyến (`target="pick"`);
+- Yes/No của mọi đề xuất;
+- hộp Save của `export_boq`, **mỗi lần** (quyết định 29/11).
+
+**Luồng `export_boq`** (quyết định 29/11: hộp Save hiện mỗi lần, không tự lưu vào
+`%LOCALAPPDATA%`):
+1. Idle kiểm pickfirst; trống thì `nothing_selected` (mục 2.3). Có thì đặt `pending` và gửi
+   `HVACAIRUN`, vì `GetFileNameForSave` là một dấu nhắc nên phải chạy trong ngữ cảnh lệnh.
+2. `HVACAIRUN` đọc vùng chọn và tổng hợp (`TakeoffReader.Read` + `TakeoffAggregator.Aggregate`)
+   **trước** khi hỏi Save, để lỗi `bad_args` hoặc "không có gì để xuất" (`nothing_to_do`) đến trước
+   khi người dùng phải chọn file.
+3. Gửi `progress waiting_save_dialog`, rồi mở hộp Save của CAD (cùng tiêu đề, bộ lọc `*.xml` và tên
+   gợi ý như `HVACQTO`; thư mục đầu như `HVACQTO`, cầu nối không lưu giá trị nhớ nào). Với `FILEDIA=0` CAD hỏi tên
+   file trên dòng lệnh, như `HVACQTO`.
+4. OK → ghi workbook → `result {answer:"saved", path, rows_by_group, ...}`. Đường dẫn trả AI theo
+   chế độ bảo mật (ở `redact`/`numbers_only` chỉ tên file). Cancel/Esc → `result
+   {answer:"cancelled"}`, không ghi file; đây là kết quả, không phải `error cancelled` (mã đó dành
+   cho yêu cầu bị huỷ khi còn trong hàng).
+5. **Với `pending`/`cad_result`:** hộp Save chờ người dùng như câu hỏi Yes/No, nên cũng tính vào
+   `user_timeout_s`. Quá hạn thì Python trả `{status:"pending", id}`; hộp Save vẫn mở trong CAD, và
+   khi người dùng bấm OK hoặc Cancel, add-in ghi kết quả cuối (`saved` + đường dẫn, hoặc
+   `cancelled`) để `cad_result(id)` đọc lại. Trong lúc đó yêu cầu khác vẫn xếp hàng (mỗi lúc chỉ một
+   yêu cầu chạy).
+6. Ghi đè: hộp Save của CAD hỏi khi file đã có (cần kiểm trên cả hai CAD). File đang mở trong Excel thì ghi lỗi → `error
+   failed` kèm lời nhắc đóng file trong Excel rồi gọi lại.
+7. TestMode/replay: như `HVACQTO`, đường dẫn lấy từ `HVACAI_TEST_WORK` thay cho hộp Save; trường hợp
+   Cancel được giả lập bằng `HVACAI_TEST_ANSWER=cancel`.
+
+**Tách giao diện khỏi logic** (giữ nguyên hành vi của lệnh; mỗi file thêm một lớp `internal static`,
+lệnh và cầu nối cùng gọi lớp đó):
+- `HvacNorm.cs`: thêm `NormOperation`, gồm `Snapshot`, `Analyze(python, request)`,
+  `Plan(result, settings, template)`, `Confirm` (từ `Confirm` private) và `Apply` (nạp layer +
+  `NormWriter`). Thông báo đi qua `Action<string> log` thay cho `editor.WriteMessage`.
+- `HvacDuctLine.cs`: thêm `DuctLineOperation`, gồm `ReadCurves(ids)`, `Plan(curves, root, options)`,
+  `Confirm` và `Write`.
+- `HvacQuantityTakeoff.cs`: thêm `TakeoffReader.Read(transaction, ids)` (vòng lặp đọc block và curve
+  hiện có) và `TakeoffRun.Export(path, options)`. Phần kiểm tra trong `TakeoffSettingsForm` chuyển
+  sang `TakeoffOptions.Validate`.
+- `HvacRooms.cs`, `HvacLoad.cs`, `HvacPlaceUnits.cs`, `HvacRouteDraft.cs`: tách tương tự. Các hàm
+  private `EarlierRoomEntities`, `LabelCandidates`, đọc phòng và tag thành `internal`, rồi gom vào
+  `RoomsOperation`, `LoadOperation`, `UnitOperation`, `RouteDraftOperation`.
+- File mới `ProposalConfirm.cs`: dùng chung cho preview và hỏi Yes/No (`PipeTransients` +
+  `GetKeywords`), trả `ConfirmAnswer` để log. Trong TestMode, câu trả lời lấy từ
+  `HVACAI_TEST_ANSWER`, dùng cho test headless.
+
+## 4. Đọc trực tiếp qua COM (`live_layers`, `live_selection`, `find_rooms_in_selection`)
+
+**Đề xuất: không làm.** Khi đã có cầu nối, cả ba tool đều có bản tương đương:
+- `live_layers` → `cad_drawing_info`;
+- `live_selection` → `cad_selection`;
+- `find_rooms_in_selection` → `propose_rooms(dry_run=true)`.
+
+Lý do bỏ COM:
+- Thêm một đường thứ hai phải giữ cho cả AutoCAD và ZWCAD (`ZWCAD.Application`).
+- Chậm với bản vẽ lớn.
+- Bị `RPC_E_CALL_REJECTED` khi CAD bận.
+- ROT dễ nối nhầm phiên (mục 7.5).
+
+COM chỉ đáng làm nếu người dùng muốn hỏi AI khi chưa nạp add-in; câu hỏi đó thì Phase 1 (DXF) đã
+trả lời được.
+
+## 5. An toàn
+
+- **Không có tool chạy lệnh hay LISP tuỳ ý.** Cầu nối chỉ có bảng tool cố định ở mục 3.
+  `HVACAIRUN` chỉ chạy yêu cầu đang `pending` do chính add-in đặt; gõ tay thì lệnh không làm gì.
+- **Mọi lần ghi vào bản vẽ** đều qua preview transient, rồi Yes/No ở dòng lệnh CAD, trong **một nhóm
+  Undo** cho mỗi đề xuất. No hoặc Esc thì không ghi gì. `export_boq` không ghi vào bản vẽ; nó chỉ
+  ghi file `.xml` mà người dùng chọn trong hộp Save của CAD. AI chỉ gợi ý tên file, không chọn thư
+  mục.
+- **Kiểm tra trước khi ghi:** snapshot và kết quả apply phải cùng bản vẽ và cùng phiên. Handle bị xoá
+  hoặc đổi từ lúc chụp được đếm là `Missing`, như `NormWriter` đang làm. Layer bị khoá thì bỏ qua
+  đối tượng.
+- **Chế độ bảo mật:**
+  - Python áp `privacy.effective_mode` lên mọi kết quả từ cầu nối: tên phòng, tên block, chữ,
+    đường dẫn (chỉ tên file).
+  - Add-in cũng nhận `privacy` trong yêu cầu, và ở `numbers_only` thì không gửi chữ (hai lớp bảo vệ).
+  - Tên layer tuân theo cùng quy tắc Phase 1.
+- **Không gửi DWG cho AI.** Snapshot DXF chỉ nằm trong thư mục work trên máy, AI chỉ thấy tóm tắt.
+  Tool không nhận đường dẫn ghi tuỳ ý.
+- Pipe chỉ dành cho user hiện tại (ACL), không nghe qua mạng. Mọi yêu cầu đều có log.
+
+## 6. AutoCAD và ZWCAD
+
+| API / thành phần | AutoCAD 2021/2023/2024 | ZWCAD 2026 |
+|---|---|---|
+| `System.IO.Pipes`, `PipeSecurity`, `DataContractJsonSerializer` | .NET 4.8, không phụ thuộc CAD | Như AutoCAD (ZWCAD chạy CLR 4.8 64-bit, đã kiểm) |
+| `Application.Idle` | Có | Chưa kiểm: thêm vào smoke test (phản chiếu kiểu + đếm số lần sự kiện chạy) |
+| `GetSystemVariable("CMDACTIVE")`, `Editor.IsQuiescent` | Có | Chưa kiểm |
+| `Document.LockDocument` | Có (add-in chưa dùng chỗ nào) | Chưa kiểm: CLAUDE.md ghi hành vi document của ZWCAD chưa được test |
+| `SendStringToExecute` | Có (HVACSTRETCH dùng) | Có. **Lỗi đã biết:** khi chạy bằng script và đang có lệnh, ZWCAD bỏ dấu xuống dòng đầu. Cầu nối chỉ gửi khi `CMDACTIVE=0` và kết thúc chuỗi bằng dấu cách, nhưng vẫn phải kiểm khi dùng thật. Nếu lỗi: shim `#if ZWCAD` thử `DocumentCollection.ExecuteInCommandContextAsync` (có hay không trên ZWCAD: chưa kiểm) |
+| `TransientManager` (preview) | Có | Có (đã kiểm) |
+| `GetKeywords` / `GetPoint` / `GetSelection` / `SelectImplied` | Có | Có (scripted suite đã dùng) |
+| `PointMonitor` | Không dùng trong cầu nối | Đọc vị trí chuột thật, không đọc điểm nhập từ script. Cầu nối không dùng nên không bị ảnh hưởng |
+| `IExtensionApplication` (autostart) | Có | Chưa kiểm. Mặc định tắt |
+
+- **Shim:** dự kiến không cần `#if ZWCAD`. Chỉ thêm khi test ZWCAD chứng minh `SendStringToExecute`
+  hoặc `Idle` khác với AutoCAD.
+- **Hai bản build:** build cả `HvacAiCadAddin.csproj` và `HvacAiCadAddin.Zw.csproj` trước khi báo xong.
+  `ZwMap.targets` tự đổi namespace cho file mới.
+- **Test:**
+  - Kênh truyền và hàng đợi không phụ thuộc CAD. Chúng được test bằng console C# qua pipe thật trong
+    một tiến trình.
+  - accoreconsole không có vòng lặp Idle cho người dùng và kết thúc khi hết script, nên **không làm
+    server tương tác được**.
+  - Để test headless, thêm `HVACAIBRIDGE _Replay <requests.jsonl> <responses.jsonl>`. Lệnh này đưa
+    các yêu cầu từ file qua đúng bộ điều phối và handler trong ngữ cảnh lệnh. Prompt (điểm gốc ống
+    gió) được trả bằng các dòng script tiếp theo; Yes/No lấy từ `HVACAI_TEST_ANSWER`.
+  - Chạy replay trên AutoCAD (accoreconsole, máy PC: 2021/2024) và trên ZWCAD (một instance riêng,
+    suite mới `-Suite bridge` của `run-zw-tests.ps1`, **trên máy Admin**, vì máy PC không cài ZWCAD).
+  - `Idle` + `HVACAIRUN` + pipe thật chỉ test tay được, trên từng CAD.
+- **AutoCAD 2025+ (.NET 8):** ngoài phạm vi (giữ quyết định bỏ R25+). Thiết kế vẫn tránh API không có
+  trong .NET 8 (không dùng `JavaScriptSerializer`; ACL dùng `NamedPipeServerStreamAcl` khi port). Phía
+  Python bỏ qua phiên R25+ nếu có.
+
+## 7. File, các bước, test, rủi ro
+
+**File mới (C#, trong `cad_addin/src/`):**
+- `BridgeCore.cs`: không phụ thuộc CAD. Gồm thông điệp DataContract, khung NDJSON, phiên bản, mã lỗi,
+  `BridgeQueue` (trạng thái, timeout, huỷ), file phiên, ghi log JSONL.
+- `BridgePipeServer.cs`: `System.IO.Pipes` + ACL, chạy luồng nền.
+- `HvacAiBridge.cs`: các lệnh `HVACAIBRIDGE` / `HVACAIRUN`, bộ điều phối Idle, handler đọc.
+- `BridgeHandlers.cs`: ánh xạ args vào thiết lập, gọi các lớp `*Operation`.
+- `ProposalConfirm.cs`.
+
+**File sửa:** `HvacNorm.cs`, `HvacDuctLine.cs`, `HvacQuantityTakeoff.cs`, `TakeoffSettingsForm.cs`,
+`HvacRooms.cs`, `HvacLoad.cs`, `HvacPlaceUnits.cs`, `HvacRouteDraft.cs` (chỉ tách logic, mục 3).
+
+**Python:**
+- `aitools/bridge.py`: client pywin32 (`win32pipe`/`win32file`, có timeout), đọc file phiên, bắt tay.
+- `aitools/cad_tools.py`: các tool, lọc bảo mật.
+- Thêm vào `mcp_server.py` một khối nhỏ đăng ký tool, sửa sau cùng để khỏi đụng việc đang làm song
+  song.
+- Ghi `pywin32` rõ trong `requirements.txt`. File này là UTF-16; hiện pywin32 chỉ có mặt vì `mcp` kéo
+  theo.
+
+**Test:**
+- `tests/BridgeCoreTests/`: console C# ngoài `cad_addin/`, link `BridgeCore.cs` và
+  `BridgePipeServer.cs`. Kiểm khung thông điệp, version, args sai, hàng đợi, timeout, huỷ, ACL, và
+  vòng pipe thật. Có chế độ `--fake-server` cho test hợp đồng với Python.
+- `tests/test_bridge.py`: server giả bằng pywin32 chạy trong một luồng. Kiểm chọn phiên (0/1/2 phiên,
+  pid chết), `busy`, `pending` rồi `cad_result` (cả khi hộp Save của `export_boq` còn mở),
+  `nothing_selected` thành `ToolError` có lời nhắc chọn, `export_boq` trả `cancelled`, che chữ theo
+  chế độ bảo mật, và một vòng thật với
+  `BridgeCoreTests --fake-server` nếu đã build.
+- Replay headless: thêm các tình huống `bridge_norm`, `bridge_ductline`, `bridge_qto`, `bridge_rooms`
+  vào `tests/Scripted`, dùng lại bộ dựng tình huống và `compare.py`. Kết quả phải **giống hệt** dump
+  của lệnh gốc với cùng thiết lập.
+- Chạy lại toàn bộ `run-core-tests.ps1`, scripted (13 tình huống) và `NormCoreTests/Acad`, để chắc phần
+  tách logic không đổi hành vi.
+- **Bước thử tay cho người dùng:** gõ `HVACAIBRIDGE` trên AutoCAD rồi trên ZWCAD, sau đó chạy 5 kịch
+  bản ở mục 1 trong Copilot trên bản sao bản vẽ thầu. Mỗi bước kiểm: U một lần, No không ghi gì, gõ một
+  lệnh khác khi AI đang chờ, gọi tool khi chưa chọn gì (AI phải nhắc chọn), Cancel ở hộp Save của
+  `export_boq`.
+
+**Các bước và khối lượng** (session ≈ một phiên làm việc của Claude). Thứ tự đã duyệt 29/11: bước
+1–5 (MVP) trước, người dùng thử tay MVP, rồi mới làm bước 6–7:
+
+| # | Bước | Session |
+|---|---|---|
+| 1 | Tách logic khỏi UI cho Norm, DuctLine, QTO, kèm `ProposalConfirm`; chạy lại các test cũ | 1 |
+| 2 | `BridgeCore` + `BridgePipeServer` + `BridgeCoreTests` | 1 |
+| 3 | `HVACAIBRIDGE`/`HVACAIRUN`, Idle, tool đọc, log, `_Replay` | 1 |
+| 4 | `propose_norm`, `propose_ductline`, `export_boq` (C# + Python) + `test_bridge.py` + replay | 1 |
+| 5 | **MVP xong:** build hai bản, replay trên AutoCAD, tài liệu, người dùng thử tay | 0,5 |
+| 6 | Tách Rooms/Load/Units/RouteDraft; `propose_rooms`/`loads`/`units`/`routes` + replay | 1,5 |
+| 7 | Suite `bridge` cho ZWCAD (máy Admin), sửa khác biệt | 0,5 |
+
+**Tổng: khoảng 6,5 session**, trong đó MVP (bước 1–5) là 4,5. Con số này lớn hơn ước tính "2 session"
+trước đây, vì phạm vi nay gồm 7 tool đề xuất, phần tách logic và test trên hai CAD.
+
+**Rủi ro:**
+- **Copilot có thể ngắt tool call** khi người dùng chờ lâu trước khi bấm Yes. Đã có `pending` +
+  `cad_result`. Cần đo thời gian chờ tối đa thật của VS Code.
+- `.vscode/mcp.json` đã có lại mục `hvac-cad` cho Copilot (29/11, dùng `${workspaceFolder}`); cần
+  reload VS Code để Copilot thấy.
+- `SendStringToExecute` trên ZWCAD khi dùng thật chưa được kiểm.
+- Yêu cầu bắt đầu lúc người dùng gõ chen vào có thể chạy giữa chừng; khi đó add-in trả `failed` và
+  ghi log.
+- Python chạy lâu (tối đa 300 s) trong `HVACAIRUN` làm treo CAD như các lệnh hiện tại. Với rooms và
+  norm, Python chạy trong MCP server **trước khi** vào CAD, nên CAD không bị treo.
+- Copilot Free bị giới hạn lượt dùng và có thể không đọc được ảnh.
+
+## 8. Quyết định 29/11
+
+Người dùng duyệt kế hoạch ngày 29/11/2026 và trả lời 5 câu hỏi đã mở:
+
+| # | Câu hỏi | Quyết định của người dùng | Chỗ đã sửa |
+|---|---|---|---|
+| 1 | MVP trước hay cả 7 tool một lượt? | **"Làm lần lượt"**: MVP trước (cầu nối + `propose_norm`, `propose_ductline`, `export_boq`, bước 1–5), rồi phòng → tải → dàn lạnh → tuyến (bước 6–7) | Đầu file, bảng các bước (mục 7) |
+| 2 | Cầu nối tự bật hay gõ tay? | **Gõ tay `HVACAIBRIDGE`.** `autostart` là tuỳ chọn, mặc định tắt (như đề xuất) | Mục 2.4 |
+| 3 | File BOQ tự lưu hay hộp Save? | **Hiện hộp Save trong CAD mỗi lần** (không theo đề xuất tự lưu vào `%LOCALAPPDATA%\HvacAiCad\work\boq\`). Cancel trả `answer:"cancelled"` | Mục 1 (kịch bản 4), 2.2, bảng tool và "Luồng `export_boq`" (mục 3), mục 5, test |
+| 4 | Chưa chọn gì: CAD nhắc chọn hay tool từ chối? | **Tool từ chối, AI nhắc người dùng chọn trước** (không theo đề xuất CAD nhắc chọn). Lỗi `nothing_selected` → `ToolError` có lời dặn | Mục 1 (kịch bản 6), 2.2, 2.3, mục 3 ("Những gì vẫn tương tác"), test |
+| 5 | Thiết lập AI truyền có lưu thành giá trị nhớ của dialog? | **Không** (như đề xuất). Cầu nối không gọi `Save()` | Mục 3 ("Chạy lệnh có dialog") |
