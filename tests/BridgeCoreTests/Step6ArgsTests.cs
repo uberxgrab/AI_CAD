@@ -54,6 +54,19 @@ namespace BridgeCoreTests
             Check.False("no propose_rooms / propose_loads in the add-in (the Python tools send apply_*)",
                 table.Any(t => t.Name == "propose_rooms" || t.Name == "propose_loads"));
             Check.Equal("eleven tools without test tools", 11, table.Length);
+            BridgeToolSpec[] withTest = BridgeTools.CreateTable(true);
+            Check.Equal("test mode adds test_review and test_confirm", 13, withTest.Length);
+            Check.True("test_review is a command tool that needs no selection",
+                withTest.Single(t => t.Name == BridgeToolNames.TestReview).Kind == BridgeToolKind.Command
+                && !withTest.Single(t => t.Name == BridgeToolNames.TestReview).NeedsSelection);
+            Check.False("test_review is not in the production table", table.Any(t => t.Name == BridgeToolNames.TestReview));
+            BridgeHub testHub = new BridgeHub(FakeTools.Hello, withTest);
+            Check.Equal("test_review commit", "ack", Answer(testHub, "test_review", "{\"action\":\"commit\"}"));
+            Check.Equal("test_review cancel", "ack", Answer(testHub, "test_review", "{\"action\":\"cancel\"}"));
+            Check.Equal("test_review erase", "ack", Answer(testHub, "test_review", "{\"action\":\"erase\"}"));
+            Check.Equal("test_review without action", "bad_args", Code(testHub, "test_review", null));
+            Check.Equal("test_review unknown action", "bad_args", Code(testHub, "test_review", "{\"action\":\"save\"}"));
+            Check.Equal("production hub has no test_review", "unknown_tool", Code(hubWithout(table), "test_review", "{\"action\":\"commit\"}"));
 
             BridgeHub hub = new BridgeHub(FakeTools.Hello, table);
             Check.Equal("units deep check refuses", "bad_args: max_kw must be at least 2.8 kW", Answer(hub, "propose_units", "{\"max_kw\":1.0}"));
@@ -65,6 +78,11 @@ namespace BridgeCoreTests
             Check.Equal("routes deep check ran for the shape-valid ones only", 1, routeCalls);
             Check.Equal("routes ok", "ack", Answer(hub, "propose_routes", "{\"target\":\"shaft\"}"));
             Check.Equal("the good requests were queued", 2, hub.Queue.WaitingCount);
+        }
+
+        private static BridgeHub hubWithout(BridgeToolSpec[] table)
+        {
+            return new BridgeHub(FakeTools.Hello, table);
         }
 
         private static void ApplyRoomsArgs()
@@ -81,6 +99,19 @@ namespace BridgeCoreTests
             BridgeApplyRoomsArgs a = BridgeJson.FromJson<BridgeApplyRoomsArgs>("{\"snapshot\":\"s1\"}");
             Check.Equal("default result file", "rooms.json", a.ResultFile);
             Check.False("text height left out stays unset (the remembered value applies)", a.TextHeight.HasValue);
+
+            // Phase C2: review. Left out or false = the Yes/No path of before; true = the review window.
+            Check.False("review left out is the Yes/No path", a.Review.HasValue || a.ReviewRequested);
+            Check.False("review false is the Yes/No path",
+                BridgeJson.FromJson<BridgeApplyRoomsArgs>("{\"snapshot\":\"s1\",\"review\":false}").ReviewRequested);
+            Check.True("review true asks for the review window",
+                BridgeJson.FromJson<BridgeApplyRoomsArgs>("{\"snapshot\":\"s1\",\"review\":true}").ReviewRequested);
+            Check.Equal("review true is accepted", "ack", Answer(hub, "apply_rooms", "{\"snapshot\":\"s1\",\"review\":true}"));
+            Check.Equal("review false is accepted", "ack", Answer(hub, "apply_rooms", "{\"snapshot\":\"s1\",\"review\":false,\"text_height\":250}"));
+            Check.Equal("review as text", "bad_args", Code(hub, "apply_rooms", "{\"snapshot\":\"s1\",\"review\":\"yes\"}"));
+            Check.Equal("review as a list", "bad_args", Code(hub, "apply_rooms", "{\"snapshot\":\"s1\",\"review\":[true]}"));
+            Check.Equal("the other step 6 tools take no review (it is ignored)", "ack",
+                Answer(hub, "apply_loads", "{\"snapshot\":\"s1\",\"review\":true}"));
         }
 
         private static void ApplyLoadsArgs()

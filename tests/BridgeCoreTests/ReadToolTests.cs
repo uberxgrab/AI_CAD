@@ -23,6 +23,8 @@ namespace BridgeCoreTests
             Check.Case("checks before run", Checks);
             Check.Case("tool table and args", ToolTable);
             Check.Case("cad_result", () => CadResult(Path.Combine(scratch, "result-log")));
+            Check.Case("review states (phase C2)", () => ReviewStates(Path.Combine(scratch, "review-log")));
+            Check.Case("review states kept by the queue", ReviewQueue);
             Check.Case("execution guard", ExecutionGuard);
             Check.Case("replay", Replay);
             Check.Case("drawing info json", DrawingInfoJson);
@@ -280,6 +282,174 @@ namespace BridgeCoreTests
 
             BridgeQueue queue = new BridgeQueue();
             Check.Equal("lookup of null id", BridgeLookup.Unknown, queue.Lookup(null).State);
+        }
+
+        // ---- the review that a request leaves open (phase C2 of docs/SIZING_REVIEW_PLAN.md) -----------------------
+
+        private static string StateOf(BridgeHub hub, string id)
+        {
+            return BridgeTools.ResultData(hub, id);
+        }
+
+        private static void ReviewStates(string logDir)
+        {
+            BridgeHub hub = new BridgeHub(FakeTools.Hello, BridgeTools.CreateTable(true), new BridgeLog(logDir), null, 78);
+            MemorySink sink = new MemorySink();
+            hub.HandleText(Request("rv1", "apply_rooms", "{\"snapshot\":\"s1\",\"review\":true}"), sink);
+            hub.HandleText(Request("next", "cad_drawing_info", "{}"), sink);
+            Check.Equal("both queued", 2, hub.Queue.WaitingCount);
+
+            BridgeWork review = hub.TakeNext();
+            Check.True("the review request is first", review != null && review.Id == "rv1");
+            Check.True("the args carry review", review.ArgsAs<BridgeApplyRoomsArgs>().ReviewRequested);
+            Check.Contains("running before it answers", StateOf(hub, "rv1"), "\"state\":\"running\"");
+            hub.SucceedReview(review, "{\"answer\":\"review_open\",\"review_id\":\"rv1\",\"drafts\":3}", new BridgeOutcome { Answer = "review_open" });
+
+            // The request is done and the queue is free: the next request can run while the user reviews.
+            Check.True("no request is running any more", hub.Queue.Running == null);
+            BridgeWork other = hub.TakeNext();
+            Check.True("the queue is free for the next request", other != null && other.Id == "next");
+            hub.Succeed(other, "{\"layers\":1}");
+
+            string open = StateOf(hub, "rv1");
+            Check.Contains("review_open is the state", open, "\"state\":\"review_open\"");
+            Check.Contains("final is the result it returned", open, "\"final\":{\"v\":1,\"type\":\"result\",\"id\":\"rv1\",\"ok\":true,\"data\":{\"answer\":\"review_open\"");
+            Check.Contains("review data of an open review", open, "\"review\":{}");
+            Check.True("one JSON value", BridgeJson.IsSingleValue(open));
+            Check.Contains("an ordinary finished request stays done", StateOf(hub, "next"), "\"state\":\"done\"");
+            Check.False("an ordinary finished request has no review", StateOf(hub, "next").Contains("\"review\""));
+
+            // The id stays taken while the review is kept.
+            MemorySink again = new MemorySink();
+            hub.HandleText(Request("rv1", "cad_drawing_info", "{}"), again);
+            Check.Contains("the id of a review cannot be reused", again.Last, "already in use");
+
+            Check.True("the end is recorded", hub.EndReview("rv1", "apply_rooms", "committed",
+                "{\"written\":{\"rooms\":3,\"layer\":\"HVAC-ROOM\"},\"left_as_drafts\":0,\"undo\":\"U once\"}",
+                new BridgeOutcome { Counts = new Dictionary<string, double> { { "written", 3 } } }));
+            string committed = StateOf(hub, "rv1");
+            Check.Contains("committed is the state", committed, "\"state\":\"committed\"");
+            Check.Contains("committed data", committed, "\"review\":{\"written\":{\"rooms\":3,\"layer\":\"HVAC-ROOM\"},\"left_as_drafts\":0,\"undo\":\"U once\"}");
+            Check.Contains("the first result is still there", committed, "\"final\":{\"v\":1,\"type\":\"result\"");
+            Check.True("committed is one JSON value", BridgeJson.IsSingleValue(committed));
+
+            // The first end wins.
+            Check.False("a second end is ignored", hub.EndReview("rv1", "apply_rooms", "abandoned", "{\"reason\":\"x\"}"));
+            Check.Contains("still committed", StateOf(hub, "rv1"), "\"state\":\"committed\"");
+
+            // The other end states, each on a review of its own.
+            foreach (string state in new[] { "cancelled", "abandoned" })
+            {
+                string id = "rv-" + state;
+                hub.HandleText(Request(id, "apply_rooms", "{\"snapshot\":\"s1\",\"review\":true}"), sink);
+                BridgeWork work = hub.TakeNext();
+                hub.SucceedReview(work, "{\"answer\":\"review_open\"}");
+                Check.Contains(state + " review is open first", StateOf(hub, id), "\"state\":\"review_open\"");
+                string data = state == "cancelled" ? "{\"drafts_erased\":3}" : "{\"reason\":\"the drawing was closed\"}";
+                Check.True(state + " is recorded", hub.EndReview(id, "apply_rooms", state, data));
+                Check.Contains(state + " is the state", StateOf(hub, id), "\"state\":\"" + state + "\"");
+                Check.Contains(state + " data", StateOf(hub, id), "\"review\":" + data);
+            }
+
+            bool threw = false;
+            try
+            {
+                hub.EndReview("rv1", "apply_rooms", "review_open", "{}");
+            }
+            catch (ArgumentException)
+            {
+                threw = true;
+            }
+
+            Check.True("review_open is not an end", threw);
+            threw = false;
+            try
+            {
+                hub.EndReview("rv1", "apply_rooms", "done", "{}");
+            }
+            catch (ArgumentException)
+            {
+                threw = true;
+            }
+
+            Check.True("an unknown state is refused", threw);
+
+            // A result over the line limit becomes error failed and opens no review.
+            hub.HandleText(Request("rv-big", "apply_rooms", "{\"snapshot\":\"s1\",\"review\":true}"), sink);
+            BridgeWork big = hub.TakeNext();
+            hub.SucceedReview(big, "{\"text\":\"" + new string('x', BridgeProtocol.MaxLineBytes) + "\"}");
+            string failed = StateOf(hub, "rv-big");
+            Check.Contains("too large: done", failed, "\"state\":\"done\"");
+            Check.Contains("too large: error failed", failed, "\"code\":\"failed\"");
+            Check.False("too large: no review", failed.Contains("\"review\""));
+
+            // The log: the request, then the late end as an event of the same id.
+            string[] log = File.ReadAllLines(new BridgeLog(logDir).PathFor(DateTime.UtcNow), Encoding.UTF8);
+            Check.True("the request is logged with answer review_open",
+                log.Any(l => l.Contains("\"id\":\"rv1\"") && l.Contains("\"answer\":\"review_open\"") && !l.Contains("\"event\"")));
+            string end = log.FirstOrDefault(l => l.Contains("\"id\":\"rv1\"") && l.Contains("\"event\":\"review_end\"")) ?? "";
+            Check.Contains("the end is logged as an event", end, "\"answer\":\"committed\"");
+            Check.Contains("the end keeps the tool", end, "\"tool\":\"apply_rooms\"");
+            Check.Contains("the end keeps the counts", end, "\"written\":3");
+            Check.Equal("one end per review in the log", 1, log.Count(l => l.Contains("\"id\":\"rv1\"") && l.Contains("\"event\"")));
+            Check.True("the ignored end is not logged", !log.Any(l => l.Contains("\"answer\":\"abandoned\"") && l.Contains("\"id\":\"rv1\"")));
+            Check.True("every log line is one JSON value", log.All(BridgeJson.IsSingleValue));
+        }
+
+        private static void ReviewQueue()
+        {
+            // At most 16 reviews are kept: the oldest ended one goes first, then the oldest open one.
+            BridgeQueue queue = new BridgeQueue();
+            for (int i = 1; i <= BridgeQueue.ReviewsKept; i++)
+                queue.SetReview("r" + i, "review_open", "{}");
+            queue.SetReview("r3", "committed", "{\"n\":3}");
+            queue.SetReview("r17", "review_open", "{}");
+            string state;
+            string data;
+            Check.False("the oldest ended review was dropped", queue.TryGetReview("r3", out state, out data));
+            Check.True("the older open one is kept", queue.TryGetReview("r1", out state, out data) && state == "review_open");
+            for (int i = 18; i <= 40; i++)
+                queue.SetReview("r" + i, "review_open", "{}");
+            Check.False("with only open reviews the oldest goes", queue.TryGetReview("r1", out state, out data));
+            Check.True("the newest is kept", queue.TryGetReview("r40", out state, out data));
+
+            Check.Equal("an end replaces the state", "abandoned", EndOf(queue, "r40", "abandoned"));
+            Check.True("an unknown review is not found", !queue.TryGetReview("nope", out state, out data) && state == null);
+            bool threw = false;
+            try
+            {
+                queue.SetReview("", "committed", "{}");
+            }
+            catch (ArgumentException)
+            {
+                threw = true;
+            }
+
+            Check.True("a review needs an id", threw);
+
+            // The review outlives the final line of its request (only the last finals are kept).
+            BridgeQueue small = new BridgeQueue(16, 1);
+            BridgeHub hub = new BridgeHub(FakeTools.Hello, BridgeTools.CreateTable(true), null, small, 79);
+            MemorySink sink = new MemorySink();
+            hub.HandleText(Request("a1", "apply_rooms", "{\"snapshot\":\"s1\",\"review\":true}"), sink);
+            hub.SucceedReview(hub.TakeNext(), "{\"answer\":\"review_open\"}");
+            hub.HandleText(Request("a2", "cad_drawing_info", "{}"), sink);
+            hub.Succeed(hub.TakeNext(), "{}");
+            Check.Equal("the final of a1 was pushed out", BridgeLookup.Done, small.Lookup("a1").State);
+            Check.True("but the review is still known", small.Lookup("a1").FinalLine == null && small.Lookup("a1").ReviewState == "review_open");
+            string text = BridgeTools.ResultData(hub, "a1");
+            Check.Contains("state is review_open", text, "\"state\":\"review_open\"");
+            Check.False("no final to show", text.Contains("\"final\""));
+            Check.True("one JSON value", BridgeJson.IsSingleValue(text));
+        }
+
+        private static string EndOf(BridgeQueue queue, string id, string state)
+        {
+            queue.SetReview(id, state, "{}");
+            string read;
+            string data;
+            queue.TryGetReview(id, out read, out data);
+            return read;
         }
 
         private static void AskResult(BridgeHub hub, MemorySink sink, string id, string target, out Reply ack, out Reply result)

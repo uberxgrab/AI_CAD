@@ -771,12 +771,14 @@ namespace HvacAiCadAddin.Bridge
         public const string Done = "done";
         public const string Unknown = "unknown";
 
-        public BridgeLookup(string state, int position, string tool, string finalLine)
+        public BridgeLookup(string state, int position, string tool, string finalLine, string reviewState = null, string reviewJson = null)
         {
             State = state;
             Position = position;
             Tool = tool;
             FinalLine = finalLine;
+            ReviewState = reviewState;
+            ReviewJson = reviewJson;
         }
 
         public string State { get; private set; }
@@ -789,6 +791,37 @@ namespace HvacAiCadAddin.Bridge
 
         /// <summary>The final result or error line of a finished request.</summary>
         public string FinalLine { get; private set; }
+
+        /// <summary>
+        /// Where the review that a finished request opened stands (<see cref="BridgeReviewStates"/>), or null when the request
+        /// opened none (phase C2 of docs/SIZING_REVIEW_PLAN.md). The request itself is done; the review ends later.
+        /// </summary>
+        public string ReviewState { get; private set; }
+
+        /// <summary>The data object of the review state (what was written, or why it was abandoned), or null.</summary>
+        public string ReviewJson { get; private set; }
+    }
+
+    /// <summary>
+    /// The states of a review window that a request opened and left open (propose_rooms with review: the request returns
+    /// review_open at once and frees the queue; the end is recorded later and read with cad_result).
+    /// </summary>
+    public static class BridgeReviewStates
+    {
+        public const string Open = "review_open";
+        public const string Committed = "committed";
+        public const string Cancelled = "cancelled";
+        public const string Abandoned = "abandoned";
+
+        public static bool IsKnown(string state)
+        {
+            return state == Open || state == Committed || state == Cancelled || state == Abandoned;
+        }
+
+        public static bool IsEnd(string state)
+        {
+            return state == Committed || state == Cancelled || state == Abandoned;
+        }
     }
 
     // ---- Queue ----------------------------------------------------------------------------------------------
@@ -803,6 +836,8 @@ namespace HvacAiCadAddin.Bridge
         private readonly LinkedList<BridgeWork> waiting = new LinkedList<BridgeWork>();
         private readonly Dictionary<string, string> finals = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly Queue<string> finalOrder = new Queue<string>();
+        private readonly Dictionary<string, KeyValuePair<string, string>> reviews = new Dictionary<string, KeyValuePair<string, string>>(StringComparer.Ordinal);
+        private readonly List<string> reviewOrder = new List<string>();
         private readonly Func<DateTime> utcNow;
         private BridgeWork running;
 
@@ -834,7 +869,7 @@ namespace HvacAiCadAddin.Bridge
         public bool IsKnown(string id)
         {
             lock (gate)
-                return Find(id) != null || (running != null && running.Id == id) || finals.ContainsKey(id);
+                return Find(id) != null || (running != null && running.Id == id) || finals.ContainsKey(id) || reviews.ContainsKey(id);
         }
 
         /// <summary>Queues the work and returns its 1-based position among the waiting requests.</summary>
@@ -842,7 +877,7 @@ namespace HvacAiCadAddin.Bridge
         {
             lock (gate)
             {
-                if (Find(work.Id) != null || (running != null && running.Id == work.Id) || finals.ContainsKey(work.Id))
+                if (Find(work.Id) != null || (running != null && running.Id == work.Id) || finals.ContainsKey(work.Id) || reviews.ContainsKey(work.Id))
                     throw new BridgeException(BridgeErrorCodes.BadRequest, "The request id " + work.Id + " is already in use.");
                 if (waiting.Count >= Capacity)
                     throw new BridgeException(BridgeErrorCodes.Busy,
@@ -941,6 +976,53 @@ namespace HvacAiCadAddin.Bridge
                 return finals.TryGetValue(id ?? "", out finalLine);
         }
 
+        /// <summary>How many reviews are remembered (open ones are dropped last).</summary>
+        public const int ReviewsKept = 16;
+
+        /// <summary>
+        /// Records where the review opened by request <paramref name="id"/> stands (a late end: the request itself finished
+        /// when it returned review_open). The newest end replaces the earlier state. When more than <see cref="ReviewsKept"/>
+        /// reviews are kept the oldest ended one goes first, then the oldest open one.
+        /// </summary>
+        public void SetReview(string id, string state, string dataJson)
+        {
+            if (string.IsNullOrEmpty(id))
+                throw new ArgumentException("A review needs the id of its request.", "id");
+            if (!BridgeReviewStates.IsKnown(state))
+                throw new ArgumentException("Unknown review state " + state + ".", "state");
+            lock (gate)
+            {
+                if (!reviews.ContainsKey(id))
+                    reviewOrder.Add(id);
+                reviews[id] = new KeyValuePair<string, string>(state, string.IsNullOrWhiteSpace(dataJson) ? "{}" : dataJson);
+                while (reviewOrder.Count > ReviewsKept)
+                {
+                    string drop = reviewOrder.FirstOrDefault(r => BridgeReviewStates.IsEnd(reviews[r].Key)) ?? reviewOrder[0];
+                    reviewOrder.Remove(drop);
+                    reviews.Remove(drop);
+                }
+            }
+        }
+
+        /// <summary>The state of a review opened by a request (null state when the request opened none).</summary>
+        public bool TryGetReview(string id, out string state, out string dataJson)
+        {
+            lock (gate)
+            {
+                KeyValuePair<string, string> found;
+                if (id != null && reviews.TryGetValue(id, out found))
+                {
+                    state = found.Key;
+                    dataJson = found.Value;
+                    return true;
+                }
+            }
+
+            state = null;
+            dataJson = null;
+            return false;
+        }
+
         public DateTime UtcNow()
         {
             return utcNow();
@@ -961,9 +1043,13 @@ namespace HvacAiCadAddin.Bridge
                     position++;
                 }
 
-                string finalLine;
-                if (id != null && finals.TryGetValue(id, out finalLine))
-                    return new BridgeLookup(BridgeLookup.Done, 0, null, finalLine);
+                string finalLine = null;
+                KeyValuePair<string, string> review = default(KeyValuePair<string, string>);
+                bool hasFinal = id != null && finals.TryGetValue(id, out finalLine);
+                bool hasReview = id != null && reviews.TryGetValue(id, out review);
+                if (hasFinal || hasReview)
+                    return new BridgeLookup(BridgeLookup.Done, 0, null, hasFinal ? finalLine : null,
+                        hasReview ? review.Key : null, hasReview ? review.Value : null);
                 return new BridgeLookup(BridgeLookup.Unknown, 0, null, null);
             }
         }
@@ -1139,6 +1225,55 @@ namespace HvacAiCadAddin.Bridge
             }
 
             FinishRunning(work, line, status, message, outcome);
+        }
+
+        /// <summary>
+        /// Ends the running request with its result AND records that it left a review window open (state review_open): the
+        /// request is done and the queue is free, the end of the review comes later through <see cref="EndReview"/> and is read
+        /// with cad_result. A result over the line limit becomes error failed and opens no review.
+        /// </summary>
+        public void SucceedReview(BridgeWork work, string dataJson, BridgeOutcome outcome = null)
+        {
+            string line = BridgeMessages.Result(work.Id, dataJson);
+            string status = "ok";
+            string message = null;
+            bool review = true;
+            if (Encoding.UTF8.GetByteCount(line) + 1 > BridgeProtocol.MaxLineBytes)
+            {
+                status = BridgeErrorCodes.Failed;
+                message = "The result is larger than the protocol limit of " +
+                    BridgeProtocol.MaxLineBytes.ToString(CultureInfo.InvariantCulture) + " bytes.";
+                line = BridgeMessages.Error(work.Id, BridgeErrorCodes.Failed, message);
+                review = false;
+            }
+
+            FinishRunning(work, line, status, message, outcome, review);
+        }
+
+        /// <summary>
+        /// The late end of a review that request <paramref name="id"/> opened: committed, cancelled or abandoned, with a data
+        /// object (what was written, or why it was abandoned). Recorded for cad_result and written to the request log as an
+        /// event of that request. The first end wins: a review that already ended is not changed. Returns false then.
+        /// </summary>
+        public bool EndReview(string id, string tool, string state, string dataJson, BridgeOutcome outcome = null)
+        {
+            if (!BridgeReviewStates.IsEnd(state))
+                throw new ArgumentException("A review ends as committed, cancelled or abandoned, not " + Quote(state) + ".", "state");
+            lock (finishGate)
+            {
+                string current;
+                string currentData;
+                if (Queue.TryGetReview(id, out current, out currentData) && BridgeReviewStates.IsEnd(current))
+                    return false;
+                Queue.SetReview(id, state, dataJson);
+            }
+
+            if (outcome == null)
+                outcome = new BridgeOutcome();
+            if (outcome.Answer == null)
+                outcome.Answer = state;
+            WriteLog(id, tool, null, "ok", null, outcome, null, null, "review_end");
+            return true;
         }
 
         /// <summary>Ends the running request with an error.</summary>
@@ -1352,7 +1487,7 @@ namespace HvacAiCadAddin.Bridge
             WriteLog(work.Id, work.Tool.Name, work.RawArgs, code, message, null, work.ReceivedUtc, null);
         }
 
-        private void FinishRunning(BridgeWork work, string line, string status, string message, BridgeOutcome outcome)
+        private void FinishRunning(BridgeWork work, string line, string status, string message, BridgeOutcome outcome, bool reviewOpen = false)
         {
             if (work == null)
                 throw new ArgumentNullException("work");
@@ -1361,6 +1496,8 @@ namespace HvacAiCadAddin.Bridge
                 if (work.State != BridgeWorkState.Running)
                     throw new InvalidOperationException("Request " + work.Id + " is not running.");
                 Queue.Finish(work, line);
+                if (reviewOpen)
+                    Queue.SetReview(work.Id, BridgeReviewStates.Open, "{}");
             }
 
             SafeSend(work.Sink, line);
@@ -1374,7 +1511,7 @@ namespace HvacAiCadAddin.Bridge
         }
 
         private void WriteLog(string id, string tool, string rawArgs, string status, string message, BridgeOutcome outcome,
-            DateTime? receivedUtc, DateTime? startedUtc)
+            DateTime? receivedUtc, DateTime? startedUtc, string eventName = null)
         {
             if (log == null)
                 return;
@@ -1383,6 +1520,7 @@ namespace HvacAiCadAddin.Bridge
             {
                 Session = SessionPid,
                 Id = id,
+                Event = eventName,
                 Tool = tool,
                 Status = status,
                 Message = message,
@@ -1434,6 +1572,9 @@ namespace HvacAiCadAddin.Bridge
         [DataMember(Name = "counts", Order = 9, EmitDefaultValue = false)] public Dictionary<string, double> Counts;
         [DataMember(Name = "snapshot", Order = 10, EmitDefaultValue = false)] public string Snapshot;
         [DataMember(Name = "args_omitted_bytes", Order = 11, EmitDefaultValue = false)] public int? ArgsOmittedBytes;
+
+        /// <summary>"review_end" for the late end of a review (committed / cancelled / abandoned, in Answer); null for a request.</summary>
+        [DataMember(Name = "event", Order = 12, EmitDefaultValue = false)] public string Event;
     }
 
     /// <summary>
@@ -1952,6 +2093,12 @@ namespace HvacAiCadAddin.Bridge
 
         /// <summary>Test mode only (HVACAI_TEST=1): a command tool that asks Yes/No in HVACAIRUN and changes nothing.</summary>
         public const string TestConfirm = "test_confirm";
+
+        /// <summary>
+        /// Test mode only: ends the open room review as the user would (action commit = the Commit button, cancel = Cancel) or
+        /// erases every draft (action erase = E or U in the drawing, so the review ends as abandoned).
+        /// </summary>
+        public const string TestReview = "test_review";
     }
 
     [DataContract]
@@ -1981,6 +2128,12 @@ namespace HvacAiCadAddin.Bridge
         {
             get { return Limit ?? BridgeTools.DefaultTaggedLimit; }
         }
+    }
+
+    [DataContract]
+    public sealed class BridgeTestReviewArgs
+    {
+        [DataMember(Name = "action", EmitDefaultValue = false)] public string Action;
     }
 
     [DataContract]
@@ -2085,6 +2238,18 @@ namespace HvacAiCadAddin.Bridge
 
         /// <summary>Height of the room labels (the HVACROOMS dialog's remembered value when left out).</summary>
         [DataMember(Name = "text_height", EmitDefaultValue = false)] public double? TextHeight;
+
+        /// <summary>
+        /// true = the review window (phase C2 of docs/SIZING_REVIEW_PLAN.md): the rooms are written as drafts, the window opens
+        /// and the request returns review_open at once; the end (committed / cancelled / abandoned) is read with cad_result.
+        /// false or left out = the preview with Yes/No in the command. The Python tool propose_rooms sends it only when true.
+        /// </summary>
+        [DataMember(Name = "review", EmitDefaultValue = false)] public bool? Review;
+
+        public bool ReviewRequested
+        {
+            get { return Review == true; }
+        }
 
         public string ResultFile
         {
@@ -2420,7 +2585,12 @@ namespace HvacAiCadAddin.Bridge
                     args => BridgeProposalArgs.CheckRoutes(args) ?? (routes == null ? null : routes(args)))
             };
             if (includeTestTools)
+            {
+                table.Add(BridgeToolSpec.Create<BridgeTestReviewArgs>(BridgeToolNames.TestReview, BridgeToolKind.Command, false,
+                    args => args.Action == "commit" || args.Action == "cancel" || args.Action == "erase"
+                        ? null : "test_review needs action: commit, cancel or erase."));
                 table.Add(BridgeToolSpec.Create<BridgeNoArgs>(BridgeToolNames.TestConfirm, BridgeToolKind.Command, true));
+            }
             return table.ToArray();
         }
 
@@ -2453,20 +2623,31 @@ namespace HvacAiCadAddin.Bridge
         }
 
         /// <summary>
-        /// cad_result: {"id", "state": queued|running|done|unknown, "position" and "tool" while queued, "tool" while
-        /// running, "final": the request's final result or error line when done}. "unknown" also covers a request
+        /// cad_result: {"id", "state": queued|running|done|unknown (or, for a request that left a review window open,
+        /// review_open|committed|cancelled|abandoned), "position" and "tool" while queued, "tool" while
+        /// running, "final": the request's final result or error line when done, "review": the review's data}. "unknown" also covers a request
         /// whose final line was pushed out (only the last 64 are kept) or that this CAD session never received.
         /// </summary>
         public static string ResultData(BridgeHub hub, string id)
         {
             BridgeLookup lookup = hub.Queue.Lookup(id);
-            BridgeJsonWriter json = new BridgeJsonWriter().BeginObject().Prop("id", id).Prop("state", lookup.State);
+            // A request that left a review window open (phase C2) is done, but its state is the review's: review_open while
+            // the user works in CAD, then committed / cancelled / abandoned; "final" is still the result it returned
+            // (review_open) and "review" the data of the review state.
+            string state = lookup.State == BridgeLookup.Done && lookup.ReviewState != null ? lookup.ReviewState : lookup.State;
+            BridgeJsonWriter json = new BridgeJsonWriter().BeginObject().Prop("id", id).Prop("state", state);
             if (lookup.State == BridgeLookup.Queued)
                 json.Prop("position", (long)lookup.Position).Prop("tool", lookup.Tool);
             else if (lookup.State == BridgeLookup.Running)
                 json.Prop("tool", lookup.Tool);
             else if (lookup.State == BridgeLookup.Done)
-                json.PropRaw("final", lookup.FinalLine);
+            {
+                if (lookup.FinalLine != null)
+                    json.PropRaw("final", lookup.FinalLine);
+                if (lookup.ReviewState != null)
+                    json.PropRaw("review", lookup.ReviewJson ?? "{}");
+            }
+
             return json.EndObject().ToString();
         }
     }

@@ -216,7 +216,7 @@ namespace BridgeCoreTests
             Check.Equal("hello pid", (int?)System.Diagnostics.Process.GetCurrentProcess().Id, hello.Pid);
             Check.Equal("hello addin_version", "test", hello.AddinVersion);
             Check.Equal("hello protocols", "1", string.Join(",", hello.Protocols));
-            Check.Equal("hello tools", "echo,slow,fail,needs_selection", string.Join(",", hello.Tools));
+            Check.Equal("hello tools", "echo,slow,fail,needs_selection,review,end_review", string.Join(",", hello.Tools));
             Check.Equal("hello drawing", "fake.dwg", hello.Drawing);
 
             BridgeHub broken = new BridgeHub(() => { throw new InvalidOperationException("no document"); }, FakeTools.Table());

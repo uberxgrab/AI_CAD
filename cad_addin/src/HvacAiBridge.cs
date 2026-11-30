@@ -13,6 +13,7 @@ using Autodesk.AutoCAD.Geometry;
 using Autodesk.AutoCAD.Runtime;
 using HvacAiCadAddin.Bridge;
 using HvacAiCadAddin.Norm;
+using HvacAiCadAddin.Review;
 
 namespace HvacAiCadAddin.Commands
 {
@@ -703,6 +704,7 @@ namespace HvacAiCadAddin.Commands
                 Document document = Application.DocumentManager.MdiActiveDocument;
                 BridgeEnvironment.NoteDrawing(document);
                 ExpirePending();
+                PollReview(document);
                 if (pending != null || hub.Queue.Running != null || hub.Queue.WaitingCount == 0)
                     return;
                 if (document != null && !IsIdle(document))
@@ -869,6 +871,15 @@ namespace HvacAiCadAddin.Commands
             TestMode.Log("bridge serve: " + served + " requests in " + (int)total.Elapsed.TotalSeconds + " s");
             return string.Format(CultureInfo.InvariantCulture, "\nHVACAIBRIDGE serve: {0} requests in {1:0.0} s.",
                 served, total.Elapsed.TotalSeconds);
+        }
+
+        // A review the AI opened (propose_rooms): when its drafts were erased or undone the window notices it from its own timer;
+        // this does the same on the dispatcher's tick, so the end (abandoned) is recorded even if no window exists.
+        private static void PollReview(Document document)
+        {
+            if (document == null || !ReviewApp.Instance.Watching || !IsIdle(document))
+                return;
+            ReviewApp.Instance.PollWatched();
         }
 
         private static bool IsIdle(Document document)
@@ -1221,6 +1232,12 @@ namespace HvacAiCadAddin.Commands
                 case BridgeToolNames.ProposeRoutes:
                     BridgeHandlers.ProposeRoutes(hub, work, document, selection);
                     return;
+            }
+
+            if (work.Tool.Name == BridgeToolNames.TestReview && TestMode.Enabled)
+            {
+                BridgeHandlers.TestReview(hub, work, document);
+                return;
             }
 
             if (work.Tool.Name == BridgeToolNames.TestConfirm && TestMode.Enabled)

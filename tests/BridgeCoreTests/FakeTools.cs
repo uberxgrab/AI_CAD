@@ -49,6 +49,14 @@ namespace BridgeCoreTests
     }
 
     [DataContract]
+    internal sealed class EndReviewArgs
+    {
+        [DataMember(Name = "id", EmitDefaultValue = false)] public string Id;
+        [DataMember(Name = "state", EmitDefaultValue = false)] public string State;
+        [DataMember(Name = "data", EmitDefaultValue = false)] public string Data;
+    }
+
+    [DataContract]
     internal sealed class AnswerData
     {
         [DataMember(Name = "answer")] public string Answer;
@@ -58,7 +66,10 @@ namespace BridgeCoreTests
     /// <summary>
     /// The fake tool table of the tests and of --fake-server. echo (read) returns its args, slow (command) reports
     /// waiting_yes_no, waits args.ms and returns args.answer, fail (command) ends with error failed, needs_selection
-    /// (command) is refused with nothing_selected as the CAD dispatcher does when the pickfirst set is empty.
+    /// (command) is refused with nothing_selected as the CAD dispatcher does when the pickfirst set is empty. review
+    /// (command, phase C2) answers review_open at once and leaves a review open, as apply_rooms with review does;
+    /// end_review (command) records how a review ended (args id, state committed|cancelled|abandoned, data = a JSON
+    /// object text), as the CAD does when the user presses Commit or Cancel.
     /// </summary>
     internal static class FakeTools
     {
@@ -76,7 +87,9 @@ namespace BridgeCoreTests
                     return null;
                 }),
                 BridgeToolSpec.Create<NoArgs>("fail", BridgeToolKind.Command, false),
-                BridgeToolSpec.Create<NoArgs>("needs_selection", BridgeToolKind.Command, true)
+                BridgeToolSpec.Create<NoArgs>("needs_selection", BridgeToolKind.Command, true),
+                BridgeToolSpec.Create<NoArgs>("review", BridgeToolKind.Command, false),
+                BridgeToolSpec.Create<EndReviewArgs>("end_review", BridgeToolKind.Command, false)
             };
         }
 
@@ -107,6 +120,16 @@ namespace BridgeCoreTests
                     Thread.Sleep(slow.Ms);
                     hub.Succeed(work, new AnswerData { Answer = slow.Answer, Undo = slow.Answer == "yes" ? "U once" : null },
                         new BridgeOutcome { Answer = slow.Answer });
+                    return;
+                case "review":
+                    hub.SucceedReview(work, "{\"answer\":\"review_open\",\"review_id\":\"" + work.Id +
+                        "\",\"drafts\":3,\"rooms\":2,\"shafts\":1,\"items\":[{\"id\":\"R1\",\"kind\":\"room\",\"area_m2\":20,\"name\":\"VAN PHONG ACME\"}]}",
+                        new BridgeOutcome { Answer = "review_open" });
+                    return;
+                case "end_review":
+                    EndReviewArgs end = work.ArgsAs<EndReviewArgs>();
+                    bool recorded = hub.EndReview(end.Id, "review", end.State, end.Data ?? "{}");
+                    hub.Succeed(work, "{\"recorded\":" + (recorded ? "true" : "false") + "}");
                     return;
                 case "needs_selection":
                     hub.Fail(work, BridgeErrorCodes.NothingSelected, "Nothing is selected in FakeCAD.");

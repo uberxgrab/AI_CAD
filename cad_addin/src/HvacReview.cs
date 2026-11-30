@@ -149,6 +149,25 @@ namespace HvacAiCadAddin.Review
         }
     }
 
+    /// <summary>How a review ended, as the AI bridge is told (phase C2): committed, cancelled or abandoned.</summary>
+    internal sealed class ReviewEnd
+    {
+        internal const string Committed = "committed";
+        internal const string Cancelled = "cancelled";
+        internal const string Abandoned = "abandoned";
+
+        internal string State;
+
+        /// <summary>Committed: rooms written, objects of an earlier run replaced, invalid outlines left as drafts. Cancelled: Erased drafts.</summary>
+        internal int Written;
+        internal int Replaced;
+        internal int Left;
+        internal int Erased;
+
+        /// <summary>Abandoned: why (the drafts were erased or undone, every row deleted, the drawing was closed, HVACROOMS discarded them).</summary>
+        internal string Reason;
+    }
+
     /// <summary>
     /// The one review window and the session of the ACTIVE drawing. Follows DocumentActivated; refreshes from a 250 ms
     /// WinForms timer when the CAD is idle and the session is dirty; greys the write buttons while a command is active; ends the
@@ -165,6 +184,10 @@ namespace HvacAiCadAddin.Review
         private Document _hookedDocument;
 
         internal static ReviewApp Instance { get { return _instance ?? (_instance = new ReviewApp()); } }
+
+        // The requests of the AI bridge that opened a review and wait to hear how it ends (phase C2), one per drawing. One-shot: the
+        // first end (Commit that wrote rooms, Cancel, the drafts gone, the drawing closed) is reported, later ones are not.
+        private readonly Dictionary<Document, Action<ReviewEnd>> _watches = new Dictionary<Document, Action<ReviewEnd>>();
 
         internal RoomsReviewSession Session;
         internal ReviewPalette Palette;
@@ -189,6 +212,8 @@ namespace HvacAiCadAddin.Review
             RoomsReviewSession.NoWindow = ReviewHost.Mode() == "none";
             Session = new RoomsReviewSession(document);
             _hadDrafts = Session.Model.Rooms.Count > 0;
+            if (!_hadDrafts)
+                NotifyEnd(document, new ReviewEnd { State = ReviewEnd.Abandoned, Reason = "the drafts were gone when the drawing was activated again" });
             HookCommands(document);
             if (Palette != null)
                 Fill();
@@ -198,6 +223,40 @@ namespace HvacAiCadAddin.Review
                 AcApp.DocumentManager.DocumentActivated += OnDocumentActivated;
                 AcApp.DocumentManager.DocumentToBeDestroyed += OnDocumentToBeDestroyed;
             }
+        }
+
+        /// <summary>Asks to be told how the review of this drawing ends (the AI bridge: review_open -> committed / cancelled / abandoned).</summary>
+        internal void Watch(Document document, Action<ReviewEnd> onEnd)
+        {
+            // A review that was still watched in this drawing was never ended by its user: a newer one replaces it.
+            NotifyEnd(document, new ReviewEnd { State = ReviewEnd.Abandoned, Reason = "a newer review was opened in the same drawing" });
+            _watches[document] = onEnd;
+        }
+
+        internal bool Watching { get { return _watches.Count > 0; } }
+
+        /// <summary>Tells the watcher of the drawing how its review ended, once. A failing watcher never breaks the command that ended the review.</summary>
+        internal void NotifyEnd(Document document, ReviewEnd end)
+        {
+            Action<ReviewEnd> watch;
+            if (document == null || !_watches.TryGetValue(document, out watch))
+                return;
+            _watches.Remove(document);
+            try
+            {
+                watch(end);
+            }
+            catch (System.Exception ex)
+            {
+                Log.Add("review end not reported: " + ex.Message);
+            }
+        }
+
+        /// <summary>Reloads a dirty session now (the bridge dispatcher calls it, so a review whose drafts were erased ends even when no timer runs).</summary>
+        internal void PollWatched(bool force = false)
+        {
+            if (Session != null && _watches.ContainsKey(Session.Document))
+                RefreshIfDirty(force);
         }
 
         /// <summary>Shows the window (creating it once) and returns the line to print. In a host without windows only the drafts exist.</summary>
@@ -317,6 +376,8 @@ namespace HvacAiCadAddin.Review
             Ended++;
             _hadDrafts = false;
             if (Session != null)
+                NotifyEnd(Session.Document, new ReviewEnd { State = ReviewEnd.Abandoned, Reason = "the drafts are gone: erased or undone in the drawing, or every row deleted" });
+            if (Session != null)
             {
                 Session.Dispose();
                 Session = null;
@@ -352,6 +413,8 @@ namespace HvacAiCadAddin.Review
         private void OnDocumentToBeDestroyed(object sender, DocumentCollectionEventArgs e)
         {
             Destroyed++;
+            if (_watches.ContainsKey(e.Document))
+                NotifyEnd(e.Document, new ReviewEnd { State = ReviewEnd.Abandoned, Reason = "the drawing was closed; the drafts stay in the file (HVACREVIEW reopens the review)" });
             if (Session != null && Session.Document == e.Document)
             {
                 UnhookCommands();
@@ -471,6 +534,8 @@ namespace HvacAiCadAddin.Review
                     return;
                 RoomsReviewSession.CommitResult result = session.Commit();
                 document.Editor.WriteMessage("\n" + result.Message);
+                if (result.Written > 0)
+                    NotifyEnd(document, new ReviewEnd { State = ReviewEnd.Committed, Written = result.Written, Replaced = result.Erased, Left = result.Left });
                 session.Reload();
                 if (session.Model.Rooms.Count == 0)
                     EndReview();
@@ -490,6 +555,7 @@ namespace HvacAiCadAddin.Review
                     return;
                 int erased = session.Cancel();
                 document.Editor.WriteMessage("\nHVACROOMS review cancelled: " + erased + " drafts erased, nothing was written.");
+                NotifyEnd(document, new ReviewEnd { State = ReviewEnd.Cancelled, Erased = erased });
                 EndReview();
             });
         }
@@ -626,6 +692,21 @@ namespace HvacAiCadAddin.Review
             finally
             {
                 ReviewActions.Inline = false;
+            }
+        }
+
+        /// <summary>The AI bridge's test tool test_review: presses Commit or Cancel now (inside the running command).</summary>
+        internal static void EndNow(ReviewApp app, bool commit)
+        {
+            bool before = ReviewActions.Inline;
+            ReviewActions.Inline = true;
+            try
+            {
+                End(app, commit);
+            }
+            finally
+            {
+                ReviewActions.Inline = before;
             }
         }
 

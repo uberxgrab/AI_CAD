@@ -76,6 +76,12 @@ namespace HvacAiCadAddin.Commands
                     }
 
                     log("\nHVACROOMS: " + RoomsReviewSession.EraseObjects(document, drafts) + " drafts discarded.");
+                    // A review that the AI bridge opened (propose_rooms) ends here as abandoned: it never reaches Commit or Cancel.
+                    ReviewApp.Instance.NotifyEnd(document, new ReviewEnd
+                    {
+                        State = ReviewEnd.Abandoned,
+                        Reason = "the user ran HVACROOMS again and discarded the drafts"
+                    });
                 }
             }
 
@@ -218,6 +224,14 @@ namespace HvacAiCadAddin.Commands
         internal static void BeginReview(Document document, List<RoomItem> rooms, RoomsResult result, RoomsSettings settings,
             double[][] region, Action<string> log)
         {
+            WriteDrafts(document, rooms, result, settings, region, log);
+            OpenReview(document, log);
+        }
+
+        /// <summary>Writes the rooms as drafts on HVAC-ROOM-DRAFT (inside the running command: one undo group) and says so. Returns how many.</summary>
+        internal static int WriteDrafts(Document document, List<RoomItem> rooms, RoomsResult result, RoomsSettings settings,
+            double[][] region, Action<string> log)
+        {
             Database db = document.Database;
             int shafts = 0;
             double total = 0;
@@ -232,16 +246,22 @@ namespace HvacAiCadAddin.Commands
             log(string.Format(CultureInfo.InvariantCulture,
                 "\nHVACROOMS: found {0} rooms and {1} shafts, {2:0.0} m2 in total ({3} openings closed); wrote {4} drafts on {5}. Nothing is written as rooms until Commit.",
                 rooms.Count - shafts, shafts, total, result.Stats != null ? result.Stats.Bridges : 0, written, RoomsSettings.DraftLayer));
-            OpenReview(document, log);
+            return written;
         }
 
         /// <summary>Opens the review window on the drafts of the drawing and prints how to use it.</summary>
         internal static void OpenReview(Document document, Action<string> log)
         {
+            OpenReviewWindow(document, log);
+            ReviewTestDriver.Run(document, log);
+        }
+
+        /// <summary>Attaches the review to the drawing and shows the window (no test driver: the AI bridge runs that after it answered).</summary>
+        internal static void OpenReviewWindow(Document document, Action<string> log)
+        {
             ReviewApp app = ReviewApp.Instance;
             app.Attach(document);
             log("\n" + app.Open());
-            ReviewTestDriver.Run(document, log);
         }
 
         /// <summary>The preview (rooms green, shafts colour 6, name and area) and the Yes/No question.</summary>

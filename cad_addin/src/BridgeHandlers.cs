@@ -13,6 +13,7 @@ using HvacAiCadAddin.Ducts;
 using HvacAiCadAddin.Load;
 using HvacAiCadAddin.Norm;
 using HvacAiCadAddin.Pipes;
+using HvacAiCadAddin.Review;
 using HvacAiCadAddin.Rooms;
 using HvacAiCadAddin.Routes;
 using HvacAiCadAddin.Takeoff;
@@ -665,6 +666,12 @@ namespace HvacAiCadAddin.Commands
                 return;
             }
 
+            if (args.ReviewRequested)
+            {
+                ApplyRoomsReview(hub, work, document, meta, result, rooms, settings, log, keepText, json);
+                return;
+            }
+
             hub.Progress(work, BridgeStages.WaitingYesNo);
             ConfirmAnswer answer = RoomsOperation.Confirm(editor, rooms, result, settings);
             string text = ProposalConfirm.ToText(answer);
@@ -684,9 +691,7 @@ namespace HvacAiCadAddin.Commands
 
             int written;
             int erased;
-            double[][] region = meta.Box != null && meta.Box.Length == 4
-                ? RoomsExchangeCore.RegionFromPoints(new List<double[]> { new[] { meta.Box[0], meta.Box[1] }, new[] { meta.Box[2], meta.Box[3] } })
-                : null;
+            double[][] region = RegionOf(meta);
             RoomsOperation.Write(db, editor, rooms, settings, region, log.Add, out written, out erased);
             json.Name("written").BeginObject()
                 .Prop("rooms", (long)written)
@@ -699,6 +704,129 @@ namespace HvacAiCadAddin.Commands
             counts["written"] = written;
             counts["replaced"] = erased;
             hub.Succeed(work, json.EndObject().ToString(), Outcome(text, counts));
+        }
+
+        private static double[][] RegionOf(BridgeSnapshotMeta meta)
+        {
+            return meta.Box != null && meta.Box.Length == 4
+                ? RoomsExchangeCore.RegionFromPoints(new List<double[]> { new[] { meta.Box[0], meta.Box[1] }, new[] { meta.Box[2], meta.Box[3] } })
+                : null;
+        }
+
+        /// <summary>
+        /// apply_rooms with review (phase C2 of docs/SIZING_REVIEW_PLAN.md): the rooms are written as drafts (this command's one
+        /// undo group), the review window opens, and the request ends AT ONCE with answer review_open, which frees the queue
+        /// while the user checks the rooms in CAD. How the review ends (Commit, Cancel, the drafts gone, the drawing closed) is
+        /// recorded on the hub when it happens (ReportReviewEnd) and read with cad_result. A review that is still open in the
+        /// drawing refuses a second one. In test mode the scripted answer or operations then run (ReviewTestDriver), after the
+        /// request has answered, so the test sees review_open first and committed in cad_result.
+        /// </summary>
+        private static void ApplyRoomsReview(BridgeHub hub, BridgeWork work, Document document, BridgeSnapshotMeta meta, RoomsResult result,
+            List<RoomItem> rooms, RoomsSettings settings, Messages log, bool keepText, BridgeJsonWriter json)
+        {
+            List<ObjectId> earlier = RoomsReviewSession.FindDrafts(document);
+            if (earlier.Count > 0)
+                throw new BridgeException(BridgeErrorCodes.Failed, string.Format(CultureInfo.InvariantCulture,
+                    "A room review is still open in this drawing ({0} drafts on {1}). Nothing was written. Ask the user to Commit or " +
+                    "Cancel it in the review window (HVACREVIEW reopens the window), then call again.",
+                    earlier.Count, RoomsSettings.DraftLayer));
+
+            int drafts = RoomsOperation.WriteDrafts(document, rooms, result, settings, RegionOf(meta), log.Add);
+            string windowError = null;
+            try
+            {
+                RoomsOperation.OpenReviewWindow(document, log.Add);
+            }
+            catch (System.Exception ex)
+            {
+                windowError = ex.Message;
+                log.Add("\nHVACROOMS: the review window could not be opened (" + ex.Message + "); the drafts stay on " +
+                    RoomsSettings.DraftLayer + ", HVACREVIEW opens the window.");
+            }
+
+            ReviewApp app = ReviewApp.Instance;
+            int flagged = app.Session == null ? 0 : app.Session.Model.Rooms.Count(r => ReviewModel.Flags(r).Count > 0);
+            string id = work.Id;
+            string tool = work.Tool.Name;
+            app.Watch(document, end => ReportReviewEnd(hub, id, tool, end));
+
+            json.Prop("answer", BridgeReviewStates.Open)
+                .Prop("review_id", id)
+                .Prop("drafts", (long)drafts)
+                .Prop("flagged_rows", (long)flagged)
+                .Prop("layer", RoomsSettings.DraftLayer)
+                .Prop("window", app.HostKind);
+            if (windowError != null)
+                json.Prop("window_error", windowError);
+            json.Prop("message", "The room review is open in CAD: the user checks the rooms (names, room / shaft, outlines) and presses " +
+                "Commit or Cancel there. Nothing is written as rooms until Commit. Do not call the next step; ask the user, then " +
+                "read the end with cad_result(" + id + ").");
+            WriteRoomsPlan(json, rooms, result, settings, meta, keepText);
+            log.Write(json);
+            Dictionary<string, double> counts = new Dictionary<string, double>
+            {
+                { "rooms", rooms.Count(r => !r.IsShaft) }, { "shafts", rooms.Count(r => r.IsShaft) }, { "drafts", drafts }
+            };
+            hub.SucceedReview(work, json.EndObject().ToString(), Outcome(BridgeReviewStates.Open, counts));
+            ReviewTestDriver.Run(document, log.Add);
+        }
+
+        /// <summary>The late end of a review that a request opened: what cad_result reads and the request log gets (event review_end).</summary>
+        internal static void ReportReviewEnd(BridgeHub hub, string id, string tool, ReviewEnd end)
+        {
+            BridgeJsonWriter json = new BridgeJsonWriter().BeginObject();
+            Dictionary<string, double> counts = new Dictionary<string, double>();
+            switch (end.State)
+            {
+                case ReviewEnd.Committed:
+                    json.Name("written").BeginObject()
+                        .Prop("rooms", (long)end.Written)
+                        .Prop("replaced_earlier", (long)end.Replaced)
+                        .Prop("layer", RoomsSettings.RoomLayer)
+                        .Prop("label_layer", RoomsSettings.TextLayer)
+                        .EndObject()
+                        .Prop("left_as_drafts", (long)end.Left)
+                        .Prop("undo", Undo);
+                    counts["written"] = end.Written;
+                    counts["replaced"] = end.Replaced;
+                    break;
+                case ReviewEnd.Cancelled:
+                    json.Prop("drafts_erased", (long)end.Erased);
+                    counts["drafts_erased"] = end.Erased;
+                    break;
+                default:
+                    json.Prop("reason", end.Reason ?? "the review ended without Commit or Cancel");
+                    break;
+            }
+
+            hub.EndReview(id, tool, end.State, json.EndObject().ToString(), new BridgeOutcome { Answer = end.State, Counts = counts });
+        }
+
+        // ---- test_review (test mode) ---------------------------------------------------------------------------
+
+        /// <summary>
+        /// Test mode: ends the open review as the user would. commit / cancel press the window's buttons (the session when the host
+        /// has no window); erase erases every draft (E or U), then lets the window notice it, so that the review ends as abandoned.
+        /// </summary>
+        internal static void TestReview(BridgeHub hub, BridgeWork work, Document document)
+        {
+            string action = work.ArgsAs<BridgeTestReviewArgs>().Action;
+            ReviewApp app = ReviewApp.Instance;
+            int erased = 0;
+            if (action == "erase")
+            {
+                erased = RoomsReviewSession.EraseObjects(document, RoomsReviewSession.FindDrafts(document));
+                app.PollWatched(true);
+            }
+            else
+            {
+                if (app.Session == null)
+                    throw new BridgeException(BridgeErrorCodes.Failed, "No room review is open in this drawing.");
+                ReviewTestDriver.EndNow(app, action == "commit");
+            }
+
+            hub.Succeed(work, new BridgeJsonWriter().BeginObject().Prop("action", action).Prop("erased", (long)erased).EndObject().ToString(),
+                Outcome(action, new Dictionary<string, double> { { "erased", erased } }));
         }
 
         private static void WriteRoomsPlan(BridgeJsonWriter json, List<RoomItem> rooms, RoomsResult result, RoomsSettings settings,
