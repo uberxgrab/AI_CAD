@@ -1,24 +1,33 @@
 # Bàn giao các session Claude Code: hvac_ai (AI_CAD)
 
-Cập nhật lúc 30/11/2026 (máy `PC`: đợt chỉnh MCP server A5, kế hoạch Phase 2 đã duyệt và bước
-1–6 xong, giữ thư mục `AI_CAD`, dọn các mục cũ). Việc kỹ thuật tiếp theo: **Phase 2 bước 7 trên máy
-`Admin`** (mục 4.2.1).
-Bản trước: 28/11 (phần ZWCAD, máy `Admin`). File này tóm tắt các session Claude Code của dự án, để có thể
+Cập nhật lúc 30/11/2026 tối (máy `PC`, sau khi kéo về các việc của máy `Admin` ngày 30/11: đổi tên lại
+thư mục `AI_CAD`, Phase 2 bước 7 trên ZWCAD, kế hoạch `docs/SIZING_REVIEW_PLAN.md` đã duyệt và các giai đoạn
+P0, C1, C2 của nó). Phase 2 đã xong cả 7 bước, chỉ còn thử tay. Việc kỹ thuật tiếp theo: **giai đoạn C3
+của `docs/SIZING_REVIEW_PLAN.md`** (mục 4.2.1).
+Bản trước: 30/11 sáng (máy `PC`, Phase 2 bước 1–6, commit `694d96c`), rồi các bổ sung của máy `Admin` cùng ngày.
+File này tóm tắt các session Claude Code của dự án, để có thể
 clone repo về máy khác và làm tiếp. Quy tắc và kiến trúc dự án nằm trong `CLAUDE.md`
 và `AGENTS.md`; kế hoạch phần AI nằm trong `docs/AI_MCP_PLAN.md`, bản chi tiết của Phase 2
-trong `docs/PHASE2_PLAN.md` (đã duyệt 29/11; tiến độ ở "Tiến độ" cuối mục 7). Hướng dẫn dùng cầu
-nối AI: `docs/AI_BRIDGE_GUIDE.md`; mọi việc thử tay còn nợ: `docs/MANUAL_TESTS.md` (T1–T42). File
+trong `docs/PHASE2_PLAN.md` (đã duyệt 29/11; tiến độ ở "Tiến độ" cuối mục 7), kế hoạch tính cỡ và
+cửa sổ duyệt trong `docs/SIZING_REVIEW_PLAN.md` (đã duyệt 30/11; quyết định ở mục 9, tiến độ ở mục 10).
+Hướng dẫn dùng cầu nối AI: `docs/AI_BRIDGE_GUIDE.md`; mọi việc thử tay còn nợ: `docs/MANUAL_TESTS.md` (T1–T47). File
 này chỉ ghi phần không có ở đó: lịch sử, quyết định của người dùng, việc đang dở, và những thứ nằm
 ngoài git.
 
 ## 1. Làm tiếp trên máy khác
 
 ### Trước khi rời máy hiện tại
-- Phần ZWCAD của 28/11 đã lên `origin/main` (đến `c4a9b44`).
-- **Máy `PC` (30/11): `main` đi trước `origin/main` 26 commit, chưa push** (`a8db2cf` → commit
-  cập nhật file này): đợt chỉnh MCP server, dọn tài liệu, các quyết định 29/11 và Phase 2 bước
-  1–6 (danh sách commit ở mục 2). Người dùng tự push (mục 4.1.10). Máy `Admin` phải `git pull`
-  sau khi push mới có các việc này.
+- **Git (kiểm 30/11 tối trên máy `PC`): `main` ngang `origin/main` (0 trước, 0 sau), đỉnh `97a8807`**,
+  trước commit cập nhật file này. Người dùng đã push hết: các commit 29–30/11 của máy `PC` (đến `694d96c`)
+  và 20 commit của máy `Admin` ngày 30/11 (`a076d55` → `97a8807`), rồi máy `PC` đã kéo về.
+  - Máy `PC` (29–30/11): đợt chỉnh MCP server, dọn tài liệu, các quyết định 29/11, Phase 2 bước 1–6.
+  - Máy `Admin` (30/11): đổi tên lại thư mục `AI_CAD` (`a076d55`), `start.scr` nạp bản x64 (`e355408`),
+    Phase 2 bước 7 (`6bf2f81` → `dcb9220`), kế hoạch `SIZING_REVIEW_PLAN` (`a33825b`, `929eace`), giai đoạn
+    P0 (`c63607a`, `e58b61b`), C1 (`a1ac428`, `34528eb`, `66ba642`), C2 (`7804096`, `f673fc1`, `807ac91`, `88e96ea`),
+    ghi chú "tiếp tục từ đâu" (`84ef741`).
+  - **`97a8807` ("fff#", người dùng tự commit 30/11 17:57) xoá mục server `hvac-cad` khỏi `.vscode/mcp.json`**
+    (file chỉ còn `"servers": {}`). Copilot trong VS Code không thấy tool MCP nào cho tới khi mục này được
+    thêm lại (mục 4.1.10). `.mcp.json` của Claude Code không đổi.
 - **5 bản vẽ đánh giá trong `CAD/` có trong git** (thêm từ commit đầu `14d5d21`, cùng
   `MEP_DWT_3.dwg` và `P-KT_dieu chinh_2.11_HVACLOAD.csv`). **Người dùng chốt 29/11: giữ chúng
   trong git** (mục 4.1.9). Không `git rm`.
@@ -90,8 +99,10 @@ ngoài git.
    powershell -File cad_addin\register-zwcad.ps1     # ZWCAD tự nạp add-in khi khởi động
    ```
 7. Phần AI: mở thư mục repo trong VS Code, mở `.vscode/mcp.json`, bấm **Start** trên
-   `hvac-cad`, rồi dùng Copilot Chat ở chế độ **Agent**. (29/11: đã thêm lại mục `hvac-cad`,
-   dùng `${workspaceFolder}`; reload VS Code nếu đang mở.) Cấu hình riêng máy: chép
+   `hvac-cad`, rồi dùng Copilot Chat ở chế độ **Agent**. (**Từ `97a8807` (30/11) file này không còn mục
+   `hvac-cad`**; muốn dùng Copilot thì thêm lại mục cũ: `"hvac-cad": {"type": "stdio", "command":
+   "${workspaceFolder}\\venv\\Scripts\\python.exe", "args": ["${workspaceFolder}\\mcp_server.py"]}`, rồi
+   reload VS Code.) Cấu hình riêng máy: chép
    `aitools_config.example.json` thành `aitools_config.json` (bị `.gitignore`). Tool chạy trên
    bản vẽ đang mở cần gõ `HVACAIBRIDGE` → `Start` trong CAD: xem `docs/AI_BRIDGE_GUIDE.md`.
 8. Mở Claude Code trong thư mục repo và gửi câu mở đầu:
@@ -124,20 +135,19 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 
 ## 2. Trạng thái hiện tại
 
-- Nhánh `main`: phần ZWCAD (`d6c7cad`…`c4a9b44`) đã lên `origin/main`. Trên máy `PC`, 26 commit
-  của 29–30/11 chưa push (mục 1).
+- Nhánh `main`: ngang `origin/main` ở `97a8807` (30/11 tối, mục 1).
 - **Người dùng chưa thử tay gì từ khi xong `HVACPIPESIZE`** (19/11). Mọi việc thử tay nằm ở
-  `docs/MANUAL_TESTS.md` (T1–T42), người dùng làm một đợt vào lúc khác; Claude không nhắc thử tay
+  `docs/MANUAL_TESTS.md` (T1–T47), người dùng làm một đợt vào lúc khác; Claude không nhắc thử tay
   sau từng bước. Cột "Đã thử tay" dưới đây ghi số mục T tương ứng.
-- **Chạy trên cả AutoCAD và ZWCAD 2026 (28/11):**
+- **Chạy trên cả AutoCAD và ZWCAD 2026 (từ 28/11; Phase 2 và cửa sổ duyệt kiểm trên ZWCAD ngày 30/11):**
   - Cùng một mã nguồn `cad_addin/src`, viết cho AutoCAD.
   - `cad_addin/HvacAiCadAddin.Zw.csproj` đổi namespace `Autodesk.AutoCAD` →
     `ZwSoft.ZwCAD` khi build (`ZwMap.targets` ghi bản chép vào `obj\Zw\gen`, có `#line` trỏ
     về file gốc) và tham chiếu `ZwManaged.dll`, `ZwDatabaseMgd.dll`.
   - Biên dịch thử: 0 lỗi, không phải đổi tên hàm nào, không có API nào thiếu. Chưa cần
     shim `#if ZWCAD` nào.
-    Các file mới của Phase 2 (29–30/11) cũng không có `#if ZWCAD` nhưng **chưa build bản
-    ZWCAD** (bước 7, mục 4.2.1).
+    Các file của Phase 2 và của cửa sổ duyệt (P0, C1, C2) cũng không cần `#if ZWCAD`; bản ZWCAD
+    build 0 lỗi 0 cảnh báo và chạy test trên máy `Admin` ngày 30/11.
   - DLL ZWCAD ở `cad_addin\bin\Zw\Debug\net48\`; ZWCAD trên máy `Admin` đã được đăng ký
     tự nạp bản này.
   - **Chế độ test** (`HVACAI_TEST=1`): dialog tự bấm OK với giá trị mặc định, thiết lập
@@ -156,13 +166,14 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 | `HVACPIPESIZE` | Tách một đoạn ống nước, đổi layer cỡ ống | Chưa (T16) |
 | `HVACREFRIG` | Nắn tuyến ga, chèn bộ chia, sizing Daikin VRV IV | Bản có sizing chưa thử (T17, T18) |
 | `HVACDRAIN`, `HVACPOWERWIRE`, `HVACCTRLWIRE` | Ống nước ngưng, dây điện, dây điều khiển | Chưa (T19–T21) |
-| **`HVACROOMS`** (21/11) | Tìm phòng bán tự động: chọn mặt bằng, tick layer tường, Python `arch_rooms.py` chạy ngoài AutoCAD, preview, ghi `HVAC-ROOM` | Chưa (T25) |
+| **`HVACROOMS`** (21/11; 30/11 mặc định qua cửa sổ duyệt) | Tìm phòng bán tự động: chọn mặt bằng, tick layer tường, Python `arch_rooms.py` chạy ngoài AutoCAD. Từ giai đoạn C1 (30/11) ghi phòng thành bản nháp trên `HVAC-ROOM-DRAFT` rồi mở cửa sổ duyệt; Commit ghi `HVAC-ROOM` như cũ. Ô "Quick" trong dialog giữ preview + Yes/No. Còn nháp từ lần trước thì hỏi `[Continue review/Discard and find again]` | Chưa (T25, T43, T44) |
+| **`HVACREVIEW`**, `HVACREVIEWDO` (ẩn) (30/11, giai đoạn P0 + C1) | Cửa sổ duyệt phòng: PaletteSet neo phải (dự phòng form không modal, `HVACAI_REVIEW_HOST=form`), cột `#`, tên, loại, m², cảnh báo; trỏ/chọn dòng làm sáng đường bao, nhấp đôi zoom; Rename, Room / shaft, Delete, Refresh, Commit, Cancel chạy qua lệnh ẩn `HVACREVIEWDO` (một nhóm Undo). Sửa đường bao bằng công cụ CAD. `HVACREVIEW` mở lại cửa sổ | Chưa (T41–T44; qua cầu nối T45–T47). Đã kiểm tự động trên ZWCAD (palette và form) và headless AutoCAD 2023 |
 | **`HVACLOAD`** (21/11) | Tải lạnh = diện tích × W/m² × hệ số; ghi `HVACAI_LOAD`, nhãn kW, CSV | Chưa (T26) |
 | **`HVACPLACEUNITS`** (21/11) | Chọn và đặt cassette `FCU-CAS-<kW> kW` theo index Daikin | Chưa (T27) |
 | **`HVACROUTEDRAFT`** (21–22/11) | Vẽ nét thô ga, nước ngưng, điện từ dàn lạnh về trục kỹ thuật; từ 22/11 nối vào cổng dàn lạnh và đi theo hành lang | Chưa, cả bản 21/11 lẫn bản cổng + hành lang (T29) |
 | **`HVACPLACEODU`** (22/11) | Chọn HP dàn nóng theo tổng index, chèn `ODU-n HP` | Chưa (T28) |
 | **`HVACRISER`** (22/11) | Ống đứng ga nhiều tầng: index cộng dồn, cỡ ống, bộ chia, bảng tổng hợp | Chưa (T30) |
-| **`HVACAIBRIDGE`**, `HVACAIRUN` (ẩn) (29–30/11) | Cầu nối AI Phase 2: `[Start/Stop/Status/Autostart]` mở pipe `HvacAiCad-<pid>` cho tool MCP chạy trên bản vẽ đang mở; `HVACAIRUN` chạy các tool đề xuất (preview + Yes/No trong CAD) | Chưa (T1–T10, T35–T39; ZWCAD T32, T40). Đã kiểm headless và qua MCP stdio trên bản sao bản vẽ thật |
+| **`HVACAIBRIDGE`**, `HVACAIRUN` (ẩn) (29–30/11) | Cầu nối AI Phase 2: `[Start/Stop/Status/Autostart]` mở pipe `HvacAiCad-<pid>` cho tool MCP chạy trên bản vẽ đang mở; `HVACAIRUN` chạy các tool đề xuất (preview + Yes/No trong CAD). Từ C2 (30/11) `apply_rooms` với `review` mở cửa sổ duyệt và trả ngay `review_open` | Chưa (T1–T10, T35–T39, T45–T47; ZWCAD T32, T40). Đã kiểm headless, qua MCP stdio trên bản sao bản vẽ thật, và trên ZWCAD (suite `bridge`, cả lần chạy sống) |
 
 - Chuỗi lệnh đầy đủ: `HVACROOMS → HVACLOAD → HVACPLACEUNITS → HVACPLACEODU →
   HVACROUTEDRAFT → HVACRISER → HVACREFRIG / HVACDRAIN / HVACPOWERWIRE → HVACQTO`.
@@ -174,9 +185,9 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
     cấu trúc (`aitools/schemas.py`), prompt mẫu `hvac_assistant`, dò thư mục cài AutoCAD qua
     registry (`AcadLocation`).
   - Chưa chạy thử trong Copilot (T15). Cách cho Copilot tự duyệt tool: mục 8.
-- **Phần AI, Phase 2 bước 1–6 xong phần máy `PC` (29–30/11)**, theo `docs/PHASE2_PLAN.md` (A7 = cách
-  B: các lệnh thành tool cho host qua cầu nối, trên bản vẽ đang mở). Chi tiết và các lựa chọn của
-  từng bước ở "Tiến độ" của file đó.
+- **Phần AI, Phase 2 xong cả 7 bước (29–30/11)**: bước 1–6 trên máy `PC`, bước 7 (ZWCAD) trên máy
+  `Admin`; theo `docs/PHASE2_PLAN.md` (A7 = cách B: các lệnh thành tool cho host qua cầu nối, trên bản
+  vẽ đang mở). Chi tiết và các lựa chọn của từng bước ở "Tiến độ" của file đó. Chỉ còn thử tay.
 
   | Bước | Nội dung | Commit |
   | --- | --- | --- |
@@ -186,40 +197,59 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
   | 4 | `BridgeHandlers.cs` (`apply_norm`, `propose_ductline`, `export_boq`), client pipe `aitools/bridge.py` (pywin32), `aitools/cad_tools.py`: 8 tool MCP (`cad_sessions`, 4 tool đọc, `propose_norm`, `propose_ductline`, `export_boq`) | `8b1e014`, `5c62936`, `d5c7593`, `b74fecf` |
   | 5 | **MVP xong:** kiểm lại mọi suite; `run-e2e-real.ps1` chạy MVP như Copilot (client MCP stdio → `mcp_server.py` → cầu nối trong accoreconsole) trên bản sao bản vẽ thầu; `docs/AI_BRIDGE_GUIDE.md`, `docs/MANUAL_TESTS.md` | `d718d10`, `284ee8c`, `efbe560` |
   | 6 | Người dùng cho làm **trước** khi thử tay MVP. Tách logic `HVACROOMS`, `HVACLOAD`, `HVACPLACEUNITS`, `HVACROUTEDRAFT` (`RoomsOperation`, `LoadOperation`, `UnitOperation`, `RouteDraftOperation`; dump lệnh gốc giống từng byte trước/sau); tool `propose_rooms` (`needs_wall_layers`), `propose_loads` (bảng W/m² tạm), `propose_units`, `propose_routes` (đích `pick`/`shaft`/điểm) | `f3d0f17`, `843d8c0`, `ecc69b1`, `0445ef2`, `2a0576c` |
+  | 7 | **Máy `Admin`, 30/11.** Build hai CAD (0 lỗi, 0 cảnh báo, không `#if ZWCAD`); suite `bridge` của `run-zw-tests.ps1` (bản sinh đôi ZWCAD của `run-replay.ps1`, dùng chung `BridgeScripts.ps1` và `bridge_acad_check.py`; có hai lần chạy sống qua Idle + `HVACAIRUN`); scripted 24 tình huống trên ZWCAD; xdata đặt sau `AppendEntity` trong trình dựng tình huống; `ACAD` rỗng trên MTEXT ghi KNOWN; runner tự bấm "No" hộp "Crashed in your last running" | `6bf2f81`, `2a82a01`, `eb8ba55`, `ee977c0`, `dcb9220` |
 
-  - **Tổng cộng 21 tool MCP** (9 của Phase 1, 8 của bước 4, 4 của bước 6). Lệnh cầu nối:
+  - **Tổng cộng 21 tool MCP** (9 của Phase 1, 8 của bước 4, 4 của bước 6; C2 chỉ thêm tham số `review`
+    cho `propose_rooms` và trạng thái duyệt cho `cad_result`, không thêm tool). Lệnh cầu nối:
     `HVACAIBRIDGE` và `HVACAIRUN`.
-  - **Bước 7 xong 30/11** (máy `Admin`, mục 4.2.1); còn thử tay (T1–T10, T35–T39; ZWCAD T32, T40; phần tự động của T31 đã qua).
+  - Còn thử tay: T1–T10, T35–T39, T45–T47; ZWCAD T32, T40 (phần tự động của T31 đã qua).
     Chưa thử qua Copilot với AutoCAD thật.
+- **Kế hoạch tính cỡ và cửa sổ duyệt (`docs/SIZING_REVIEW_PLAN.md`), duyệt 30/11** (quyết định Q1–Q17
+  ở mục 9 của kế hoạch, tóm tắt ở mục 5 file này). Tiến độ (mục 10 của kế hoạch), tất cả trên máy `Admin`:
+
+  | GĐ | Nội dung | Trạng thái | Commit |
+  | --- | --- | --- | --- |
+  | P0 | Spike palette: `ReviewHost.cs` (PaletteSet / form / none), `ReviewPalette.cs`, kiểm R1–R10 | Xong 30/11. Quyết định: PaletteSet mặc định, form không modal dự phòng; điều kiện còn lại: PaletteSet trên AutoCAD 2023 thật (T41) | `c63607a`, `e58b61b` |
+  | C1 | Cửa sổ duyệt phòng: bản nháp `HVAC-ROOM-DRAFT`, `HVACREVIEW`, `HVACREVIEWDO`, Commit / Cancel, cờ cảnh báo; mặc định của `HVACROOMS` | Xong 30/11 | `a1ac428`, `34528eb`, `66ba642` |
+  | C2 | Cầu nối: `propose_rooms` `review` (mặc định true) → `review_open` + `review_id`; kết thúc muộn `committed` / `cancelled` / `abandoned` đọc bằng `cad_result`; tool thử `test_review` | Xong 30/11 | `7804096`, `f673fc1`, `807ac91`, `88e96ea` |
+  | C3 | `bridges` từ Python, "Tính lại theo tường", thêm phòng bằng `-BOUNDARY` (R10), cờ "hộp KT không có X" | **Kế tiếp** | |
+  | D1, D2 | `HVACLOADUNITS` (một palette cho tải + dàn lạnh), rồi tool cầu nối `propose_load_units` | Chưa | |
+  | A1, A2 | Tính cỡ ống gió trong `HVACDUCTLINE` (`FluidMathCore`, `FlowTreeCore`, `DuctSizingCore`, `TerminalReader`) | Chưa (A1 làm song song được) | |
+  | B1, B2 | `HVACWATERSIZE` (ống nước lạnh / giải nhiệt) | Chưa | |
+  | E | Tính cỡ cho AI, gợi ý cỡ trong `HVACDUCT` / `HVACDUCTCHECK` | Để sau | |
 - `main.py --cad-status` (29/11, `9ae637b`): `cad_addin/python_bridge.py` nay tìm DLL managed ở
   `bin\x64\Debug\net48`, `bin\Debug\net48` và `bin\Zw\Debug\net48`, báo giờ sửa của từng file;
   bỏ trường `objectarx_sdk`. Chỉ đọc file, không nạp hay mở CAD.
-- **Test tự động mới nhất (30/11, máy `PC`, AutoCAD 2021 `accoreconsole`), tất cả qua:**
-  - C# lõi (`tests\run-core-tests.ps1`, 10 project, kể cả `BridgeCoreTests`): **92 643**.
-  - Python (`discover -s tests`): **105**.
-  - Test lệnh bằng script (`tests/Scripted`, `run-acad-scripted.ps1`): **24 tình huống, 155/155**.
-    13 tình huống của 28/11, thêm `ductline`, `bridge_ductline`, `bridge_qto` (29/11) và `rooms`,
-    `load`, `units`, `routedraft`, `bridge_rooms`, `bridge_loads`, `bridge_units`, `bridge_routes`
-    (30/11). Dump của tool cầu nối giống hệt dump của lệnh gốc.
-  - Cầu nối headless (`tests/BridgeCoreTests/Acad/run-replay.ps1`): **254/254**.
-  - `tests/NormCoreTests/Acad/run-tests.ps1`: **37/37** (cả AutoCAD 2021 lẫn 2024).
-  - `run-e2e-real.ps1 -Drawings <thư mục bản vẽ thầu>`: **141/141** (bản sao M-1-07~10, M-4-12~14,
-    và chuỗi phòng → tải → dàn → tuyến → U trên bản sao `CAD\P-KT_dieu chinh_2.11.dwg` tầng 9).
+- **Test tự động mới nhất: 30/11 cuối ngày, sau giai đoạn C2 (máy `Admin`, AutoCAD 2023 `accoreconsole`
+  + ZWCAD 2026), tất cả qua, 0 lỗi.** Nguồn: mục 10 của `docs/SIZING_REVIEW_PLAN.md` (C2) và CLAUDE.md.
+  - C# lõi (`tests\run-core-tests.ps1`, 10 project): **93 261** (trong đó `BridgeCoreTests` 777 × 3 locale,
+    `RoomsCoreTests` 696 với `ReviewTests` 137 × 3).
+  - Python (`discover -s tests`): **111**.
+  - Test lệnh bằng script (`tests/Scripted`): **32 tình huống**. AutoCAD 2023 (`run-acad-scripted.ps1 -ZwDump`,
+    gồm phần so dump với ZWCAD): **429 qua**, 18 KNOWN cũ (4 `stretch_*` × 2 mặt, 6 tình huống chỉ khác ở
+    xdata `ACAD` rỗng trên MTEXT nhãn phòng). ZWCAD: **200 qua**. C1 thêm `rooms_review`, `rooms_review_edits`,
+    `rooms_review_cancel`, `rooms_review_drafts`; C2 thêm `bridge_rooms_review`, `_cancel`, `_edits` (dump giống
+    lệnh gốc). Dump của tool cầu nối giống hệt dump của lệnh gốc.
+  - Cầu nối headless (`tests/BridgeCoreTests/Acad/run-replay.ps1`, AutoCAD 2023): **285/285** (254 + lần chạy 5
+    `servereview`).
+  - `run-zw-tests.ps1 -Suite all`: **1 313 qua, 0 lỗi** (smoke 16, duct 516, unit 28, oduriser 33, norm 37,
+    scripted 200, bridge 359, palette 62, palette-form 62).
+  - Cửa sổ duyệt trên AutoCAD 2023 không cửa sổ (`tests\ReviewSpike\run-acad-spike.ps1`): **39** kiểm.
+  - `run-e2e-real.ps1 -Run rooms_chain` (C2, máy `Admin`, `prepare --arch-only`, không cần bản vẽ thầu): **40/40**.
+  - **Chưa chạy lại trên máy `PC` (AutoCAD 2021) sau P0–C2.** Số cuối trên máy `PC` (30/11 sáng, sau bước 6):
+    lõi 92 643, Python 105, scripted 24 tình huống 155/155, `run-replay.ps1` 254/254, `NormCoreTests/Acad` 37/37
+    (cả 2021 lẫn 2024), `run-e2e-real.ps1 -Drawings <thư mục bản vẽ thầu>` **141/141** (bản sao M-1-07~10,
+    M-4-12~14, và chuỗi phòng → tải → dàn → tuyến → U trên bản sao `CAD\P-KT_dieu chinh_2.11.dwg` tầng 9; chỉ
+    máy `PC` có bộ bản vẽ thầu).
   - Các suite chạy không giao diện khác vẫn có: `tests/DuctAcadTests`, `tests/UnitCoreTests/Acad`,
     `tests/OduRiserCoreTests/Acad/run-tests.ps1`.
-- **Test trên ZWCAD: lần cuối 30/11 (máy `Admin`, AutoCAD 2023 + ZWCAD 2026), Phase 2 bước 7.**
-  - Build hai bản 0 lỗi 0 cảnh báo; `run-core-tests.ps1` 92 643, Python 105; `run-zw-tests.ps1 -Suite all`: **1 077 qua, 0 lỗi**
-    (smoke 16, duct 516, unit 28, oduriser 33, norm 37, scripted 146 + 9 lỗi đã biết, bridge 301); AutoCAD 2023: scripted 155/155
-    (so hai CAD: 14 tình huống giống nhau, 4 `stretch_*` khác đã biết, 6 khác chỉ ở xdata `ACAD` rỗng trên MTEXT), `run-replay.ps1` 254/254.
+- **Các mốc ZWCAD trước, giữ để so sánh** (máy `Admin`):
+  - 30/11 sau C1: `-Suite all` 1 239 (scripted 184, bridge 301, palette 62 + 62); AutoCAD 2023 scripted 192.
+  - 30/11 Phase 2 bước 7: `-Suite all` **1 077** (smoke 16, duct 516, unit 28, oduriser 33, norm 37, scripted 146
+    + 9 lỗi đã biết, bridge 301); AutoCAD 2023 scripted 155/155, `run-replay.ps1` 254/254; lõi 92 643, Python 105.
     Chi tiết và các khác biệt: `docs/PHASE2_PLAN.md` ("Tiến độ", bước 7) và CLAUDE.md ("ZWCAD 2026").
-  - **Kết quả 28/11 (trước Phase 2), giữ để so sánh:**
-  - `tests\run-core-tests.ps1` (9 project C# lõi lúc đó): 90 519 qua, 0 lỗi.
-  - `tests\Zw\run-zw-tests.ps1 -Suite all`: 708 qua, 0 lỗi (smoke 16, duct 516, unit 28,
-    oduriser 33, norm 37, scripted 78). Mỗi suite chạy trong một phiên ZWCAD riêng; script chỉ
-    tắt đúng tiến trình nó mở.
-  - Scripted 13 tình huống: ZWCAD 78 qua, 9 lỗi đã biết (đều `stretch_*`, ghi trong
-    `known-failures.json`); AutoCAD 85 qua; 9 tình huống không phải stretch cho kết quả như nhau
-    trên hai bên (lệch dưới 0,01 mm).
+  - 28/11 (trước Phase 2): lõi 90 519 (9 project); `-Suite all` 708 (scripted 78 + 9 lỗi đã biết của
+    `stretch_*`); AutoCAD scripted 85.
 
 ## 3. Lịch sử các session
 
@@ -237,15 +267,17 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 | 28/11 | `f196b7b5` (máy `Admin`, session chính cũ, tiếp sau khi compact) | **Chạy add-in trên ZWCAD 2026.** Đọc và tóm tắt 3 tài liệu .NET của ZWCAD (mục 7.7). Biên dịch thử bản sao với DLL ZWCAD: chỉ cần đổi namespace. Bước 1: project ZWCAD và script chạy test lõi. Bước 2: test nạp DLL trong ZWCAD. Bước 3: chạy lại test ghi bản vẽ trong ZWCAD. Bước 4: chế độ test bỏ qua dialog và 13 tình huống test lệnh bằng script trên cả hai CAD. Đăng ký ZWCAD tự nạp add-in. |
 | 29/11 | `54890397` (máy `PC`, tiếp; từ đây sửa code, lập kế hoạch, đọc file lớn đều giao agent con) | A5: chỉnh MCP server (annotations, tiến độ, đầu ra có cấu trúc `aitools/schemas.py`, prompt `hvac_assistant`, dò `AcadLocation`; `a8db2cf`). Dọn mục cũ E: `python_bridge.py` tìm DLL managed (`9ae637b`), tài liệu (`9898519`). Người dùng chốt A7 = cách B, duyệt `docs/PHASE2_PLAN.md` với 5 câu trả lời, giữ bản vẽ `CAD/` trong git, giữ thư mục `C:\Users\Admin\AI_CAD` với đường dẫn tương đối, build trên máy `PC` bằng AutoCAD 2021 (`d725806`, `afb1974`, `164ad4c`). Phase 2 bước 1–5 (MVP). Người dùng cho biết chưa thử tay gì từ khi xong `HVACPIPESIZE`: lập `docs/MANUAL_TESTS.md`, sửa ghi chép sai "đã thử 22/11" của bốn lệnh phòng → tuyến. |
 | 30/11 | `54890397` (máy `PC`, agent con) | Phase 2 bước 6 (người dùng chọn làm trước khi thử tay MVP): tách logic bốn lệnh phòng → tải → dàn → tuyến, 4 tool `propose_*` (tổng 21 tool MCP), 8 tình huống scripted, replay, E2E trên bản sao P-KT; T35–T40. Cập nhật file này. |
+| 30/11 sáng | máy `Admin` (mã session không ghi lại) | Đổi tên lại thư mục thành `C:\Users\Admin\AI_CAD`, trỏ lại khoá tự nạp AutoCAD 2023 (`bin\x64\Debug\net48`) và ZWCAD, `template.settings`, `git worktree repair` (`a076d55`); `start.scr` nạp bản x64 (`e355408`). **Phase 2 bước 7:** build hai CAD, suite `bridge` cho ZWCAD (301/301), scripted 24 tình huống trên ZWCAD, `-Suite all` 1 077 qua (`6bf2f81` → `dcb9220`). |
 | 30/11 | `f196b7b5` (máy `Admin`, agent con) | Ghi quyết định duyệt `docs/SIZING_REVIEW_PLAN.md` (tính cỡ ống gió / nước lạnh, duyệt phòng-tải-dàn lạnh bằng palette; chỉnh Q2, Q3, Q6, thêm Q17) và làm **giai đoạn P0** (spike palette): `ReviewHost.cs`, `ReviewPalette.cs`, `HvacReview.cs` (`HVACREVIEWSPIKE`, `HVACREVIEWDO`), `tests/ReviewSpike/`, suite `palette` của runner ZWCAD (44/44 PaletteSet và form), 23/23 headless AutoCAD 2023. R1 trên AutoCAD 2023 thật, R2, R9 chờ thử tay (T41, T42). Kết quả từng R1–R10 ở mục 10 của kế hoạch. |
 | 30/11 | `f196b7b5` (máy `Admin`, agent con) | **Giai đoạn C1** của `docs/SIZING_REVIEW_PLAN.md` (duyệt phòng): `HVACROOMS` mặc định ghi bản nháp trên `HVAC-ROOM-DRAFT` rồi mở cửa sổ duyệt; `HVACREVIEW` mở lại, `HVACREVIEWDO` (ẩn) chạy các nút, Commit / Cancel; ô "Quick" trong dialog giữ Yes/No cũ. File: `ReviewCore.cs`, `RoomsReview.cs`, `HvacReview.cs` (viết lại từ spike), `ReviewPalette.cs`, `RoomsWriter.cs` (`WriteDrafts`, `CommitDrafts`), `ReviewRuntimeTest.cs`; test: `ReviewTests.cs`, 4 kịch bản `rooms_review*`, `<tên>.env` cho từng kịch bản, `HVACREVIEWTEST`. Chưa làm: C2 (cầu nối), C3. T41-T44 trong `docs/MANUAL_TESTS.md`. Đĩa C: của máy `Admin` gần đầy, xoá thư mục test cũ trong `%TEMP%` (`HvacScripted`, `HvacAiZwTests`) sau mỗi lần chạy. |
 | 30/11 | `f196b7b5` (máy `Admin`, agent con) | **Giai đoạn C2** của `docs/SIZING_REVIEW_PLAN.md` (cầu nối mở duyệt phòng): `propose_rooms` có `review` (mặc định true): add-in ghi bản nháp, mở cửa sổ duyệt và trả NGAY `review_open` + `review_id`, hàng đợi rảnh; kết thúc đọc bằng `cad_result(review_id)`: `review_open` / `committed` / `cancelled` / `abandoned` (`BridgeHub.SucceedReview` / `EndReview`, `ReviewApp.Watch`). `review: false` giữ Yes/No cũ (các test cũ gọi `review=False`). Tool thử `test_review`. Test: `BridgeCoreTests`, `test_bridge.py`, `test_aitools.py`, `run-replay.ps1` lần chạy 5, suite `bridge` ZWCAD (run `servereview`, `live-review`), kịch bản `bridge_rooms_review*`, `rooms_chain`. Thử tay: T45-T47. Đĩa C: gần đầy, đặt TEMP/TMP sang `D:\hvac_tmp`. |
+| 30/11 tối | `54890397` (máy `PC`, agent con) | Kéo về 20 commit của máy `Admin`; cập nhật file này (trạng thái, bảng Phase 2 và `SIZING_REVIEW_PLAN`, số test mới nhất, quyết định 30/11, mẹo) và mục "Next steps" của `CLAUDE.md`. Ghi nhận `97a8807` của người dùng xoá `hvac-cad` khỏi `.vscode/mcp.json`. |
 
 ## 4. Việc đang dở
 
 ### 4.0 Tiếp tục từ đâu (cuối phiên 30/11, máy `Admin`)
 
-- **Đã xong và đã commit trên `main`** (người dùng tự push):
+- **Đã xong, đã commit và đã push** (`origin/main` = `97a8807`; máy `PC` đã kéo về 30/11 tối):
   - Phase 2 bước 7 (ZWCAD): commit `6bf2f81` đến `dcb9220`.
   - Kế hoạch `docs/SIZING_REVIEW_PLAN.md` được duyệt ngày 30/11. Các câu trả lời của người dùng ghi ở mục 9 của kế hoạch.
   - Giai đoạn P0 (thử palette).
@@ -263,12 +295,14 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
   Mỗi giai đoạn giao cho một agent, làm lần lượt, theo đúng mục 6–8 của kế hoạch.
 - **Chờ người dùng xác nhận:**
   - Giả định mã `SE` = thông gió sự cố, `PE` = khí thải dây chuyền (Q17).
-  - Các ngưỡng cảnh báo của cửa sổ duyệt (mục "HVACROOMS review window" trong `AGENTS.md`).
+  - Các ngưỡng cảnh báo của cửa sổ duyệt (mục "HVACROOMS review window" trong `AGENTS.md`): lệch nhãn `DT.` > 15 %, ≥ 150 m², < 2 m², hộp KT > 6 m² (giả định).
+  - Các lựa chọn còn mở của C1 và C2 (mục 10 của kế hoạch, cuối phần C1 và C2), ví dụ: từ chối duyệt thứ hai bằng mã `failed`, `window_error` khi không mở được cửa sổ, duyệt mới cùng bản vẽ làm duyệt cũ thành `abandoned`.
+  - PaletteSet hay form làm mặc định trên AutoCAD: tuỳ kết quả T41 (R1); R2, R9 quyết định chi tiết giao diện.
 - **Trên máy `PC`** (không có ZWCAD):
-  - Pull về rồi chạy `tests\run-core-tests.ps1`, `venv\Scripts\python.exe -m unittest discover -s tests`, `run-replay.ps1` và `run-acad-scripted.ps1` với AutoCAD 2021.
+  - Đã pull (30/11 tối). Còn chạy lại với AutoCAD 2021: `tests\run-core-tests.ps1`, `venv\Scripts\python.exe -m unittest discover -s tests`, `run-replay.ps1`, `run-acad-scripted.ps1`, `tests\ReviewSpike\run-acad-spike.ps1` (hai script này mặc định AutoCAD 2023: thêm `-Acc "C:\Program Files\Autodesk\AutoCAD 2021\accoreconsole.exe"`) và `run-e2e-real.ps1` (máy `PC` có bộ bản vẽ thầu). Chưa chạy (mục 2).
   - Phần ZWCAD (`run-zw-tests.ps1`, các suite `palette` và `bridge`) chỉ chạy được trên máy `Admin`.
 - **Việc dọn dẹp trên máy `Admin`:**
-  - `.vscode/mcp.json` đang bị xóa mục server `hvac-cad` mà chưa commit. Đây không phải thay đổi của agent; người dùng quyết định giữ hay khôi phục. Nếu bỏ mục này, Copilot trong VS Code không thấy các tool MCP.
+  - Mục server `hvac-cad` của `.vscode/mcp.json` đã bị xoá và **người dùng đã commit việc xoá** (`97a8807`, "fff#"). Đây không phải thay đổi của agent; người dùng quyết định có thêm lại không (mục 4.1.10). Không có mục này thì Copilot trong VS Code không thấy các tool MCP.
   - `D:\hvac_tmp` chứa đầu ra test của agent và có thể xóa.
   - Ổ C gần đầy, có lúc chỉ còn vài trăm MB, làm test bị treo. Khi chạy test, đặt `TEMP` sang ổ D.
 - **Thử tay:** T1–T47 trong `docs/MANUAL_TESTS.md`. Riêng cửa sổ duyệt là T41–T47.
@@ -299,36 +333,34 @@ Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_P
 9. ~~Có giữ các bản vẽ trong `CAD/` ở git không~~ **Chốt 29/11: giữ trong git** (mục 1). Không
    `git rm`; vẫn không thêm bản vẽ khách hàng mới.
 10. **Việc người dùng tự làm:**
-    - **Push** 26 commit của 29–30/11 từ máy `PC` (mục 1). Nếu hai tag `hvacstretch-before-*` còn
-      trên máy `Admin`: `git push origin --tags` từ đó.
-    - **Thử tay** theo `docs/MANUAL_TESTS.md` (T1–T40, có "Lộ trình ngắn đề xuất"), một đợt vào lúc
-      khác. Claude không nhắc thử tay sau từng bước; việc thử tay mới thì thêm vào file đó.
+    - ~~Push 26 commit của 29–30/11~~ **Xong** (mục 1: `main` ngang `origin/main`). Nếu hai tag
+      `hvacstretch-before-*` còn trên máy `Admin`: `git push origin --tags` từ đó.
+    - **Thử tay** theo `docs/MANUAL_TESTS.md` (T1–T47, có "Lộ trình ngắn đề xuất"; cửa sổ duyệt T41–T44,
+      qua Copilot T45–T47), một đợt vào lúc khác. Claude không nhắc thử tay sau từng bước; việc thử tay
+      mới thì thêm vào file đó.
+    - **`.vscode/mcp.json`:** quyết định có thêm lại mục `hvac-cad` không (người dùng xoá ở `97a8807`).
+      Thử tay qua Copilot (T4–T10, T15, T35–T39, T45–T47) cần mục này; cách thêm ở mục 1, "Trên máy mới", bước 7.
     - **Khởi động lại Claude Code** (cho `hvac-cad` trong `.mcp.json`) và **reload VS Code**
-      (`Developer: Reload Window`, cho `hvac-cad` trong `.vscode/mcp.json`) để server MCP nối lại và
-      thấy đủ 21 tool.
-    - **Chuẩn bị máy `Admin` cho bước 7** (mục 4.2.1).
+      (`Developer: Reload Window`) để server MCP nối lại và thấy đủ 21 tool.
+    - ~~Chuẩn bị máy `Admin` cho bước 7~~ **Xong 30/11.**
+11. **Kế hoạch `docs/SIZING_REVIEW_PLAN.md`:** ~~duyệt~~ **Đã duyệt 30/11** (mục 5). Còn xác nhận: giả định
+    mã `SE` / `PE` (Q17), ngưỡng cờ của cửa sổ duyệt, các lựa chọn mở của C1/C2 (mục 4.0).
 
 ### 4.2 Việc kỹ thuật
-1. **Phase 2 bước 7 (ZWCAD): XONG 30/11 trên máy `Admin`** (kết quả ở mục 2 và `docs/PHASE2_PLAN.md`); phần dưới giữ làm tham khảo.
-   Phase 2 nay chỉ còn thử tay của người dùng. Ghi nhớ: `run-zw-tests.ps1` build add-in vào `%TEMP%\HvacAiZwTests\build\addin` và tự bấm
-   "No" vào hộp "ZWCAD Crashed in your last running" của phiên do nó mở; khoá tự nạp ZWCAD phải gỡ trước khi chạy và đăng ký lại sau.
-   - Chuẩn bị (người dùng hoặc Claude trên máy đó, sau khi người dùng push):
-     - ~~`git pull`~~, ~~đổi tên clone thành `C:\Users\Admin\AI_CAD`~~,
-       ~~`pywin32` trong `venv`~~: **xong 30/11**;
-     - ~~build cả hai bản~~: **xong 30/11** (AutoCAD 2023 và ZWCAD đều 0 lỗi, 0 cảnh báo; bản ZWCAD
-       biên dịch được cả phần Phase 2). Test lõi 92 643 và Python 105 vẫn qua ở thư mục mới;
-     - còn: gỡ khoá tự nạp ZWCAD (`register-zwcad.ps1 -Unregister`) **trước khi chạy**
-       `run-zw-tests.ps1`, để test không nạp add-in hai lần; đăng ký lại sau khi test xong.
-   - Việc của bước 7 (`docs/PHASE2_PLAN.md`, bảng các bước): `tests\run-core-tests.ps1`;
-     `tests\Zw\run-zw-tests.ps1 -Suite all` (scripted nay 24 tình huống; chỉ 9 lỗi đã biết của
-     `stretch_*` được chấp nhận); thêm suite `bridge` cho ZWCAD (replay + scripted của cầu nối trên
-     ZWCAD); so dump hai CAD bằng `run-acad-scripted.ps1 -ZwDump <thư mục dump ZWCAD>`; sửa khác
-     biệt (shim `#if ZWCAD` chỉ khi cần). Đây là phần tự động của T31, T32, T40; các điểm rủi ro
-     ghi ở T32 và T40.
-   - Sau bước 7, Phase 2 chỉ còn thử tay của người dùng.
-2. **Thử tay: mọi mục nằm ở `docs/MANUAL_TESTS.md`** (T1–T40, theo thứ tự ưu tiên; phần 1 cầu nối
+1. **Việc tiếp theo: giai đoạn C3 của `docs/SIZING_REVIEW_PLAN.md`**, rồi D1 → D2 → A1, A2 → B1, B2
+   (E để sau), đúng thứ tự đã duyệt (Q14; mục 4.0). Mỗi giai đoạn giao một agent, làm lần lượt, theo mục 6–8
+   của kế hoạch (kế hoạch cho hai CAD, build cả hai bản, cập nhật `CLAUDE.md`, `AGENTS.md`, `MANUAL_TESTS.md`,
+   `AI_BRIDGE_GUIDE.md` cuối giai đoạn). Phần ZWCAD của mỗi giai đoạn (suite `palette`, `bridge`, `scripted`)
+   chỉ chạy được trên máy `Admin`; trên máy `PC` làm được phần AutoCAD 2021 và lõi.
+   - C3: Python `arch_rooms.py` trả về `bridges` (chỗ đã bít ô mở), vẽ chỗ bít trong cửa sổ duyệt, nút
+     "Tính lại theo tường" (sau khi thêm nét `HVAC-ROOM-SPLIT`), thêm phòng bằng `-BOUNDARY` (R10), cờ "hộp
+     KT không có dấu X".
+   - **Phase 2 bước 7 (ZWCAD): XONG 30/11 trên máy `Admin`** (kết quả ở mục 2 và `docs/PHASE2_PLAN.md`).
+     Phase 2 nay chỉ còn thử tay của người dùng.
+2. **Thử tay: mọi mục nằm ở `docs/MANUAL_TESTS.md`** (T1–T47, theo thứ tự ưu tiên; phần 1 cầu nối
    MVP T1–T10, phần 1b bước 6 T35–T39, phần 2 ba lệnh gốc T11–T15, phần 3 các lệnh cũ hơn T16–T30,
-   phần 4 ZWCAD T31–T34 và T40). Không ghi lại danh sách ở đây.
+   phần 4 ZWCAD T31–T34 và T40, phần 5 cửa sổ duyệt phòng T41–T44, phần 6 cầu nối mở cửa sổ duyệt
+   T45–T47). Không ghi lại danh sách ở đây.
 3. **Giới hạn của chuỗi bản vẽ tư vấn khác (23–24/11), chưa sửa:**
    - `mep_map`/`HVACNORM`: các nhánh lặp kiểu "điển hình" không có nhãn thì không đoán
      được kích thước. Mức "thấp" (lấy kích thước qua chỗ rẽ nhánh) có thể gán cỡ ống chính
@@ -355,14 +387,15 @@ Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_P
      MEP (C1, D1) không tự nhận ra mặt bằng; layer có tiền tố `$1$` chưa được làm sạch.
    - Cầu nối: chưa đo thời gian chờ tối đa thật của Copilot khi người dùng trả lời preview chậm
      (đã có `pending` + `cad_result`); rủi ro khác ở `docs/PHASE2_PLAN.md`, "Rủi ro".
-5. **ZWCAD, còn lại (ngoài bước 7):**
+5. **ZWCAD, còn lại (sau bước 7):**
    - Chưa có tình huống test bằng script cho `HVACNORM`, `HVACPLACEODU`, `HVACRISER` (trên cả hai
      CAD). `rooms`, `load`, `units`, `routedraft` đã có từ 30/11 và dùng `HVACAI_TEST_SETTINGS`.
    - **Lỗi đã biết, chỉ khi chạy bằng script trên ZWCAD:** khi một lệnh đang chạy, ZWCAD bỏ
      dấu xuống dòng đầu tiên của chuỗi `SendStringToExecute`, nên HVACSTRETCH gửi thành lệnh
      lạ `_.STRETCH_C`. Ngoài ra `PointMonitor` đọc vị trí chuột, không đọc điểm nhập từ
-     script. Người dùng thử tay thì chạy đúng, nên chưa thêm shim. Cầu nối cũng dùng
-     `SendStringToExecute("_.HVACAIRUN ")`: xem trong bước 7 (T32).
+     script. Người dùng thử tay thì chạy đúng, nên chưa thêm shim. Cầu nối (`_.HVACAIRUN `) và cửa
+     sổ duyệt (`_.HVACREVIEWDO `) **không** bị lỗi này (kiểm 30/11): chúng chỉ gửi khi `CMDACTIVE` = 0
+     và chuỗi không có dấu xuống dòng. Dùng thật (lệnh gõ chen) vẫn cần thử tay (T32).
    - Phần Python (`drawings.py`, MCP tool `convert_dwg`) vẫn dùng `accoreconsole` của
      AutoCAD để đổi DWG sang DXF. ZWCAD không có console chạy ngầm.
    - Sau test `norm`, ZWCAD không tự thoát; script tắt đúng tiến trình đó 25 giây sau khi
@@ -446,6 +479,24 @@ Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_P
 - Chiều cao ống đứng: **người dùng nhập** trong hộp thoại ống đứng của `HVACQTO`.
 - Ống gió: đọc ống gió nét đơn, và có lệnh vẽ ống gió từ nét đơn giống `HVACREFRIG`/`HVACDRAIN`.
 
+**Tính cỡ ống và cửa sổ duyệt (`docs/SIZING_REVIEW_PLAN.md`, duyệt 30/11)**
+- Người dùng duyệt mọi đề xuất của bản nháp, chỉnh Q2, Q3, Q6 và thêm Q17. Bảng đầy đủ ở mục 9 của kế hoạch.
+- Ống gió (Q1, Q2, Q4, Q7): equal friction 0,8 Pa/m (cấp, gió tươi), 0,65 (hồi, hút); trần vận tốc chính 7,
+  nhánh 5, nhánh cuối 3 m/s; bước cỡ 50 mm đến 1000, 100 mm trên đó, nhỏ nhất 150. **Tỷ lệ cạnh ≤ 4 không phải
+  quy tắc cứng**: chiều cao tối đa (trần thấp, nhập theo dự án) ưu tiên hơn, vượt tỷ lệ chỉ cảnh báo. Lưu lượng
+  tính bằng m³/h, nhãn `500x400 / 3600 CMH`. Tính cỡ nằm ở `HVACDUCTLINE`, không ở `HVACDUCT`.
+- Lưu lượng miệng gió (Q3): chữ trong block / tên block → chữ gần đầu lá → nhập tay. **Không thêm catalogue
+  Daikin**; người dùng không có bảng lưu lượng theo model.
+- Ống nước (Q5, Q6, Q8): lệnh mới `HVACWATERSIZE`; ΔT lạnh 5 K, giải nhiệt 5 K (32/37 °C), COP 5,0. **Theo
+  ASHRAE**: ≤ DN50 chỉ giới hạn v ≤ 1,2 m/s; > DN50 ≤ 400 Pa/m và v ≤ 3 m/s; nhỏ nhất DN20, Schedule 40.
+- Q17 (người dùng thêm): thông gió sự cố, ống chính tối đa 20 m/s, nhánh 15 m/s; hút khí thải dây chuyền 10 m/s.
+  Là preset vận tốc chọn cho từng mạng. Ánh xạ `SE` → sự cố, `PE` → dây chuyền là **giả định, chờ xác nhận**.
+- Cửa sổ duyệt (Q9–Q15): PaletteSet, form không modal dự phòng; layer nháp `HVAC-ROOM-DRAFT`; `HVACROOMS` mặc
+  định duyệt bằng palette, "Quick" là tuỳ chọn; tải + dàn lạnh chung một palette, lệnh mới `HVACLOADUNITS`; cầu
+  nối mặc định `review_open`, `review: false` giữ Yes/No. Thứ tự: P0 → C1 → C2 → D1, rồi A và B (A1 song song được).
+- Q16: có trường `w_per_m2_override` theo phòng.
+- Người dùng cho làm C1 ngay sau P0 ("đồng ý ... làm tiếp C1"), rồi C2.
+
 **AutoCAD và ZWCAD (28/11)**
 - **Từ 28/11, mọi kế hoạch xây dựng hay sửa lệnh phải khả thi cho cả AutoCAD và ZWCAD
   2026.** Mỗi kế hoạch có một mục riêng cho hai phần mềm: API cần dùng và ZWCAD có không,
@@ -496,8 +547,9 @@ Memory hiện có trên máy `PC` (thư mục ở mục 1):
 2. **tang0-arch-survey** (project): kết quả khảo sát 5 bản vẽ, các quyết định tầng 0, chuỗi
    lệnh đã làm, các giả định cần hỏi lại (cổng cassette, bảng W/m²).
 3. **ai-mcp-integration** (project): đề xuất MCP 21/11, kế hoạch 4 phase, host VS Code +
-   Copilot Free, Phase 1 xong, Phase 2 bước 1–6 xong (21 tool MCP), bước 7 trên máy `Admin`;
-   đang chờ quyết định khung chat và Claude API (Phase 3).
+   Copilot Free, Phase 1 xong, Phase 2 xong cả 7 bước (21 tool MCP; bước 7 trên máy `Admin` 30/11),
+   C2 của `SIZING_REVIEW_PLAN` cho `propose_rooms` mở cửa sổ duyệt; đang chờ quyết định khung chat và
+   Claude API (Phase 3). (Dòng mục lục memory trên máy `PC` còn ghi "Phase 2 plan drafting" (29/11): sửa theo dòng này.)
 3a. **delegate-to-agents** (feedback, 28/11): sửa code, lập kế hoạch, đọc file lớn giao agent
    con để tiết kiệm context; truyền đủ ràng buộc; vẫn chờ duyệt kế hoạch (mục 5).
 3b. **manual-tests-pending** (project, 29/11): người dùng chưa thử tay gì từ khi xong
@@ -688,8 +740,25 @@ bằng nằm trong xref.
   - Debug: attach `ZWCAD.exe` kiểu `clr`. Breakpoint trong dialog thì chạy lệnh qua
     `NETDEBUG`. Breakpoint đặt trong `cad_addin/src` phải khớp nhờ `#line` (chưa thử).
   - Chạy test: `powershell -File tests\Zw\run-zw-tests.ps1 -Suite all` (hoặc `smoke`,
-    `writers`, `scripted`…), `powershell -File tests\Scripted\run-acad-scripted.ps1`,
+    `writers`, `scripted`, `bridge`, `palette`), `powershell -File tests\Scripted\run-acad-scripted.ps1`,
     `powershell -File tests\run-core-tests.ps1`. Log ở `%TEMP%\HvacAiZwTests\`.
+  - **Gỡ khoá tự nạp ZWCAD trước khi chạy `run-zw-tests.ps1`** (`register-zwcad.ps1 -Unregister`),
+    đăng ký lại sau; nếu không, phiên test nạp add-in hai lần và kiểm "loaded exactly once" của smoke
+    thất bại. Runner tự build add-in vào `%TEMP%\HvacAiZwTests\build\addin`, nên ZWCAD đang giữ DLL trong
+    `bin\Zw\...` không làm hỏng build.
+  - **Hộp "ZWCAD Crashed in your last running"** hiện ở lần mở ZWCAD sau một phiên bị dừng bằng
+    Stop-Process (suite `norm` không tự thoát). Runner tự bấm "No" trong phiên nó mở (không gửi gì, không
+    tick "Remember") và chạy `norm` cuối trong `-Suite all`. ZWCAD của người dùng có thể hiện hộp này ở
+    lần mở kế tiếp: bấm "No".
+  - Suite `palette` mở ZWCAD có cửa sổ thật (PaletteSet, rồi form); accoreconsole không có `PaletteSet`,
+    nên phía AutoCAD chỉ kiểm không cửa sổ (`HVACAI_REVIEW_HOST=none`, `run-acad-spike.ps1`).
+- **Build add-in luôn có `-p:Platform=x64`** (ra `cad_addin\bin\x64\Debug\net48\`, thư mục `start.scr` và
+  khoá tự nạp AutoCAD trên máy `Admin` dùng từ 30/11). Build thiếu tham số này ra `bin\Debug\net48\`, và
+  AutoCAD có thể nạp một DLL cũ. `main.py --cad-status` báo giờ sửa của từng bản build.
+- **Ổ C đầy làm test treo** (máy `Admin`, 30/11): hồ sơ `/isolate` của accoreconsole cần khoảng 500 MB, một
+  lần chạy treo tới hết hạn vì `Copy-Item` hết chỗ. Đặt `TEMP`/`TMP` của tiến trình PowerShell chạy test sang
+  ổ khác (máy `Admin`: `D:\hvac_tmp`; không đổi cấu hình máy) và xoá thư mục test cũ trong `%TEMP%`
+  (`HvacScripted`, `HvacAiZwTests`) sau mỗi lần chạy.
 - `mep_map` đọc được bản vẽ ngoài `CAD/` nếu đưa đường dẫn đầy đủ; muốn `list_drawings`
   liệt kê thì thêm thư mục vào `drawing_dirs` trong `aitools_config.json`.
 - Cầu nối AI có sự cố (`hvac-cad` báo `CONNECTION_CLOSED`, Copilot không thấy tool `cad_*`, "không

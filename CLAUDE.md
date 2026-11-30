@@ -349,12 +349,14 @@ parser.load_dxf -> extract_entities      RawEntity
    block does not respond, check in Block Editor that its property has a Linear
    parameter with a Stretch Action.
 2. Manual tests: the user has tested nothing by hand since `HVACPIPESIZE`. Every owed test
-   is in `docs/MANUAL_TESTS.md` (T1-T42, by priority), with what is already automated. The user
+   is in `docs/MANUAL_TESTS.md` (T1-T47, by priority), with what is already automated. The user
    will run them later in one batch; do not ask for a manual test after each step.
 3. AI Phase 2 (`docs/PHASE2_PLAN.md`, approved 29/11): steps 1-6 done on machine PC (29-30/11: bridge,
    read tools, `propose_norm`, `propose_ductline`, `export_boq`, then `propose_rooms`, `propose_loads`,
-   `propose_units`, `propose_routes`; 21 MCP tools; `run-e2e-real.ps1`, guide). Next: step 7 on machine
-   Admin (pull, ZWCAD build, the ZWCAD `bridge` suite, `run-zw-tests.ps1 -Suite all`; T31, T32, T40).
+   `propose_units`, `propose_routes`; 21 MCP tools; `run-e2e-real.ps1`, guide); step 7 done on machine
+   Admin (30/11: both builds, the ZWCAD `bridge` suite). Only the user's manual tests remain (T1-T10,
+   T31-T32, T35-T40). Sizing and review plan (`docs/SIZING_REVIEW_PLAN.md`, approved 30/11): P0, C1, C2
+   done 30/11 on machine Admin; next C3, then D1, D2, A1-A2, B1-B2 (E later), one phase at a time.
 4. Define a common MEP object/quantity schema before expanding takeoff to pipes,
    fittings, insulation, and further report exports.
 5. Heat load: `HVACLOAD` is area-based by user decision. Replace the placeholder
