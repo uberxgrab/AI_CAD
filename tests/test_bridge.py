@@ -46,6 +46,7 @@ class FakeCad:
         self.requests = []
         self.finals = {}
         self.running = set()
+        self.reviews = {}            # request id -> (state, data): a review that a request left open (phase C2)
         self._stop = False
         self._thread = None
 
@@ -135,7 +136,10 @@ class FakeCad:
         if tool == "cad_result":
             other = (args or {}).get("id")
             self._send(h, {"v": 1, "type": "ack", "id": rid, "position": 0})
-            if other in self.finals:
+            if other in self.reviews:
+                state, review = self.reviews[other]
+                data = {"id": other, "state": state, "final": self.finals[other], "review": review}
+            elif other in self.finals:
                 data = {"id": other, "state": "done", "final": self.finals[other]}
             elif other in self.running:
                 data = {"id": other, "state": "running", "tool": "?"}
@@ -160,7 +164,13 @@ class FakeCad:
             line = {"v": 1, "type": "result", "id": rid, "ok": True, "data": final["data"]}
         self.finals[rid] = line
         self.running.discard(rid)
+        if final.get("review_open"):
+            self.reviews[rid] = ("review_open", {})
         self._send(h, line)
+
+    def end_review(self, rid, state, data=None):
+        """The user pressed Commit / Cancel in CAD (or the drafts vanished): cad_result now says so."""
+        self.reviews[rid] = (state, data or {})
 
     def session_file(self, folder: Path, pid: int | None = None):
         folder.mkdir(parents=True, exist_ok=True)
@@ -585,7 +595,7 @@ class Step6Tests(Base):
                 {"id": "R3", "kind": "room", "area_m2": 22.04, "name": "VAN PHONG ACME"}],
                 "written": {"rooms": 3, "replaced_earlier": 0}, "undo": "U once"}}
         self.cad.handlers["apply_rooms"] = apply
-        out = cad_tools.propose_rooms(wall_layers=["a-wall"], text_height=300, mode="redact")
+        out = cad_tools.propose_rooms(wall_layers=["a-wall"], text_height=300, mode="redact", review=False)
         self.assertEqual((out["status"], out["answer"]), ("done", "yes"))
         self.assertEqual(out["wall_layers"], ["A-WALL"])                      # the exact name
         self.assertEqual((out["found"]["rooms"], out["found"]["shafts"]), (2, 1))
@@ -594,6 +604,7 @@ class Step6Tests(Base):
         self.assertEqual(request["max_opening"], 1500)                         # the dialog's remembered value
         self.assertIsNone(request["region"])
         tool, args, msg = self.cad.requests[-1]
+        # review=False sends exactly the request of before the review window (no "review" member).
         self.assertEqual((tool, args), ("apply_rooms", {"snapshot": "snap6", "result": "rooms.json", "text_height": 300.0}))
         self.assertEqual((msg["expect_drawing"], msg["privacy"]), ("plan.dwg", "redact"))
         self.assertNotIn("ACME", json.dumps(out, ensure_ascii=False))          # names masked in found and items
@@ -605,6 +616,107 @@ class Step6Tests(Base):
         self.assertEqual(self.tools(), ["cad_selection"])
         with self.assertRaises(cad_tools.CadToolError):
             cad_tools.propose_rooms(wall_layers=["A-WALL"], max_opening=50)
+
+    def review_handler(self, seen=None):
+        def apply(args):
+            if seen is not None:
+                seen.append(args)
+            self.assertTrue((self.snap / args["result"]).is_file())
+            return [], {"review_open": True, "data": {
+                "answer": "review_open", "drafts": 3, "flagged_rows": 1,
+                "layer": "HVAC-ROOM-DRAFT", "window": "palette", "rooms": 2, "shafts": 1, "total_area_m2": 60.0,
+                "message": "The room review is open in CAD.",
+                "items": [{"id": "R3", "kind": "room", "area_m2": 22.04, "name": "VAN PHONG ACME"}]}}
+        return apply
+
+    def test_rooms_review_is_the_default_and_returns_at_once(self):
+        build_plan(self.snap / "selection.dxf")
+        self.defaults()
+        seen = []
+        self.cad.handlers["apply_rooms"] = self.review_handler(seen)
+        out = cad_tools.propose_rooms(wall_layers=["A-WALL"], mode="redact")
+        self.assertEqual(seen, [{"snapshot": "snap6", "result": "rooms.json", "review": True}])
+        self.assertEqual((out["status"], out["answer"]), ("review_open", "review_open"))
+        self.assertEqual(out["review_id"], out["id"])                    # the id to give cad_result
+        self.assertEqual((out["drafts"], out["flagged_rows"]), (3, 1))
+        # What Copilot is told: wait, do not go on, read the end with cad_result.
+        meaning = out["answer_meaning"]
+        self.assertIn("cad_result", meaning)
+        self.assertIn("ĐỪNG gọi bước kế", meaning)
+        self.assertIn("HVAC-ROOM-DRAFT", meaning)
+        self.assertNotIn("written", out)
+        self.assertEqual(out["items"][0]["name"], "[text]")               # redact: the names are masked as in the Yes/No path
+        self.assertNotIn("ACME", json.dumps(out, ensure_ascii=False))
+        self.assertEqual(self.tools(), ["cad_selection", "apply_rooms"])
+
+    def test_rooms_review_flag_is_checked_and_false_sends_the_old_request(self):
+        build_plan(self.snap / "selection.dxf")
+        self.defaults()
+        with self.assertRaises(cad_tools.CadToolError):
+            cad_tools.propose_rooms(wall_layers=["A-WALL"], review="yes")
+        self.assertEqual(self.tools(), [])
+        seen = []
+
+        def yes(args):
+            seen.append(args)
+            return ["waiting_yes_no"], {"data": {"answer": "yes", "written": {"rooms": 3}}}
+        self.cad.handlers["apply_rooms"] = yes
+        out = cad_tools.propose_rooms(wall_layers=["A-WALL"], review=False)
+        self.assertEqual((out["status"], out["answer"]), ("done", "yes"))
+        self.assertEqual(seen, [{"snapshot": "snap6", "result": "rooms.json"}])
+        self.assertNotIn("review", seen[0])
+
+    def test_rooms_review_dry_run_and_needs_wall_layers_send_nothing(self):
+        build_plan(self.snap / "selection.dxf")
+        self.defaults()
+        self.assertEqual(cad_tools.propose_rooms()["status"], "needs_wall_layers")
+        self.assertEqual(cad_tools.propose_rooms(wall_layers=["A-WALL"], dry_run=True)["status"], "dry_run")
+        self.assertNotIn("apply_rooms", self.tools())
+
+    def test_rooms_review_refused_while_another_is_open(self):
+        build_plan(self.snap / "selection.dxf")
+        self.defaults()
+        self.cad.handlers["apply_rooms"] = lambda a: ([], {"error": (
+            "failed", "A room review is still open in this drawing (3 drafts on HVAC-ROOM-DRAFT). Nothing was written.")})
+        with self.assertRaises(cad_tools.CadToolError) as cm:
+            cad_tools.propose_rooms(wall_layers=["A-WALL"])
+        self.assertIn("still open", str(cm.exception))
+        self.assertIn("HVAC-ROOM-DRAFT", str(cm.exception))
+
+    def test_cad_result_follows_the_review_to_its_end(self):
+        build_plan(self.snap / "selection.dxf")
+        self.defaults()
+        self.cad.handlers["apply_rooms"] = self.review_handler()
+        opened = cad_tools.propose_rooms(wall_layers=["A-WALL"])
+        rid = opened["id"]
+        still = cad_tools.cad_result(rid)
+        self.assertEqual((still["state"], still["status"], still["answer"]), ("review_open", "review_open", "review_open"))
+        self.assertEqual(still["review_id"], rid)
+        self.assertIn("cad_result", still["answer_meaning"])
+        self.assertEqual(still["items"][0]["name"], "VAN PHONG ACME")      # normal mode keeps names
+        self.assertEqual(cad_tools.cad_result(rid, mode="numbers_only")["items"][0].get("name"), None)
+
+        # Commit: the rooms are written; what was written is in the reply.
+        self.cad.end_review(rid, "committed", {"written": {"rooms": 3, "replaced_earlier": 2, "layer": "HVAC-ROOM"},
+                                              "left_as_drafts": 0, "undo": "U once"})
+        done = cad_tools.cad_result(rid)
+        self.assertEqual((done["state"], done["status"], done["answer"]), ("committed", "committed", "committed"))
+        self.assertEqual(done["written"]["rooms"], 3)
+        self.assertEqual(done["undo"], "U once")
+        self.assertIn("U", done["answer_meaning"])
+        self.assertNotIn("items", done)
+
+        # Cancel and abandoned (each on a review of its own).
+        for state, data, needle in (("cancelled", {"drafts_erased": 3}, "Cancel"),
+                                    ("abandoned", {"reason": "the drawing was closed"}, "Commit hay Cancel")):
+            self.cad.handlers["apply_rooms"] = self.review_handler()
+            other = cad_tools.propose_rooms(wall_layers=["A-WALL"])["id"]
+            self.cad.end_review(other, state, data)
+            out = cad_tools.cad_result(other)
+            self.assertEqual((out["state"], out["status"], out["answer"]), (state, state, state))
+            self.assertIn(needle, out["answer_meaning"])
+            for key, value in data.items():
+                self.assertEqual(out[key], value)
 
     def test_rooms_found_none_sends_nothing(self):
         build_plan(self.snap / "selection.dxf")
@@ -741,6 +853,47 @@ class CSharpFakeServerTests(Base):
         self.assertEqual((final["state"], final["final"]["data"]["answer"]), ("done", "yes"))
         done = cad_tools.cad_result(pending["id"])
         self.assertEqual((done["status"], done["answer"]), ("done", "yes"))
+
+    def test_review_open_frees_the_queue_and_ends_late(self):
+        """The real C# hub: a request that leaves a review open answers at once, the next request runs while the review
+        is open, and cad_result follows review_open -> committed (the first end wins)."""
+        self.start_server()
+        sess = bridge.pick_session()
+        opened = bridge.request(sess, "review", None, "normal")
+        self.assertEqual((opened["status"], opened["data"]["answer"]), ("done", "review_open"))
+        rid = opened["id"]
+        self.assertEqual(bridge.result(sess, rid, "normal")["state"], "review_open")
+        # The queue is free while the user reviews.
+        echo = bridge.request(sess, "echo", {"text": "while reviewing"}, "normal")
+        self.assertEqual(echo["data"]["args"], {"text": "while reviewing"})
+        still = cad_tools.cad_result(rid)
+        self.assertEqual((still["state"], still["status"], still["answer"]), ("review_open", "review_open", "review_open"))
+        self.assertEqual(still["items"][0]["name"], "VAN PHONG ACME")
+        self.assertEqual(cad_tools.cad_result(rid, mode="redact")["items"][0]["name"], "[text]")
+        # Commit.
+        end = bridge.request(sess, "end_review", {"id": rid, "state": "committed",
+                                                  "data": '{"written":{"rooms":3,"layer":"HVAC-ROOM"},"left_as_drafts":0}'}, "normal")
+        self.assertTrue(end["data"]["recorded"])
+        done = cad_tools.cad_result(rid)
+        self.assertEqual((done["state"], done["status"], done["answer"]), ("committed", "committed", "committed"))
+        self.assertEqual(done["written"], {"rooms": 3, "layer": "HVAC-ROOM"})
+        # The first end wins.
+        again = bridge.request(sess, "end_review", {"id": rid, "state": "abandoned", "data": '{"reason":"late"}'}, "normal")
+        self.assertFalse(again["data"]["recorded"])
+        self.assertEqual(cad_tools.cad_result(rid)["state"], "committed")
+        # Cancel and abandoned on reviews of their own.
+        for state, data in (("cancelled", '{"drafts_erased":3}'), ("abandoned", '{"reason":"the drawing was closed"}')):
+            other = bridge.request(sess, "review", None, "normal")["id"]
+            bridge.request(sess, "end_review", {"id": other, "state": state, "data": data}, "normal")
+            out = cad_tools.cad_result(other)
+            self.assertEqual((out["state"], out["status"]), (state, state))
+        # The request log: the request, then the late end as an event of the same id.
+        lines = [json.loads(line) for path in (self.tmp / "cs-log").glob("*.jsonl")
+                 for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        events = [e for e in lines if e.get("id") == rid and e.get("event") == "review_end"]
+        self.assertEqual([e["answer"] for e in events], ["committed"])
+        self.assertTrue(any(e.get("id") == rid and e.get("tool") == "review" and e.get("answer") == "review_open"
+                            and "event" not in e for e in lines))
 
     def test_busy_when_cad_never_gets_idle(self):
         self.start_server("--paused")

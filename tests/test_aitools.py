@@ -357,6 +357,21 @@ class McpEndToEndTests(Base):
             self.assertIn(word, text)
         self.assertNotIn("plan.dxf", bare_prompt.messages[0].content.text)
 
+        # Phase C2 (docs/SIZING_REVIEW_PLAN.md): propose_rooms opens the review window by default, cad_result reads its end.
+        review = tools["propose_rooms"].input_schema["properties"]["review"]
+        self.assertEqual((review.get("type"), review.get("default")), ("boolean", True))
+        self.assertNotIn("review", tools["propose_rooms"].input_schema.get("required", []))
+        self.assertNotIn("review", tools["propose_loads"].input_schema["properties"])      # the other proposals are unchanged
+        rooms_doc = tools["propose_rooms"].description
+        for word in ("review_open", "review_id", "cad_result", "Commit", "Cancel", "abandoned", "review=false"):
+            self.assertIn(word, rooms_doc)
+        result_doc = tools["cad_result"].description
+        for word in ("review_open", "committed", "cancelled", "abandoned"):
+            self.assertIn(word, result_doc)
+        for word in ("review_open", "review_id", "committed", "abandoned", "HVAC-ROOM-DRAFT", "review=false"):
+            self.assertIn(word, text)
+        self.assertEqual(set(tools["cad_result"].output_schema["properties"]) >= {"state", "status"}, True)
+
         # the JSON text content is unchanged and structuredContent carries the same keys
         for result in (with_token, no_token, conv, privacy_mode):
             self.assertFalse(result.is_error, result.content)

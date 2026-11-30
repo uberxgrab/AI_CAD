@@ -38,6 +38,23 @@ ANSWERS = {
     "saved": "Đã ghi file BOQ vào chỗ người dùng chọn trong hộp Save của CAD.",
     "cancelled": "Người dùng đã bấm Cancel ở hộp Save; không có file nào được ghi. Đừng tự gọi lại.",
 }
+# propose_rooms with review (default): the review window is open in CAD; how it ends is read with cad_result(review_id).
+REVIEW_MEANINGS = {
+    "review_open": "Cửa sổ duyệt phòng đang mở trong CAD: các phòng là BẢN NHÁP (layer HVAC-ROOM-DRAFT) và CHƯA được ghi thành "
+                   "phòng. Người dùng đang kiểm tra (đổi tên, phòng / hộp kỹ thuật, sửa đường bao, xoá) rồi bấm Commit hoặc "
+                   "Cancel trong CAD. ĐỪNG gọi bước kế (propose_loads, ...) và đừng gọi lại propose_rooms: nói với người dùng "
+                   "rằng bạn chờ họ duyệt xong, hỏi khi nào xong, rồi gọi cad_result(id=review_id) để biết kết quả "
+                   "(committed / cancelled / abandoned); review_open = vẫn đang duyệt. Không tự gọi cad_result liên tục. "
+                   "(The room review is open in CAD: the user is checking the drafts; do not call the next step, ask them, "
+                   "then read the end with cad_result.)",
+    "committed": "Người dùng đã bấm Commit: các phòng đã được ghi lên HVAC-ROOM (một nhóm Undo: gõ U một lần hoàn tác phần "
+                 "ghi và bản nháp hiện lại). Bây giờ mới có thể sang bước kế (người dùng chọn các phòng rồi propose_loads).",
+    "cancelled": "Người dùng đã bấm Cancel: bản nháp đã bị xoá, không có phòng nào được ghi. Đừng tự gọi lại; hỏi người dùng "
+                 "muốn sửa gì (layer tường, lỗ hở cửa, HVAC-ROOM-SPLIT).",
+    "abandoned": "Cuộc duyệt kết thúc mà người dùng không bấm Commit hay Cancel (bản nháp bị xoá hoặc hoàn tác bằng E / U, "
+                 "hoặc bản vẽ đã đóng; nếu bản nháp còn thì HVACREVIEW mở lại cửa sổ). Không có phòng nào được ghi. Hỏi người "
+                 "dùng muốn làm gì; đừng tự gọi lại.",
+}
 
 
 class CadToolError(Exception):
@@ -237,6 +254,22 @@ def cad_result(request_id: str, session: int | None = None, mode: str | None = N
     except bridge.BridgeError as exc:
         raise _explain(exc, sess.get("cad") or "CAD") from None
     out = {"session": sess["pid"], "cad": sess.get("cad"), "id": request_id, "state": state.get("state"), "privacy": mode}
+    if state.get("state") in REVIEW_MEANINGS:
+        # A request that opened a review window (propose_rooms): done, but the review is what the user is still doing.
+        review_state = state["state"]
+        final = state.get("final") or {}
+        out["status"] = review_state
+        out["answer"] = review_state
+        out["answer_meaning"] = REVIEW_MEANINGS[review_state]
+        out["review_id"] = request_id
+        if review_state == "review_open":
+            out.update(_filter_items(final.get("data") or {}, mode))
+            out["status"] = "review_open"
+            out["answer"] = "review_open"
+            out["answer_meaning"] = REVIEW_MEANINGS["review_open"]
+        else:
+            out.update(state.get("review") or {})
+        return out
     if state.get("state") == "done":
         final = state.get("final") or {}
         if final.get("type") == "error":
@@ -441,6 +474,11 @@ def _apply(sess: dict, mode: str, tool: str, args: dict, progress, out: dict) ->
     applied = _done(sess, mode, reply, tool)
     mine = out.get("settings")
     out.update({k: v for k, v in applied.items() if k not in ("session", "cad", "privacy")})
+    if applied.get("answer") == "review_open":
+        # The request is finished, the review is not: the status says so and the meaning tells the model to wait.
+        out["status"] = "review_open"
+        out["review_id"] = out.get("review_id") or out["id"]
+        out["answer_meaning"] = REVIEW_MEANINGS["review_open"]
     if isinstance(mine, dict) and isinstance(applied.get("settings"), dict):
         out["settings"] = {**mine, **applied["settings"]}      # the Python step's and the add-in's settings together
     return out
@@ -449,10 +487,15 @@ def _apply(sess: dict, mode: str, tool: str, args: dict, progress, out: dict) ->
 def propose_rooms(wall_layers: list[str] | None = None, max_opening: float | None = None,
                   min_room_area_m2: float | None = None, min_room_width: float | None = None,
                   text_height: float | None = None, dry_run: bool = False, session: int | None = None,
-                  mode: str | None = None, progress=None) -> dict:
+                  mode: str | None = None, progress=None, review: bool = True) -> dict:
     """HVACROOMS on the plan the user selected: snapshot -> arch_rooms.py HERE (CAD is not blocked) -> apply_rooms in
-    CAD (preview, Yes/No, one undo group). Without wall_layers: status needs_wall_layers with the selection's layers
-    and the suggested ticks (the HVACROOMS dialog's rule), to confirm with the user first."""
+    CAD. review=True (default): the rooms are written as drafts, the review window opens in CAD and the call returns
+    status review_open AT ONCE (the user checks, edits and presses Commit / Cancel in CAD; read the end with
+    cad_result(review_id)). review=False: the preview with Yes/No as before (one undo group). Without wall_layers:
+    status needs_wall_layers with the selection's layers and the suggested ticks (the HVACROOMS dialog's rule), to
+    confirm with the user first."""
+    if not isinstance(review, bool):
+        raise CadToolError("review must be true or false.")
     import arch_rooms
     mode = privacy.effective_mode(mode)
     report = progress or (lambda f, m: None)
@@ -526,10 +569,12 @@ def propose_rooms(wall_layers: list[str] | None = None, max_opening: float | Non
         out.update({"status": "dry_run", "message": "dry_run: chỉ tìm phòng, không gửi sang CAD, không ghi gì."})
         return out
 
-    report(0.5, "preview in CAD")
+    report(0.5, "review window in CAD" if review else "preview in CAD")
     args = {"snapshot": folder.name, "result": "rooms.json"}
     if text_height is not None:
         args["text_height"] = text_height
+    if review:
+        args["review"] = True      # review=False sends exactly the request of before (the add-in's Yes/No path)
     return _apply(sess, mode, "apply_rooms", args, progress, out)
 
 

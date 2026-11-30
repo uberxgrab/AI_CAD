@@ -195,6 +195,9 @@ class CadResultResult(TypedDict):
     state: str | None
     status: str
     privacy: str
+    answer: NotRequired[str]
+    answer_meaning: NotRequired[str]
+    review_id: NotRequired[str]
 
 
 @with_config(_OPEN)

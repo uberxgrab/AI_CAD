@@ -60,7 +60,11 @@ session=<pid> (never pick one yourself). The tools work on the objects the user 
 BEFORE asking; when nothing is selected the tool is refused: ask the user to select (window or
 crossing) in CAD and call again, never on your own. Every change is previewed in CAD and the
 user answers Yes/No there (one undo group: U once undoes it); answer no/esc/cancelled is the
-user's choice, not an error: do not call again by yourself. propose_ductline asks the user to
+user's choice, not an error: do not call again by yourself. propose_rooms is different: by default
+(review=true) it opens a REVIEW window in CAD with the rooms as drafts and returns status
+review_open at once; the user edits and presses Commit / Cancel in CAD, which can take a long
+time: do not call the next step, ask the user, then read the end with cad_result(review_id)
+(review_open = still reviewing, committed, cancelled, abandoned). review=false keeps the Yes/No. propose_ductline asks the user to
 pick the fan / AHU end in CAD. export_boq opens the CAD Save dialog every time (the user picks
 folder and name). propose_norm needs a saved project map (map_name) or returns status
 needs_map with a proposal to confirm with the user. Rooms -> loads -> units -> routes on a selected
@@ -69,7 +73,8 @@ confirm with the user) -> propose_loads (W/m2 values are PLACEHOLDERS: say so) -
 propose_routes (target "pick" asks the user to pick in CAD; "shaft" or [x, y]; the cassette port
 offsets are assumptions). Each step needs its own selection in CAD (the rooms for loads / units,
 the unit blocks for routes). If a call returns status pending, the user
-has not answered yet: call cad_result(id) later. get_privacy_mode tells which text/image limits
+has not answered yet: call cad_result(id) later (also for a review: state review_open /
+committed / cancelled / abandoned). get_privacy_mode tells which text/image limits
 apply. The prompt hvac_assistant gives the flows step by step (in Vietnamese)."""
 
 server = MCPServer("hvac-cad", instructions=INSTRUCTIONS)
@@ -319,7 +324,10 @@ def cad_tagged(kind: str, region: list[float] | None = None, limit: int | None =
 def cad_result(id: str, session: int | None = None, privacy_mode: str | None = None) -> CadResultResult:
     """The final result of an earlier cad tool call that returned status pending (the user had not answered the
     Yes/No question or the Save dialog in CAD yet): state queued | running (still waiting) | done (with the result)
-    | unknown."""
+    | unknown. For a propose_rooms review (status review_open, id = its review_id) the state is review_open (the
+    user is still checking the drafts in CAD: ask them, do not poll) | committed (rooms written; counts in
+    `written`) | cancelled (drafts erased) | abandoned (the drafts were erased / undone or the drawing was closed
+    without Commit or Cancel; `reason`)."""
     return cad_tools.cad_result(id, session, privacy_mode)
 
 
@@ -376,21 +384,30 @@ def export_boq(contingency_factor: float | None = None, gauge_bands: list[dict] 
 @cad_tool(read_only=False)
 def propose_rooms(wall_layers: list[str] | None = None, max_opening: float | None = None,
                   min_room_area_m2: float | None = None, min_room_width: float | None = None,
-                  text_height: float | None = None, dry_run: bool = False, session: int | None = None,
-                  privacy_mode: str | None = None, ctx: Context | None = None) -> CadToolResult:
+                  text_height: float | None = None, dry_run: bool = False, review: bool = True,
+                  session: int | None = None, privacy_mode: str | None = None,
+                  ctx: Context | None = None) -> CadToolResult:
     """HVACROOMS on the floor plan the user selected in CAD: a DXF snapshot of the selection is searched here with
     arch_rooms (walls noded and polygonized, door openings up to max_opening mm bridged, faces under min_room_area_m2
-    or narrower than min_room_width mm dropped, HKT / X-marked faces are shafts), then CAD previews the rooms and the
-    user answers Yes/No there (one undo group): closed outlines on HVAC-ROOM with HVACAI_ROOM data and name / area
-    labels, replacing earlier rooms in the selected area.
+    or narrower than min_room_width mm dropped, HKT / X-marked faces are shafts).
+
+    review=true (default): the rooms are written in CAD as DRAFTS (layer HVAC-ROOM-DRAFT, one undo group) and the
+    REVIEW WINDOW opens there; this call returns status review_open AT ONCE with review_id, the counts and the rows.
+    The user then checks the rooms in CAD (rename, room / shaft, delete, edit outlines with grips) and presses Commit
+    (closed outlines on HVAC-ROOM with HVACAI_ROOM data and name / area labels, replacing earlier rooms in the
+    selected area) or Cancel (drafts erased). That can take minutes or hours: do NOT call propose_loads or any next
+    step, tell the user you wait for their review, ask when they are done, then call cad_result(id=review_id): state
+    review_open (still reviewing) | committed (written counts) | cancelled | abandoned (drafts erased / undone or the
+    drawing closed). A second review is refused while one is open in the drawing. review=false: CAD previews the rooms
+    and the user answers Yes/No there (one undo group, answer yes / no / esc), as before.
 
     Without wall_layers the result is status needs_wall_layers with the selection's layers (objects inside blocks
     counted) and suggested_walls: confirm the wall, column, glass, door and facade layers with the user, then call
     again with wall_layers = [exact layer names]. Values not passed keep the HVACROOMS dialog's remembered ones; nothing
-    is saved as the dialog default. dry_run = find only, nothing sent to CAD. Returns found (rooms, shafts, area, rows),
-    the written count and `answer` (yes / no / esc / nothing_to_do)."""
+    is saved as the dialog default. dry_run = find only, nothing sent to CAD. Returns found (rooms, shafts, area, rows)
+    and `answer` (review_open | yes / no / esc / nothing_to_do; with yes also the written count)."""
     return cad_tools.propose_rooms(wall_layers, max_opening, min_room_area_m2, min_room_width, text_height, dry_run,
-                                   session, privacy_mode, _progress(ctx))
+                                   session, privacy_mode, _progress(ctx), review)
 
 
 @cad_tool(read_only=False)
@@ -491,7 +508,13 @@ Làm việc trên bản vẽ ĐANG MỞ trong CAD (cầu nối AI):
 6. Phòng -> tải -> dàn lạnh -> tuyến trên mặt bằng đang chọn (mỗi bước người dùng chọn lại trong CAD):
    a. Người dùng quét chọn mặt bằng. propose_rooms không có wall_layers -> status needs_wall_layers:
       trình bày layers và suggested_walls, XÁC NHẬN layer tường / cột / kính / cửa với người dùng, rồi
-      gọi lại với wall_layers (tên CHÍNH XÁC). CAD hiện preview phòng, người dùng bấm Yes/No.
+      gọi lại với wall_layers (tên CHÍNH XÁC). Mặc định (review=true) CAD ghi các phòng thành BẢN NHÁP
+      (HVAC-ROOM-DRAFT) và mở CỬA SỔ DUYỆT; tool trả ngay status = review_open kèm review_id. Người dùng
+      kiểm tra, đổi tên, đổi phòng / hộp KT, sửa đường bao rồi bấm Commit hoặc Cancel TRONG CAD (có thể
+      mất nhiều phút): KHÔNG gọi propose_loads hay bước kế, nói rõ bạn chờ họ duyệt, hỏi khi nào xong rồi
+      gọi cad_result(id=review_id): review_open (còn duyệt) / committed (đã ghi phòng) / cancelled (xoá
+      nháp, không ghi) / abandoned (nháp bị xoá hoặc đóng bản vẽ, không ghi). Chỉ sau committed mới sang
+      bước b. review=false giữ cách cũ: preview phòng và người dùng bấm Yes/No.
    b. Người dùng chọn các phòng (HVAC-ROOM). cad_tagged(kind="rooms") để xem lại nếu cần, rồi
       propose_loads (type_overrides / w_per_m2 / safety_factor nếu người dùng muốn). Luôn nói rõ W/m2 là
       GIÁ TRỊ TẠM (placeholder). CAD in bảng tải, người dùng bấm Yes/No.
@@ -501,7 +524,8 @@ Làm việc trên bản vẽ ĐANG MỞ trong CAD (cầu nối AI):
       [x, y]. Nói rõ vị trí cổng ống của cassette là GIẢ ĐỊNH. Sau đó người dùng chạy HVACREFRIG /
       HVACDRAIN / HVACPOWERWIRE trên các tuyến nháp (next_steps).
 7. answer = no / esc là quyết định của người dùng: không gọi lại, hỏi họ muốn sửa gì. status =
-   pending: người dùng chưa trả lời trong CAD; gọi cad_result(id) sau. cad_tagged đọc lại các đối
+   pending: người dùng chưa trả lời trong CAD; gọi cad_result(id) sau (cả review_id của
+   propose_rooms). cad_tagged đọc lại các đối
    tượng đã gắn tag (norm_tags, rooms, loads, units, drafts ...).
 
 Trả lời người dùng bằng tiếng Việt, ngắn gọn, nêu số liệu kèm đơn vị."""
