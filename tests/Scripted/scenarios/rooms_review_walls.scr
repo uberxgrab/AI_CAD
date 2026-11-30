@@ -1,0 +1,8 @@
+; Phase C3 of docs/SIZING_REVIEW_PLAN.md: HVACROOMS through the review window on a plan with a door between two rooms and two shafts;
+; rooms_review_walls.env runs the operations of rooms_review_walls.review.json (rename, a split line, Recompute from walls, a room from a
+; closed polyline) and commits.
+HVACROOMS
+_C
+-1000,-1000
+14000,8000
+

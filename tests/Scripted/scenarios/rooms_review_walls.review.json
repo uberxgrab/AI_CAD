@@ -1,0 +1,7 @@
+{"ops": [
+  {"op": "rename", "id": "R3", "name": "Phòng A"},
+  {"op": "draw_split", "points": [[7500, 0], [7500, 6000]]},
+  {"op": "recompute"},
+  {"op": "add_from_polyline", "x": 12500, "y": 1000},
+  {"op": "commit"}
+]}

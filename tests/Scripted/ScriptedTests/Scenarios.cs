@@ -416,6 +416,12 @@ namespace ScriptedTests
             new Scenario { Name = "rooms_review_cancel", Build = BuildRoomsPlan },
             new Scenario { Name = "rooms_review_drafts", Build = BuildRoomsPlan },
 
+            // Phase C3: a plan with a double-line partition and a 900 door (one closed opening, two bridges), a shaft named HKT without
+            // an X and a shaft with an X, and a closed polyline on A-AREA. The review renames the left room, draws a line on
+            // HVAC-ROOM-SPLIT through the right room, runs "Recompute from walls" (the renamed room stays, the right room becomes two),
+            // adds a room from the A-AREA polyline and commits.
+            new Scenario { Name = "rooms_review_walls", Build = BuildRoomsWallsPlan },
+
             // HVACLOAD: the rooms HVACROOMS writes for that plan (outlines + labels, HVACAI_ROOM), no loads yet.
             new Scenario { Name = "load", Build = b => BuildTaggedRooms(b, false) },
 
@@ -452,6 +458,34 @@ namespace ScriptedTests
             b.Text("A-TEXT", 2500, 3000, 250, "PHONG NGU");
             b.Text("A-TEXT", 7800, 2000, 250, "VAN PHONG");
             b.Text("A-TEXT", 6500, 5200, 250, "HKT");
+        }
+
+        private static void BuildRoomsWallsPlan(ScenarioBuilder b)
+        {
+            b.PlainLayer("A-WALL");
+            b.PlainLayer("A-TEXT");
+            b.PlainLayer("A-SHAFT");
+            b.PlainLayer("A-AREA");
+            b.Poly("A-WALL", 0, 0, 10000, 0, 10000, 6000, 0, 6000, 0, 0);
+            // the 200 mm partition at x = 4900..5100 with a 900 opening at y = 2500..3400 (wall-end caps at both sides)
+            b.Line("A-WALL", 4900, 0, 4900, 2500);
+            b.Line("A-WALL", 5100, 0, 5100, 2500);
+            b.Line("A-WALL", 4900, 2500, 5100, 2500);
+            b.Line("A-WALL", 4900, 3400, 4900, 6000);
+            b.Line("A-WALL", 5100, 3400, 5100, 6000);
+            b.Line("A-WALL", 4900, 3400, 5100, 3400);
+            // two 1.4 x 1.4 m shafts on top: HKT (named, no X) and one with an X on A-SHAFT (no name)
+            b.Line("A-WALL", 0, 6000, 0, 7400);
+            b.Line("A-WALL", 0, 7400, 1400, 7400);
+            b.Line("A-WALL", 1400, 7400, 1400, 6000);
+            b.Text("A-TEXT", 500, 6600, 250, "HKT");
+            b.Line("A-WALL", 2000, 6000, 2000, 7400);
+            b.Line("A-WALL", 2000, 7400, 3400, 7400);
+            b.Line("A-WALL", 3400, 7400, 3400, 6000);
+            b.Line("A-SHAFT", 2000, 6000, 3400, 7400);
+            b.Line("A-SHAFT", 2000, 7400, 3400, 6000);
+            // a 2 x 2 m closed polyline outside the walls, on a layer that is not a wall ("Add room", Polyline)
+            b.Poly("A-AREA", 11500, 0, 13500, 0, 13500, 2000, 11500, 2000, 11500, 0);
         }
 
         private static void BuildTaggedRooms(ScenarioBuilder b, bool loads)
