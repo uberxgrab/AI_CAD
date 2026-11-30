@@ -201,6 +201,7 @@ Foundation for an MEP design-assistance toolkit, focused first on HVAC:
   the answers in its section 8; steps 1-5 (the MVP) and step 6 (rooms -> loads -> units -> routes, 30/11, before
   the user's MVP test, at the user's request) are done on machine PC (see "Tiến độ" in its section 7); the ZWCAD
   build/checks (step 7) and the user's manual tests remain.
+- `docs/SIZING_REVIEW_PLAN.md`: approved 30/11: duct and chilled-water pipe sizing (`HVACDUCTLINE` calculate mode, new `HVACWATERSIZE`) and the palette review of rooms, loads and units (`HVACREVIEW`, `HVACLOADUNITS`); phases P0, C1-C3, D1-D2, A1-A2, B1-B2, E; progress in its section 10.
 - `docs/AI_BRIDGE_GUIDE.md`: user guide (Vietnamese) for the Phase 2 MVP through Copilot: setup, flows with
   example prompts, logs, troubleshooting.
 - `docs/MANUAL_TESTS.md`: the consolidated checklist (Vietnamese, T1-T40; T35-T39 the step 6 bridge tools, T40 step 6

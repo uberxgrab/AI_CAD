@@ -1,0 +1,493 @@
+# Kế hoạch: tính cỡ ống gió / ống nước lạnh và màn hình duyệt phòng, tải, dàn lạnh
+
+Lập ngày 30/11/2026 theo yêu cầu của người dùng (4 ý, mục 1). **Đã duyệt ngày 30/11/2026** với các đề xuất của bản nháp, trừ
+các chỉnh sửa của người dùng ở Q2, Q3, Q6 (mục 9 "Quyết định 30/11"; các mục 3.A, 3.B, 5 đã sửa theo). Tiến độ ở mục 10.
+Theo quy ước của repo, thêm file `.cs` mới và thay đổi luồng lệnh là thay đổi lớn, nên mỗi mục dưới đây liệt kê rõ file mới
+và file sửa. Mọi API CAD dùng ở đây phải chạy được trên AutoCAD 2023 **và** ZWCAD 2026 (mục 4). Phong cách theo
+`docs/PHASE2_PLAN.md`.
+
+## 1. Mục tiêu và hiện trạng
+
+Bốn yêu cầu của người dùng:
+
+1. Lệnh vẽ ống gió có tính cỡ không? Chưa thì nghiên cứu cách tính và thêm vào (**A**).
+2. Lệnh vẽ ống nước lạnh (chiller) có tính cỡ không? Chưa thì thêm (**B**).
+3. Nhận diện phòng còn sai nhiều: sau khi chương trình nhận ra phòng, hộp kỹ thuật, tường, phải **cho xem trước để người
+   dùng duyệt và tự sửa đường bao** rồi mới ghi (**C**). Giao diện: trỏ vào tên phòng trong danh sách thì phòng đó **sáng
+   lên** trong bản vẽ.
+4. Sau khi tính tải và chọn dàn lạnh cũng phải cho xem trước và sửa được; danh sách dàn lạnh cũng sáng theo (**D**).
+
+Hiện trạng đã kiểm trong code (30/11):
+
+| Việc | Hiện nay |
+|---|---|
+| Cỡ ống gió | Không lệnh nào tính từ lưu lượng. `HVACDUCT`: người dùng chọn cỡ từng tuyến. `HVACDUCTLINE`: cỡ từ tag `HVACNORM` hoặc một cỡ trong dialog. |
+| Cỡ ống nước lạnh | `HVACPIPESIZE`: người dùng chọn layer cỡ (`EIA_1 CHWS DN40`). Không có lệnh vẽ/tính ống CHW. |
+| Cỡ ống gas / nước ngưng | `HVACREFRIG`, `HVACDRAIN` đã tính từ kW dàn lạnh, qua `SizingForm` dùng chung (Recalculate / Apply / Cancel, sửa tay từng đoạn). **Mẫu để tái dùng.** |
+| `HVACROOMS` | Python tìm phòng, preview transient + `[Yes/No]`, không sửa được (`RoomsOperation.Confirm`). |
+| `HVACLOAD`, `HVACPLACEUNITS` | Mỗi lệnh có dialog modal riêng (bảng loại phòng / W/m², chọn model), rồi preview + Yes/No. |
+| Cầu nối AI | `propose_rooms/loads/units/routes/ductline` gọi cùng các lớp `*Operation`, mỗi tool một Yes/No trong `HVACAIRUN`. |
+
+Dữ liệu thật tìm thấy trong template (đã chuyển một **bản sao** `MEP_DWT_3.dwg` sang DXF ở thư mục nháp, không đụng repo):
+
+- Block thiết bị có **chữ nằm trong định nghĩa block** (không phải attribute): `FCU-2.2 kW` có `540M3/H`; `Water-FCU 2.2 KW`
+  có `6.32 LPM` và `390 m3/h`; `AHU-01` có `15 kw`, `2590 cmh`; `Supply Hepa_610x610` có `1200CMH`; quạt có CMH ngay trong
+  tên (`Fan 4500CMH`, `Centrifugal Fan - 10000CMH`). Miệng gió (`HVAC-Circle Air Diffuser`, `HVAC-Circle Air Grill`, `SAG`,
+  `Smoke Air Grill-WxH`) **không có số liệu**. Chiller tên theo RT (`Water Cooled Chiller - 100 RT`).
+- `6,32 LPM` cho FCU 2,2 kW ứng với ΔT = 4,98 K (0,0477 L/s mỗi kW): template tự dùng **ΔT 5 K** cho nước lạnh.
+- Layer: `EIA_1 CHWS DN15 … DN600` và `EIA_1 CHWR DN15 … DN600` có đủ 19 cỡ; CWS/CWR/HWS/HWR cỡ DN không có trong template
+  (đã có quy tắc: lệnh tạo layer, `PipeCatalog.IsCreatedByCommand`). Layer chú thích có sẵn: `EIA_1 PIPE ANNOTATIONS`,
+  `EIA_1 DUCT ANNOTATIONS`, `EIA_1 Airflow+velocity`.
+
+## 2. Nguyên tắc chung (áp cho cả A–D)
+
+1. **Bản vẽ là nơi giữ trạng thái, bảng/palette chỉ là cửa sổ nhìn.** Bản nháp phòng và dàn lạnh là đối tượng thật
+   trong DWG (layer nháp / tag xdata nháp). Đóng palette, chạy U, lưu rồi mở lại: không mất gì và mở lại được bằng một
+   lệnh. Cách này cũng cho người dùng dùng mọi công cụ CAD có sẵn (grip, PEDIT, MOVE, ROTATE) để sửa.
+2. **Mọi thao tác ghi từ palette chạy như lệnh**: nút bấm xếp việc vào hàng rồi gọi `SendStringToExecute("_.HVACREVIEWDO ")`
+   (lệnh ẩn như `HVACAIRUN`, không có dấu xuống dòng, chỉ khi `CMDACTIVE` = 0). Nhờ vậy có đúng bối cảnh lệnh: undo theo
+   lệnh, có thể hỏi bấm điểm, không phải tự quản `LockDocument` trong UI không modal, cơ chế đã chạy trên cả hai CAD (suite
+   `bridge`, 301/301). Khi người dùng đang giữa một lệnh khác, nút bị xám.
+3. **Đọc và vẽ tạm** (làm sáng, danh sách, zoom) chạy thẳng trong UI, dưới `doc.LockDocument()`, không ghi vào DWG. Làm sáng
+   bằng **transient** (cùng cách `PipeTransients` đang dùng cho preview `HVACREFRIG`), không dùng `Entity.Highlight` (mất
+   khi regen/đổi chọn, cần mở đối tượng).
+4. **Toán tính cỡ viết bằng C# không phụ thuộc AutoCAD**, như `RefrigSizingCore`/`DrainSizingCore`, kiểm bằng project console
+   (không cần CAD). Lý do không dùng Python cho phần này: mỗi lần người dùng sửa một ô trong bảng phải tính lại ngay
+   (vài ms), chạy một `python.exe` mỗi lần là quá chậm, và mọi lệnh tính cỡ hiện có đã là C#. Python vẫn là nguồn gốc của
+   `heat_load.py` (tải) và `arch_rooms.py` (phòng); C# chỉ tính lại công thức đơn giản khi sửa trong bảng và bản ghi cuối
+   vẫn do Python chạy (mục 6, D).
+5. **Cầu nối AI không hiện dialog.** Với bước duyệt, tool trả ngay `review_open` (mục 7), người dùng duyệt trong CAD.
+
+## 3. Bốn tính năng
+
+### 3.A Tính cỡ ống gió (`HVACDUCTLINE`, chế độ "tính từ lưu lượng")
+
+**Chọn chỗ đặt.** Cỡ cần cả cây ống (lưu lượng cộng dồn từ miệng gió về quạt). Chỉ `HVACDUCTLINE` có cây này (quạt/AHU làm
+gốc, `DuctLinePlanner` đã dựng cây, tách tee, nhận biết tuyến). `HVACDUCT` vẽ từng tuyến tương tác và không biết lưu
+lượng phía sau, nên:
+
+- **v1: chỉ `HVACDUCTLINE`.** Dialog thêm lựa chọn "Cỡ ống: [theo tag HVACNORM / một cỡ cố định / **tính từ lưu lượng**]".
+- `HVACDUCT`: **không đổi** (đã duyệt, Q7). Một lệnh kiểm chỉ đọc (`HVACDUCTCHECK`: vận tốc và tổn áp của ống đã
+  vẽ) để sau.
+
+**Luồng người dùng thấy** (chế độ tính):
+
+1. Chọn đường nét đơn của một hệ, bấm đầu quạt/AHU (như hiện nay).
+2. Dialog thiết lập tính cỡ (mặc định ở dưới), rồi bảng `SizingForm`:
+
+```
++- Cỡ ống gió (nét đơn) -----------------------------------------------+
+| Gốc: AHU-04  15000 CMH     Tổng miệng gió: 14200 CMH (lệch -5%)      |
+| Phương pháp: [Equal friction 0.80 Pa/m v]  Giữ chiều cao dọc tuyến [x]|
+| Miệng gió            Nguồn               Lưu lượng (CMH)             |
+|  T1  (12400,3300)    block Supply Hepa   1200                        |
+|  T2  (15200,3300)    nhập tay            [ 800 ]   (sửa được)        |
+|  T3  ...             chưa có             [     ]   <- cần nhập       |
+| Đoạn  Vai trò  Lưu lượng   Cỡ tự động  Cỡ dùng      v     Pa/m       |
+|  S1   chính    14200       1400x400    1400x400    7.0   0.8         |
+|  S2   nhánh     3600        500x400     500x400    5.0   0.8         |
+|  S3   nhánh con  800        250x200  ✎  300x200     3.7   0.7 ⚠vượt   |
+|  (⚠ tỷ lệ cạnh > 4 hoặc chạm chiều cao tối đa: chỉ cảnh báo)           |
+| [Điền hàng loạt...] [Tính lại] [Áp dụng] [Huỷ]                        |
++----------------------------------------------------------------------+
+```
+
+3. Sau Áp dụng: preview xanh/cyan/đỏ, hỏi Yes/No như cũ (`DuctLineOperation.Confirm`), rồi ghi một nhóm Undo. Không có phần
+   hình học mới: cỡ đã tính chỉ **thay `Edge.Size`** trong planner, nên ống, tê, co, chuyển cỡ đều do code `HVACDUCT`
+   hiện có vẽ.
+
+**Phương pháp (mặc định, đều sửa được; con số chưa xác nhận ghi rõ).**
+
+- Equal friction có trần vận tốc (ASHRAE; mặc định Revit 0,83 Pa/m): **0,8 Pa/m cấp và gió tươi, 0,65 Pa/m hồi và hút**.
+  Trần vận tốc theo vai trò: **chính 7 m/s, nhánh 5, nhánh cuối nối miệng gió 3** (khoảng khuyến nghị EngineeringToolbox
+  4–7, 3–5, 1–3; trần âm học ASHRAE trên trần giả NC35 ≈ 8,9 m/s). Không tìm thấy nguồn Việt Nam có vận tốc (TCVN 5687:2024
+  mục 6.11 không nêu; trỏ sang TCVN 13580/13581:2023, **chưa tìm được bản**): đây là giá trị tạm chờ người dùng.
+- Vai trò: đoạn có lưu lượng ≥ 50% gốc = chính; đoạn lá nối miệng gió = nhánh cuối; còn lại = nhánh.
+- Công thức (độc lập CAD): đường kính tương đương Huebscher `De = 1,30·(ab)^0,625 / (a+b)^0,25`; tổn áp
+  `Δp/L = f/De · ρ·v²/2`, `v = Q/(π·De²/4)`; hệ số ma sát Colebrook lặp
+  `1/√f = −2·log10(ε/(3,7·D) + 2,51/(Re·√f))`; ε = 0,09 mm (thép mạ kẽm), ρ = 1,2 kg/m³, ν = 1,5e-5 m²/s.
+- Chọn cỡ chữ nhật mỗi đoạn: duyệt chiều cao H (từ min đến **chiều cao tối đa**, theo bước), với mỗi H lấy W nhỏ nhất sao cho
+  `Δp ≤ R`, `Q/(W·H) ≤ v_max`; chọn diện tích nhỏ nhất, khi gần bằng thì ưu tiên tỷ lệ cạnh gần 2:1. **Chiều cao tối đa
+  (trần giả thấp) là ràng buộc cứng và có ưu tiên hơn tỷ lệ cạnh** (quyết định 30/11): nếu tỷ lệ cạnh > 4 (ngưỡng cảnh báo,
+  đổi được) mà vẫn là phương án duy nhất trong chiều cao cho phép thì **chỉ cảnh báo ⚠** trong bảng, không loại, không đổi H. Chạy từ lá về gốc để **cỡ
+  không bao giờ nhỏ đi về phía gốc** (như `DrainSizing`). "Giữ chiều cao dọc tuyến" (mặc định bật, thực hành phổ biến, chưa
+  xác nhận): ưu tiên H của đoạn trên nếu W vẫn đạt.
+- Cỡ tròn (tuỳ chọn "tròn"): lấy `De` từ `Δp` và vận tốc, làm tròn lên dãy EN 1506 (63…1250, **chưa xác nhận**).
+- Bước cỡ chữ nhật: **50 mm đến 1000, 100 mm trên 1000** (chưa xác nhận); cỡ nhỏ nhất 150 mm; chiều cao tối đa và bề rộng
+  tối đa tuỳ chọn (như "Restrict Height/Width" của Revit; mặc định không giới hạn, người dùng nhập theo dự án, Q2).
+  Cỡ mới thiếu trong template do code hiện có **nhân bản từ template**, nên dãy nào cũng chạy được.
+- Chưa dùng static regain (khó và hiếm ở dự án này).
+
+**Lưu lượng từng miệng gió, theo thứ tự ưu tiên** (đọc bởi `TerminalReader`, mục dưới):
+
+1. Block đặt tại đầu lá (bán kính mặc định 400 mm): số CMH / m3/h / L/s trong tên block hoặc trong chữ của định nghĩa
+   block (cách `Supply Hepa_*`, `FCU-n kW`, `AHU-nn`, `Fan nnnnCMH` đang có).
+2. Chữ TEXT/MTEXT gần đầu lá (bán kính 600 mm) có dạng `500 CMH`, `250 L/s`.
+3. Nhập tay trong bảng; nút "Điền hàng loạt" (một giá trị cho các lá chưa có; Q3).
+4. Từ tải phòng (`HVACAI_LOAD`): `Q = kW_s·1000/(1,2·1,006·ΔT)`, ΔT 8–10 K, SHR 0,75–0,8 (**chưa xác nhận**; `HVACLOAD`
+   chỉ cho kW tổng, chưa tách hiển nhiệt). Để giai đoạn sau.
+
+Quạt/AHU gốc có CMH thì hiện "lệch %" so với tổng miệng gió, cảnh báo khi lệch quá 10%; tuỳ chọn "co lưu lượng miệng gió theo
+quạt" (mặc định tắt). **Không thêm bảng catalogue Daikin** (quyết định 30/11: người dùng không có bảng lưu lượng theo model, chỉ một số block của
+template mang chữ lưu lượng): nguồn chỉ là chữ trong block/tên block → chữ gần đầu lá → nhập tay (có điền hàng loạt).
+
+**Nhãn và BOQ.** Cỡ nằm trong tên block `REC_WxH` nên `HVACQTO` đếm tự động, không sửa `HVACQTO`. Ghi thêm xdata
+`HVACAI_FLOW` [1040 m3/h][1040 Pa/m][1040 m/s] trên block ống vẽ ra (để lệnh kiểm sau này đọc), và tuỳ chọn nhãn
+`500x400 / 3600 CMH` trên layer có sẵn `EIA_1 Airflow+velocity` (mặc định tắt, đơn vị m3/h theo Q4).
+
+**File.** Mới: `FluidMathCore.cs` (Colebrook, Darcy, Huebscher, tính chất khí/nước), `FlowTreeCore.cs` (cây dòng chảy chung:
+nút, cạnh, lá, cộng dồn lưu lượng, vai trò), `DuctSizingCore.cs` (cài đặt + `DuctSizer`), `DuctSizingUi.cs` (session như
+`RefrigSizingUi`), `DuctSizingSettingsForm.cs`, `TerminalReader.cs` (đọc CMH/kW/LPM từ block, chữ, xdata; dùng chung với B).
+Sửa: `DuctLineCore.cs` (tách `BuildTree` khỏi `Plan`, nhận cỡ theo cạnh), `HvacDuctLine.cs` / `DuctLineForm.cs` (chế độ và
+bảng), `DuctLineWriter.cs` (xdata `HVACAI_FLOW`, nhãn), `BridgeHandlers.cs` (xem mục 7).
+
+### 3.B Tính cỡ ống nước lạnh / giải nhiệt (lệnh mới `HVACWATERSIZE`)
+
+**Chọn chỗ đặt.** Chưa có lệnh vẽ ống CHW, và người dùng thường đã có đường nét đơn (tự vẽ hoặc từ `HVACNORM`). Đề xuất
+**lệnh mới `HVACWATERSIZE`** (đặt tên theo `HVACPIPESIZE`/`HVACREFRIG`): không đổi hình học, chỉ tính cỡ rồi đưa các đoạn lên
+layer cỡ như `HVACPIPESIZE` đã làm. Không thêm vào `HVACPIPESIZE` (lệnh đó là chọn cỡ tay, một tuyến, đã nghiệm thu
+cách đây lâu), không bắt buộc `HVACNORM`.
+
+**Luồng:**
+
+1. Chọn LINE/LWPOLYLINE của **một mạng** (cấp hoặc hồi), bấm đầu nhà máy (chiller / header / bơm).
+2. Dialog thiết lập: loại dịch vụ (CHWS/CHWR, CWS/CWR, HWS/HWR), ΔT, tiêu chí.
+3. `SizingForm` (tái dùng nguyên): hàng "đơn vị" = đầu cuối FCU/AHU với kW (ô số), hàng "đoạn ống" = đoạn có cỡ DN chọn
+   được, tổng cột "kW / m3/h", ô sửa tay có dấu ✎. Header combo = ΔT (4…8 K).
+
+```
++- Cỡ ống nước lạnh CHWS ---------------------------------------------+
+| ΔT [5 K v]  Tổng 128 kW = 22.0 m3/h   Tiêu chí: ≤DN50 v≤1.2 m/s; >DN50 ≤400 Pa/m, v≤3 |
+| Đầu cuối  Nguồn            kW                                         |
+|  F1  block Water-FCU 2.2 KW  2.2                                      |
+|  F2  nhãn HVAC-NAME...       7.1                                      |
+|  A1  block AHU-04            15 (nhập tay)                            |
+| Đoạn  Tổng kW  m3/h  Cỡ tự động  Cỡ dùng   v(m/s)  Pa/m  Ghi chú      |
+|  S1   128      22.0   DN80        DN80      1.28    224               |
+|  S2   2.2      0.38   DN15 ✎→DN20 DN20      0.31    92  tối thiểu DN20 |
+| [Tính lại] [Áp dụng: đưa ống lên EIA_1 CHWS DN<n>] [Huỷ]              |
++----------------------------------------------------------------------+
+```
+
+4. Áp dụng: cắt đường tại chỗ đổi cỡ bằng `PipeRunFinder.PlanSplits` + `PipeDrawingLibrary.ApplyRun` (cơ chế
+   `HVACPIPESIZE`, đã chạy; layer CHWS/CHWR DN có trong template, loại khác do lệnh tạo). Một nhóm Undo; Huỷ không ghi gì.
+   Nhãn `DN50` (tuỳ chọn, kèm `12,4 m3/h`) lên `EIA_1 PIPE ANNOTATIONS`, dùng `SizeLabels.TryPlace` có sẵn.
+
+**Tính toán (mặc định, sửa được).**
+
+- Lưu lượng: `Q[L/s] = kW/(ρ·cp·ΔT)`, ρ = 999,7 (10 °C), cp = 4,192; **ΔT 5 K → 0,0477 L/s mỗi kW (0,1718 m3/h mỗi kW)**.
+  Khi block có sẵn LPM/m3/h thì lấy số đó (template `Water-FCU` đã khớp). Nước giải nhiệt: nhiệt thải `≈ kW·(1+1/COP)`, ΔT
+  5 K (32/37 °C) (**chưa xác nhận**). Hệ số đồng thời mặc định 1,0 (**chưa xác nhận**).
+- Tiêu chí (**theo ASHRAE, quyết định 30/11**): ống **≤ DN50: chỉ giới hạn vận tốc ≤ 1,2 m/s** (không giới hạn tổn thất);
+  ống **> DN50: tổn thất ≤ 400 Pa/m VÀ vận tốc ≤ 3 m/s** (cả hai phải đạt); nhánh nhỏ tối thiểu DN20; ghi chú khi
+  v < 0,6 m/s. DN50 tính vào nhóm "≤ DN50". Các ngưỡng nằm trong dialog, sửa được.
+- Darcy + Colebrook, thép ε 0,045 mm, ν nước 1,307e-6 m²/s; đường kính trong **Schedule 40** (mm): DN15 15,7; 20 20,8;
+  25 26,7; 32 35,1; 40 40,9; 50 52,6; 65 62,7; 80 78,0; 100 102,4; 125 128,3; 150 154,2; 200 202,7; 250 254,5; 300 303,3.
+  Cấp = hồi cùng cỡ. Cỡ tăng không bao giờ nhỏ đi về phía nhà máy.
+- Lưu lượng tối đa mỗi cỡ theo tiêu chí trên (m3/h; **tính bằng script Python** theo Darcy + Colebrook với ε, ν, ρ và ID
+  ở trên, tìm nhị phân; test C# phải tính lại từ công thức, không chép số):
+
+  | DN | 15 | 20 | 25 | 32 | 40 | 50 | 65 | 80 | 100 | 125 | 150 | 200 | 250 | 300 |
+  |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+  | m3/h | 0,836 | 1,468 | 2,419 | 4,180 | 5,676 | 9,387 | 16,78 | 29,99 | 61,73 | 112,1 | 182,1 | 348,5 | 549,4 | 780,3 |
+  | v (m/s) | 1,2 | 1,2 | 1,2 | 1,2 | 1,2 | 1,2 | 1,51 | 1,74 | 2,08 | 2,41 | 2,71 | 3,0 | 3,0 | 3,0 |
+  | Pa/m | 1504 | 1048 | 763 | 540 | 445 | 325 | 400 | 400 | 400 | 400 | 400 | 349 | 265 | 215 |
+  | giới hạn | v | v | v | v | v | v | Pa/m | Pa/m | Pa/m | Pa/m | Pa/m | v | v | v |
+
+  Đến DN50 vận tốc 1,2 m/s quyết định (tổn thất ở DN15-DN40 vượt 400 Pa/m là hệ quả của tiêu chí ASHRAE chỉ giới hạn vận
+  tốc cho ống nhỏ; nêu trong ghi chú của bảng); DN65-DN150 bị tổn thất 400 Pa/m chặn; DN200 trở lên chạm trần 3 m/s.
+
+**Lấy kW đầu cuối.** `TerminalReader` (dùng chung với A) mở rộng `RefrigCapacityReader`: tên block có `n kW`
+(`Water-FCU 2.2 KW`, `Water Cassette Unit_2.5 kW`), chữ trong block (`15 kw`, `6.32 LPM`), xdata `HVACAI_PLACED`, nhãn
+`HVAC-NAME OF EQUIPMENTS`. Đầu cuối = lá của cây có block thiết bị trong bán kính nối; lá không có block hiện trong bảng
+"chưa có kW" để nhập.
+
+**BOQ.** Ống lên layer `EIA_1 CHWS DN<n>` nên `HVACQTO` ra dòng ống thép theo DN như hiện nay (quy tắc CHWS/CHWR = thép).
+Không sửa `HVACQTO`; test bằng `qto` trên đầu ra.
+
+**File.** Mới: `WaterSizingCore.cs` (bảng ID Sch40, tiêu chí, `WaterSizer` trên `FlowTree`), `HvacWaterSize.cs` (lệnh),
+`WaterSizingUi.cs` (session), `WaterSizeSettingsForm.cs`. Dùng lại: `PipeNetwork`/`PipeRunFinder` (đồ thị hàn mối, không
+dời hình), `PipeDrawingLibrary`, `SizingForm`, `FluidMathCore`, `FlowTreeCore`, `TerminalReader`. Sửa: không (ngoài danh sách
+lệnh trong `CLAUDE.md`).
+
+### 3.C Duyệt phòng, hộp kỹ thuật, tường (HVACROOMS)
+
+**Quyết định kiến trúc** (lý do ở mục 2): bản nháp là **đối tượng thật** trên layer `HVAC-ROOM-DRAFT` (không in, màu xanh
+lá; hộp kỹ thuật màu 6), kèm xdata `HVACAI_ROOMDRAFT` [id][kind][name][source auto|user]. Người dùng sửa bằng grip, PEDIT,
+STRETCH, vẽ PLINE khép kín trên layer đó (hàng mới tự hiện trong danh sách). Palette không modal bên cạnh bản vẽ làm danh
+sách, đổi tên/loại, làm sáng, zoom. Nhãn "tên / diện tích" hiện bằng transient (không ghi), nên đổi tên là thấy ngay.
+
+**Luồng:**
+
+1. `HVACROOMS` như cũ đến hết Python. Thay vì preview + Yes/No: một nhóm Undo ghi các bản nháp, mở palette, lệnh kết thúc.
+   (Dialog `RoomsSettingsForm` thêm "Duyệt: [palette / nhanh]"; "nhanh" = luồng Yes/No cũ, giữ để tương thích test.)
+2. Người dùng duyệt:
+
+```
++- HVAC: duyệt phòng (24 phòng, 3 hộp KT, 612.4 m2) ------------[x]-+
+| Lọc: [ tất cả v ]  Hiện chỗ đã bít cửa [x]                        |
+|  #   Tên              Loại    m2     Cờ                           |
+|  R1  Văn phòng 1      phòng   42.1                                |
+|  R2  Sảnh             phòng   188.0  ⚠ lớn, có thể dính 2 phòng   |
+|  R3  (chưa tên)       phòng   9.4    ⚠ thiếu tên                  |
+|  R4  WC               phòng   12.0   ⚠ lệch nhãn DT 18 m2         |
+|  H1  HKT              hộp KT  1.6                                 |
+|  U1  (người dùng vẽ)  phòng   30.2                                |
+| [Zoom] [Đổi tên] [Phòng/Hộp KT] [Xoá] [Thêm từ polyline...]       |
+| [Tính lại diện tích] [Tính lại từ tường...]                       |
+| Nhắc: sửa đường bao bằng grip trong bản vẽ.   [Ghi] [Huỷ]         |
++--------------------------------------------------------------------+
+```
+
+3. Rê chuột lên một dòng (`CellMouseEnter`) hoặc chọn dòng (nhấp, mũi tên): phòng đó **sáng** (viền trắng đậm + tô mờ,
+   transient). Chọn dòng cũng đặt vùng chọn trước (`SetImpliedSelection`) để grip hiện ngay. Nhấp đôi: zoom tới phòng.
+   Chọn đối tượng trong bản vẽ thì dòng tương ứng sáng theo (`ImpliedSelectionChanged`; có thể để giai đoạn sau).
+4. **Ghi**: một lệnh ẩn, một nhóm Undo: mỗi polyline nháp đổi sang layer `HVAC-ROOM` (hộp KT màu 6), xdata
+   `HVACAI_ROOMDRAFT` đổi thành `HVACAI_ROOM` (id, kind, **tên người dùng sửa**, diện tích **tính lại từ hình đã sửa**),
+   tạo nhãn trên `HVAC-ROOM-TEXT`, xoá phòng cũ cùng vùng như hôm nay (`RoomsWriter`: tách `AddRoom` thành `AddOutline` +
+   `AddLabel`). **Huỷ**: xoá các bản nháp (một nhóm Undo), không động gì khác.
+
+**Tường.** `HVACROOMS` chỉ xuất phòng và hộp KT, không xuất tường. Người dùng thấy sai vì: cửa/khe hở bị bít sai, hai
+phòng dính nhau, phòng rò ra ngoài. Đề xuất, theo giá trị:
+
+- Python ghi thêm `bridges` vào `rooms.json` (các đoạn đã bít: `[x1,y1,x2,y2]`, tối đa 500; trường mới, tương thích
+  ngược) và palette vẽ chúng bằng transient **đỏ nét đứt** ("chỗ chương trình đã bít, kiểm tra"; bật/tắt).
+- Cờ ⚠ theo dòng (tính trong C#, không cần Python): diện tích khác nhãn `DT. x M2` quá 15% (`RoomItem.LabelAreaM2` đã có),
+  phòng rất lớn / rất nhỏ, thiếu tên, hộp KT không có dấu X.
+- Sửa tường: người dùng vẽ đường lên `HVAC-ROOM-SPLIT` (đã có) rồi bấm **"Tính lại từ tường"**: chụp lại cùng vùng chọn, chạy
+  lại Python, **giữ** các phòng người dùng đã sửa/thêm (`source=user` hoặc hình đã đổi), thay các phòng tự động còn lại.
+  Phần này phức tạp nhất, đặt ở giai đoạn C3.
+
+**Khi có chuyện bất thường** (mọi trường hợp đều an toàn vì trạng thái nằm trong bản vẽ):
+
+| Tình huống | Hành vi |
+|---|---|
+| Đóng palette bằng [x] | Bản nháp còn nguyên; thông báo "mở lại bằng `HVACREVIEW`". |
+| Chạy `U` | Hoàn tác ghi nháp/sửa/ghi: palette thấy sự kiện `ObjectErased/Appended`, tự làm mới (đợi timer 250 ms, không mở đối tượng trong handler). Hết bản nháp thì palette đóng. Sau `U` của bước Ghi, bản nháp hiện lại và `HVACREVIEW` mở lại được. |
+| Xoá một bản nháp bằng `E` | Dòng biến mất (= "Xoá"). |
+| Vẽ polyline kín trên layer nháp | Thành dòng mới `U1` tên trống, cờ ⚠. |
+| Đổi sang / mở / đóng bản vẽ khác | Phiên theo từng `Database`; palette gắn với bản vẽ đang hoạt động (`DocumentActivated`), không hiện bản nháp của bản vẽ khác. Đóng bản vẽ: bản nháp vẫn lưu theo file (layer không in); mở lại, `HVACREVIEW`. |
+| Chạy lại `HVACROOMS` khi còn bản nháp | Hỏi `[Tiếp tục duyệt/Bỏ nháp và tìm lại]`. |
+| Người dùng đang giữa một lệnh khác | Nút Ghi/Xoá/Thêm xám; làm sáng và zoom vẫn dùng được. |
+| Lưu bản vẽ khi còn nháp | Được phép (layer không in); không chặn việc lưu, chỉ ghi chú trong hướng dẫn. |
+
+**Lựa chọn giao diện: PaletteSet** (neo cạnh bản vẽ, nhớ vị trí, chuẩn AutoCAD) với dự phòng là form không modal
+`Application.ShowModelessDialog` (cũng có trong ZWCAD). Bọc sau `ReviewHost` để đổi được; kiểm bằng spike ở giai đoạn P0
+(mục 6) trước khi viết phần còn lại.
+
+**File.** Mới: `ReviewCore.cs` (mô hình phiên duyệt không CAD: dòng, thao tác đổi tên/loại/xoá/thêm, cờ, hàng đợi thao tác;
+kiểm được bằng console), `ReviewHost.cs` (chọn palette / form / chế độ test, tách khỏi mã gọi AutoCAD bằng
+`NoInlining` như `DialogHost`), `ReviewPalette.cs` (control WinForms: lưới, nút, sự kiện rê/chọn; **không** link vào
+project `accoreconsole`), `RoomsReview.cs` (ghi nháp, ghi/huỷ, làm mới từ bản vẽ, transient), `HvacReview.cs` (lệnh
+`HVACREVIEW` mở lại và lệnh ẩn `HVACREVIEWDO`). Sửa: `HvacRooms.cs` (rẽ nhánh duyệt/nhanh), `RoomsWriter.cs` (tách hàm,
+ghi nháp), `RoomsSettingsForm.cs`/`RoomsCore.cs` (tuỳ chọn, hằng số layer, `bridges`), `PipeTransients.cs` (nét dày, tô mờ),
+`arch_rooms.py` (trường `bridges`).
+
+### 3.D Duyệt tải và dàn lạnh (lệnh mới `HVACLOADUNITS`)
+
+**Một palette, một bảng theo phòng** (tải và dàn lạnh là một chuỗi cho mỗi phòng; hai palette bắt người dùng nhìn qua lại).
+Lệnh mới `HVACLOADUNITS`; `HVACLOAD` và `HVACPLACEUNITS` giữ nguyên (nhanh, tương thích bản vẽ/test/cầu nối hiện có).
+
+**Luồng:**
+
+1. Chọn phòng (hoặc tất cả `HVAC-ROOM`). Python chạy `heat_load.py` như `HVACLOAD` (phân loại theo tên, bảng W/m²,
+   hệ số an toàn); `UnitOperation.DefaultPlans` chọn model; `UnitPlacementWriter` đặt dàn lạnh **nháp**: block thật
+   `FCU-CAS-n kW` trên layer thật, kèm tag xdata `HVACAI_UNITDRAFT` (cùng cấu trúc `HVACAI_PLACED`). Người dùng dùng
+   MOVE/ROTATE bình thường.
+2. Palette:
+
+```
++- HVAC: duyệt tải & dàn lạnh (12 phòng, 96.4 kW, 14 dàn) -----[x]-+
+| ⚠ W/m2 là GIÁ TRỊ TẠM.   Hệ số an toàn [1.10]                     |
+|  Phòng         Loại v        m2    W/m2   kW    Model     SL    |
+|  Văn phòng 1   Văn phòng v   42.1  [140]   6.5   FCU-CAS-7.1 1  |
+|  Sảnh          Sảnh v       188.0  [110]  22.7   FCU-CAS-11.2 2 |
+|  WC            Không làm lạnh  12.0  -      0    -         0    |
+| [Zoom] [Chọn lại model] [Bỏ phòng này] [Đặt lại dàn]             |
+| Dàn đã di chuyển: 3 (giữ nguyên khi đổi tải)   [Ghi] [Huỷ]       |
++--------------------------------------------------------------------+
+```
+
+3. Rê/chọn dòng: **phòng và các dàn lạnh của nó đều sáng** (viền phòng + khung thân dàn). Nhấp đôi: zoom.
+4. Sửa ô loại / W/m² / kW: tính lại kW ngay bằng `LoadCore.Compute` (cùng công thức Python; thêm `LoadCore.Classify` phản ánh
+   `heat_load.classify`, test chéo bằng vector), rồi chọn lại model bằng `UnitSelector.Choose`. Sửa Model/Số lượng: đánh
+   dấu "ghim", đặt lại dàn của phòng đó. Nếu người dùng đã dời/xoay dàn của phòng thì hỏi trước khi đặt lại (so với toạ độ
+   đặt ban đầu lưu trong xdata nháp).
+5. **Ghi** (một nhóm Undo, lệnh ẩn): Python chạy **một lần cuối** với loại và W/m² người dùng chọn (thêm
+   `w_per_m2_override` theo phòng vào `heat_load.py` và `LoadRoomIn`, trường mới, tương thích), `LoadWriter` ghi
+   `HVACAI_LOAD` + dòng "x.x kW" lên nhãn + CSV như `HVACLOAD`; dàn nháp đổi tag thành `HVACAI_PLACED` tại chỗ (giữ vị trí
+   người dùng đã chỉnh). **Huỷ**: xoá dàn nháp, không ghi tải.
+6. Bảng dùng chung các tình huống bất thường như C (U, xoá, đóng, đổi bản vẽ, chạy lại).
+
+**File.** Mới: `LoadUnitsReview.cs` (phiên, cột, tính lại, ghi/huỷ, transient dàn lạnh), `HvacLoadUnits.cs` (lệnh).
+Dùng lại: `ReviewCore/ReviewHost/ReviewPalette/HvacReview` của C (cột theo "chế độ"), `LoadOperation`, `UnitOperation`,
+`UnitPlacementWriter` (thêm tuỳ chọn tag nháp). Sửa: `LoadCore.cs` (`Classify`, `w_per_m2_override`), `heat_load.py`,
+`UnitPlacementWriter.cs`.
+
+## 4. AutoCAD và ZWCAD
+
+Mã nguồn vẫn viết theo AutoCAD; `ZwMap.targets` đổi `Autodesk.AutoCAD` thành `ZwSoft.ZwCAD`, nên các API dưới đây chỉ cần
+tồn tại bên ZWCAD với **cùng tên**. Kiểm bằng load reflection-only `D:\ZWCAD\ZwManaged.dll` và `ZwDatabaseMgd.dll`
+(30/11, 6003 kiểu; nhật ký ở thư mục nháp, không đụng tiến trình ZWCAD nào đang chạy):
+
+| API cần dùng | ZWCAD (reflection) | Còn cần kiểm khi chạy |
+|---|---|---|
+| `Windows.PaletteSet` (`Add(String,Control)`, `Style`, `Dock`, `KeepFocus`, `Visible`, `Size`, `PaletteSetDestroy`, `StateChanged`, ctor `(String,Guid)`) | **Có**, kiểu `ZwSoft.ZwCAD.Windows.PaletteSet`; `PaletteSetStyles`, `DockSides` có | Hiện và neo đúng; DataGridView WinForms hoạt động; nhận phím/nhấp mà không cướp focus dòng lệnh (R1, R9) |
+| `Application.ShowModelessDialog` / `ShowModelessWindow` (dự phòng) | **Có** | R1 nếu phải dùng |
+| `Entity.Highlight/Unhighlight` (+ `FullSubentityPath`) | **Có** (không dùng ở v1) | Không cần |
+| `TransientManager` (Add/Update/EraseTransient) | **Có** (đã dùng ở `PipeTransients`) | Hiện thấy và vẫn còn sau regen/zoom (R3) |
+| `Editor.UpdateScreen`, `Regen`, `GetCurrentView`, `SetCurrentView(ViewTableRecord)` | **Có** (không có `Zoom*` trong `Editor`, giống AutoCAD) | Zoom từ UI ngoài lệnh dưới `LockDocument` (R4) |
+| `Editor.SetImpliedSelection(ObjectId[])`, `SelectImplied` | **Có** | Grip hiện sau khi chọn từ palette (R7) |
+| `Document.ImpliedSelectionChanged`, `CommandWillStart/Ended/Cancelled/Failed`, `LockDocument()`, `SendStringToExecute` | **Có** | Số lần bắn và thứ tự (R5, R6) |
+| `Database.ObjectModified/ObjectErased/ObjectAppended/ObjectReappended/ObjectUnappended` | **Có** | Bắn khi sửa bằng grip, `E`, `U` (R6) |
+| `DocumentCollection.DocumentActivated/DocumentToBeDestroyed/DocumentToBeDeactivated/DocumentBecameCurrent` | **Có** | R8 |
+| `Application.Idle` | **Có** (lớp `Core.Application`; cầu nối đã dùng, suite `bridge`) | Không |
+| `Editor.Rollover`, `Editor.PointMonitor` | **Có** | Không dùng ở v1 |
+
+Những chỗ ZWCAD khác đã biết (`CLAUDE.md`, "ZWCAD 2026") và cách tránh:
+
+- `SendStringToExecute` bỏ dấu xuống dòng đầu **khi có lệnh đang chạy dưới script**: chuỗi của palette (`_.HVACREVIEWDO `)
+  không có dấu xuống dòng và chỉ gửi khi `CMDACTIVE` = 0, đúng như cầu nối (kết quả ZWCAD: bắt đầu sau ~0,02 s). Test
+  scripted gọi thẳng tên lệnh trong script, không đi qua `SendStringToExecute`.
+- `PointMonitor` trong ZWCAD cho vị trí chuột thật: kế hoạch không dùng.
+- Xdata đặt **sau** `AppendEntity` (database phụ báo `eRegappIdNotFound` nếu đặt trước): mọi writer mới tuân theo (đã là quy tắc
+  của `RoomsWriter`).
+- Hộp "Missing SHX Files" chặn script: test dùng bản vẽ dựng từ `Database` trống như các scenario hiện có.
+- `accoreconsole` **không có** `Windows.PaletteSet` (nằm trong `acmgd`): `ReviewPalette.cs` không được link vào
+  `tests/*AcadTests`; chế độ test của `ReviewHost` không tạo palette, chạy `ReviewCore` trực tiếp (mục 5).
+
+**Kiểm tra lúc chạy còn nợ** (spike P0 làm được R1, R3, R4, R5 ở mức tự động trong một `ZWCAD.exe` riêng của runner; R2, R6,
+R7, R9, R10 cần tay người dùng, thêm vào `docs/MANUAL_TESTS.md` sau):
+
+- R1 palette hiện/neo/đóng trên cả hai CAD; R2 `CellMouseEnter` bắn khi chuột nằm trên palette lúc bản vẽ đang có focus;
+- R3 transient nhìn thấy, vẫn đúng sau pan/zoom/regen; R4 `SetCurrentView` zoom từ UI; R5 nút gọi được lệnh ẩn;
+- R6 sự kiện database khi sửa bằng grip, `E`, `U`; R7 chọn từ palette rồi grip hiện; R8 đổi/đóng bản vẽ;
+- R9 sau khi bấm palette, gõ lệnh ở dòng lệnh được ngay; R10 (tuỳ chọn) `-BOUNDARY` cho nút "bấm điểm trong phòng".
+
+## 5. Kiểm thử
+
+**Lõi (console, không CAD; chạy trong `tests/run-core-tests.ps1`).** Mở rộng project có sẵn thay vì tạo project mới
+(`PipeCoreTests` cho `FluidMath`, `FlowTree`, `WaterSizing`; `DuctCoreTests` cho `DuctSizing`; `RoomsCoreTests` cho
+`ReviewCore` và cờ; `LoadCoreTests` cho `Classify` và `w_per_m2_override`). Giá trị kiểm (đã tính độc lập bằng Python,
+test phải tính lại từ công thức, không chép số):
+
+| Kiểm | Kỳ vọng |
+|---|---|
+| Ống gió 1000 L/s trong 500x400 | v = 5,00 m/s; De = 488,1 mm; f = 0,01734; Δp = 0,609 Pa/m |
+| Ống nước DN100 (ID 102,4), 30 m3/h | v = 1,012 m/s; f = 0,02076; Δp ≈ 103,7 Pa/m |
+| Lưu lượng nước ΔT 5 K | 0,0477 L/s mỗi kW; FCU 2,2 kW → 6,30 LPM (block template ghi 6,32) |
+| Lưu lượng tối đa theo cỡ (≤DN50: v ≤ 1,2; >DN50: 400 Pa/m và v ≤ 3) | 0,836 / 1,468 / 2,419 / 4,180 / 5,676 / 9,387 / 16,78 / 29,99 / 61,73 / 112,1 / 182,1 / 348,5 / 549,4 / 780,3 m3/h cho DN15…DN300 (mục 3.B) |
+| Chọn cỡ nước | kW tăng thì DN không giảm; cỡ về phía nhà máy không nhỏ hơn cỡ nhánh; DN tối thiểu của nhánh cuối; ghi tay thắng cỡ tự động |
+| Chọn cỡ gió | Δp ≤ R và v ≤ v_max cho mọi đoạn; chiều cao tối đa (nếu đặt) không bao giờ bị vượt, kể cả khi tỷ lệ cạnh > 4 (khi đó chỉ có cờ cảnh báo); cỡ không nhỏ đi về phía gốc; "giữ chiều cao" giữ H khi đạt; khi lưu lượng tăng gấp đôi, diện tích không giảm |
+| Cây dòng chảy | lưu lượng gốc = tổng lá; mạng có vòng / phần rời được báo; lá không có số liệu bị đánh dấu |
+| `Classify` C# so với Python | cùng loại cho cùng danh sách tên (vector chung từ `heat_load_table.json`) |
+| `ReviewCore` | đổi tên/loại/xoá/thêm; làm mới từ danh sách đối tượng (dòng mất khi xoá, dòng mới khi vẽ); cờ ⚠ đúng ngưỡng; hàng đợi thao tác theo thứ tự |
+| Locale | chạy dưới en-US, vi-VN, tr-TR như các lõi khác (dấu thập phân) |
+
+**Python** (`tests/test_arch_rooms.py`, `tests/test_heat_load.py`): trường `bridges`; `w_per_m2_override`.
+
+**Ghi vào bản vẽ (scripted, hai CAD).** Thêm scenario trong `tests/Scripted` (cùng cách hiện có: dựng bản vẽ từ `Database`
+trống, dump, so khớp hai CAD trong 0,01 mm):
+
+- `ductline_sized`: `HVACDUCTLINE` chế độ tính; kỳ vọng cỡ khớp bảng (tính tay), `HVACAI_FLOW`, số block; `HVACQTO` ra dòng
+  ống gió theo cỡ mới;
+- `watersize`: `HVACWATERSIZE` trên mạng CHWS có block `Water-FCU`; ống lên `EIA_1 CHWS DN<n>`, cắt đúng chỗ đổi cỡ, nút
+  tee; `HVACQTO` ra ống thép theo DN;
+- `rooms_review`, `loadunits_review`: chế độ test điều khiển duyệt (dưới), kết quả phải **giống từng byte** dump của
+  `rooms` / `load` + `units` (đường dẫn nhanh) khi không có sửa, và đúng kỳ vọng khi có sửa;
+- `bridge_rooms_review`: `propose_rooms` mở duyệt, `cad_result`, rồi commit.
+
+**Chế độ test cho duyệt không modal.** Biến `HVACAI_TEST_REVIEW` (đường dẫn một JSON, chỉ ở `HVACAI_TEST=1`) liệt kê thao tác
+theo thứ tự: `rename R3 "Văn phòng"`, `shaft R2`, `delete R5`, `add_polyline [[x,y],...]`, `move_vertex R1 0 x y`,
+`set_type R2 office`, `set_wm2 R3 140`, `set_model R4 71 2`, rồi `commit` hoặc `cancel`. `ReviewHost` ở chế độ test:
+
+- trong `accoreconsole`: không tạo palette, chạy chuỗi thao tác đồng bộ bằng `ReviewCore` + đường ghi thật, rồi commit;
+- trong ZWCAD (có giao diện): tạo **palette thật** (hoặc form), điều khiển bằng mã (chọn dòng, `PerformClick`), commit; dump
+  phải trùng dump của `accoreconsole` → kiểm được cả mã palette lẫn tương đương hai CAD;
+- `HVACAI_TEST_ANSWER` giữ nghĩa cũ: `yes` = commit ngay không sửa, `no`/`esc` = huỷ. Không đặt thì chạy chuỗi từ
+  `HVACAI_TEST_REVIEW`; không đặt cả hai thì mở palette thật như người dùng.
+
+**Cầu nối** (`tests/BridgeCoreTests`): `Step...ArgsTests` thêm `review` bool; `--fake-server` giả lập `review_open` và
+`cad_result`; `run-replay.ps1` và suite `bridge` của ZWCAD: `propose_rooms` với `review` → `review_open` → commit tự động
+(test) → `cad_result` = `committed` với số phòng; Python `test_bridge.py` thêm tình huống review; `run-e2e-real.ps1`
+(`rooms_chain`) chạy ở chế độ review với commit tự động.
+
+**Còn thử tay** (ghi vào `docs/MANUAL_TESTS.md` khi làm): rê chuột làm sáng, nhấp đôi zoom, sửa grip rồi Ghi, `U` sau Ghi,
+đóng palette rồi `HVACREVIEW`, hai bản vẽ, phím gõ ở dòng lệnh, và nhìn bố cục palette trên cả AutoCAD và ZWCAD; với A/B:
+xem cỡ có hợp lý với bản vẽ thật (người dùng/kỹ sư duyệt các con số mặc định).
+
+## 6. Thứ tự làm (mỗi giai đoạn là một bộ commit riêng, xong và kiểm xong mới sang giai đoạn sau)
+
+| GĐ | Nội dung | Độc lập? | Ước lượng |
+|---|---|---|---|
+| **P0** | Spike palette: `ReviewHost` + palette thử (lưới, rê/chọn làm sáng bằng transient, zoom, nút gọi lệnh ẩn) chạy trên AutoCAD 2023 và ZWCAD 2026 trong runner; ghi R1–R5. Quyết định palette hay form. | Đầu tiên cho C, D | 0,5 session |
+| C1 | Duyệt phòng: `ReviewCore`, bản nháp, palette, ghi/huỷ, cờ, `HVACREVIEW`; chế độ test; scenario `rooms_review` hai CAD | Sau P0 | 2 session |
+| C2 | Cầu nối: `review_open`, `cad_result`, `propose_rooms review`, test cầu nối | Sau C1 | 1 session |
+| C3 | `bridges` từ Python, vẽ chỗ bít, "Tính lại từ tường", "Thêm từ polyline" | Sau C1 | 1,5 session |
+| D1 | `LoadCore.Classify` + `w_per_m2_override`; `HVACLOADUNITS` với palette (tái dùng C1); scenario | Sau C1 | 2 session |
+| D2 | Cầu nối cho D (`propose_load_units`, `review_open`) | Sau D1, C2 | 0,5 session |
+| A1 | `FluidMathCore`, `FlowTreeCore`, `DuctSizingCore` + test lõi (số ở mục 5) | **Song song được** với P0–D | 1 session |
+| A2 | `TerminalReader`, UI bảng, tích hợp `HVACDUCTLINE`, `HVACAI_FLOW`, scenario `ductline_sized` | Sau A1 | 1,5 session |
+| B1 | `WaterSizingCore` + test lõi | Sau A1 (dùng chung `FluidMath/FlowTree`) | 0,5 session |
+| B2 | `HVACWATERSIZE`: lệnh, UI, ghi layer, scenario `watersize` | Sau B1, A2 (`TerminalReader`) | 1,5 session |
+| E | Cầu nối cho A/B (`size_mode`, `propose_water_sizes`), `HVACDUCT` gợi ý cỡ lúc vẽ / `HVACDUCTCHECK` | Sau cùng, nếu cần | "để sau" |
+
+Tổng khoảng 12 session. Gợi ý thứ tự nếu ưu tiên theo mức đau của người dùng (phòng sai nhiều): P0 → C1 → C2 → D1 → rồi
+A1/A2, B1/B2; C3 và D2 chen vào khi cần. Cập nhật `CLAUDE.md`, `AGENTS.md`, `docs/MANUAL_TESTS.md`, `docs/AI_BRIDGE_GUIDE.md`
+ở cuối mỗi giai đoạn tương ứng, không làm trước.
+
+## 7. Ảnh hưởng tới cầu nối AI / MCP
+
+- **Bước duyệt không chờ Yes/No trong `HVACAIRUN`.** Tool mở duyệt (palette + bản nháp), rồi **trả ngay**
+  `result {status:"review_open", review_id, rooms, shafts, ...}` và giải phóng hàng đợi (không giữ yêu cầu `running` hàng giờ
+  trong lúc người dùng sửa, vì cầu nối chỉ chạy một yêu cầu một lúc). Kết thúc duyệt (Ghi / Huỷ / đóng bản nháp / `U`)
+  được ghi vào log cầu nối và đọc bằng `cad_result(id)` với trạng thái `review_open`, `committed {written}`, `cancelled`,
+  `abandoned`. Python trả cho AI lời dặn "người dùng đang duyệt trong CAD, đừng gọi bước kế; hỏi người dùng rồi gọi
+  `cad_result`". Cần thêm vào `BridgeHub`/`BridgeQueue` một mục "kết thúc muộn" cho `id` đã trả (thay vì `finals` cố định).
+- Cờ `review` (mặc định `true`) trên `propose_rooms` (và `propose_load_units` mới); `review:false` giữ luồng Yes/No cũ.
+  `propose_loads`/`propose_units`/`propose_routes`/`propose_ductline` **không đổi** ở v1.
+- Chế độ test: `HVACAI_TEST_ANSWER` / `HVACAI_TEST_REVIEW` như mục 5; `_Replay`/`_Serve` chạy chuỗi thao tác rồi commit
+  trước khi trả `cad_result`.
+- Tính cỡ cho AI (ống gió: `size_mode: "calculate"` + danh sách lưu lượng lá; nước: `propose_water_sizes`) **để sau**
+  (giai đoạn E): AI không nhìn thấy bảng, và các giá trị mặc định chưa được người dùng duyệt.
+- Quyền riêng tư: bản nháp và nhãn chỉ ở trong CAD; `numbers_only` vẫn bỏ tên phòng trong kết quả trả AI (tên người dùng
+  sửa cũng vậy).
+
+## 8. Rủi ro
+
+- **Palette trên ZWCAD** chưa từng chạy ở dự án này: P0 chạy trước, có dự phòng là form không modal (chung `ReviewHost`).
+- **Hover** (rê chuột) có thể không bắn khi palette không có focus: dự phòng là chọn dòng (nhấp/mũi tên) làm sáng; yêu cầu của
+  người dùng "trỏ vào tên thì sáng" chỉ được xác nhận bằng tay (R2).
+- **Sự kiện database** bắn nhiều lần trong một thao tác: gom bằng cờ + timer 250 ms; không mở đối tượng trong handler.
+- **Số mặc định tính cỡ chưa có nguồn Việt Nam** (đã nêu từng chỗ): kết quả là đề xuất để kỹ sư duyệt, không thay thiết kế.
+- Bản vẽ có nháp bị lưu: layer không in, và `HVACREVIEW` dọn/duyệt lại.
+
+## 9. Quyết định 30/11 (người dùng đã duyệt)
+
+Người dùng duyệt kế hoạch ngày 30/11/2026 **với tất cả đề xuất của bản nháp, trừ Q2, Q3, Q6** (chỉnh bên dưới). Cột 3 là câu trả
+lời cuối; các chỗ khác trong kế hoạch đã sửa theo.
+
+| # | Câu hỏi | Quyết định cuối |
+|---|---|---|
+| Q1 | Phương pháp và trần vận tốc ống gió | Như đề xuất: equal friction **0,8 Pa/m** (cấp, gió tươi), **0,65** (hồi, hút); trần v: chính 7, nhánh 5, nhánh cuối 3 m/s. |
+| Q2 | Bước cỡ, tỷ lệ cạnh, chiều cao trần | Bước 50 mm đến 1000, 100 mm trên; nhỏ nhất 150; chiều cao tối đa bỏ trống, nhập theo dự án; giữ chiều cao dọc tuyến: bật. **Chỉnh: tỷ lệ cạnh ≤ 4 KHÔNG phải quy tắc cứng. Chiều cao tối đa (trần giả thấp) có ưu tiên hơn tỷ lệ cạnh; vượt tỷ lệ cạnh chỉ cảnh báo.** |
+| Q3 | Nguồn lưu lượng miệng gió | Thứ tự: chữ trong block/tên block → chữ gần đầu lá → nhập tay (+ điền hàng loạt); "từ tải phòng" để sau. **Chỉnh: người dùng không có bảng lưu lượng theo model; chỉ một số block trong `MEP_DWT_3` có chữ lưu lượng. KHÔNG thêm bảng catalogue Daikin.** |
+| Q4 | Đơn vị lưu lượng ống gió | Như đề xuất: **m3/h (CMH)**, nhãn `500x400 / 3600 CMH`. |
+| Q5 | ΔT nước | Như đề xuất: lạnh **5 K**; giải nhiệt 5 K (32/37 °C), COP 5,0 để tính nhiệt thải. |
+| Q6 | Tiêu chí ống nước (người dùng ghi "5") | **Theo ASHRAE** (chỉnh): ống **≤ DN50: v ≤ 1,2 m/s** (chỉ giới hạn vận tốc, không giới hạn tổn thất); ống **> DN50: ≤ 400 Pa/m VÀ v ≤ 3 m/s**. Tối thiểu **DN20** (như đề xuất), Schedule 40, hệ số đồng thời 1,0. |
+| Q7 | `HVACDUCT` có tính cỡ lúc vẽ? | Như đề xuất: **không**. Tính cỡ ở `HVACDUCTLINE`; gợi ý cỡ / `HVACDUCTCHECK` để sau (giai đoạn E). |
+| Q8 | Lệnh ống nước | Như đề xuất: lệnh mới **`HVACWATERSIZE`**. |
+| Q9 | Palette hay form | Như đề xuất: **PaletteSet**, dự phòng form không modal nếu P0 thấy không ổn. |
+| Q10 | Cầu nối: duyệt thay Yes/No | Như đề xuất: mặc định `review_open`; `review:false` giữ Yes/No. |
+| Q11 | Tên layer nháp | Như đề xuất: `HVAC-ROOM-DRAFT`; dàn lạnh nháp là block thật có tag `HVACAI_UNITDRAFT`. |
+| Q12 | "Tường" trong duyệt phòng | Như đề xuất: hiện chỗ đã bít + cờ cảnh báo; sửa bằng `HVAC-ROOM-SPLIT` + "Tính lại" (C3). |
+| Q13 | Tải + dàn lạnh | Như đề xuất: một palette, lệnh mới `HVACLOADUNITS`. |
+| Q14 | Thứ tự làm | Như đề xuất: P0 → C1 → C2 → D1 trước, sau đó A và B; A1 song song được. |
+| Q15 | Luồng mặc định `HVACROOMS` | Như đề xuất: duyệt bằng palette; "nhanh" là tuỳ chọn. |
+| Q16 | `w_per_m2_override` theo phòng | Như đề xuất: có (trường mới, tương thích ngược, có test). |
+
+Con số "chưa xác nhận" còn lại (bước cỡ gió, dãy cỡ tròn EN 1506, "giữ chiều cao", hệ số đồng thời) vẫn là mặc định để kỹ sư duyệt.
+
+## 10. Tiến độ
+
+(Chưa có giai đoạn nào xong khi viết dòng này; mỗi giai đoạn ghi kết quả ở đây khi xong.)
