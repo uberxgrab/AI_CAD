@@ -80,7 +80,9 @@ ngoài git.
    venv\Scripts\python.exe -m unittest discover -s tests
    ```
    Build có `-p:Platform=x64` ghi DLL vào `cad_addin\bin\x64\Debug\net48\`; `NETLOAD`
-   đúng file đó (không phải `bin\Debug\net48` mà `start.scr` dùng).
+   đúng file đó. Từ 30/11 `start.scr` cũng nạp thư mục này (trước đó là `bin\Debug\net48`).
+   Khoá tự nạp AutoCAD (`HKCU\...\Applications\HvacAiCadAddin`, `LOADER`) phải trỏ cùng thư mục;
+   máy `PC` cần kiểm lại khoá của mình.
 6b. **ZWCAD (tuỳ chọn, từ 28/11):** cài ZWCAD 2026 **Professional** (bản Standard không
    nạp được DLL). Máy `Admin` cài ở `D:\ZWCAD`; chỗ khác thì thêm `-p:ZwDir="..."`.
    ```powershell

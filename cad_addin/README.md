@@ -41,8 +41,8 @@ Output folders:
 
 | Build | DLL |
 | --- | --- |
-| AutoCAD, `-p:Platform=x64` | `bin\x64\Debug\net48\HvacAiCadAddin.dll` |
-| AutoCAD, no platform | `bin\Debug\net48\HvacAiCadAddin.dll` (the one `start.scr` loads) |
+| AutoCAD, `-p:Platform=x64` | `bin\x64\Debug\net48\HvacAiCadAddin.dll` (the one `start.scr` loads) |
+| AutoCAD, no platform | `bin\Debug\net48\HvacAiCadAddin.dll` (not used; build with `-p:Platform=x64`) |
 | ZWCAD | `bin\Zw\Debug\net48\HvacAiCadAddin.dll` (the one `start_zw.scr` loads) |
 
 ## Load

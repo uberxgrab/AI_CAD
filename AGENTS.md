@@ -983,8 +983,8 @@ Where the spec left a choice, the code does this (all conservative):
 
 - **Two Debug output folders:**
   - `dotnet build ... -p:Platform=x64` writes `cad_addin\bin\x64\Debug\net48\`.
-  - A build without `-p:Platform` writes `cad_addin\bin\Debug\net48\`, which is
-    the folder `start.scr` loads.
+  - A build without `-p:Platform` writes `cad_addin\bin\Debug\net48\`. Since
+    2026-11-30 `start.scr` loads the x64 folder, so always build with `-p:Platform=x64`.
   - Check the DLL timestamp before testing, or a test can silently run an old
     build.
 - **Reloading the add-in:** AutoCAD keeps a `NETLOAD`ed assembly until it exits,

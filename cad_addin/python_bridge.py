@@ -13,10 +13,11 @@ ADDIN_DLL = "HvacAiCadAddin.dll"
 
 # Output folders of the managed add-in builds, relative to cad_addin/.
 # The x64 build (-p:Platform=x64) and the build without a platform write to different
-# folders; start.scr NETLOADs bin\Debug\net48, so both are reported.
+# folders; start.scr NETLOADs bin\x64\Debug\net48 (since 2026-11-30), but an old build
+# without a platform may still sit in bin\Debug\net48, so both are reported.
 BUILD_OUTPUTS: tuple[tuple[str, str, Path], ...] = (
     ("autocad", "Debug x64", Path("bin") / "x64" / "Debug" / "net48"),
-    ("autocad", "Debug (no platform, start.scr)", Path("bin") / "Debug" / "net48"),
+    ("autocad", "Debug (no platform)", Path("bin") / "Debug" / "net48"),
     ("zwcad", "Debug ZWCAD 2026", Path("bin") / "Zw" / "Debug" / "net48"),
 )
 

@@ -701,9 +701,10 @@ prompts, on a scenario drawing, and compares the resulting model space with revi
   show it garbled or with null bytes. Keep the encoding when editing it, or
   re-save it as UTF-8 deliberately.
 - **Two Debug output folders.** The build above (`-p:Platform=x64`) writes to
-  `cad_addin\bin\x64\Debug\net48\`, but `start.scr` loads
-  `cad_addin\bin\Debug\net48\`, which is where a build without `-p:Platform` goes. Confirm which DLL AutoCAD loads, or a test can
-  silently run an older build. `main.py --cad-status` lists both folders and the ZWCAD
+  `cad_addin\bin\x64\Debug\net48\`, which `start.scr` and (on machine `Admin`) the AutoCAD
+  autoload key load since 2026-11-30; a build without `-p:Platform` goes to
+  `cad_addin\bin\Debug\net48\` (the stale copy there was deleted on `Admin`). Always build with
+  `-p:Platform=x64`, and confirm which DLL AutoCAD loads, or a test can silently run an older build. `main.py --cad-status` lists both folders and the ZWCAD
   build (`bin\Zw\Debug\net48\`) with each DLL's modified time; `built_addin` is the
   newest AutoCAD build, `built_addin_zwcad` the ZWCAD one.
 - **AutoCAD layer names cannot contain `/`.** Real copper layers look like
