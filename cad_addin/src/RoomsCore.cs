@@ -17,8 +17,10 @@ namespace HvacAiCadAddin.Rooms
     //   request.json  {version, dxf, out, wall_layers[], region[[x,y]...]|null, method, max_opening,
     //                  min_room_area_m2, min_room_width}
     //   rooms.json    {version, status "ok"|"error", message?, rooms[{id, kind "room"|"shaft", name?,
-    //                  area_m2, label_area_m2?, texts[], label_point[x,y], polygon[[x,y]...]}],
-    //                  envelope[[[x,y]...]], stats{...}, warnings[]}
+    //                  area_m2, label_area_m2?, texts[], label_point[x,y], polygon[[x,y]...], x_mark?}],
+    //                  bridges?[[x1,y1,x2,y2]...], envelope[[[x,y]...]], stats{...}, warnings[]}
+    //   (x_mark and bridges since phase C3 of docs/SIZING_REVIEW_PLAN.md: an X mark lies inside the room; the openings that
+    //   were closed between facing wall ends. Both are optional, so results of an older arch_rooms.py still parse.)
     // Coordinates are WCS drawing units (mm); polygons are open rings (first vertex not repeated).
 
     /// <summary>HVACROOMS values remembered between runs.</summary>
@@ -45,6 +47,12 @@ namespace HvacAiCadAddin.Rooms
         /// [1070 has region][1040 region min x][1040 min y][1040 max x][1040 max y].
         /// </summary>
         public const string DraftXDataApp = "HVACAI_ROOMDRAFT";
+
+        /// <summary>
+        /// Key of the review context in the drawing's named objects dictionary (phase C3): an xrecord with the wall layers and
+        /// thresholds of the run, the openings it closed and the drafts as written (ReviewContext in ReviewCore.cs).
+        /// </summary>
+        public const string ReviewContextKey = "HVACAI_ROOMREVIEW";
 
         public const short DraftLayerColor = 3;
         public const short RoomLayerColor = 3;
@@ -237,6 +245,9 @@ namespace HvacAiCadAddin.Rooms
         [DataMember(Name = "label_point")] public double[] LabelPoint;
         [DataMember(Name = "polygon")] public double[][] Polygon;
 
+        /// <summary>True when an X mark of two diagonals lies inside the outline; null when the result does not say (older script).</summary>
+        [DataMember(Name = "x_mark")] public bool? XMark;
+
         public bool IsShaft
         {
             get { return string.Equals(Kind, "shaft", StringComparison.Ordinal); }
@@ -263,6 +274,9 @@ namespace HvacAiCadAddin.Rooms
         [DataMember(Name = "rooms")] public RoomItem[] Rooms;
         [DataMember(Name = "stats")] public RoomsStats Stats;
         [DataMember(Name = "warnings")] public string[] Warnings;
+
+        /// <summary>The openings that were closed, as [x1, y1, x2, y2] (at most 500; empty for an older script).</summary>
+        [DataMember(Name = "bridges")] public double[][] Bridges;
 
         public bool IsOk
         {
@@ -293,6 +307,31 @@ namespace HvacAiCadAddin.Rooms
             }
         }
 
+        /// <summary>
+        /// Parses a request file (the AI bridge reads the one propose_rooms wrote, phase C3, for the wall layers a later "Recompute
+        /// from walls" needs); null when it is missing a body or is not valid JSON. Unknown fields are ignored.
+        /// </summary>
+        public static RoomsRequest ParseRequest(string json)
+        {
+            if (string.IsNullOrWhiteSpace(json))
+                return null;
+            DataContractJsonSerializer serializer = new DataContractJsonSerializer(typeof(RoomsRequest));
+            try
+            {
+                using (MemoryStream stream = new MemoryStream(Encoding.UTF8.GetBytes(json.TrimStart('\uFEFF'))))
+                {
+                    RoomsRequest request = (RoomsRequest)serializer.ReadObject(stream);
+                    if (request != null && request.WallLayers == null)
+                        request.WallLayers = new string[0];
+                    return request;
+                }
+            }
+            catch (SerializationException)
+            {
+                return null;
+            }
+        }
+
         /// <summary>Parses rooms.json; throws <see cref="FormatException"/> when it is not valid JSON.</summary>
         public static RoomsResult ParseResult(string json)
         {
@@ -310,6 +349,8 @@ namespace HvacAiCadAddin.Rooms
                         result.Rooms = new RoomItem[0];
                     if (result.Warnings == null)
                         result.Warnings = new string[0];
+                    if (result.Bridges == null)
+                        result.Bridges = new double[0][];
                     return result;
                 }
             }
@@ -437,6 +478,20 @@ namespace HvacAiCadAddin.Rooms
             if (string.IsNullOrEmpty(scriptPath))
                 return null;
             return Path.Combine(Path.GetDirectoryName(scriptPath), "venv", "Scripts", "python.exe");
+        }
+
+        /// <summary>
+        /// The script and the interpreter a run uses: the paths the user entered (the HVACROOMS dialog), else arch_rooms.py found
+        /// from the add-in folder and the venv next to it. Either may be null when nothing is found.
+        /// </summary>
+        public static void ResolvePaths(string scriptSetting, string pythonSetting, string addinFolder, out string script, out string python)
+        {
+            script = (scriptSetting ?? "").Trim();
+            if (script.Length == 0)
+                script = FindScript(addinFolder);
+            python = (pythonSetting ?? "").Trim();
+            if (python.Length == 0)
+                python = DefaultPython(script);
         }
 
         /// <summary>Command line arguments for the script, quoted for Process.Start.</summary>

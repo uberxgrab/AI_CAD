@@ -242,7 +242,10 @@ namespace HvacAiCadAddin.Commands
                     shafts++;
             }
 
-            int written = RoomsWriter.WriteDrafts(db, SymbolUtilityServices.GetBlockModelSpaceId(db), rooms, settings, region);
+            // Phase C3: the review context goes with the drafts (wall layers and thresholds for "Recompute from walls", the closed
+            // openings the window draws, the drafts as written), in the same transaction.
+            ReviewContext context = ReviewContext.From(settings, result.Bridges);
+            int written = RoomsWriter.WriteDrafts(db, SymbolUtilityServices.GetBlockModelSpaceId(db), rooms, settings, region, context, null);
             log(string.Format(CultureInfo.InvariantCulture,
                 "\nHVACROOMS: found {0} rooms and {1} shafts, {2:0.0} m2 in total ({3} openings closed); wrote {4} drafts on {5}. Nothing is written as rooms until Commit.",
                 rooms.Count - shafts, shafts, total, result.Stats != null ? result.Stats.Bridges : 0, written, RoomsSettings.DraftLayer));
@@ -363,6 +366,79 @@ namespace HvacAiCadAddin.Commands
             if (box == null)
                 return null;
             return new Extents3d(new Point3d(box[0][0], box[0][1], 0), new Point3d(box[2][0], box[2][1], 0));
+        }
+
+        /// <summary>
+        /// The interpreter and arch_rooms.py of a run without the dialog ("Recompute from walls"): the paths the user entered in the
+        /// HVACROOMS dialog (test mode: the HVACAI_TEST_SETTINGS file), else the script found from the add-in folder and its venv.
+        /// Returns a problem, or null.
+        /// </summary>
+        internal static string ResolvePython(out string python, out string script)
+        {
+            RoomsSettings remembered = RoomsSettingsStore.Load();
+            string addinFolder = Path.GetDirectoryName(typeof(RoomsOperation).Assembly.Location);
+            RoomsExchangeCore.ResolvePaths(remembered.ScriptPath, remembered.PythonExe, addinFolder, out script, out python);
+            if (script == null || !File.Exists(script))
+                return RoomsExchangeCore.ScriptName + " was not found; enter its path in the HVACROOMS dialog";
+            if (python == null || !File.Exists(python))
+                return "python.exe was not found at " + (python ?? "(none)") + "; enter its path in the HVACROOMS dialog";
+            return null;
+        }
+
+        /// <summary>
+        /// The model-space objects a crossing window over the region would select ("Recompute from walls" copies the same area
+        /// again): every object whose extents meet the region's box, except those on layers that are off or frozen and the
+        /// command's own output (rooms, labels, drafts). Lines on HVAC-ROOM-SPLIT are kept: they are walls.
+        /// </summary>
+        internal static List<ObjectId> ObjectsInRegion(Database db, double[][] region)
+        {
+            double[][] box = RoomsExchangeCore.RegionFromPoints(region);
+            List<ObjectId> found = new List<ObjectId>();
+            if (box == null)
+                return found;
+            Dictionary<ObjectId, bool> hidden = new Dictionary<ObjectId, bool>();
+            using (Transaction transaction = db.TransactionManager.StartOpenCloseTransaction())
+            {
+                BlockTableRecord model = (BlockTableRecord)transaction.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(db), OpenMode.ForRead);
+                foreach (ObjectId id in model)
+                {
+                    Entity entity = transaction.GetObject(id, OpenMode.ForRead) as Entity;
+                    if (entity == null || entity.IsErased)
+                        continue;
+                    string layer = entity.Layer;
+                    if (string.Equals(layer, RoomsSettings.RoomLayer, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(layer, RoomsSettings.TextLayer, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(layer, RoomsSettings.DraftLayer, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    bool off;
+                    if (!hidden.TryGetValue(entity.LayerId, out off))
+                    {
+                        LayerTableRecord record = transaction.GetObject(entity.LayerId, OpenMode.ForRead) as LayerTableRecord;
+                        off = record != null && (record.IsOff || record.IsFrozen);
+                        hidden[entity.LayerId] = off;
+                    }
+
+                    if (off)
+                        continue;
+                    Extents3d extents;
+                    try
+                    {
+                        extents = entity.GeometricExtents;
+                    }
+                    catch (Autodesk.AutoCAD.Runtime.Exception)
+                    {
+                        continue;
+                    }
+
+                    if (extents.MaxPoint.X < box[0][0] || extents.MinPoint.X > box[2][0] || extents.MaxPoint.Y < box[0][1] || extents.MinPoint.Y > box[2][1])
+                        continue;
+                    found.Add(id);
+                }
+
+                transaction.Commit();
+            }
+
+            return found;
         }
 
         private static string Shorten(string text)

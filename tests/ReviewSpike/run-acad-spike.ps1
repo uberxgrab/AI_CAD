@@ -53,10 +53,13 @@ $env:HVACAI_TEST_WORK = $Work
 # The test command runs the steps up to its next wait and returns. A queued string (the window code's HVACREVIEWDO and U) only
 # runs after the script has ended in accoreconsole, so here the script itself runs HVACREVIEWDO (the button's write) and U
 # (the undo of that write) between the calls, in the order the steps wait for them: switch room/shaft, delete, rename, Commit,
-# Cancel (five pairs). Calls after the last step do nothing.
+# Cancel (five pairs). Then phase C3: add from a polyline (HVACREVIEWDO), add around a point with -BOUNDARY (HVACREVIEWDO; accoreconsole
+# has no BOUNDARY command, so only the refusal is checked and no U follows), Commit (HVACREVIEWDO), U of the Commit. Calls after the
+# last step do nothing.
 $lines = @('SECURELOAD', '0', 'NETLOAD', "`"$addin`"")
 $lines += 'HVACREVIEWTEST'
 for ($i = 0; $i -lt 5; $i++) { $lines += @('HVACREVIEWDO', 'HVACREVIEWTEST', '_.U', 'HVACREVIEWTEST') }
+$lines += @('HVACREVIEWDO', 'HVACREVIEWTEST', 'HVACREVIEWDO', 'HVACREVIEWTEST', 'HVACREVIEWDO', 'HVACREVIEWTEST', '_.U', 'HVACREVIEWTEST')
 for ($i = 0; $i -lt 6; $i++) { $lines += 'HVACREVIEWTEST' }
 $lines += @('SECURELOAD', '1', '_.QUIT', '_Y')
 $scr = Join-Path $Work 'run.scr'

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text;
 using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.EditorInput;
@@ -23,9 +24,14 @@ namespace HvacAiCadAddin.Review
         private readonly Document _document;
         private readonly List<Entity> _highlight = new List<Entity>();
         private readonly List<Entity> _labels = new List<Entity>();
+        private readonly List<Entity> _bridgeMarks = new List<Entity>();
+        private string _bridgesShown;
         private readonly Dictionary<string, ObjectId> _objects = new Dictionary<string, ObjectId>(StringComparer.Ordinal);
 
         internal readonly ReviewModel Model = new ReviewModel();
+
+        /// <summary>Phase C3: the review context stored with the drafts (wall layers, closed openings, the drafts as written), or null.</summary>
+        internal ReviewContext Context;
         internal readonly Dictionary<string, int> Events = new Dictionary<string, int>();
         internal string Hovered;
         internal string Selected;
@@ -51,6 +57,9 @@ namespace HvacAiCadAddin.Review
         internal int HighlightCount { get { return _highlight.Count; } }
 
         internal int LabelCount { get { return _labels.Count; } }
+
+        /// <summary>How many closed openings are drawn now (each as a few red dashes).</summary>
+        internal int BridgesShown { get; private set; }
 
         internal static int CmdActive()
         {
@@ -122,9 +131,11 @@ namespace HvacAiCadAddin.Review
             Dictionary<string, ObjectId> objects = new Dictionary<string, ObjectId>(StringComparer.Ordinal);
             double textHeight = 0;
             double[][] region = null;
+            ReviewContext context;
             using (_document.LockDocument())
             using (Transaction transaction = _document.TransactionManager.StartOpenCloseTransaction())
             {
+                context = RoomsWriter.ReadContext(transaction, _document.Database);
                 BlockTable table = (BlockTable)transaction.GetObject(_document.Database.BlockTableId, OpenMode.ForRead);
                 BlockTableRecord model = (BlockTableRecord)transaction.GetObject(table[BlockTableRecord.ModelSpace], OpenMode.ForRead);
                 foreach (ObjectId id in model)
@@ -141,6 +152,10 @@ namespace HvacAiCadAddin.Review
                         ReadTag(xdata.AsArray(), room, ref textHeight, ref region);
                         xdata.Dispose();
                     }
+
+                    ReviewOriginal original = context == null ? null : context.Original(room.Key);
+                    if (original != null)
+                        room.XMark = original.XMark;
 
                     int n = polyline.NumberOfVertices;
                     room.Polygon = new double[n][];
@@ -162,6 +177,7 @@ namespace HvacAiCadAddin.Review
             if (textHeight > 0)
                 Model.TextHeight = textHeight;
             Model.Region = region;
+            Context = context;
             Model.Sync(read);
             _objects.Clear();
             foreach (KeyValuePair<string, ObjectId> pair in objects)
@@ -326,6 +342,45 @@ namespace HvacAiCadAddin.Review
             Erase(_labels);
         }
 
+        internal void ClearBridges()
+        {
+            Erase(_bridgeMarks);
+            BridgesShown = 0;
+            _bridgesShown = null;
+        }
+
+        /// <summary>
+        /// Phase C3: the openings arch_rooms.py closed (the "bridges" of its result, kept in the review context), drawn as red dashes
+        /// (three per opening; a transient cannot rely on a linetype being loaded). Drawn again only when they changed.
+        /// </summary>
+        internal void ShowBridges()
+        {
+            List<double[]> bridges = Context == null ? new List<double[]>() : Context.Bridges;
+            StringBuilder key = new StringBuilder();
+            key.Append(bridges.Count);
+            foreach (double[] b in bridges)
+                key.Append(';').Append((b[0] + b[1] + b[2] + b[3]).ToString("R", CultureInfo.InvariantCulture));
+            if (_bridgesShown == key.ToString())
+                return;
+
+            ClearBridges();
+            foreach (double[] b in bridges)
+            {
+                // dash, gap, dash, gap, dash: fifths of the opening
+                for (int k = 0; k < 5; k += 2)
+                {
+                    Line dash = new Line(
+                        new Point3d(b[0] + (b[2] - b[0]) * k / 5.0, b[1] + (b[3] - b[1]) * k / 5.0, 0),
+                        new Point3d(b[0] + (b[2] - b[0]) * (k + 1) / 5.0, b[1] + (b[3] - b[1]) * (k + 1) / 5.0, 0));
+                    dash.ColorIndex = 1;
+                    AddTransient(dash, _bridgeMarks);
+                }
+            }
+
+            BridgesShown = bridges.Count;
+            _bridgesShown = key.ToString();
+        }
+
         /// <summary>The "name  area" text of every draft at its label point (red when the row has a warning). Not written to the drawing.</summary>
         internal void ShowLabels()
         {
@@ -433,15 +488,29 @@ namespace HvacAiCadAddin.Review
 
         // ---- writes: they run in command context (HVACREVIEWDO, or inside HVACROOMS in test mode)
         /// <summary>Applies one planned edit to the outlines in the drawing (one transaction). Reads the drafts first.</summary>
-        internal string Apply(ReviewEdit edit)
+        internal string Apply(ReviewEdit edit, Action<string> log = null)
         {
             Reload();
             Database db = _document.Database;
-            if (edit.Kind == ReviewEditKind.Add)
+            log = log ?? (text => { });
+            switch (edit.Kind)
             {
-                RoomsWriter.AddDraft(db, SymbolUtilityServices.GetBlockModelSpaceId(db), edit.NewId, edit.RoomKind, edit.Name, edit.Points,
-                    Model.TextHeight, Model.Region);
-                return null;
+                case ReviewEditKind.Add:
+                    RoomsWriter.AddDraft(db, SymbolUtilityServices.GetBlockModelSpaceId(db), edit.NewId, edit.RoomKind, edit.Name, edit.Points,
+                        Model.TextHeight, Model.Region);
+                    return null;
+                case ReviewEditKind.AddBoundary:
+                    return AddFromBoundary(edit.X, edit.Y, edit.NewId, edit.RoomKind, edit.Name, log);
+                case ReviewEditKind.AddFromPolyline:
+                    ObjectId around = PolylineAround(edit.X, edit.Y);
+                    if (around.IsNull)
+                        return string.Format(CultureInfo.InvariantCulture, "no closed polyline around {0:0.#},{1:0.#}", edit.X, edit.Y);
+                    return AddFromPolyline(around, edit.NewId, edit.RoomKind, edit.Name, log);
+                case ReviewEditKind.Recompute:
+                    return Recompute(log);
+                case ReviewEditKind.DrawSplit:
+                    DrawSplitLine(edit.Points[0], edit.Points[1]);
+                    return null;
             }
 
             DraftRoom room = Model.Find(edit.Id);
@@ -484,6 +553,340 @@ namespace HvacAiCadAddin.Review
             }
         }
 
+        // ---- phase C3: add a room from a boundary or a polyline, recompute from walls (all in command context)
+
+        /// <summary>The row whose outline holds the point, or null.</summary>
+        internal string RowAt(double x, double y)
+        {
+            foreach (DraftRoom room in Model.Rooms)
+            {
+                if (room.Polygon != null && room.Polygon.Length >= 3 && ReviewGeometry.Contains(room.Polygon, x, y))
+                    return room.Id;
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// "Add room" with a point: the CAD's own -BOUNDARY traces the closed area around the point (the objects on screen are its
+        /// boundary set, islands included). The polyline that holds the point becomes a new draft (source user); everything
+        /// -BOUNDARY made is erased again. Returns a problem, or null.
+        /// </summary>
+        private string AddFromBoundary(double x, double y, string id, string kind, string name, Action<string> log)
+        {
+            string inside = RowAt(x, y);
+            if (inside != null)
+                return "the point is inside row " + inside + " already (edit that outline, or delete the row first)";
+
+            Database db = _document.Database;
+            List<ObjectId> made = new List<ObjectId>();
+            ObjectEventHandler collect = (sender, e) =>
+            {
+                if (e.DBObject is Entity)
+                    made.Add(e.DBObject.ObjectId);
+            };
+            db.ObjectAppended += collect;
+            try
+            {
+                RunBoundary(_document, new Point3d(x, y, 0));
+            }
+            finally
+            {
+                db.ObjectAppended -= collect;
+            }
+
+            double[][] best = null;
+            double[] bestBulges = null;
+            double bestArea = double.MaxValue;
+            int closed = 0;
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                foreach (ObjectId madeId in made)
+                {
+                    Entity entity = transaction.GetObject(madeId, OpenMode.ForWrite, true) as Entity;
+                    if (entity == null || entity.IsErased)
+                        continue;
+                    Polyline polyline = entity as Polyline;
+                    double[][] polygon;
+                    double[] bulges;
+                    if (polyline != null && ReadOutline(polyline, out polygon, out bulges))
+                    {
+                        closed++;
+                        double area = ReviewGeometry.AreaMm2(polygon, bulges);
+                        if (ReviewGeometry.Contains(polygon, x, y) && area < bestArea)
+                        {
+                            best = polygon;
+                            bestBulges = bulges;
+                            bestArea = area;
+                        }
+                    }
+
+                    entity.Erase();
+                }
+
+                transaction.Commit();
+            }
+
+            if (best == null)
+            {
+                return made.Count == 0
+                    ? string.Format(CultureInfo.InvariantCulture, "no closed boundary around {0:0.#},{1:0.#} (the area must be closed and on screen)", x, y)
+                    : closed == 0
+                        ? "-BOUNDARY made no closed polyline (set its object type to Polyline: -BOUNDARY, Advanced options, Object type)"
+                        : "no boundary polyline holds the point";
+            }
+
+            if (best.Length < 3 || bestArea / 1e6 < ReviewThresholds.MinWritableM2)
+                return "the boundary around the point has no area";
+            RoomsWriter.AddDraft(db, SymbolUtilityServices.GetBlockModelSpaceId(db), id, kind, name, best, bestBulges, Model.TextHeight, Model.Region);
+            log(string.Format(CultureInfo.InvariantCulture, "\nHVACREVIEW: added {0} from the boundary around {1:0.#},{2:0.#}: {3:0.00} m2.",
+                id, x, y, bestArea / 1e6));
+            return null;
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void RunBoundary(Document document, Point3d point)
+        {
+            // The command-line BOUNDARY: one internal point, then Enter. It makes its polylines on the current layer.
+            document.Editor.Command("_.-BOUNDARY", point, "");
+        }
+
+        /// <summary>The vertices and bulges of a closed LWPOLYLINE (Closed, or first vertex repeated at the end); false when it is not closed.</summary>
+        private static bool ReadOutline(Polyline polyline, out double[][] polygon, out double[] bulges)
+        {
+            int n = polyline.NumberOfVertices;
+            polygon = null;
+            bulges = null;
+            if (n < 3)
+                return false;
+            bool repeated = polyline.GetPoint2dAt(0).GetDistanceTo(polyline.GetPoint2dAt(n - 1)) < 1e-6;
+            if (!polyline.Closed && !repeated)
+                return false;
+            if (repeated)
+                n--;
+            if (n < 3)
+                return false;
+            polygon = new double[n][];
+            bulges = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                Point2d p = polyline.GetPoint2dAt(i);
+                polygon[i] = new[] { p.X, p.Y };
+                bulges[i] = polyline.GetBulgeAt(i);
+            }
+
+            return true;
+        }
+
+        /// <summary>The smallest closed LWPOLYLINE of model space (not a draft) whose outline holds the point, or null.</summary>
+        internal ObjectId PolylineAround(double x, double y)
+        {
+            ObjectId best = ObjectId.Null;
+            double bestArea = double.MaxValue;
+            using (Transaction transaction = _document.TransactionManager.StartOpenCloseTransaction())
+            {
+                BlockTable table = (BlockTable)transaction.GetObject(_document.Database.BlockTableId, OpenMode.ForRead);
+                BlockTableRecord model = (BlockTableRecord)transaction.GetObject(table[BlockTableRecord.ModelSpace], OpenMode.ForRead);
+                foreach (ObjectId id in model)
+                {
+                    Polyline polyline = transaction.GetObject(id, OpenMode.ForRead) as Polyline;
+                    double[][] polygon;
+                    double[] bulges;
+                    if (polyline == null || polyline.IsErased || string.Equals(polyline.Layer, RoomsSettings.DraftLayer, StringComparison.OrdinalIgnoreCase)
+                        || !ReadOutline(polyline, out polygon, out bulges) || !ReviewGeometry.Contains(polygon, x, y))
+                        continue;
+                    double area = ReviewGeometry.AreaMm2(polygon, bulges);
+                    if (area < bestArea)
+                    {
+                        best = id;
+                        bestArea = area;
+                    }
+                }
+
+                transaction.Commit();
+            }
+
+            return best;
+        }
+
+        /// <summary>"Add room", option Polyline: a copy of a closed polyline of the drawing becomes a new draft (source user); the polyline stays.</summary>
+        internal string AddFromPolyline(ObjectId source, string id, string kind, string name, Action<string> log)
+        {
+            Database db = _document.Database;
+            double[][] polygon;
+            double[] bulges;
+            string layer;
+            using (Transaction transaction = db.TransactionManager.StartOpenCloseTransaction())
+            {
+                Polyline polyline = transaction.GetObject(source, OpenMode.ForRead) as Polyline;
+                if (polyline == null || polyline.IsErased)
+                    return "that is not a polyline";
+                layer = polyline.Layer;
+                if (string.Equals(layer, RoomsSettings.DraftLayer, StringComparison.OrdinalIgnoreCase))
+                    return "that polyline is a draft (a row) already";
+                if (!ReadOutline(polyline, out polygon, out bulges))
+                    return "that polyline is not closed";
+                transaction.Commit();
+            }
+
+            double area = ReviewGeometry.AreaMm2(polygon, bulges) / 1e6;
+            if (area < ReviewThresholds.MinWritableM2)
+                return "that polyline has no area";
+            RoomsWriter.AddDraft(db, SymbolUtilityServices.GetBlockModelSpaceId(db), id, kind, name, polygon, bulges, Model.TextHeight, Model.Region);
+            log(string.Format(CultureInfo.InvariantCulture, "\nHVACREVIEW: added {0} from a closed polyline on {1}: {2:0.00} m2 (the polyline stays).", id, layer, area));
+            return null;
+        }
+
+        /// <summary>
+        /// The "Add room" button (in the hidden command): points picked inside rooms (-BOUNDARY), or [Polyline] to pick closed
+        /// polylines, until Enter. Each new row is a draft of the user; the whole click is one undo group.
+        /// </summary>
+        internal void AddInteractive(Action<string> log)
+        {
+            for (int guard = 0; guard < 1000; guard++)
+            {
+                Reload();
+                Point3d point;
+                string answer = AskPoint(_document, out point);
+                if (answer == null)
+                    return;
+                string problem;
+                if (answer == "Polyline")
+                {
+                    ObjectId picked = AskPolyline(_document);
+                    if (picked.IsNull)
+                        continue;
+                    problem = AddFromPolyline(picked, Model.NextUserId(), "room", "", log);
+                }
+                else
+                {
+                    problem = AddFromBoundary(point.X, point.Y, Model.NextUserId(), "room", "", log);
+                }
+
+                if (problem != null)
+                    log("\nHVACREVIEW: not added: " + problem + ".");
+            }
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static string AskPoint(Document document, out Point3d point)
+        {
+            Editor editor = document.Editor;
+            point = Point3d.Origin;
+            PromptPointOptions options = new PromptPointOptions("\nPick a point inside the room to add or [Polyline] <done>: ");
+            options.Keywords.Add("Polyline");
+            options.AllowNone = true;
+            PromptPointResult result = editor.GetPoint(options);
+            if (result.Status == PromptStatus.Keyword)
+                return "Polyline";
+            if (result.Status != PromptStatus.OK)
+                return null;
+            point = result.Value.TransformBy(editor.CurrentUserCoordinateSystem);
+            return "Point";
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static ObjectId AskPolyline(Document document)
+        {
+            PromptEntityOptions options = new PromptEntityOptions("\nSelect a closed polyline to copy as a room: ");
+            options.SetRejectMessage("\nSelect a polyline.");
+            options.AddAllowedClass(typeof(Polyline), true);
+            PromptEntityResult result = document.Editor.GetEntity(options);
+            return result.Status == PromptStatus.OK ? result.ObjectId : ObjectId.Null;
+        }
+
+        /// <summary>
+        /// "Recompute from walls" (section 3.C of docs/SIZING_REVIEW_PLAN.md): the objects of the same area (the searched area of the
+        /// review, else the box around the drafts) are copied to a new snapshot, arch_rooms.py runs again with the wall layers and
+        /// thresholds of the review (lines on HVAC-ROOM-SPLIT count as walls), the rows the user added or changed stay, and the others
+        /// are replaced by what was found, in one transaction (the hidden command's undo group). Returns a problem, or null.
+        /// </summary>
+        private string Recompute(Action<string> log)
+        {
+            if (Context == null || Context.WallLayers.Count == 0)
+                return "the wall layers of this review are not known (drafts of an older run): run HVACROOMS again";
+            double[][] region = Model.Region ?? DraftsBox(1000);
+            if (region == null)
+                return "no area to search: the review has no searched area and no draft";
+            string python;
+            string script;
+            string problem = RoomsOperation.ResolvePython(out python, out script);
+            if (problem != null)
+                return problem;
+
+            Database db = _document.Database;
+            List<ObjectId> ids = RoomsOperation.ObjectsInRegion(db, region);
+            RoomsSettings settings = Context.ToSettings(Model.TextHeight);
+            log("\nHVACREVIEW: recompute from walls: " + ids.Count + " objects of the searched area, wall layers " + string.Join(", ", settings.WallLayers)
+                + " and " + RoomsSettings.SplitLayer + ".");
+            RoomsResult result = RoomsOperation.FindRooms(db, ids, region, settings, python, script, log);
+            if (result == null)
+                return "arch_rooms.py gave no result (see above); the drafts are unchanged";
+            List<RoomItem> found = RoomsOperation.UsableRooms(result, log);
+            RecomputePlan plan = ReviewMerge.Plan(Model.Rooms, Context, found);
+
+            // The context goes on: the same layers, the new openings, the kept drafts as they were first written, and the new drafts.
+            ReviewContext next = ReviewContext.From(settings, result.Bridges);
+            foreach (DraftRoom kept in plan.Kept)
+            {
+                ReviewOriginal original = Context.Original(kept.Key);
+                if (original != null)
+                    next.Originals.Add(original);
+            }
+
+            List<ObjectId> erase = new List<ObjectId>();
+            foreach (DraftRoom replaced in plan.Replaced)
+            {
+                ObjectId id = ObjectOf(replaced.Id);
+                if (!id.IsNull)
+                    erase.Add(id);
+            }
+
+            RoomsWriter.WriteDrafts(db, SymbolUtilityServices.GetBlockModelSpaceId(db), plan.Added, settings, Model.Region, next, erase);
+            log("\nHVACREVIEW: recompute from walls: " + plan.Summary() + ".");
+            LastRecompute = plan;
+            return null;
+        }
+
+        /// <summary>The last "Recompute from walls" of this session (the tests read it).</summary>
+        internal RecomputePlan LastRecompute;
+
+        private double[][] DraftsBox(double margin)
+        {
+            List<double[]> points = new List<double[]>();
+            foreach (DraftRoom room in Model.Rooms)
+            {
+                if (room.Polygon != null)
+                    points.AddRange(room.Polygon);
+            }
+
+            double[][] box = RoomsExchangeCore.RegionFromPoints(points);
+            if (box == null)
+                return null;
+            return RoomsExchangeCore.RegionFromPoints(new List<double[]>
+            {
+                new[] { box[0][0] - margin, box[0][1] - margin }, new[] { box[2][0] + margin, box[2][1] + margin }
+            });
+        }
+
+        /// <summary>Test mode stand-in for the user drawing a line on HVAC-ROOM-SPLIT (the layer is created as HVACROOMS does).</summary>
+        private void DrawSplitLine(double[] a, double[] b)
+        {
+            Database db = _document.Database;
+            RoomsWriter.EnsureLayers(db);
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                BlockTableRecord model = (BlockTableRecord)transaction.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(db), OpenMode.ForWrite);
+                Line line = new Line(new Point3d(a[0], a[1], 0), new Point3d(b[0], b[1], 0));
+                line.SetDatabaseDefaults(db);
+                line.Layer = RoomsSettings.SplitLayer;
+                model.AppendEntity(line);
+                transaction.AddNewlyCreatedDBObject(line, true);
+                transaction.Commit();
+            }
+        }
+
+
         /// <summary>The result of Commit: how many rooms were written, earlier ones replaced, drafts left (invalid outlines).</summary>
         internal sealed class CommitResult
         {
@@ -517,6 +920,8 @@ namespace HvacAiCadAddin.Review
             result.Written = RoomsWriter.CommitDrafts(_document.Database, ids, commit.Rooms, settings,
                 RoomsOperation.EarlierRoomEntities(_document.Editor), replaceBox, out erased);
             result.Erased = erased;
+            if (result.Left == 0)
+                RemoveContext();
             result.Message = string.Format(CultureInfo.CurrentCulture, "HVACROOMS: wrote {0} rooms on {1}{2}{3}.", result.Written, RoomsSettings.RoomLayer,
                 erased > 0 ? string.Format(CultureInfo.InvariantCulture, " and replaced {0} objects of an earlier run", erased) : "",
                 result.Left > 0 ? string.Format(CultureInfo.InvariantCulture, "; {0} invalid outlines were left as drafts", result.Left) : "");
@@ -539,16 +944,30 @@ namespace HvacAiCadAddin.Review
                     erased++;
                 }
 
+                RoomsWriter.RemoveContext(transaction, _document.Database);
                 transaction.Commit();
             }
 
             return erased;
         }
 
+        // The review context goes with the last draft (Commit of every draft): one more transaction of the same command, undone with it.
+        private void RemoveContext()
+        {
+            using (Transaction transaction = _document.Database.TransactionManager.StartTransaction())
+            {
+                RoomsWriter.RemoveContext(transaction, _document.Database);
+                transaction.Commit();
+            }
+
+            Context = null;
+        }
+
         public void Dispose()
         {
             ClearHighlight();
             ClearLabels();
+            ClearBridges();
             try
             {
                 Database db = _document.Database;

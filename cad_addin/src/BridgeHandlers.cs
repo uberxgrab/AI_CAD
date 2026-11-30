@@ -650,6 +650,18 @@ namespace HvacAiCadAddin.Commands
             if (args.TextHeight.HasValue)
                 settings.TextHeight = args.TextHeight.Value;
 
+            // Phase C3: the wall layers and thresholds the MCP server ran arch_rooms.py with (its request in the snapshot folder) go
+            // into the review context, so that the review window's "Recompute from walls" can run it again on the same area.
+            string requestPath = Path.Combine(folder, "request_rooms.json");
+            RoomsRequest request = File.Exists(requestPath) ? RoomsExchangeCore.ParseRequest(File.ReadAllText(requestPath, Encoding.UTF8)) : null;
+            if (request != null)
+            {
+                settings.WallLayers = new List<string>(request.WallLayers);
+                settings.MaxOpening = request.MaxOpening;
+                settings.MinRoomAreaM2 = request.MinRoomAreaM2;
+                settings.MinRoomWidth = request.MinRoomWidth;
+            }
+
             log.Add(string.Format(CultureInfo.InvariantCulture, "\nAI bridge, apply_rooms: rooms found in a snapshot of {0} objects.", meta.Objects));
             List<RoomItem> rooms = RoomsOperation.UsableRooms(result, log.Add);
             bool keepText = BridgeReadJson.KeepsText(work.Privacy);

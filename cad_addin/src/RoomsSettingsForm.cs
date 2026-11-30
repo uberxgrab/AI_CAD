@@ -229,12 +229,7 @@ namespace HvacAiCadAddin.Commands
 
         private void Resolve(out string script, out string python)
         {
-            script = scriptBox.Text.Trim();
-            if (script.Length == 0)
-                script = RoomsExchangeCore.FindScript(addinFolder);
-            python = pythonBox.Text.Trim();
-            if (python.Length == 0)
-                python = RoomsExchangeCore.DefaultPython(script);
+            RoomsExchangeCore.ResolvePaths(scriptBox.Text, pythonBox.Text, addinFolder, out script, out python);
         }
 
         private void ShowResolved()

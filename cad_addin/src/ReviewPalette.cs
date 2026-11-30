@@ -29,6 +29,15 @@ namespace HvacAiCadAddin.Review
         /// <summary>Read the drafts from the drawing again (areas and warnings are recomputed from the outlines).</summary>
         void Refresh();
 
+        /// <summary>Phase C3: draw (or hide) the openings Python closed.</summary>
+        void ShowBridges(bool show);
+
+        /// <summary>Phase C3: new rows from points inside rooms (-BOUNDARY) or from closed polylines.</summary>
+        void AddRoom();
+
+        /// <summary>Phase C3: run arch_rooms.py again on the same area, keeping the rows the user added or changed.</summary>
+        void Recompute();
+
         void Commit();
 
         void Cancel();
@@ -52,6 +61,9 @@ namespace HvacAiCadAddin.Review
         private readonly Button _toggle;
         private readonly Button _delete;
         private readonly Button _refresh;
+        private readonly Button _add;
+        private readonly Button _recompute;
+        private readonly CheckBox _bridges;
         private readonly Button _commit;
         private readonly Button _cancel;
         private readonly Label _status;
@@ -69,6 +81,7 @@ namespace HvacAiCadAddin.Review
             _filter = new ComboBox { Dock = DockStyle.Top, DropDownStyle = ComboBoxStyle.DropDownList };
             _filter.Items.AddRange(new object[] { "Show: all", "Show: with warnings", "Show: rooms", "Show: shafts" });
             _filter.SelectedIndex = 0;
+            _bridges = new CheckBox { Dock = DockStyle.Top, Checked = true, Text = "Show closed openings (red dashes: check them)", Padding = new Padding(4, 0, 0, 0) };
             _grid = new DataGridView
             {
                 Dock = DockStyle.Fill,
@@ -101,6 +114,8 @@ namespace HvacAiCadAddin.Review
             _toggle = new Button { Text = "Room / shaft", AutoSize = true };
             _delete = new Button { Text = "Delete", AutoSize = true };
             _refresh = new Button { Text = "Refresh", AutoSize = true };
+            _add = new Button { Text = "Add room...", AutoSize = true };
+            _recompute = new Button { Text = "Recompute from walls", AutoSize = true };
             _commit = new Button { Text = "Commit", AutoSize = true };
             _cancel = new Button { Text = "Cancel", AutoSize = true };
             _status = new Label { AutoSize = false, Dock = DockStyle.Bottom, Height = 36, Text = "" };
@@ -110,11 +125,14 @@ namespace HvacAiCadAddin.Review
             edits.Controls.Add(_toggle);
             edits.Controls.Add(_delete);
             edits.Controls.Add(_refresh);
+            edits.Controls.Add(_add);
+            edits.Controls.Add(_recompute);
             FlowLayoutPanel ends = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.LeftToRight };
-            ends.Controls.Add(new Label { AutoSize = true, Text = "Edit outlines with grips in the drawing. F2 or Rename: type a name.", Margin = new Padding(3, 8, 12, 3) });
+            ends.Controls.Add(new Label { AutoSize = true, Text = "Edit outlines with grips in the drawing. F2 or Rename: type a name. Split open spaces with lines on HVAC-ROOM-SPLIT, then Recompute from walls.", Margin = new Padding(3, 8, 12, 3), MaximumSize = new Size(280, 0) });
             ends.Controls.Add(_commit);
             ends.Controls.Add(_cancel);
             Controls.Add(_grid);
+            Controls.Add(_bridges);
             Controls.Add(_filter);
             Controls.Add(_summary);
             Controls.Add(edits);
@@ -161,6 +179,9 @@ namespace HvacAiCadAddin.Review
             _toggle.Click += (sender, args) => WithSelected(_actions.ToggleKind);
             _delete.Click += (sender, args) => WithSelected(_actions.Delete);
             _refresh.Click += (sender, args) => _actions.Refresh();
+            _add.Click += (sender, args) => _actions.AddRoom();
+            _recompute.Click += (sender, args) => _actions.Recompute();
+            _bridges.CheckedChanged += (sender, args) => _actions.ShowBridges(_bridges.Checked);
             _commit.Click += (sender, args) => _actions.Commit();
             _cancel.Click += (sender, args) => _actions.Cancel();
         }
@@ -223,6 +244,18 @@ namespace HvacAiCadAddin.Review
 
         internal Button RefreshButton { get { return _refresh; } }
 
+        internal Button AddButton { get { return _add; } }
+
+        internal Button RecomputeButton { get { return _recompute; } }
+
+        /// <summary>The "Show closed openings" box (the test hooks set it through <see cref="SetBridgesTicked"/>).</summary>
+        internal bool BridgesTicked { get { return _bridges.Checked; } }
+
+        internal void SetBridgesTicked(bool ticked)
+        {
+            _bridges.Checked = ticked;
+        }
+
         internal void SetStatus(string text)
         {
             _status.Text = text ?? "";
@@ -239,6 +272,8 @@ namespace HvacAiCadAddin.Review
             _rename.Enabled = enabled;
             _toggle.Enabled = enabled;
             _delete.Enabled = enabled;
+            _add.Enabled = enabled;
+            _recompute.Enabled = enabled;
             _commit.Enabled = enabled;
             _cancel.Enabled = enabled;
         }

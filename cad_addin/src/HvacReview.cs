@@ -19,6 +19,9 @@ namespace HvacAiCadAddin.Commands
     // it, selecting a row makes the outline the pickfirst set (grips), the buttons rename / switch room and shaft / delete
     // (each one runs as the hidden command HVACREVIEWDO: one undo group in command context, like HVACAIRUN of the AI bridge)
     // and Commit writes the usual HVACROOMS result in one undo group, Cancel erases the drafts.
+    // Phase C3: the openings Python closed are drawn as red dashes ("Show closed openings"), "Add room..." adds a row from the
+    // boundary around a picked point (-BOUNDARY) or from a closed polyline, and "Recompute from walls" runs arch_rooms.py again on
+    // the same area (after lines on HVAC-ROOM-SPLIT), keeping the rows the user added or changed.
     //
     //   HVACREVIEW      opens the window for the drafts of the active drawing (after [x], a restart, or a U of the commit)
     //   HVACREVIEWDO    hidden: runs what the window queued (typed by hand it does nothing)
@@ -298,6 +301,7 @@ namespace HvacAiCadAddin.Review
             _host.Show();
             _wasVisible = true;
             Session.ShowLabels();
+            ShowOrClearBridges();
             return null;
         }
 
@@ -321,6 +325,7 @@ namespace HvacAiCadAddin.Review
                     {
                         Session.ClearHighlight();
                         Session.ClearLabels();
+                        Session.ClearBridges();
                         if (RoomsReviewSession.CmdActive() == 0)
                             Session.Document.Editor.WriteMessage("\nReview window closed. The drafts stay on " + RoomsSettings.DraftLayer + "; reopen with HVACREVIEW.");
                     }
@@ -367,7 +372,21 @@ namespace HvacAiCadAddin.Review
             if (Session.Model.Rooms.Count > 0)
                 _hadDrafts = true;
             if (_host != null && _host.Visible)
+            {
                 Session.ShowLabels();
+                ShowOrClearBridges();
+            }
+        }
+
+        // The closed openings are drawn while the window shows and its "Show closed openings" box is ticked.
+        private void ShowOrClearBridges()
+        {
+            if (Session == null)
+                return;
+            if (Palette == null || Palette.BridgesTicked)
+                Session.ShowBridges();
+            else
+                Session.ClearBridges();
         }
 
         /// <summary>The window is hidden, the transients are gone and the session is dropped (HVACREVIEW or HVACROOMS starts a new one). Drafts, if any, stay in the drawing.</summary>
@@ -523,6 +542,38 @@ namespace HvacAiCadAddin.Review
             AfterReload();
         }
 
+        public void ShowBridges(bool show)
+        {
+            if (Session == null)
+                return;
+            if (show)
+                Session.ShowBridges();
+            else
+                Session.ClearBridges();
+            Update();
+        }
+
+        /// <summary>"Add room...": the hidden command asks for points inside rooms (-BOUNDARY) or [Polyline] until Enter.</summary>
+        public void AddRoom()
+        {
+            if (Session == null)
+                return;
+            Run("add room", document =>
+            {
+                if (Session == null)
+                    return;
+                Session.AddInteractive(text => document.Editor.WriteMessage(text));
+                Session.Reload();
+                AfterReload();
+            });
+        }
+
+        /// <summary>"Recompute from walls": arch_rooms.py again on the same area; the rows the user added or changed stay.</summary>
+        public void Recompute()
+        {
+            Edit(new ReviewOp { Op = "recompute" });
+        }
+
         public void Commit()
         {
             if (Session == null)
@@ -575,7 +626,7 @@ namespace HvacAiCadAddin.Review
 
             return Run(edit.Describe(), document =>
             {
-                string problem = Session == null ? "no review" : Session.Apply(edit);
+                string problem = Session == null ? "no review" : Session.Apply(edit, text => document.Editor.WriteMessage(text));
                 if (problem != null)
                     document.Editor.WriteMessage("\nHVACREVIEW: " + problem);
                 if (Session != null)
@@ -732,7 +783,12 @@ namespace HvacAiCadAddin.Review
                 palette.SetRows(app.Session.Rows());
 
             int row = palette == null || op.Id == null ? -1 : palette.IndexOf(op.Id);
-            if (palette != null && row >= 0 && (op.IsOp("rename") || op.IsOp("shaft") || op.IsOp("delete")))
+            if (palette != null && op.IsOp("recompute"))
+            {
+                // The window's own button (phase C3).
+                palette.Press(palette.RecomputeButton);
+            }
+            else if (palette != null && row >= 0 && (op.IsOp("rename") || op.IsOp("shaft") || op.IsOp("delete")))
             {
                 // The palette's own controls: select the row, then type the name or click the button.
                 palette.SimulateSelect(row);

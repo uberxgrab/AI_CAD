@@ -421,6 +421,11 @@ namespace HvacAiCadAddin.Review
             app.Session.Reload();
             session = app.Session;
 
+            // ---- phase C3: the review context, the closed openings, the shaft without an X, "Add room" from a polyline and from -BOUNDARY
+            foreach (bool step in C3Steps(doc, app, window))
+                yield return step;
+            session = app.Session;
+
             // ---- R8: another drawing is activated, and the window follows it
             if (window)
             {
@@ -470,6 +475,215 @@ namespace HvacAiCadAddin.Review
             if (window)
                 app.Host.Hide();
             Info("log of the window code: " + string.Join(" | ", app.Log));
+        }
+
+        // Phase C3 (docs/SIZING_REVIEW_PLAN.md): a review written with its context (as HVACROOMS does): two rooms, a shaft found by its
+        // text (no X) and one with an X, two closed openings. The headless script runs HVACREVIEWDO / U for the five waits below.
+        private static IEnumerable<bool> C3Steps(Document doc, ReviewApp app, bool window)
+        {
+            using (doc.LockDocument())
+            {
+                RoomsReviewSession.EraseObjects(doc, RoomsReviewSession.FindDrafts(doc));
+                C3Fixture(doc);
+            }
+
+            app.Attach(doc);
+            app.Session.Reload();
+            RoomsReviewSession session = app.Session;
+            ReviewContext context = session.Context;
+            Check("C3 the review context is read back from the drawing", context != null && context.WallLayers.Count == 1 && context.WallLayers[0] == "C3-WALL"
+                && context.Bridges.Count == 2 && context.Originals.Count == 4,
+                context == null ? "none" : context.WallLayers.Count + " layers, " + context.Bridges.Count + " bridges, " + context.Originals.Count + " originals");
+            Check("C3 four drafts", session.Model.Rooms.Count == 4, session.Model.Rooms.Count.ToString());
+            Check("C3 the shaft found by its text has the flag 'shaft without an X mark'", ReviewModel.FlagText(session.Model.Find("R3")).Contains(ReviewFlags.ShaftWithoutX),
+                ReviewModel.FlagText(session.Model.Find("R3")));
+            Check("C3 the shaft with an X has no flag", ReviewModel.FlagText(session.Model.Find("R4")).Length == 0, ReviewModel.FlagText(session.Model.Find("R4")));
+
+            string shown = "ok";
+            try
+            {
+                app.ShowBridges(true);
+            }
+            catch (System.Exception ex) { shown = ex.GetType().Name + ": " + ex.Message; }
+            Check("C3 the two closed openings are drawn (transients, red dashes)", shown == "ok" && session.BridgesShown == 2, shown + " " + session.BridgesShown);
+            if (window)
+            {
+                app.Palette.SetBridgesTicked(false);
+                Check("C3 untick 'Show closed openings' hides them", session.BridgesShown == 0, session.BridgesShown.ToString());
+                app.Palette.SetBridgesTicked(true);
+                Check("C3 tick it again shows them", session.BridgesShown == 2, session.BridgesShown.ToString());
+            }
+            else
+            {
+                app.ShowBridges(false);
+                Check("C3 hiding the openings clears them", session.BridgesShown == 0, session.BridgesShown.ToString());
+                app.ShowBridges(true);
+            }
+
+            // "Add room", option Polyline: a closed polyline on another layer is copied as a row (the polyline stays).
+            using (doc.LockDocument())
+                C3Geometry(doc);
+            int ran0 = ReviewActions.Ran;
+            app.Edit(new ReviewOp { Op = "add_from_polyline", X = 32000, Y = 1500 });
+            for (int i = 0; i < 24 && ReviewActions.Ran == ran0; i++)
+                yield return true;
+            for (int i = 0; i < 24 && !RoomCountIs(app, session, 5); i++)
+                yield return true;
+            DraftRoom copied = session.Model.Find("U1");
+            Check("C3 add from a polyline: row U1 of the user, 12 m2", copied != null && copied.Source == DraftRoom.SourceUser && Math.Abs(copied.AreaM2 - 12.0) < 0.01,
+                copied == null ? "missing " + session.Model.Rooms.Count : copied.Source + " " + copied.AreaM2);
+            Check("C3 the source polyline stays on its layer", CountLayer(doc, "C3-AREA") == 1, CountLayer(doc, "C3-AREA").ToString());
+            Check("C3 a point inside a row is found (Add room refuses it)", session.RowAt(2000, 3000) == "R1", Convert.ToString(session.RowAt(2000, 3000)));
+
+            // "Add room" with a point: -BOUNDARY through Editor.Command inside the hidden command.
+            string zoom = "ok";
+            try
+            {
+                app.Zoom("U1");
+            }
+            catch (System.Exception ex) { zoom = ex.GetType().Name + ": " + ex.Message; }
+            int before = CountAll(doc);
+            int ran1 = ReviewActions.Ran;
+            app.Edit(new ReviewOp { Op = "add_boundary", X = 34350, Y = 750 });
+            for (int i = 0; i < 24 && ReviewActions.Ran == ran1; i++)
+                yield return true;
+            if (!window)
+            {
+                // accoreconsole has no BOUNDARY command (-BOUNDARY ends at once there), so only the refusal is checked headless; the real
+                // trace is checked in the ZWCAD palette suite and by hand (docs/MANUAL_TESTS.md).
+                Check("C3 add with a point where -BOUNDARY finds nothing: no row, nothing written (zoom " + zoom + ")", RoomCountIs(app, session, 5) && CountAll(doc) == before,
+                    session.Model.Rooms.Count + " rows, " + (CountAll(doc) - before));
+                Info("R10 -BOUNDARY is not available in accoreconsole: the traced room is checked in the ZWCAD palette suite and by hand");
+            }
+            else
+            {
+                for (int i = 0; i < 24 && !RoomCountIs(app, session, 6); i++)
+                    yield return true;
+                DraftRoom traced = session.Model.Find("U2");
+                Check("C3 add with a point: -BOUNDARY traced the 0.5 x 0.5 m box as row U2 (zoom " + zoom + ")",
+                    traced != null && traced.Source == DraftRoom.SourceUser && Math.Abs(traced.AreaM2 - 0.25) < 0.01,
+                    traced == null ? "missing; rows " + session.Model.Rooms.Count + "; log " + string.Join(" | ", app.Log) : traced.AreaM2.ToString(CultureInfo.InvariantCulture));
+                Check("C3 nothing that -BOUNDARY made is left: one object more (the draft)", CountAll(doc) == before + 1, (CountAll(doc) - before).ToString());
+                RequestUndo(doc);
+                for (int i = 0; i < 24 && !RoomCountIs(app, session, 5); i++)
+                    yield return true;
+                Check("C3 one U undid the boundary add", session.Model.Find("U2") == null && CountAll(doc) == before, session.Model.Rooms.Count + " rows, " + (CountAll(doc) - before));
+            }
+
+            // Commit removes the context; U brings it back with the drafts.
+            int ran2 = ReviewActions.Ran;
+            session.ClearHighlight();
+            if (window) app.Palette.Press(app.Palette.CommitButton); else app.Commit();
+            for (int i = 0; i < 24 && ReviewActions.Ran == ran2; i++)
+                yield return true;
+            Check("C3 Commit wrote the five rows and removed the review context", CountLayer(doc, RoomsSettings.DraftLayer) == 0 && CountLayer(doc, RoomsSettings.RoomLayer) == 5
+                && ContextOf(doc) == null, CountLayer(doc, RoomsSettings.RoomLayer) + " rooms, context " + (ContextOf(doc) != null));
+            RequestUndo(doc);
+            for (int i = 0; i < 24 && CountLayer(doc, RoomsSettings.DraftLayer) != 5; i++)
+                yield return true;
+            ReviewContext back = ContextOf(doc);
+            Check("C3 one U brought the drafts and the context back", CountLayer(doc, RoomsSettings.DraftLayer) == 5 && back != null && back.Originals.Count == 4,
+                CountLayer(doc, RoomsSettings.DraftLayer) + " drafts, context " + (back == null ? "none" : back.Originals.Count.ToString()));
+            app.Attach(doc);
+            app.Session.Reload();
+        }
+
+        private static void C3Fixture(Document document)
+        {
+            double[][][] shapes =
+            {
+                new[] { new[] { 0.0, 0 }, new[] { 4900.0, 0 }, new[] { 4900.0, 6000 }, new[] { 0.0, 6000 } },
+                new[] { new[] { 5100.0, 0 }, new[] { 10000.0, 0 }, new[] { 10000.0, 6000 }, new[] { 5100.0, 6000 } },
+                new[] { new[] { 0.0, 6000 }, new[] { 1400.0, 6000 }, new[] { 1400.0, 7400 }, new[] { 0.0, 7400 } },
+                new[] { new[] { 2000.0, 6000 }, new[] { 3400.0, 6000 }, new[] { 3400.0, 7400 }, new[] { 2000.0, 7400 } },
+            };
+            string[] names = { "Room A", "Room B", "HKT", "" };
+            bool?[] marks = { false, false, false, true };
+            List<RoomItem> rooms = new List<RoomItem>();
+            for (int i = 0; i < shapes.Length; i++)
+            {
+                RoomItem room = Room("R" + (i + 1), i >= 2 ? "shaft" : "room", names[i], shapes[i], null);
+                room.XMark = marks[i];
+                rooms.Add(room);
+            }
+
+            RoomsSettings settings = new RoomsSettings { TextHeight = 250, WallLayers = new List<string> { "C3-WALL" } };
+            ReviewContext context = ReviewContext.From(settings, new[] { new[] { 4900.0, 2500, 4900, 3400 }, new[] { 5100.0, 2500, 5100, 3400 } });
+            double[][] region = { new[] { -1000.0, -1000 }, new[] { 36000.0, -1000 }, new[] { 36000.0, 9000 }, new[] { -1000.0, 9000 } };
+            Database db = document.Database;
+            RoomsWriter.WriteDrafts(db, SymbolUtilityServices.GetBlockModelSpaceId(db), rooms, settings, region, context, null);
+        }
+
+        // A closed polyline on C3-AREA (copied by "Add room", Polyline) and a 0.5 x 0.5 m box of lines on C3-WALL beside it (-BOUNDARY).
+        private static void C3Geometry(Document document)
+        {
+            Database db = document.Database;
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                LayerTable layers = (LayerTable)transaction.GetObject(db.LayerTableId, OpenMode.ForWrite);
+                foreach (string name in new[] { "C3-AREA", "C3-WALL" })
+                {
+                    if (layers.Has(name))
+                        continue;
+                    LayerTableRecord record = new LayerTableRecord { Name = name };
+                    layers.Add(record);
+                    transaction.AddNewlyCreatedDBObject(record, true);
+                }
+
+                BlockTableRecord model = (BlockTableRecord)transaction.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(db), OpenMode.ForWrite);
+                Polyline area = new Polyline();
+                area.SetDatabaseDefaults(db);
+                double[,] corners = { { 30000, 0 }, { 34000, 0 }, { 34000, 3000 }, { 30000, 3000 } };
+                for (int i = 0; i < 4; i++)
+                    area.AddVertexAt(i, new Point2d(corners[i, 0], corners[i, 1]), 0, 0, 0);
+                area.Closed = true;
+                area.Layer = "C3-AREA";
+                model.AppendEntity(area);
+                transaction.AddNewlyCreatedDBObject(area, true);
+                double[,] box = { { 34100, 500 }, { 34600, 500 }, { 34600, 1000 }, { 34100, 1000 } };
+                for (int i = 0; i < 4; i++)
+                {
+                    Line line = new Line(new Point3d(box[i, 0], box[i, 1], 0), new Point3d(box[(i + 1) % 4, 0], box[(i + 1) % 4, 1], 0));
+                    line.SetDatabaseDefaults(db);
+                    line.Layer = "C3-WALL";
+                    model.AppendEntity(line);
+                    transaction.AddNewlyCreatedDBObject(line, true);
+                }
+
+                transaction.Commit();
+            }
+        }
+
+        private static ReviewContext ContextOf(Document document)
+        {
+            using (document.LockDocument())
+            using (Transaction transaction = document.TransactionManager.StartOpenCloseTransaction())
+            {
+                ReviewContext context = RoomsWriter.ReadContext(transaction, document.Database);
+                transaction.Commit();
+                return context;
+            }
+        }
+
+        private static int CountAll(Document document)
+        {
+            int n = 0;
+            using (document.LockDocument())
+            using (Transaction transaction = document.TransactionManager.StartOpenCloseTransaction())
+            {
+                BlockTable table = (BlockTable)transaction.GetObject(document.Database.BlockTableId, OpenMode.ForRead);
+                BlockTableRecord model = (BlockTableRecord)transaction.GetObject(table[BlockTableRecord.ModelSpace], OpenMode.ForRead);
+                foreach (ObjectId id in model)
+                {
+                    DBObject item = transaction.GetObject(id, OpenMode.ForRead);
+                    if (!item.IsErased)
+                        n++;
+                }
+
+                transaction.Commit();
+            }
+
+            return n;
         }
 
         private static int CountLayer(Document document, string layer)

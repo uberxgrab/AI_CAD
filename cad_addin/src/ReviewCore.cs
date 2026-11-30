@@ -14,6 +14,8 @@ namespace HvacAiCadAddin.Review
     // flags of each row, the result of Commit, and the scripted operations of test mode (HVACAI_TEST_REVIEW). The drawing
     // is the real state: the CAD side reads the draft polylines into a ReviewModel (Sync) and applies each ReviewEdit to
     // them; this model never holds an ObjectId. A console test project links this file (tests\RoomsCoreTests).
+    // Phase C3 adds the review context kept in the drawing (wall layers, closed openings, the drafts as written), the flag of
+    // a shaft without an X mark, the edits that add a room from a boundary or a polyline, and the merge of "Recompute from walls".
 
     /// <summary>One draft room: a closed outline on the draft layer with its tag.</summary>
     public sealed class DraftRoom
@@ -39,6 +41,9 @@ namespace HvacAiCadAddin.Review
         /// <summary>The "DT. x M2" figure of the drawing's own label, or 0 when there is none.</summary>
         public double LabelAreaM2;
 
+        /// <summary>Phase C3: 1 when arch_rooms.py saw an X mark inside the outline, 0 when it did not, -1 when unknown (drawn by the user, older run).</summary>
+        public int XMark = -1;
+
         public bool IsShaft
         {
             get { return string.Equals(Kind, "shaft", StringComparison.Ordinal); }
@@ -60,7 +65,8 @@ namespace HvacAiCadAddin.Review
                 Source = source,
                 Polygon = room.Polygon,
                 LabelPoint = room.LabelPoint,
-                LabelAreaM2 = room.LabelAreaM2.HasValue ? room.LabelAreaM2.Value : 0
+                LabelAreaM2 = room.LabelAreaM2.HasValue ? room.LabelAreaM2.Value : 0,
+                XMark = room.XMark.HasValue ? (room.XMark.Value ? 1 : 0) : -1
             };
         }
 
@@ -69,7 +75,7 @@ namespace HvacAiCadAddin.Review
             return new DraftRoom
             {
                 Key = Key, Id = Id, Kind = Kind, Name = Name, Source = Source,
-                Polygon = Polygon, Bulges = Bulges, LabelPoint = LabelPoint, LabelAreaM2 = LabelAreaM2
+                Polygon = Polygon, Bulges = Bulges, LabelPoint = LabelPoint, LabelAreaM2 = LabelAreaM2, XMark = XMark
             };
         }
     }
@@ -114,6 +120,39 @@ namespace HvacAiCadAddin.Review
             }
 
             return Math.Abs(twice / 2 + arcs);
+        }
+
+        /// <summary>
+        /// A short fingerprint of an outline as it was written (vertex count, vertices to the millimetre, bulges to 0.001), so
+        /// that a later reading can tell whether the user changed it (phase C3: "Recompute from walls" keeps changed outlines).
+        /// </summary>
+        public static string ShapeKey(double[][] polygon, double[] bulges)
+        {
+            int n = polygon == null ? 0 : polygon.Length;
+            StringBuilder text = new StringBuilder();
+            text.Append(n.ToString(CultureInfo.InvariantCulture));
+            for (int i = 0; i < n; i++)
+            {
+                double bulge = bulges != null && i < bulges.Length ? bulges[i] : 0;
+                text.Append(';').Append(Mm(polygon[i][0])).Append(',').Append(Mm(polygon[i][1])).Append(',')
+                    .Append(Math.Round(bulge, 3, MidpointRounding.AwayFromZero).ToString("0.###", CultureInfo.InvariantCulture));
+            }
+
+            // FNV-1a, 64 bit: stable across runs, machines and both CADs (string.GetHashCode is not).
+            ulong hash = 14695981039346656037UL;
+            foreach (char ch in text.ToString())
+            {
+                hash ^= ch;
+                hash *= 1099511628211UL;
+            }
+
+            return n.ToString(CultureInfo.InvariantCulture) + ":" + hash.ToString("x16", CultureInfo.InvariantCulture);
+        }
+
+        private static string Mm(double value)
+        {
+            double mm = Math.Round(value, 0, MidpointRounding.AwayFromZero);
+            return (mm == 0 ? 0 : mm).ToString("0", CultureInfo.InvariantCulture);
         }
 
         /// <summary>Even-odd point in polygon (chords; arcs are ignored).</summary>
@@ -224,13 +263,32 @@ namespace HvacAiCadAddin.Review
         public const double MinWritableM2 = 0.01;
     }
 
+    /// <summary>Warning texts of the rows that other code looks for.</summary>
+    public static class ReviewFlags
+    {
+        /// <summary>Phase C3: a shaft that arch_rooms.py found by its text (HKT, gen, shaft) or size, with no X mark inside.</summary>
+        public const string ShaftWithoutX = "shaft without an X mark: check it";
+    }
+
     public enum ReviewEditKind
     {
         Rename,
         SetKind,
         Delete,
         Add,
-        MoveVertex
+        MoveVertex,
+
+        /// <summary>Phase C3: a new row from the closed boundary around a point (the CAD's -BOUNDARY), the user's "Add room".</summary>
+        AddBoundary,
+
+        /// <summary>Phase C3: a new row copied from a closed polyline of the drawing (any layer but the draft layer).</summary>
+        AddFromPolyline,
+
+        /// <summary>Phase C3: "Recompute from walls": arch_rooms.py runs again on the same area; the rows the user changed stay.</summary>
+        Recompute,
+
+        /// <summary>Test mode only: a line on HVAC-ROOM-SPLIT, as the user draws one before "Recompute from walls".</summary>
+        DrawSplit
     }
 
     /// <summary>One change to a draft that the CAD side makes in the drawing (inside the hidden command).</summary>
@@ -260,6 +318,14 @@ namespace HvacAiCadAddin.Review
                     return "delete " + Id;
                 case ReviewEditKind.Add:
                     return "add " + NewId;
+                case ReviewEditKind.AddBoundary:
+                    return "add a room around a point";
+                case ReviewEditKind.AddFromPolyline:
+                    return "add a room from a polyline";
+                case ReviewEditKind.Recompute:
+                    return "recompute from walls";
+                case ReviewEditKind.DrawSplit:
+                    return "draw a split line";
                 default:
                     return "move vertex " + Index + " of " + Id;
             }
@@ -426,6 +492,8 @@ namespace HvacAiCadAddin.Review
                 flags.Add("very small");
             if (room.IsShaft && area > ReviewThresholds.LargeShaftM2)
                 flags.Add("large for a shaft");
+            if (room.IsShaft && room.XMark == 0)
+                flags.Add(ReviewFlags.ShaftWithoutX);
             return flags;
         }
 
@@ -455,6 +523,34 @@ namespace HvacAiCadAddin.Review
                 }
 
                 return new ReviewEdit { Kind = ReviewEditKind.Add, Points = op.Points, Name = op.Name ?? "", NewId = NextUserId(), RoomKind = NormalKind(op.Kind) ?? "room" };
+            }
+
+            if (name == "add_boundary" || name == "add_from_polyline")
+            {
+                if (!Finite(op.X) || !Finite(op.Y))
+                {
+                    error = name + " needs a finite point x, y";
+                    return null;
+                }
+
+                return new ReviewEdit
+                {
+                    Kind = name == "add_boundary" ? ReviewEditKind.AddBoundary : ReviewEditKind.AddFromPolyline,
+                    X = op.X, Y = op.Y, Name = op.Name ?? "", NewId = NextUserId(), RoomKind = NormalKind(op.Kind) ?? "room"
+                };
+            }
+
+            if (name == "recompute")
+                return new ReviewEdit { Kind = ReviewEditKind.Recompute };
+            if (name == "draw_split")
+            {
+                if (op.Points == null || op.Points.Length < 2 || !ValidPolygon(new[] { op.Points[0], op.Points[1], op.Points[0] }))
+                {
+                    error = "draw_split needs two finite points";
+                    return null;
+                }
+
+                return new ReviewEdit { Kind = ReviewEditKind.DrawSplit, Points = op.Points };
             }
 
             DraftRoom room = Find(op.Id);
@@ -494,6 +590,11 @@ namespace HvacAiCadAddin.Review
                     error = "unknown operation " + op.Op;
                     return null;
             }
+        }
+
+        private static bool Finite(double value)
+        {
+            return !double.IsNaN(value) && !double.IsInfinity(value);
         }
 
         private static string NormalKind(string kind)
@@ -536,6 +637,12 @@ namespace HvacAiCadAddin.Review
                         Id = edit.NewId, Kind = edit.RoomKind ?? "room", Name = edit.Name ?? "", Source = DraftRoom.SourceUser,
                         Polygon = edit.Points
                     });
+                    break;
+                case ReviewEditKind.AddBoundary:
+                case ReviewEditKind.AddFromPolyline:
+                case ReviewEditKind.Recompute:
+                case ReviewEditKind.DrawSplit:
+                    // The outline comes from the drawing (a boundary, a polyline, a Python run): the model learns it by Sync.
                     break;
                 default:
                     double[][] moved = new double[room.Polygon.Length][];
@@ -590,6 +697,371 @@ namespace HvacAiCadAddin.Review
         }
     }
 
+    // ---- phase C3: what a review remembers beyond its drafts, and "Recompute from walls"
+
+    /// <summary>One draft as HVACROOMS wrote it, so that a later "Recompute from walls" can tell whether the user changed it.</summary>
+    public sealed class ReviewOriginal
+    {
+        /// <summary>The handle of the draft polyline (the Key of its <see cref="DraftRoom"/>).</summary>
+        public string Handle;
+
+        public string Id;
+        public string Kind = "room";
+        public string Name = "";
+
+        /// <summary><see cref="ReviewGeometry.ShapeKey"/> of the outline as written.</summary>
+        public string Shape;
+
+        /// <summary>As <see cref="DraftRoom.XMark"/>: 1 an X mark inside, 0 none, -1 unknown.</summary>
+        public int XMark = -1;
+    }
+
+    /// <summary>
+    /// What a room review needs beyond the drafts themselves (phase C3 of docs/SIZING_REVIEW_PLAN.md): the wall layers and the
+    /// thresholds of the run (to run arch_rooms.py again on the same area), the openings Python closed (the window draws them), and
+    /// every draft as it was written (handle, id, kind, name, shape key, X mark). The CAD side keeps it in one xrecord of the
+    /// drawing, written in the same undo group as the drafts, so U, save and reopen keep the two together. Encoded here as DXF
+    /// group code / value pairs (70 version, 90 counts, 1 texts, 40 numbers) so that this file stays CAD-free.
+    /// </summary>
+    public sealed class ReviewContext
+    {
+        public const short Version = 1;
+
+        /// <summary>At most this many closed openings are kept and drawn (arch_rooms.py lists no more either).</summary>
+        public const int MaxBridges = 500;
+
+        public readonly List<string> WallLayers = new List<string>();
+        public double MaxOpening = 1800;
+        public double MinRoomAreaM2 = 1.0;
+        public double MinRoomWidth = 400;
+
+        /// <summary>The closed openings, [x1, y1, x2, y2] each.</summary>
+        public readonly List<double[]> Bridges = new List<double[]>();
+
+        public readonly List<ReviewOriginal> Originals = new List<ReviewOriginal>();
+
+        public static ReviewContext From(RoomsSettings settings, IEnumerable<double[]> bridges)
+        {
+            ReviewContext context = new ReviewContext();
+            if (settings != null)
+            {
+                foreach (string layer in settings.WallLayers)
+                {
+                    if (!string.IsNullOrWhiteSpace(layer))
+                        context.WallLayers.Add(layer.Trim());
+                }
+
+                context.MaxOpening = settings.MaxOpening;
+                context.MinRoomAreaM2 = settings.MinRoomAreaM2;
+                context.MinRoomWidth = settings.MinRoomWidth;
+            }
+
+            context.SetBridges(bridges);
+            return context;
+        }
+
+        /// <summary>Keeps the finite segments, at most <see cref="MaxBridges"/>.</summary>
+        public void SetBridges(IEnumerable<double[]> bridges)
+        {
+            Bridges.Clear();
+            if (bridges == null)
+                return;
+            foreach (double[] b in bridges)
+            {
+                if (Bridges.Count >= MaxBridges)
+                    break;
+                if (b == null || b.Length < 4)
+                    continue;
+                bool finite = true;
+                for (int i = 0; i < 4; i++)
+                    finite &= !double.IsNaN(b[i]) && !double.IsInfinity(b[i]);
+                if (finite)
+                    Bridges.Add(new[] { b[0], b[1], b[2], b[3] });
+            }
+        }
+
+        /// <summary>The settings of a new arch_rooms.py run on the same area (python and script paths are resolved by the caller).</summary>
+        public RoomsSettings ToSettings(double textHeight)
+        {
+            return new RoomsSettings
+            {
+                WallLayers = new List<string>(WallLayers),
+                MaxOpening = MaxOpening,
+                MinRoomAreaM2 = MinRoomAreaM2,
+                MinRoomWidth = MinRoomWidth,
+                TextHeight = textHeight > 0 ? textHeight : 250
+            };
+        }
+
+        public ReviewOriginal Original(string handle)
+        {
+            if (handle == null)
+                return null;
+            foreach (ReviewOriginal original in Originals)
+            {
+                if (string.Equals(original.Handle, handle, StringComparison.OrdinalIgnoreCase))
+                    return original;
+            }
+
+            return null;
+        }
+
+        /// <summary>Remembers a draft just written from a room of arch_rooms.py (its outline has no arcs).</summary>
+        public void AddOriginal(string handle, RoomItem room)
+        {
+            Originals.Add(new ReviewOriginal
+            {
+                Handle = handle,
+                Id = room.Id ?? "",
+                Kind = room.IsShaft ? "shaft" : "room",
+                Name = room.Name ?? "",
+                Shape = ReviewGeometry.ShapeKey(room.Polygon, null),
+                XMark = room.XMark.HasValue ? (room.XMark.Value ? 1 : 0) : -1
+            });
+        }
+
+        /// <summary>True when the draft is not the one HVACROOMS wrote: no record of it (a copy, a user outline), or its outline, name or kind changed.</summary>
+        public static bool Changed(DraftRoom draft, ReviewOriginal original)
+        {
+            if (original == null)
+                return true;
+            return !string.Equals(ReviewGeometry.ShapeKey(draft.Polygon, draft.Bulges), original.Shape, StringComparison.Ordinal)
+                || !string.Equals(draft.Name ?? "", original.Name ?? "", StringComparison.Ordinal)
+                || !string.Equals(draft.IsShaft ? "shaft" : "room", original.Kind, StringComparison.Ordinal);
+        }
+
+        /// <summary>The xrecord data: [70 version][90 n][1 layer]*n [40 opening][40 area][40 width] [90 n][40 x1][40 y1][40 x2][40 y2]*n [90 n]{[1 handle][1 id][1 kind][1 name][1 shape][70 x]}*n.</summary>
+        public List<KeyValuePair<int, object>> Encode()
+        {
+            List<KeyValuePair<int, object>> values = new List<KeyValuePair<int, object>>();
+            values.Add(Pair(70, Version));
+            values.Add(Pair(90, WallLayers.Count));
+            foreach (string layer in WallLayers)
+                values.Add(Pair(1, layer));
+            values.Add(Pair(40, MaxOpening));
+            values.Add(Pair(40, MinRoomAreaM2));
+            values.Add(Pair(40, MinRoomWidth));
+            values.Add(Pair(90, Bridges.Count));
+            foreach (double[] b in Bridges)
+            {
+                for (int i = 0; i < 4; i++)
+                    values.Add(Pair(40, b[i]));
+            }
+
+            values.Add(Pair(90, Originals.Count));
+            foreach (ReviewOriginal original in Originals)
+            {
+                values.Add(Pair(1, original.Handle ?? ""));
+                values.Add(Pair(1, original.Id ?? ""));
+                values.Add(Pair(1, original.Kind ?? "room"));
+                values.Add(Pair(1, original.Name ?? ""));
+                values.Add(Pair(1, original.Shape ?? ""));
+                values.Add(Pair(70, (short)original.XMark));
+            }
+
+            return values;
+        }
+
+        private static KeyValuePair<int, object> Pair(int code, object value)
+        {
+            return new KeyValuePair<int, object>(code, value);
+        }
+
+        /// <summary>Reads <see cref="Encode"/>'s data back; null when it is missing, of another version or cut short.</summary>
+        public static ReviewContext Decode(IList<KeyValuePair<int, object>> values)
+        {
+            if (values == null || values.Count == 0)
+                return null;
+            try
+            {
+                Reader read = new Reader(values);
+                if (read.Int(70) != Version)
+                    return null;
+                ReviewContext context = new ReviewContext();
+                int layers = read.Int(90);
+                for (int i = 0; i < layers; i++)
+                    context.WallLayers.Add(read.Text());
+                context.MaxOpening = read.Real();
+                context.MinRoomAreaM2 = read.Real();
+                context.MinRoomWidth = read.Real();
+                int bridges = read.Int(90);
+                for (int i = 0; i < bridges; i++)
+                    context.Bridges.Add(new[] { read.Real(), read.Real(), read.Real(), read.Real() });
+                int originals = read.Int(90);
+                for (int i = 0; i < originals; i++)
+                {
+                    context.Originals.Add(new ReviewOriginal
+                    {
+                        Handle = read.Text(), Id = read.Text(), Kind = read.Text(), Name = read.Text(), Shape = read.Text(), XMark = read.Int(70)
+                    });
+                }
+
+                return context;
+            }
+            catch (FormatException)
+            {
+                return null;
+            }
+        }
+
+        private sealed class Reader
+        {
+            private readonly IList<KeyValuePair<int, object>> _values;
+            private int _next;
+
+            internal Reader(IList<KeyValuePair<int, object>> values)
+            {
+                _values = values;
+            }
+
+            private object Take(int code)
+            {
+                if (_next >= _values.Count || _values[_next].Key != code)
+                    throw new FormatException("review context: group code " + code + " expected at " + _next);
+                return _values[_next++].Value;
+            }
+
+            internal int Int(int code)
+            {
+                return Convert.ToInt32(Take(code), CultureInfo.InvariantCulture);
+            }
+
+            internal double Real()
+            {
+                return Convert.ToDouble(Take(40), CultureInfo.InvariantCulture);
+            }
+
+            internal string Text()
+            {
+                return Convert.ToString(Take(1), CultureInfo.InvariantCulture) ?? "";
+            }
+        }
+    }
+
+    /// <summary>What "Recompute from walls" does with the rows and with what arch_rooms.py found again.</summary>
+    public sealed class RecomputePlan
+    {
+        /// <summary>Rows the user added or changed (outline, name or kind): they stay as they are.</summary>
+        public readonly List<DraftRoom> Kept = new List<DraftRoom>();
+
+        /// <summary>Rows exactly as HVACROOMS wrote them: erased, the new result takes their place.</summary>
+        public readonly List<DraftRoom> Replaced = new List<DraftRoom>();
+
+        /// <summary>The rooms found again that become new drafts (ids that a kept row has are renumbered).</summary>
+        public readonly List<RoomItem> Added = new List<RoomItem>();
+
+        /// <summary>The rooms found again that lie on a kept row (left out).</summary>
+        public readonly List<RoomItem> Overlapping = new List<RoomItem>();
+
+        public string Summary()
+        {
+            return string.Format(CultureInfo.InvariantCulture,
+                "kept {0} rows you added or changed, replaced {1} rows with {2} found again{3}",
+                Kept.Count, Replaced.Count, Added.Count,
+                Overlapping.Count > 0 ? string.Format(CultureInfo.InvariantCulture, " ({0} found again lie on a kept row and were left out)", Overlapping.Count) : "");
+        }
+    }
+
+    public static class ReviewMerge
+    {
+        /// <summary>
+        /// "Recompute from walls" (section 3.C of docs/SIZING_REVIEW_PLAN.md): the rows the user added (source user, or no record of
+        /// how HVACROOMS wrote them) or changed (outline, name, kind) are kept; the others are replaced by the rooms arch_rooms.py
+        /// found again, except those that lie on a kept row (a point inside one is inside the other).
+        /// </summary>
+        public static RecomputePlan Plan(IList<DraftRoom> drafts, ReviewContext context, IList<RoomItem> found)
+        {
+            RecomputePlan plan = new RecomputePlan();
+            HashSet<string> taken = new HashSet<string>(StringComparer.Ordinal);
+            foreach (DraftRoom draft in drafts)
+            {
+                ReviewOriginal original = context == null ? null : context.Original(draft.Key);
+                if (string.Equals(draft.Source, DraftRoom.SourceUser, StringComparison.Ordinal) || ReviewContext.Changed(draft, original))
+                {
+                    plan.Kept.Add(draft);
+                    if (draft.Id != null)
+                        taken.Add(draft.Id);
+                }
+                else
+                {
+                    plan.Replaced.Add(draft);
+                }
+            }
+
+            List<RoomItem> adding = new List<RoomItem>();
+            foreach (RoomItem room in found ?? new List<RoomItem>())
+            {
+                if (room == null || room.Polygon == null || room.Polygon.Length < 3)
+                    continue;
+                if (Overlaps(room, plan.Kept))
+                    plan.Overlapping.Add(room);
+                else
+                    adding.Add(room);
+            }
+
+            // Python's own ids stay where no kept row has them; the others get the first free R<n> afterwards.
+            string[] ids = new string[adding.Count];
+            for (int i = 0; i < adding.Count; i++)
+            {
+                string id = adding[i].Id;
+                if (!string.IsNullOrWhiteSpace(id) && !taken.Contains(id))
+                {
+                    ids[i] = id;
+                    taken.Add(id);
+                }
+            }
+
+            for (int i = 0; i < adding.Count; i++)
+            {
+                if (ids[i] == null)
+                {
+                    ids[i] = NextFree(taken);
+                    taken.Add(ids[i]);
+                }
+
+                RoomItem room = adding[i];
+                string id = ids[i];
+                plan.Added.Add(new RoomItem
+                {
+                    Id = id, Kind = room.Kind, Name = room.Name, AreaM2 = room.AreaM2, LabelAreaM2 = room.LabelAreaM2,
+                    Texts = room.Texts, LabelPoint = room.LabelPoint, Polygon = room.Polygon, XMark = room.XMark
+                });
+            }
+
+            return plan;
+        }
+
+        private static bool Overlaps(RoomItem room, IList<DraftRoom> kept)
+        {
+            double[] inside = room.LabelPoint != null && room.LabelPoint.Length >= 2 && ReviewGeometry.Contains(room.Polygon, room.LabelPoint[0], room.LabelPoint[1])
+                ? room.LabelPoint
+                : ReviewGeometry.InteriorPoint(room.Polygon);
+            foreach (DraftRoom draft in kept)
+            {
+                if (draft.Polygon == null || draft.Polygon.Length < 3)
+                    continue;
+                if (ReviewGeometry.Contains(draft.Polygon, inside[0], inside[1]))
+                    return true;
+                double[] other = ReviewModel.LabelPointOf(draft);
+                if (ReviewGeometry.Contains(room.Polygon, other[0], other[1]))
+                    return true;
+            }
+
+            return false;
+        }
+
+        private static string NextFree(HashSet<string> taken)
+        {
+            for (int n = 1; ; n++)
+            {
+                string id = "R" + n.ToString(CultureInfo.InvariantCulture);
+                if (!taken.Contains(id))
+                    return id;
+            }
+        }
+    }
+
+
     // ---- test mode: the scripted operations of HVACAI_TEST_REVIEW
 
     [DataContract]
@@ -625,6 +1097,9 @@ namespace HvacAiCadAddin.Review
         /// {"ops": [{"op":"rename","id":"R3","name":"Văn phòng"}, {"op":"shaft","id":"R2"}, {"op":"delete","id":"R5"},
         /// {"op":"add_polyline","points":[[x,y],...]}, {"op":"move_vertex","id":"R1","index":0,"x":1,"y":2},
         /// {"op":"set_type","id":"R2","kind":"shaft"}, {"op":"commit"}]}. Without a final commit or cancel the review stays open.
+        /// Phase C3: {"op":"add_boundary","x":1,"y":2} (the "Add room" button with a point picked inside a room), {"op":"add_from_polyline",
+        /// "x":1,"y":2} (its Polyline option: the smallest closed polyline around the point), {"op":"draw_split","points":[[x,y],[x,y]]}
+        /// (a line on HVAC-ROOM-SPLIT, as the user draws one) and {"op":"recompute"} ("Recompute from walls").
         /// </summary>
         public static ReviewScript Parse(string json)
         {

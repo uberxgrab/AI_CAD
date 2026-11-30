@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Autodesk.AutoCAD.Colors;
 using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.Geometry;
+using HvacAiCadAddin.Review;
 
 namespace HvacAiCadAddin.Rooms
 {
@@ -207,11 +208,32 @@ namespace HvacAiCadAddin.Rooms
         /// </summary>
         internal static int WriteDrafts(Database db, ObjectId spaceId, IList<RoomItem> rooms, RoomsSettings settings, double[][] region)
         {
+            return WriteDrafts(db, spaceId, rooms, settings, region, null, null);
+        }
+
+        /// <summary>
+        /// The same, and (phase C3) the review context: every draft written is recorded in it (handle, id, kind, name, shape key,
+        /// X mark) and the context is stored in the drawing (<see cref="WriteContext"/>), all in the same transaction. Drafts listed
+        /// in <paramref name="erase"/> are erased first ("Recompute from walls" replaces them).
+        /// </summary>
+        internal static int WriteDrafts(Database db, ObjectId spaceId, IList<RoomItem> rooms, RoomsSettings settings, double[][] region,
+            ReviewContext context, IEnumerable<ObjectId> erase)
+        {
             int written = 0;
             using (Transaction transaction = db.TransactionManager.StartTransaction())
             {
                 EnsureLayer(transaction, db, RoomsSettings.DraftLayer, RoomsSettings.DraftLayerColor, false);
                 EnsureRegApp(transaction, db, RoomsSettings.DraftXDataApp);
+                if (erase != null)
+                {
+                    foreach (ObjectId id in erase)
+                    {
+                        DBObject old = transaction.GetObject(id, OpenMode.ForWrite, true);
+                        if (!old.IsErased)
+                            old.Erase();
+                    }
+                }
+
                 BlockTableRecord space = (BlockTableRecord)transaction.GetObject(spaceId, OpenMode.ForWrite);
                 foreach (RoomItem room in rooms)
                 {
@@ -224,25 +246,97 @@ namespace HvacAiCadAddin.Rooms
                         polyline.XData = tag;
                     }
 
+                    if (context != null)
+                        context.AddOriginal(polyline.Handle.ToString(), room);
                     written++;
                 }
 
+                if (context != null)
+                    WriteContext(transaction, db, context);
                 transaction.Commit();
             }
 
             return written;
         }
 
+        // ---- the review context (phase C3): one xrecord in the named objects dictionary, written with the drafts
+
+        /// <summary>Reads the review context of the drawing, or null when there is none (or it cannot be read).</summary>
+        internal static ReviewContext ReadContext(Transaction transaction, Database db)
+        {
+            DBDictionary dictionary = (DBDictionary)transaction.GetObject(db.NamedObjectsDictionaryId, OpenMode.ForRead);
+            if (!dictionary.Contains(RoomsSettings.ReviewContextKey))
+                return null;
+            Xrecord record = transaction.GetObject(dictionary.GetAt(RoomsSettings.ReviewContextKey), OpenMode.ForRead) as Xrecord;
+            if (record == null || record.Data == null)
+                return null;
+            List<KeyValuePair<int, object>> values = new List<KeyValuePair<int, object>>();
+            using (ResultBuffer data = record.Data)
+            {
+                foreach (TypedValue value in data.AsArray())
+                    values.Add(new KeyValuePair<int, object>(value.TypeCode, value.Value));
+            }
+
+            return ReviewContext.Decode(values);
+        }
+
+        /// <summary>Stores the review context (replacing an earlier one) in the transaction of the caller.</summary>
+        internal static void WriteContext(Transaction transaction, Database db, ReviewContext context)
+        {
+            using (ResultBuffer data = new ResultBuffer())
+            {
+                foreach (KeyValuePair<int, object> pair in context.Encode())
+                    data.Add(new TypedValue(pair.Key, pair.Value));
+
+                DBDictionary dictionary = (DBDictionary)transaction.GetObject(db.NamedObjectsDictionaryId, OpenMode.ForRead);
+                if (dictionary.Contains(RoomsSettings.ReviewContextKey))
+                {
+                    Xrecord existing = transaction.GetObject(dictionary.GetAt(RoomsSettings.ReviewContextKey), OpenMode.ForWrite) as Xrecord;
+                    if (existing != null)
+                    {
+                        existing.Data = data;
+                        return;
+                    }
+
+                    RemoveContext(transaction, db);
+                }
+
+                dictionary.UpgradeOpen();
+                Xrecord record = new Xrecord { Data = data };
+                dictionary.SetAt(RoomsSettings.ReviewContextKey, record);
+                transaction.AddNewlyCreatedDBObject(record, true);
+            }
+        }
+
+        /// <summary>Removes the review context (Commit wrote every draft, or Cancel); undone with the command.</summary>
+        internal static void RemoveContext(Transaction transaction, Database db)
+        {
+            DBDictionary dictionary = (DBDictionary)transaction.GetObject(db.NamedObjectsDictionaryId, OpenMode.ForRead);
+            if (!dictionary.Contains(RoomsSettings.ReviewContextKey))
+                return;
+            DBObject record = transaction.GetObject(dictionary.GetAt(RoomsSettings.ReviewContextKey), OpenMode.ForWrite);
+            dictionary.UpgradeOpen();
+            dictionary.Remove(RoomsSettings.ReviewContextKey);
+            record.Erase();
+        }
+
         /// <summary>Adds one draft outline the user asked for (an "add outline" edit); returns its object id.</summary>
         internal static ObjectId AddDraft(Database db, ObjectId spaceId, string id, string kind, string name, double[][] polygon,
             double textHeight, double[][] region)
+        {
+            return AddDraft(db, spaceId, id, kind, name, polygon, null, textHeight, region);
+        }
+
+        /// <summary>The same with arcs (bulges per vertex): an outline taken from a boundary or a polyline of the drawing (phase C3).</summary>
+        internal static ObjectId AddDraft(Database db, ObjectId spaceId, string id, string kind, string name, double[][] polygon,
+            double[] bulges, double textHeight, double[][] region)
         {
             using (Transaction transaction = db.TransactionManager.StartTransaction())
             {
                 EnsureLayer(transaction, db, RoomsSettings.DraftLayer, RoomsSettings.DraftLayerColor, false);
                 EnsureRegApp(transaction, db, RoomsSettings.DraftXDataApp);
                 BlockTableRecord space = (BlockTableRecord)transaction.GetObject(spaceId, OpenMode.ForWrite);
-                Polyline polyline = AddOutline(transaction, db, space, polygon, null, RoomsSettings.DraftLayer, kind == "shaft");
+                Polyline polyline = AddOutline(transaction, db, space, polygon, bulges, RoomsSettings.DraftLayer, kind == "shaft");
                 using (ResultBuffer tag = DraftTag(id, kind, name, "user", null, 0, textHeight, region))
                 {
                     polyline.XData = tag;
