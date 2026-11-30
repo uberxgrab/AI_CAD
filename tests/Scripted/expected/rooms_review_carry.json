@@ -1,0 +1,23 @@
+{
+ "scenario": "rooms_review_carry",
+ "about": "Follow-up of phase C3 of docs/SIZING_REVIEW_PLAN.md (decision 30/11: a row that was only renamed takes the one room found again around its inner point). HVACROOMS through the review window on the plan of rooms_review_walls with the operations of rooms_review_carry.review.json, then Commit. Python numbers by position: R1 the HKT shaft, R2 the X shaft, R3 the left room (4.9 x 6 = 29.4 m2), R4 the right room (x = 5100..10000, 29.4 m2). Operations: rename R3 to 'Phòng A' and R4 to 'Phòng B'; a line on HVAC-ROOM-SPLIT at x = 6000; Recompute from walls: R1 and R2 are as written and are replaced by the shafts found again (same ids); R3 and R4 were only renamed, so each takes the one room found again around its inner point (its label point, well inside): R3 the left room again (29.4 m2), R4 the part beyond the split line (x = 6000..10000, 4 x 6 = 24 m2), each with its id and the user's name; the strip x = 5100..6000 (0.9 x 6 = 5.4 m2) is new, and since its Python id R4 is the carried row's, it gets the first free id, R5. Before the decision R4 was kept whole (29.4 m2) and both parts were left out. Commit writes five rooms with their labels and leaves no draft. Areas follow from the geometry.",
+ "checks": [
+  {"name": "the plan is untouched: the outline and twelve lines on A-WALL", "where": {"layer": "A-WALL"}, "count": 13},
+  {"name": "the HKT text, the X and the A-AREA polyline are untouched", "where": {"layer": "re:^A-(TEXT|SHAFT|AREA)$"}, "count": 4},
+  {"name": "the split line the review drew on HVAC-ROOM-SPLIT", "where": {"type": "LINE", "layer": "HVAC-ROOM-SPLIT", "line": [6000, 0, 6000, 6000]}, "count": 1},
+  {"name": "five closed outlines on HVAC-ROOM", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "closed": true}, "count": 5},
+  {"name": "no draft is left on HVAC-ROOM-DRAFT", "where": {"layer": "HVAC-ROOM-DRAFT"}, "count": 0},
+  {"name": "R1: the shaft named HKT, found again, colour 6, 1.96 m2", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "color": "6", "xdata": {"HVACAI_ROOM": ["R1", "shaft", "HKT", 1.96]}}, "count": 1},
+  {"name": "R2: the shaft with the X, found again, colour 6, 1.96 m2", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "color": "6", "xdata": {"HVACAI_ROOM": ["R2", "shaft", "", 1.96]}}, "count": 1},
+  {"name": "R3: the renamed left room, its name carried to the room found again: 29.4 m2", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "color": null, "xdata": {"HVACAI_ROOM": ["R3", "room", "Phòng A", 29.4]}}, "count": 1},
+  {"name": "R4: the renamed right room, its name carried to the part beyond the split line: 4 x 6 = 24 m2", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "color": null, "xdata": {"HVACAI_ROOM": ["R4", "room", "Phòng B", 24]}}, "count": 1},
+  {"name": "R5: the strip between the partition and the split line, new: 0.9 x 6 = 5.4 m2", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "color": null, "xdata": {"HVACAI_ROOM": ["R5", "room", "", 5.4]}}, "count": 1},
+  {"name": "the right room is not kept whole (29.4 m2 named Phòng B)", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "xdata": {"HVACAI_ROOM": ["re:.*", "room", "Phòng B", 29.4]}}, "count": 0},
+  {"name": "five labels on HVAC-ROOM-TEXT, height 250", "where": {"type": "MTEXT", "layer": "HVAC-ROOM-TEXT", "height": 250, "xdata": {"HVACAI_ROOM": ["re:^R\\d$", "label"]}}, "count": 5},
+  {"name": "labels of the two shafts", "where": {"type": "MTEXT", "text": "re:^HKT\\\\P2\\.0 m"}, "count": 2},
+  {"name": "label of R3: the user's name", "where": {"type": "MTEXT", "text": "re:^Phòng A\\\\P29\\.4 m"}, "count": 1},
+  {"name": "label of R4: the user's name, the area found again", "where": {"type": "MTEXT", "text": "re:^Phòng B\\\\P24\\.0 m"}, "count": 1},
+  {"name": "label of R5", "where": {"type": "MTEXT", "text": "re:^R5\\\\P5\\.4 m"}, "count": 1},
+  {"name": "nothing else: 13 + 4 + 1 + 5 + 5 entities", "where": {}, "count": 28}
+ ]
+}

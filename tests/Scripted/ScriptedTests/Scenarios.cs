@@ -422,6 +422,10 @@ namespace ScriptedTests
             // adds a room from the A-AREA polyline and commits.
             new Scenario { Name = "rooms_review_walls", Build = BuildRoomsWallsPlan },
 
+            // Follow-up of C3 (decision 30/11): the same plan; the review renames both rooms, splits the right one at x = 6000 and runs
+            // "Recompute from walls": each renamed row's name goes to the room found again around its inner point; then commits.
+            new Scenario { Name = "rooms_review_carry", Build = BuildRoomsWallsPlan },
+
             // HVACLOAD: the rooms HVACROOMS writes for that plan (outlines + labels, HVACAI_ROOM), no loads yet.
             new Scenario { Name = "load", Build = b => BuildTaggedRooms(b, false) },
 

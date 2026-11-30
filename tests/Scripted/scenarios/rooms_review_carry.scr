@@ -1,0 +1,8 @@
+; Phase C3 follow-up (decision 30/11) of docs/SIZING_REVIEW_PLAN.md: the plan of rooms_review_walls; rooms_review_carry.env runs
+; the operations of rooms_review_carry.review.json (rename both rooms, a split line through the right room, Recompute from walls: the
+; two names are carried to the rooms found again around the rows' inner points) and commits.
+HVACROOMS
+_C
+-1000,-1000
+14000,8000
+

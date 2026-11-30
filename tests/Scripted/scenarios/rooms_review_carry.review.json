@@ -1,0 +1,7 @@
+{"ops": [
+  {"op": "rename", "id": "R3", "name": "Phòng A"},
+  {"op": "rename", "id": "R4", "name": "Phòng B"},
+  {"op": "draw_split", "points": [[6000, 0], [6000, 6000]]},
+  {"op": "recompute"},
+  {"op": "commit"}
+]}
