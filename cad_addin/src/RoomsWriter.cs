@@ -214,10 +214,11 @@ namespace HvacAiCadAddin.Rooms
         /// <summary>
         /// The same, and (phase C3) the review context: every draft written is recorded in it (handle, id, kind, name, shape key,
         /// X mark) and the context is stored in the drawing (<see cref="WriteContext"/>), all in the same transaction. Drafts listed
-        /// in <paramref name="erase"/> are erased first ("Recompute from walls" replaces them).
+        /// in <paramref name="erase"/> are erased first ("Recompute from walls" replaces them). <paramref name="foundNames"/> (optional,
+        /// one per room, null = the room's own name) is the name recorded as written when a draft carries the user's name instead.
         /// </summary>
         internal static int WriteDrafts(Database db, ObjectId spaceId, IList<RoomItem> rooms, RoomsSettings settings, double[][] region,
-            ReviewContext context, IEnumerable<ObjectId> erase)
+            ReviewContext context, IEnumerable<ObjectId> erase, IList<string> foundNames = null)
         {
             int written = 0;
             using (Transaction transaction = db.TransactionManager.StartTransaction())
@@ -235,8 +236,9 @@ namespace HvacAiCadAddin.Rooms
                 }
 
                 BlockTableRecord space = (BlockTableRecord)transaction.GetObject(spaceId, OpenMode.ForWrite);
-                foreach (RoomItem room in rooms)
+                for (int i = 0; i < rooms.Count; i++)
                 {
+                    RoomItem room = rooms[i];
                     if (!RoomsExchangeCore.IsUsable(room))
                         continue;
                     Polyline polyline = AddOutline(transaction, db, space, room.Polygon, null, RoomsSettings.DraftLayer, room.IsShaft);
@@ -247,7 +249,7 @@ namespace HvacAiCadAddin.Rooms
                     }
 
                     if (context != null)
-                        context.AddOriginal(polyline.Handle.ToString(), room);
+                        context.AddOriginal(polyline.Handle.ToString(), room, foundNames != null && i < foundNames.Count ? foundNames[i] : null);
                     written++;
                 }
 

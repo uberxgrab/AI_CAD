@@ -39,6 +39,12 @@ namespace RoomsCoreTests
             Check.Case("review C3: recompute merge", Merge);
             Check.Case("review C3: recompute ids", MergeIds);
             Check.Case("review C3: scripted operations", Operations);
+            Check.Case("review C3 30/11: overlap area", OverlapArea);
+            Check.Case("review C3 30/11: overlap flag on both rows", OverlapFlag);
+            Check.Case("review C3 30/11: a renamed row's name carried", CarryName);
+            Check.Case("review C3 30/11: a name that cannot be carried", CarryRefused);
+            Check.Case("review C3 30/11: partial overlap with a kept row", PartialOverlap);
+            Check.Case("review C3 30/11: names not carried in the context", ContextNotCarried);
             Check.Case("review C3: resolve the script and python", Resolve);
         }
 
@@ -212,7 +218,8 @@ namespace RoomsCoreTests
         }
 
         // The plan of the scripted scenario rooms_review_walls: R1 HKT shaft, R2 X shaft, R3 the left room (renamed by the user), R4 the
-        // right room as written, U1 a user outline. A split line cut the right room in two.
+        // right room as written, U1 a user outline. A split line cut the right room in two. Since the decision of 30/11 the renamed R3
+        // (outline and kind as written) is not kept: its name goes to the left room found again, which holds its inner point.
         private static void Merge()
         {
             ReviewContext context = SampleContext();
@@ -233,13 +240,16 @@ namespace RoomsCoreTests
                 Found("R5", Box(7500, 0, 2.5, 6)),
             };
             RecomputePlan plan = ReviewMerge.Plan(new[] { hkt, x, left, right, user }, context, found);
-            Check.Equal("kept: the renamed room and the user outline", "R3 U1", Ids(plan.Kept));
+            Check.Equal("kept: the user outline", "U1", Ids(plan.Kept));
             Check.Equal("replaced: the rows as written", "R1 R2 R4", Ids(plan.Replaced));
+            Check.Equal("carried: the renamed left room", "R3", CarriedIds(plan));
+            Check.Equal("carried with the user's name, the kind and outline found again", "Phòng A room 29.4",
+                plan.Carried[0].Room.Name + " " + plan.Carried[0].Room.Kind + " " + plan.Carried[0].Room.AreaM2.ToString(System.Globalization.CultureInfo.InvariantCulture));
             Check.Equal("added: the shafts again and the two halves", "R1 R2 R4 R5", Ids(plan.Added));
-            Check.Equal("left out: the left room found again lies on the kept row", "R3", Ids(plan.Overlapping));
+            Check.Equal("nothing left out: the left room found again took the name", "", Ids(plan.Overlapping));
             Check.Near("first half 14.4 m2", 14.4, plan.Added[2].AreaM2);
             Check.Equal("the X mark goes with the new draft", (bool?)false, plan.Added[0].XMark);
-            Check.Contains("summary", plan.Summary(), "kept 2 rows you added or changed, replaced 3 rows with 4 found again (1 found again lie on a kept row");
+            Check.Contains("summary", plan.Summary(), "kept 1 rows you added or changed, replaced 3 rows with 4 found again, carried 1 names to rooms found again");
 
             // A kept outline that a new room swallows (the new room holds the kept row's inner point): the new room is left out.
             DraftRoom small = new DraftRoom { Key = "2C0", Id = "U2", Source = DraftRoom.SourceUser, Polygon = Box(6000, 1000, 1, 1) };
@@ -282,6 +292,14 @@ namespace RoomsCoreTests
             List<string> ids = new List<string>();
             foreach (DraftRoom room in rooms)
                 ids.Add(room.Id);
+            return string.Join(" ", ids);
+        }
+
+        private static string CarriedIds(RecomputePlan plan)
+        {
+            List<string> ids = new List<string>();
+            foreach (ReviewCarry carry in plan.Carried)
+                ids.Add(carry.Row.Id + (carry.Row.Id == carry.Room.Id ? "" : "->" + carry.Room.Id));
             return string.Join(" ", ids);
         }
 
@@ -336,6 +354,232 @@ namespace RoomsCoreTests
             Check.Equal("trimmed", @"C:\x\arch_rooms.py", script);
             RoomsExchangeCore.ResolvePaths("", "", null, out script, out python);
             Check.True("nothing found: null", script == null && python == null);
+        }
+
+        // ---- decisions of 30/11 (follow-up of C3): a renamed row's name carried by "Recompute from walls", and the overlap flag.
+        // Expected values are worked out by hand from the rules in ReviewCore.cs (OverlapMinM2 0.5, OverlapMinShare 0.02, CarryNameEdgeMm 100).
+
+        private static double[][] Shift(double[][] polygon, double dx, double dy)
+        {
+            double[][] moved = new double[polygon.Length][];
+            for (int i = 0; i < polygon.Length; i++)
+                moved[i] = new[] { polygon[i][0] + dx, polygon[i][1] + dy };
+            return moved;
+        }
+
+        private static double[][] Reversed(double[][] polygon)
+        {
+            double[][] copy = (double[][])polygon.Clone();
+            Array.Reverse(copy);
+            return copy;
+        }
+
+        private static void OverlapArea()
+        {
+            double[][] a = Box(0, 0, 4, 3);
+            Check.Near("the same outline: its whole area", 12e6, ReviewGeometry.OverlapMm2(a, Box(0, 0, 4, 3)), 1);
+            Check.Near("half over: 2 x 3 m", 6e6, ReviewGeometry.OverlapMm2(a, Box(2000, 0, 4, 3)), 1);
+            Check.Near("either order", 6e6, ReviewGeometry.OverlapMm2(Box(2000, 0, 4, 3), a), 1);
+            Check.Near("either direction of the vertices", 6e6, ReviewGeometry.OverlapMm2(Reversed(a), Box(2000, 0, 4, 3)), 1);
+            Check.Near("touching along a side: 0", 0, ReviewGeometry.OverlapMm2(a, Box(4000, 0, 4, 3)), 1e-6);
+            Check.Near("touching along part of a side: 0", 0, ReviewGeometry.OverlapMm2(a, Box(4000, 1000, 2, 1)), 1e-6);
+            Check.Near("touching at a corner: 0", 0, ReviewGeometry.OverlapMm2(a, Box(4000, 3000, 1, 1)), 1e-6);
+            Check.Near("apart: 0", 0, ReviewGeometry.OverlapMm2(a, Box(9000, 0, 1, 1)), 1e-6);
+            Check.Near("one inside the other: the smaller", 1e6, ReviewGeometry.OverlapMm2(Box(0, 0, 10, 10), Box(2000, 2000, 1, 1)), 1);
+            Check.Near("inside, sharing part of a side", 4e6, ReviewGeometry.OverlapMm2(a, Box(1000, 0, 2, 2)), 1);
+            Check.Near("a cross: the middle square", 1e6, ReviewGeometry.OverlapMm2(Box(0, 1000, 3, 1), Box(1000, 0, 1, 3)), 1);
+            double[][] l = { new[] { 0.0, 0 }, new[] { 6000.0, 0 }, new[] { 6000.0, 2000 }, new[] { 2000.0, 2000 }, new[] { 2000.0, 6000 }, new[] { 0.0, 6000 } };
+            Check.Near("an L and a box in its corner: 0", 0, ReviewGeometry.OverlapMm2(l, Box(2000, 2000, 4, 4)), 1e-6);
+            Check.Near("an L and a box over its bend: 3 + 2 m2", 5e6, ReviewGeometry.OverlapMm2(l, Box(1000, 1000, 3, 3)), 1);
+            Check.Near("at drawing coordinates in the millions", 6e6, ReviewGeometry.OverlapMm2(Shift(a, 4.2e6, 3.1e6), Shift(Box(2000, 0, 4, 3), 4.2e6, 3.1e6)), 1);
+            Check.Near("no outline: 0", 0, ReviewGeometry.OverlapMm2(null, a), 0);
+            Check.Near("distance to the outline", 500, ReviewGeometry.DistanceToOutline(a, 2000, 500), 1e-9);
+            Check.Near("distance from outside", 1000, ReviewGeometry.DistanceToOutline(a, 5000, 1500), 1e-9);
+
+            double overlap;
+            Check.True("3 m2 of two 12 m2 rooms counts", ReviewGeometry.SignificantOverlap(a, Box(3000, 0, 4, 3), out overlap) && Math.Abs(overlap - 3) < 1e-6,
+                overlap.ToString());
+            Check.False("a 40 mm sliver along 10 m (0.4 m2) does not count", ReviewGeometry.SignificantOverlap(Box(0, 0, 10, 10), Box(9960, 0, 10, 10), out overlap));
+            Check.False("2 m2 of two 400 m2 rooms (0.5 %) does not count", ReviewGeometry.SignificantOverlap(Box(0, 0, 20, 20), Box(19900, 0, 20, 20), out overlap));
+            Check.False("0.4 m2 of two 1 m2 shafts (under 0.5 m2) does not count", ReviewGeometry.SignificantOverlap(Box(0, 0, 1, 1), Box(600, 0, 1, 1), out overlap));
+            Check.True("0.6 m2 of two 1.2 m2 shafts counts", ReviewGeometry.SignificantOverlap(Box(0, 0, 1.2, 1), Box(600, 0, 1.2, 1), out overlap));
+            Check.False("touching rooms do not count", ReviewGeometry.SignificantOverlap(a, Box(4000, 0, 4, 3), out overlap));
+        }
+
+        private static void OverlapFlag()
+        {
+            ReviewModel model = new ReviewModel();
+            model.Sync(new[]
+            {
+                new DraftRoom { Key = "1", Id = "R1", Name = "A", Polygon = Box(0, 0, 4, 3) },
+                new DraftRoom { Key = "2", Id = "R2", Name = "B", Polygon = Box(3000, 0, 4, 3) },
+                new DraftRoom { Key = "3", Id = "R3", Name = "C", Polygon = Box(7000, 0, 4, 3) },
+                new DraftRoom { Key = "4", Id = "R4", Name = "D", Polygon = Box(0, 10000, 10, 10) },
+                new DraftRoom { Key = "5", Id = "R5", Name = "E", Polygon = Box(9960, 10000, 10, 10) },
+                new DraftRoom { Key = "6", Id = "R6", Kind = "shaft", Polygon = Box(2000, 4000, 1, 1) }
+            });
+            Check.Equal("both rows that overlap are flagged: R1", ReviewFlags.OverlapsPrefix + "R2", model.FlagTextOf(model.Find("R1")));
+            Check.Equal("and R2", ReviewFlags.OverlapsPrefix + "R1", model.FlagTextOf(model.Find("R2")));
+            Check.Equal("touching R2 is no overlap", "", model.FlagTextOf(model.Find("R3")));
+            Check.Equal("a sliver along a wall is no overlap", "", model.FlagTextOf(model.Find("R4")) + model.FlagTextOf(model.Find("R5")));
+            Check.Equal("the per-row flags know nothing of the other rows", "", ReviewModel.FlagText(model.Find("R1")));
+
+            model.Sync(new[]
+            {
+                new DraftRoom { Key = "1", Id = "R1", Name = "A", Polygon = Box(0, 0, 10, 6) },
+                new DraftRoom { Key = "2", Id = "R2", Name = "B", Polygon = Box(3000, 0, 4, 3) },
+                new DraftRoom { Key = "3", Id = "U1", Polygon = Box(8000, 0, 4, 3) }
+            });
+            Check.Equal("a row over two others lists both", ReviewFlags.OverlapsPrefix + "R2, U1", model.FlagTextOf(model.Find("R1")));
+            Check.Equal("after the other flags", "no name; " + ReviewFlags.OverlapsPrefix + "R1", model.FlagTextOf(model.Find("U1")));
+            string error;
+            model.Apply(model.Plan(new ReviewOp { Op = "delete", Id = "R2" }, out error));
+            Check.Equal("a change is seen at once (deleted R2)", ReviewFlags.OverlapsPrefix + "U1", model.FlagTextOf(model.Find("R1")));
+            model.Apply(model.Plan(new ReviewOp { Op = "move_vertex", Id = "U1", Index = 0, X = 10000, Y = 0 }, out error));
+            model.Apply(model.Plan(new ReviewOp { Op = "move_vertex", Id = "U1", Index = 3, X = 10000, Y = 3000 }, out error));
+            Check.Equal("U1 moved off R1: no flag", "", model.FlagTextOf(model.Find("R1")));
+        }
+
+        private static void CarryName()
+        {
+            // R1 as written (no name), renamed "Kho" by the user; the same room is found again, and a room beside it.
+            ReviewContext context = new ReviewContext();
+            context.AddOriginal("K1", Found("R1", Box(0, 0, 5, 4)));
+            DraftRoom row = Auto("R1", Box(0, 0, 5, 4), "room", "", "K1", context);
+            row.Name = "Kho";
+            Check.True("renamed only", ReviewContext.RenamedOnly(row, context.Original("K1")));
+            RecomputePlan plan = ReviewMerge.Plan(new[] { row }, context,
+                new List<RoomItem> { Found("R1", Box(0, 0, 5, 4)), Found("R2", Box(5200, 0, 3, 4)) });
+            Check.Equal("carried, not kept", "R1|", CarriedIds(plan) + "|" + Ids(plan.Kept));
+            Check.Equal("the room beside it is added", "R2", Ids(plan.Added));
+            Check.Equal("nothing flagged", 0, plan.NotCarried.Count + plan.PartlyOverlapping.Count);
+            List<string> names;
+            List<RoomItem> write = plan.ToWrite(out names);
+            Check.Equal("written: the added room, then the carried one", "R2 R1", Ids(write));
+            Check.Equal("the carried one is recorded with the name Python gave it", "(null)|", (names[0] ?? "(null)") + "|" + names[1]);
+            ReviewContext next = new ReviewContext();
+            next.AddOriginal("K9", write[1], names[1]);
+            DraftRoom again = Auto("R1", write[1].Polygon, "room", "Kho", "K9", next);
+            Check.True("so at the next recompute the row still counts as renamed", ReviewContext.RenamedOnly(again, next.Original("K9")));
+
+            // A split line cut the room in two: the half that holds the row's inner point (its centroid, 2500, 2000) takes the name and the
+            // row's id; the other half's Python id R1 is the row's, so it gets the first free R<n>.
+            plan = ReviewMerge.Plan(new[] { row }, context, new List<RoomItem> { Found("R1", Box(0, 0, 2, 4)), Found("R2", Box(2000, 0, 3, 4)) });
+            Check.Equal("carried to the half around the inner point", "R1 Kho 12", CarriedIds(plan) + " " + plan.Carried[0].Room.Name + " "
+                + plan.Carried[0].Room.AreaM2.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            Check.Near("its outline is the one found again", 2000, plan.Carried[0].Room.Polygon[0][0]);
+            Check.Equal("the other half is added with a free id", "R2", Ids(plan.Added));
+            Check.Near("that is the left half", 0, plan.Added[0].Polygon[0][0]);
+
+            // The inner point is the label point while it lies inside the outline.
+            DraftRoom labelled = row.Copy();
+            labelled.LabelPoint = new[] { 4500.0, 3500 };
+            plan = ReviewMerge.Plan(new[] { labelled }, context, new List<RoomItem> { Found("R1", Box(0, 0, 4, 4)), Found("R2", Box(4000, 0, 1, 4)) });
+            Check.Near("the label point decides (the narrow half)", 4000, plan.Carried.Count == 1 ? plan.Carried[0].Room.Polygon[0][0] : -1);
+
+            // A shaft renamed (still a shaft) is carried as a shaft, with the X mark found again.
+            context.AddOriginal("K2", Found("R7", Box(9000, 0, 1.4, 1.4), "shaft", "", false));
+            DraftRoom shaft = Auto("R7", Box(9000, 0, 1.4, 1.4), "shaft", "", "K2", context);
+            shaft.Name = "HKT";
+            plan = ReviewMerge.Plan(new[] { shaft }, context, new List<RoomItem> { Found("R1", Box(9000, 0, 1.4, 1.4), "shaft", "", true) });
+            Check.Equal("a renamed shaft keeps its id and name", "R7 HKT shaft True", CarriedIds(plan) + " " + plan.Carried[0].Room.Name + " "
+                + plan.Carried[0].Room.Kind + " " + plan.Carried[0].Room.XMark);
+        }
+
+        private static void CarryRefused()
+        {
+            ReviewContext context = new ReviewContext();
+            context.AddOriginal("K1", Found("R1", Box(0, 0, 5, 4)));
+            DraftRoom row = Auto("R1", Box(0, 0, 5, 4), "room", "", "K1", context);
+            row.Name = "Kho";
+
+            // A split line 50 mm from the inner point (2500, 2000): which side is a guess.
+            RecomputePlan plan = ReviewMerge.Plan(new[] { row }, context,
+                new List<RoomItem> { Found("R1", Box(0, 0, 2.45, 4)), Found("R2", Box(2450, 0, 2.55, 4)) });
+            Check.Equal("on a new wall: kept and listed", "R1 R1 ", Ids(plan.Kept) + " " + Ids(plan.NotCarried) + " " + CarriedIds(plan));
+            Check.Equal("both halves lie on the kept row: left out as before", "R1 R2", Ids(plan.Overlapping));
+            Check.Contains("summary", plan.Summary(), "1 names could not be carried (rows kept, flagged)");
+            plan = ReviewMerge.Plan(new[] { row }, context, new List<RoomItem> { Found("R1", Box(0, 0, 2.39, 4)), Found("R2", Box(2390, 0, 2.61, 4)) });
+            Check.Equal("110 mm away it is carried", "R1", CarriedIds(plan));
+
+            // Found nowhere (the room is not found again).
+            plan = ReviewMerge.Plan(new[] { row }, context, new List<RoomItem> { Found("R1", Box(10000, 0, 3, 3)) });
+            Check.Equal("in no room found again: kept and listed", "R1 R1", Ids(plan.Kept) + " " + Ids(plan.NotCarried));
+            Check.Equal("the other room is added", "R2", Ids(plan.Added));
+
+            // Two renamed rows whose wall was removed: one room found again holds both inner points.
+            context.AddOriginal("K2", Found("R2", Box(5000, 0, 3, 4)));
+            DraftRoom second = Auto("R2", Box(5000, 0, 3, 4), "room", "", "K2", context);
+            second.Name = "Văn phòng";
+            plan = ReviewMerge.Plan(new[] { row, second }, context, new List<RoomItem> { Found("R1", Box(0, 0, 8, 4)) });
+            Check.Equal("two names for one room: neither carried", "R1 R2|R1 R2|", Ids(plan.Kept) + "|" + Ids(plan.NotCarried) + "|" + CarriedIds(plan));
+            Check.Equal("the merged room lies on them: left out", "R1", Ids(plan.Overlapping));
+
+            // Renamed and set to a shaft (set_type changes the kind): changed, kept as before, not listed.
+            DraftRoom typed = row.Copy();
+            typed.Kind = "shaft";
+            Check.False("kind changed: not renamed only", ReviewContext.RenamedOnly(typed, context.Original("K1")));
+            plan = ReviewMerge.Plan(new[] { typed }, context, new List<RoomItem> { Found("R1", Box(0, 0, 5, 4)) });
+            Check.Equal("kept, not listed as a name not carried", "R1|", Ids(plan.Kept) + "|" + Ids(plan.NotCarried));
+
+            // Renamed with a moved vertex: changed outline, kept as before.
+            DraftRoom moved = row.Copy();
+            moved.Polygon = Box(0, 0, 5, 4.2);
+            Check.False("outline changed: not renamed only", ReviewContext.RenamedOnly(moved, context.Original("K1")));
+            Check.False("not renamed at all: not renamed only", ReviewContext.RenamedOnly(Auto("R1", Box(0, 0, 5, 4), "room", "", "K1", context), context.Original("K1")));
+            Check.False("no record: not renamed only", ReviewContext.RenamedOnly(row, null));
+
+            // The single room found again also holds a user outline that stays: no name goes to it, both rows stay.
+            DraftRoom user = new DraftRoom { Key = "U", Id = "U1", Source = DraftRoom.SourceUser, Polygon = Box(500, 500, 1, 1) };
+            plan = ReviewMerge.Plan(new[] { row, user }, context, new List<RoomItem> { Found("R1", Box(0, 0, 5, 4)) });
+            Check.Equal("a room found again on a kept row takes no name", "R1 U1|R1|", Ids(plan.Kept) + "|" + Ids(plan.NotCarried) + "|" + CarriedIds(plan));
+
+            // The flag in the window: shown while the outline is the one of the recompute.
+            ReviewModel model = new ReviewModel();
+            model.NameNotCarried["k1"] = ReviewGeometry.ShapeKey(row.Polygon, row.Bulges);
+            model.Sync(new[] { row });
+            Check.Equal("flagged (key case does not matter)", ReviewFlags.NameNotCarried, model.FlagTextOf(model.Find("R1")));
+            string error;
+            model.Apply(model.Plan(new ReviewOp { Op = "move_vertex", Id = "R1", Index = 2, X = 5000, Y = 4500 }, out error));
+            Check.Equal("the user changed the outline: no flag", "", model.FlagTextOf(model.Find("R1")));
+        }
+
+        private static void PartialOverlap()
+        {
+            // U1 (a user outline, 4000..7000) stays; R1 found again (0..5000) overlaps it by 1 x 4 m but neither holds the other's inner
+            // point, so R1 is added and both are flagged; R2 (5000..8000) has its inner point (6500, 2000) inside U1: left out as before.
+            ReviewContext context = new ReviewContext();
+            DraftRoom user = new DraftRoom { Key = "U", Id = "U1", Name = "Kho", Source = DraftRoom.SourceUser, Polygon = Box(4000, 0, 3, 4) };
+            RecomputePlan plan = ReviewMerge.Plan(new[] { user }, context, new List<RoomItem> { Found("R1", Box(0, 0, 5, 4)), Found("R2", Box(5000, 0, 3, 4)) });
+            Check.Equal("the partly overlapping room is still added", "R1", Ids(plan.Added));
+            Check.Equal("the one on the kept row is left out", "R2", Ids(plan.Overlapping));
+            Check.Equal("the pair is listed", "R1>U1", plan.PartlyOverlapping.Count == 1 ? plan.PartlyOverlapping[0][0] + ">" + plan.PartlyOverlapping[0][1] : "");
+            Check.Contains("summary", plan.Summary(), "1 found again partly overlap a kept row (flagged)");
+
+            ReviewModel model = new ReviewModel();
+            model.Sync(new[] { user, DraftRoom.FromRoom(plan.Added[0], DraftRoom.SourceAuto) });
+            Check.Contains("the new row is flagged", model.FlagTextOf(model.Find("R1")), ReviewFlags.OverlapsPrefix + "U1");
+            Check.Equal("and the kept row", ReviewFlags.OverlapsPrefix + "R1", model.FlagTextOf(model.Find("U1")));
+
+            DraftRoom beside = new DraftRoom { Key = "U", Id = "U1", Source = DraftRoom.SourceUser, Polygon = Box(5000, 0, 3, 4) };
+            plan = ReviewMerge.Plan(new[] { beside }, context, new List<RoomItem> { Found("R1", Box(0, 0, 5, 4)) });
+            Check.Equal("touching a kept row: added, not listed", "R1|0", Ids(plan.Added) + "|" + plan.PartlyOverlapping.Count);
+        }
+
+        private static void ContextNotCarried()
+        {
+            ReviewContext context = SampleContext();
+            int plain = context.Encode().Count;
+            Check.Equal("without names not carried the data is C3's (no extra section)", plain, ReviewContext.Decode(context.Encode()).Encode().Count);
+            context.NameNotCarried["2A3"] = "4:00000000000000ab";
+            List<KeyValuePair<int, object>> values = context.Encode();
+            Check.Equal("one count and a handle / shape pair more", plain + 3, values.Count);
+            ReviewContext back = ReviewContext.Decode(values);
+            Check.True("decoded", back != null && back.Originals.Count == 3);
+            string shape;
+            Check.True("read back, handle case-insensitive", back.NameNotCarried.TryGetValue("2a3", out shape) && shape == "4:00000000000000ab");
+            Check.True("cut inside the section", ReviewContext.Decode(values.GetRange(0, values.Count - 1)) == null);
+            Check.Equal("a C3 context reads with none", 0, ReviewContext.Decode(SampleContext().Encode()).NameNotCarried.Count);
         }
     }
 }

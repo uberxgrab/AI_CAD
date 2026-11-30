@@ -757,7 +757,7 @@ namespace HvacAiCadAddin.Commands
             }
 
             ReviewApp app = ReviewApp.Instance;
-            int flagged = app.Session == null ? 0 : app.Session.Model.Rooms.Count(r => ReviewModel.Flags(r).Count > 0);
+            int flagged = app.Session == null ? 0 : app.Session.Model.Rooms.Count(r => app.Session.Model.FlagsOf(r).Count > 0);
             string id = work.Id;
             string tool = work.Tool.Name;
             app.Watch(document, end => ReportReviewEnd(hub, id, tool, end));

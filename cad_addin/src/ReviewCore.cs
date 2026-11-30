@@ -242,6 +242,167 @@ namespace HvacAiCadAddin.Review
 
             return new[] { bx, cy };
         }
+
+        /// <summary>The shortest distance from a point to the outline's sides (chords; arcs are ignored).</summary>
+        public static double DistanceToOutline(double[][] polygon, double x, double y)
+        {
+            double best = double.MaxValue;
+            if (polygon == null)
+                return best;
+            for (int i = 0; i < polygon.Length; i++)
+            {
+                double[] a = polygon[i];
+                double[] b = polygon[(i + 1) % polygon.Length];
+                double dx = b[0] - a[0], dy = b[1] - a[1];
+                double length2 = dx * dx + dy * dy;
+                double t = length2 < 1e-18 ? 0 : Math.Max(0, Math.Min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / length2));
+                double px = a[0] + t * dx - x, py = a[1] + t * dy - y;
+                best = Math.Min(best, Math.Sqrt(px * px + py * py));
+            }
+
+            return best;
+        }
+
+        /// <summary>
+        /// Phase C3 follow-up: the area in mm2 that two outlines have in common (chords; arcs are ignored). Exact for simple outlines,
+        /// concave ones included: the boundary of the common part is the stretch of each outline that lies inside the other, so its area
+        /// is the sum of x dy - y dx / 2 over those stretches (both outlines counter-clockwise). A stretch on the other's side counts once
+        /// when both go the same way (the two lie on the same side of it) and not at all when they go opposite ways (they only touch).
+        /// </summary>
+        public static double OverlapMm2(double[][] a, double[][] b)
+        {
+            if (a == null || b == null || a.Length < 3 || b.Length < 3)
+                return 0;
+            double[] boxA = Bounds(a), boxB = Bounds(b);
+            if (boxA[2] <= boxB[0] || boxB[2] <= boxA[0] || boxA[3] <= boxB[1] || boxB[3] <= boxA[1])
+                return 0;
+
+            // Near the origin, so that drawing coordinates in the millions keep their precision.
+            double ox = a[0][0], oy = a[0][1];
+            double[][] p = CounterClockwise(a, ox, oy), q = CounterClockwise(b, ox, oy);
+            return Math.Max(0, InsideStretches(p, q, true) + InsideStretches(q, p, false));
+        }
+
+        /// <summary>
+        /// True when two outlines overlap by more than <see cref="ReviewThresholds.OverlapMinM2"/> and by more than
+        /// <see cref="ReviewThresholds.OverlapMinShare"/> of the smaller one (touching sides and thin slivers along a wall do not count).
+        /// </summary>
+        public static bool SignificantOverlap(double[][] a, double[][] b, out double overlapM2)
+        {
+            overlapM2 = OverlapMm2(a, b) / 1e6;
+            if (overlapM2 <= ReviewThresholds.OverlapMinM2)
+                return false;
+            double smaller = Math.Min(AreaMm2(a, null), AreaMm2(b, null)) / 1e6;
+            return overlapM2 > ReviewThresholds.OverlapMinShare * smaller;
+        }
+
+        private const double OnSideMm = 1e-3;
+
+        private static double[] Bounds(double[][] polygon)
+        {
+            double[] box = { double.MaxValue, double.MaxValue, double.MinValue, double.MinValue };
+            foreach (double[] v in polygon)
+            {
+                box[0] = Math.Min(box[0], v[0]);
+                box[1] = Math.Min(box[1], v[1]);
+                box[2] = Math.Max(box[2], v[0]);
+                box[3] = Math.Max(box[3], v[1]);
+            }
+
+            return box;
+        }
+
+        private static double[][] CounterClockwise(double[][] polygon, double ox, double oy)
+        {
+            int n = polygon.Length;
+            double[][] moved = new double[n][];
+            double twice = 0;
+            for (int i = 0; i < n; i++)
+                moved[i] = new[] { polygon[i][0] - ox, polygon[i][1] - oy };
+            for (int i = 0; i < n; i++)
+                twice += moved[i][0] * moved[(i + 1) % n][1] - moved[(i + 1) % n][0] * moved[i][1];
+            if (twice < 0)
+                Array.Reverse(moved);
+            return moved;
+        }
+
+        // Sum of x dy - y dx / 2 over the pieces of p's sides that lie inside q (and, when sharedCounts, on q's side going the same way).
+        private static double InsideStretches(double[][] p, double[][] q, bool sharedCounts)
+        {
+            double sum = 0;
+            for (int i = 0; i < p.Length; i++)
+            {
+                double[] a = p[i];
+                double[] b = p[(i + 1) % p.Length];
+                double dx = b[0] - a[0], dy = b[1] - a[1];
+                double length = Math.Sqrt(dx * dx + dy * dy);
+                if (length < OnSideMm)
+                    continue;
+
+                // Cut the side where q's sides cross it and where q's corners lie on it.
+                List<double> cuts = new List<double> { 0, 1 };
+                for (int j = 0; j < q.Length; j++)
+                {
+                    double[] c = q[j];
+                    double[] e = q[(j + 1) % q.Length];
+                    double ex = e[0] - c[0], ey = e[1] - c[1];
+                    double denominator = dx * ey - dy * ex;
+                    if (Math.Abs(denominator) > 1e-12 * length * Math.Sqrt(ex * ex + ey * ey))
+                    {
+                        double t = ((c[0] - a[0]) * ey - (c[1] - a[1]) * ex) / denominator;
+                        double u = ((c[0] - a[0]) * dy - (c[1] - a[1]) * dx) / denominator;
+                        if (t > 0 && t < 1 && u >= 0 && u <= 1)
+                            cuts.Add(t);
+                    }
+
+                    double along = ((c[0] - a[0]) * dx + (c[1] - a[1]) * dy) / (length * length);
+                    double off = Math.Abs((c[0] - a[0]) * dy - (c[1] - a[1]) * dx) / length;
+                    if (off < OnSideMm && along > 0 && along < 1)
+                        cuts.Add(along);
+                }
+
+                cuts.Sort();
+                for (int k = 0; k + 1 < cuts.Count; k++)
+                {
+                    double t0 = cuts[k], t1 = cuts[k + 1];
+                    if ((t1 - t0) * length < OnSideMm)
+                        continue;
+                    double mx = a[0] + dx * (t0 + t1) / 2, my = a[1] + dy * (t0 + t1) / 2;
+                    int side = OnSide(q, mx, my, dx / length, dy / length);
+                    bool inside = side == 0 ? Contains(q, mx, my) : side > 0 && sharedCounts;
+                    if (!inside)
+                        continue;
+                    double x0 = a[0] + dx * t0, y0 = a[1] + dy * t0, x1 = a[0] + dx * t1, y1 = a[1] + dy * t1;
+                    sum += (x0 * y1 - x1 * y0) / 2;
+                }
+            }
+
+            return sum;
+        }
+
+        // 1 when the point lies on a side of q that runs the same way as (ux, uy), -1 the opposite way, 0 when it is on no side along it.
+        private static int OnSide(double[][] q, double x, double y, double ux, double uy)
+        {
+            for (int j = 0; j < q.Length; j++)
+            {
+                double[] c = q[j];
+                double[] e = q[(j + 1) % q.Length];
+                double ex = e[0] - c[0], ey = e[1] - c[1];
+                double length = Math.Sqrt(ex * ex + ey * ey);
+                if (length < OnSideMm)
+                    continue;
+                ex /= length;
+                ey /= length;
+                if (Math.Abs(ux * ey - uy * ex) > 1e-6)
+                    continue;
+                double along = (x - c[0]) * ex + (y - c[1]) * ey;
+                double off = Math.Abs((x - c[0]) * ey - (y - c[1]) * ex);
+                if (off < OnSideMm && along > -OnSideMm && along < length + OnSideMm)
+                    return ux * ex + uy * ey > 0 ? 1 : -1;
+            }
+
+            return 0;
+        }
     }
 
     /// <summary>Limits behind the warning flags (assumptions, shown in the window's tooltip text).</summary>
@@ -261,6 +422,21 @@ namespace HvacAiCadAddin.Review
 
         /// <summary>An outline under this area is not written.</summary>
         public const double MinWritableM2 = 0.01;
+
+        /// <summary>
+        /// Two rows that have more than this area in common (and more than <see cref="OverlapMinShare"/> of the smaller) are both
+        /// flagged "overlaps room ..." (decision 30/11). Touching sides give 0; a 40 mm sliver along a 10 m wall gives 0.4.
+        /// </summary>
+        public const double OverlapMinM2 = 0.5;
+
+        /// <summary>The overlap must also exceed this share of the smaller row's area (so slivers along long walls of big rooms do not count).</summary>
+        public const double OverlapMinShare = 0.02;
+
+        /// <summary>
+        /// "Recompute from walls" carries a renamed row's name to the room found again only when the row's inner point lies at least this
+        /// far from every outline found again (closer, it is on or next to a new wall or split line, so which side it belongs to is a guess).
+        /// </summary>
+        public const double CarryNameEdgeMm = 100;
     }
 
     /// <summary>Warning texts of the rows that other code looks for.</summary>
@@ -268,6 +444,12 @@ namespace HvacAiCadAddin.Review
     {
         /// <summary>Phase C3: a shaft that arch_rooms.py found by its text (HKT, gen, shaft) or size, with no X mark inside.</summary>
         public const string ShaftWithoutX = "shaft without an X mark: check it";
+
+        /// <summary>Decision 30/11: a row that was only renamed, whose name "Recompute from walls" could not carry to a room found again.</summary>
+        public const string NameNotCarried = "name not carried to a room found again: check it";
+
+        /// <summary>Decision 30/11: followed by the ids of the other rows ("overlaps room R3, U1").</summary>
+        public const string OverlapsPrefix = "overlaps room ";
     }
 
     public enum ReviewEditKind
@@ -410,6 +592,7 @@ namespace HvacAiCadAddin.Review
         /// </summary>
         public void Sync(IList<DraftRoom> fromDrawing)
         {
+            _overlaps = null;
             _rooms.Clear();
             HashSet<string> taken = new HashSet<string>(StringComparer.Ordinal);
             List<DraftRoom> needId = new List<DraftRoom>();
@@ -500,6 +683,69 @@ namespace HvacAiCadAddin.Review
         public static string FlagText(DraftRoom room)
         {
             return string.Join("; ", Flags(room));
+        }
+
+        /// <summary>
+        /// Decision 30/11: the rows (by Key, the draft's handle) whose name the last "Recompute from walls" could not carry to a room found
+        /// again, with the shape key of the outline then. The flag shows while the outline is still that one. Set from the review context.
+        /// </summary>
+        public IDictionary<string, string> NameNotCarried = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        private Dictionary<string, List<string>> _overlaps;
+
+        /// <summary>
+        /// The warnings of one row of this model: those of <see cref="Flags(DraftRoom)"/>, then the ones that need the other rows or the
+        /// review context (decision 30/11): "name not carried ..." and "overlaps room ..." (another row has more than
+        /// <see cref="ReviewThresholds.OverlapMinM2"/> and <see cref="ReviewThresholds.OverlapMinShare"/> of the smaller in common with it).
+        /// </summary>
+        public List<string> FlagsOf(DraftRoom room)
+        {
+            List<string> flags = Flags(room);
+            string shape;
+            if (room.Key != null && NameNotCarried != null && NameNotCarried.TryGetValue(room.Key, out shape)
+                && string.Equals(shape, ReviewGeometry.ShapeKey(room.Polygon, room.Bulges), StringComparison.Ordinal))
+                flags.Add(ReviewFlags.NameNotCarried);
+            List<string> others;
+            if (room.Id != null && Overlaps().TryGetValue(room.Id, out others))
+                flags.Add(ReviewFlags.OverlapsPrefix + string.Join(", ", others));
+            return flags;
+        }
+
+        public string FlagTextOf(DraftRoom room)
+        {
+            return string.Join("; ", FlagsOf(room));
+        }
+
+        // Every pair of rows once, after a change (Sync, Apply); a bounding-box test skips most pairs.
+        private Dictionary<string, List<string>> Overlaps()
+        {
+            if (_overlaps != null)
+                return _overlaps;
+            _overlaps = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            for (int i = 0; i < _rooms.Count; i++)
+            {
+                for (int j = i + 1; j < _rooms.Count; j++)
+                {
+                    DraftRoom a = _rooms[i], b = _rooms[j];
+                    if (a.Id == null || b.Id == null || a.Polygon == null || b.Polygon == null || a.Polygon.Length < 3 || b.Polygon.Length < 3)
+                        continue;
+                    double overlap;
+                    if (!ReviewGeometry.SignificantOverlap(a.Polygon, b.Polygon, out overlap))
+                        continue;
+                    AddOverlap(a.Id, b.Id);
+                    AddOverlap(b.Id, a.Id);
+                }
+            }
+
+            return _overlaps;
+        }
+
+        private void AddOverlap(string id, string other)
+        {
+            List<string> list;
+            if (!_overlaps.TryGetValue(id, out list))
+                _overlaps[id] = list = new List<string>();
+            list.Add(other);
         }
 
         // ---- planning edits
@@ -619,6 +865,7 @@ namespace HvacAiCadAddin.Review
         /// <summary>Makes the change in this model (what the drawing shows after the CAD side applied it and the model was synced again).</summary>
         public void Apply(ReviewEdit edit)
         {
+            _overlaps = null;
             DraftRoom room = edit.Kind == ReviewEditKind.Add ? null : Find(edit.Id);
             switch (edit.Kind)
             {
@@ -740,6 +987,13 @@ namespace HvacAiCadAddin.Review
 
         public readonly List<ReviewOriginal> Originals = new List<ReviewOriginal>();
 
+        /// <summary>
+        /// Decision 30/11: the rows the last "Recompute from walls" kept because their name could not be carried to a room found again:
+        /// handle -> shape key of the outline then (see <see cref="ReviewModel.NameNotCarried"/>). Encoded after the originals only when
+        /// there is one, so a context without it is exactly what C3 wrote and an older reader ignores it.
+        /// </summary>
+        public readonly Dictionary<string, string> NameNotCarried = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
         public static ReviewContext From(RoomsSettings settings, IEnumerable<double[]> bridges)
         {
             ReviewContext context = new ReviewContext();
@@ -809,12 +1063,21 @@ namespace HvacAiCadAddin.Review
         /// <summary>Remembers a draft just written from a room of arch_rooms.py (its outline has no arcs).</summary>
         public void AddOriginal(string handle, RoomItem room)
         {
+            AddOriginal(handle, room, null);
+        }
+
+        /// <summary>
+        /// The same with the name arch_rooms.py gave (<paramref name="foundName"/>) when the draft carries the user's name instead (a
+        /// renamed row carried by "Recompute from walls"), so the row still counts as renamed: null = the room's own name.
+        /// </summary>
+        public void AddOriginal(string handle, RoomItem room, string foundName)
+        {
             Originals.Add(new ReviewOriginal
             {
                 Handle = handle,
                 Id = room.Id ?? "",
                 Kind = room.IsShaft ? "shaft" : "room",
-                Name = room.Name ?? "",
+                Name = foundName ?? room.Name ?? "",
                 Shape = ReviewGeometry.ShapeKey(room.Polygon, null),
                 XMark = room.XMark.HasValue ? (room.XMark.Value ? 1 : 0) : -1
             });
@@ -830,7 +1093,22 @@ namespace HvacAiCadAddin.Review
                 || !string.Equals(draft.IsShaft ? "shaft" : "room", original.Kind, StringComparison.Ordinal);
         }
 
-        /// <summary>The xrecord data: [70 version][90 n][1 layer]*n [40 opening][40 area][40 width] [90 n][40 x1][40 y1][40 x2][40 y2]*n [90 n]{[1 handle][1 id][1 kind][1 name][1 shape][70 x]}*n.</summary>
+        /// <summary>
+        /// Decision 30/11: true when only the name changed (outline and kind as written; room / shaft, also set by set_type, is the kind).
+        /// "Recompute from walls" then tries to carry the name to the room found again.
+        /// </summary>
+        public static bool RenamedOnly(DraftRoom draft, ReviewOriginal original)
+        {
+            return original != null
+                && string.Equals(ReviewGeometry.ShapeKey(draft.Polygon, draft.Bulges), original.Shape, StringComparison.Ordinal)
+                && string.Equals(draft.IsShaft ? "shaft" : "room", original.Kind, StringComparison.Ordinal)
+                && !string.Equals(draft.Name ?? "", original.Name ?? "", StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// The xrecord data: [70 version][90 n][1 layer]*n [40 opening][40 area][40 width] [90 n][40 x1][40 y1][40 x2][40 y2]*n
+        /// [90 n]{[1 handle][1 id][1 kind][1 name][1 shape][70 x]}*n, then only when there is one: [90 n]{[1 handle][1 shape]}*n (names not carried).
+        /// </summary>
         public List<KeyValuePair<int, object>> Encode()
         {
             List<KeyValuePair<int, object>> values = new List<KeyValuePair<int, object>>();
@@ -857,6 +1135,16 @@ namespace HvacAiCadAddin.Review
                 values.Add(Pair(1, original.Name ?? ""));
                 values.Add(Pair(1, original.Shape ?? ""));
                 values.Add(Pair(70, (short)original.XMark));
+            }
+
+            if (NameNotCarried.Count > 0)
+            {
+                values.Add(Pair(90, NameNotCarried.Count));
+                foreach (KeyValuePair<string, string> pair in NameNotCarried)
+                {
+                    values.Add(Pair(1, pair.Key ?? ""));
+                    values.Add(Pair(1, pair.Value ?? ""));
+                }
             }
 
             return values;
@@ -896,6 +1184,16 @@ namespace HvacAiCadAddin.Review
                     });
                 }
 
+                if (read.More)
+                {
+                    int notCarried = read.Int(90);
+                    for (int i = 0; i < notCarried; i++)
+                    {
+                        string handle = read.Text();
+                        context.NameNotCarried[handle] = read.Text();
+                    }
+                }
+
                 return context;
             }
             catch (FormatException)
@@ -912,6 +1210,11 @@ namespace HvacAiCadAddin.Review
             internal Reader(IList<KeyValuePair<int, object>> values)
             {
                 _values = values;
+            }
+
+            internal bool More
+            {
+                get { return _next < _values.Count; }
             }
 
             private object Take(int code)
@@ -938,14 +1241,33 @@ namespace HvacAiCadAddin.Review
         }
     }
 
+    /// <summary>A renamed row whose name "Recompute from walls" carries to the one room found again around its inner point.</summary>
+    public sealed class ReviewCarry
+    {
+        /// <summary>The row as it was (erased: the room found again takes its place).</summary>
+        public DraftRoom Row;
+
+        /// <summary>What is written: the outline, kind, label point and X mark found again, with the row's id and the user's name.</summary>
+        public RoomItem Room;
+
+        /// <summary>The name arch_rooms.py gave the room found again (recorded as written, so the row still counts as renamed).</summary>
+        public string FoundName;
+    }
+
     /// <summary>What "Recompute from walls" does with the rows and with what arch_rooms.py found again.</summary>
     public sealed class RecomputePlan
     {
-        /// <summary>Rows the user added or changed (outline, name or kind): they stay as they are.</summary>
+        /// <summary>Rows the user added or changed (outline or kind), and renamed rows whose name could not be carried: they stay as they are.</summary>
         public readonly List<DraftRoom> Kept = new List<DraftRoom>();
 
         /// <summary>Rows exactly as HVACROOMS wrote them: erased, the new result takes their place.</summary>
         public readonly List<DraftRoom> Replaced = new List<DraftRoom>();
+
+        /// <summary>Decision 30/11: rows that were only renamed and whose name goes to the one room found again around their inner point.</summary>
+        public readonly List<ReviewCarry> Carried = new List<ReviewCarry>();
+
+        /// <summary>Decision 30/11: rows that were only renamed whose name could not be carried (also in <see cref="Kept"/>; flagged).</summary>
+        public readonly List<DraftRoom> NotCarried = new List<DraftRoom>();
 
         /// <summary>The rooms found again that become new drafts (ids that a kept row has are renumbered).</summary>
         public readonly List<RoomItem> Added = new List<RoomItem>();
@@ -953,45 +1275,158 @@ namespace HvacAiCadAddin.Review
         /// <summary>The rooms found again that lie on a kept row (left out).</summary>
         public readonly List<RoomItem> Overlapping = new List<RoomItem>();
 
+        /// <summary>Decision 30/11: [added id, kept id] of the rooms added that partly overlap a kept row (both rows are flagged in the window).</summary>
+        public readonly List<string[]> PartlyOverlapping = new List<string[]>();
+
+        /// <summary>The rooms to write as drafts (the added ones, then the carried ones) and, for each, the name to record as written (null = its own).</summary>
+        public List<RoomItem> ToWrite(out List<string> foundNames)
+        {
+            List<RoomItem> rooms = new List<RoomItem>(Added);
+            foundNames = new List<string>();
+            foreach (RoomItem room in Added)
+                foundNames.Add(null);
+            foreach (ReviewCarry carry in Carried)
+            {
+                rooms.Add(carry.Room);
+                foundNames.Add(carry.FoundName ?? "");
+            }
+
+            return rooms;
+        }
+
         public string Summary()
         {
-            return string.Format(CultureInfo.InvariantCulture,
+            StringBuilder text = new StringBuilder(string.Format(CultureInfo.InvariantCulture,
                 "kept {0} rows you added or changed, replaced {1} rows with {2} found again{3}",
                 Kept.Count, Replaced.Count, Added.Count,
-                Overlapping.Count > 0 ? string.Format(CultureInfo.InvariantCulture, " ({0} found again lie on a kept row and were left out)", Overlapping.Count) : "");
+                Overlapping.Count > 0 ? string.Format(CultureInfo.InvariantCulture, " ({0} found again lie on a kept row and were left out)", Overlapping.Count) : ""));
+            if (Carried.Count > 0)
+                text.AppendFormat(CultureInfo.InvariantCulture, ", carried {0} names to rooms found again", Carried.Count);
+            if (NotCarried.Count > 0)
+                text.AppendFormat(CultureInfo.InvariantCulture, ", {0} names could not be carried (rows kept, flagged)", NotCarried.Count);
+            if (PartlyOverlapping.Count > 0)
+                text.AppendFormat(CultureInfo.InvariantCulture, ", {0} found again partly overlap a kept row (flagged)", PartlyOverlapping.Count);
+            return text.ToString();
         }
     }
 
     public static class ReviewMerge
     {
         /// <summary>
-        /// "Recompute from walls" (section 3.C of docs/SIZING_REVIEW_PLAN.md): the rows the user added (source user, or no record of
-        /// how HVACROOMS wrote them) or changed (outline, name, kind) are kept; the others are replaced by the rooms arch_rooms.py
-        /// found again, except those that lie on a kept row (a point inside one is inside the other).
+        /// "Recompute from walls" (section 3.C of docs/SIZING_REVIEW_PLAN.md and the decisions of 30/11): the rows the user added (source
+        /// user, or no record of how HVACROOMS wrote them) or changed (outline, kind) are kept; a row that was only renamed takes the one
+        /// room found again whose outline holds its inner point (<see cref="CarryTarget"/>) with its id and name, or is kept (and flagged)
+        /// when there is no such single room; the other rows are replaced by the rooms found again, except those that lie on a kept row (a
+        /// point inside one is inside the other). Rooms found again that only partly overlap a kept row are added; the window flags both.
         /// </summary>
         public static RecomputePlan Plan(IList<DraftRoom> drafts, ReviewContext context, IList<RoomItem> found)
         {
             RecomputePlan plan = new RecomputePlan();
-            HashSet<string> taken = new HashSet<string>(StringComparer.Ordinal);
+            List<RoomItem> usable = new List<RoomItem>();
+            foreach (RoomItem room in found ?? new List<RoomItem>())
+            {
+                if (room != null && room.Polygon != null && room.Polygon.Length >= 3)
+                    usable.Add(room);
+            }
+
+            List<DraftRoom> changed = new List<DraftRoom>();
+            List<DraftRoom> renamed = new List<DraftRoom>();
             foreach (DraftRoom draft in drafts)
             {
                 ReviewOriginal original = context == null ? null : context.Original(draft.Key);
-                if (string.Equals(draft.Source, DraftRoom.SourceUser, StringComparison.Ordinal) || ReviewContext.Changed(draft, original))
-                {
-                    plan.Kept.Add(draft);
-                    if (draft.Id != null)
-                        taken.Add(draft.Id);
-                }
+                bool user = string.Equals(draft.Source, DraftRoom.SourceUser, StringComparison.Ordinal);
+                if (!user && ReviewContext.RenamedOnly(draft, original))
+                    renamed.Add(draft);
+                else if (user || ReviewContext.Changed(draft, original))
+                    changed.Add(draft);
                 else
-                {
                     plan.Replaced.Add(draft);
+            }
+
+            // Each renamed row's single room found again; a room two rows point at, or one that lies on a row that stays, carries no name.
+            Dictionary<DraftRoom, RoomItem> carry = new Dictionary<DraftRoom, RoomItem>();
+            foreach (DraftRoom row in renamed)
+            {
+                RoomItem target = CarryTarget(row, usable);
+                if (target != null)
+                    carry[row] = target;
+            }
+
+            List<DraftRoom> shared = new List<DraftRoom>();
+            foreach (DraftRoom row in renamed)
+            {
+                foreach (DraftRoom other in renamed)
+                {
+                    if (other != row && carry.ContainsKey(row) && carry.ContainsKey(other) && carry[row] == carry[other])
+                        shared.Add(row);
                 }
             }
 
-            List<RoomItem> adding = new List<RoomItem>();
-            foreach (RoomItem room in found ?? new List<RoomItem>())
+            foreach (DraftRoom row in shared)
+                carry.Remove(row);
+
+            for (bool again = true; again;)
             {
-                if (room == null || room.Polygon == null || room.Polygon.Length < 3)
+                again = false;
+                List<DraftRoom> staying = new List<DraftRoom>(changed);
+                foreach (DraftRoom row in renamed)
+                {
+                    if (!carry.ContainsKey(row))
+                        staying.Add(row);
+                }
+
+                foreach (DraftRoom row in renamed)
+                {
+                    if (carry.ContainsKey(row) && Overlaps(carry[row], staying))
+                    {
+                        carry.Remove(row);
+                        again = true;
+                        break;
+                    }
+                }
+            }
+
+            HashSet<string> taken = new HashSet<string>(StringComparer.Ordinal);
+            HashSet<RoomItem> consumed = new HashSet<RoomItem>();
+            foreach (DraftRoom draft in drafts)
+            {
+                RoomItem target;
+                if (changed.Contains(draft))
+                {
+                    plan.Kept.Add(draft);
+                }
+                else if (renamed.Contains(draft) && carry.TryGetValue(draft, out target))
+                {
+                    consumed.Add(target);
+                    plan.Carried.Add(new ReviewCarry
+                    {
+                        Row = draft,
+                        FoundName = target.Name ?? "",
+                        Room = new RoomItem
+                        {
+                            Id = draft.Id, Kind = target.Kind, Name = draft.Name ?? "", AreaM2 = target.AreaM2, LabelAreaM2 = target.LabelAreaM2,
+                            Texts = target.Texts, LabelPoint = target.LabelPoint, Polygon = target.Polygon, XMark = target.XMark
+                        }
+                    });
+                }
+                else if (renamed.Contains(draft))
+                {
+                    plan.Kept.Add(draft);
+                    plan.NotCarried.Add(draft);
+                }
+                else
+                {
+                    continue;
+                }
+
+                if (draft.Id != null)
+                    taken.Add(draft.Id);
+            }
+
+            List<RoomItem> adding = new List<RoomItem>();
+            foreach (RoomItem room in usable)
+            {
+                if (consumed.Contains(room))
                     continue;
                 if (Overlaps(room, plan.Kept))
                     plan.Overlapping.Add(room);
@@ -999,7 +1434,7 @@ namespace HvacAiCadAddin.Review
                     adding.Add(room);
             }
 
-            // Python's own ids stay where no kept row has them; the others get the first free R<n> afterwards.
+            // Python's own ids stay where no kept or carried row has them; the others get the first free R<n> afterwards.
             string[] ids = new string[adding.Count];
             for (int i = 0; i < adding.Count; i++)
             {
@@ -1026,9 +1461,46 @@ namespace HvacAiCadAddin.Review
                     Id = id, Kind = room.Kind, Name = room.Name, AreaM2 = room.AreaM2, LabelAreaM2 = room.LabelAreaM2,
                     Texts = room.Texts, LabelPoint = room.LabelPoint, Polygon = room.Polygon, XMark = room.XMark
                 });
+
+                foreach (DraftRoom kept in plan.Kept)
+                {
+                    double overlap;
+                    if (kept.Polygon != null && kept.Polygon.Length >= 3 && ReviewGeometry.SignificantOverlap(room.Polygon, kept.Polygon, out overlap))
+                        plan.PartlyOverlapping.Add(new[] { id, kept.Id });
+                }
             }
 
             return plan;
+        }
+
+        /// <summary>
+        /// Decision 30/11: the room found again that takes a renamed row's name, or null. The row's inner point is
+        /// <see cref="ReviewModel.LabelPointOf"/> (its label point while that lies inside the outline, else an interior point). A room
+        /// found again "contains" it when the point is inside its outline (even-odd, chords) and at least
+        /// <see cref="ReviewThresholds.CarryNameEdgeMm"/> from every outline found again; exactly one such room is needed. A point inside
+        /// none, or closer than that to an outline found again (on or next to a new wall or split line), gives null.
+        /// </summary>
+        public static RoomItem CarryTarget(DraftRoom row, IList<RoomItem> found)
+        {
+            if (row == null || row.Polygon == null || row.Polygon.Length < 3 || found == null)
+                return null;
+            double[] inner = ReviewModel.LabelPointOf(row);
+            RoomItem only = null;
+            int count = 0;
+            foreach (RoomItem room in found)
+            {
+                if (room == null || room.Polygon == null || room.Polygon.Length < 3)
+                    continue;
+                if (ReviewGeometry.DistanceToOutline(room.Polygon, inner[0], inner[1]) < ReviewThresholds.CarryNameEdgeMm)
+                    return null;
+                if (ReviewGeometry.Contains(room.Polygon, inner[0], inner[1]))
+                {
+                    only = room;
+                    count++;
+                }
+            }
+
+            return count == 1 ? only : null;
         }
 
         private static bool Overlaps(RoomItem room, IList<DraftRoom> kept)

@@ -178,6 +178,9 @@ namespace HvacAiCadAddin.Review
                 Model.TextHeight = textHeight;
             Model.Region = region;
             Context = context;
+            Model.NameNotCarried = context == null
+                ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                : new Dictionary<string, string>(context.NameNotCarried, StringComparer.OrdinalIgnoreCase);
             Model.Sync(read);
             _objects.Clear();
             foreach (KeyValuePair<string, ObjectId> pair in objects)
@@ -233,7 +236,7 @@ namespace HvacAiCadAddin.Review
                     Name = room.Name,
                     Kind = room.IsShaft ? "shaft" : "room",
                     AreaM2 = room.AreaM2,
-                    Flags = ReviewModel.FlagText(room),
+                    Flags = Model.FlagTextOf(room),
                     Source = room.Source
                 });
             }
@@ -404,7 +407,7 @@ namespace HvacAiCadAddin.Review
                 label.Position = new Point3d(at[0], at[1], 0);
                 label.Height = height;
                 label.TextString = name + "  " + room.AreaM2.ToString("0.0", CultureInfo.InvariantCulture) + " m2";
-                label.ColorIndex = ReviewModel.Flags(room).Count > 0 ? (short)1 : (short)4;
+                label.ColorIndex = Model.FlagsOf(room).Count > 0 ? (short)1 : (short)4;
                 AddTransient(label, _labels);
             }
         }
@@ -825,7 +828,9 @@ namespace HvacAiCadAddin.Review
             List<RoomItem> found = RoomsOperation.UsableRooms(result, log);
             RecomputePlan plan = ReviewMerge.Plan(Model.Rooms, Context, found);
 
-            // The context goes on: the same layers, the new openings, the kept drafts as they were first written, and the new drafts.
+            // The context goes on: the same layers, the new openings, the kept drafts as they were first written, the renamed rows whose
+            // name could not be carried (flagged while their outline stays), and the new drafts (a carried row is recorded with the name
+            // Python gave it, so it still counts as renamed at the next recompute).
             ReviewContext next = ReviewContext.From(settings, result.Bridges);
             foreach (DraftRoom kept in plan.Kept)
             {
@@ -834,15 +839,26 @@ namespace HvacAiCadAddin.Review
                     next.Originals.Add(original);
             }
 
+            foreach (DraftRoom row in plan.NotCarried)
+            {
+                if (row.Key != null)
+                    next.NameNotCarried[row.Key] = ReviewGeometry.ShapeKey(row.Polygon, row.Bulges);
+            }
+
             List<ObjectId> erase = new List<ObjectId>();
-            foreach (DraftRoom replaced in plan.Replaced)
+            List<DraftRoom> gone = new List<DraftRoom>(plan.Replaced);
+            foreach (ReviewCarry carried in plan.Carried)
+                gone.Add(carried.Row);
+            foreach (DraftRoom replaced in gone)
             {
                 ObjectId id = ObjectOf(replaced.Id);
                 if (!id.IsNull)
                     erase.Add(id);
             }
 
-            RoomsWriter.WriteDrafts(db, SymbolUtilityServices.GetBlockModelSpaceId(db), plan.Added, settings, Model.Region, next, erase);
+            List<string> foundNames;
+            List<RoomItem> write = plan.ToWrite(out foundNames);
+            RoomsWriter.WriteDrafts(db, SymbolUtilityServices.GetBlockModelSpaceId(db), write, settings, Model.Region, next, erase, foundNames);
             log("\nHVACREVIEW: recompute from walls: " + plan.Summary() + ".");
             LastRecompute = plan;
             return null;
