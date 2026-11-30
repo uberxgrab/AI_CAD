@@ -2,8 +2,8 @@
 
 Lập ngày 22/11/2026, dựa trên đề xuất MCP ngày 21/11 (memory `ai-mcp-integration`) và chuỗi
 lệnh đã có: `HVACROOMS` → `HVACLOAD` → `HVACPLACEUNITS` → `HVACROUTEDRAFT` →
-`HVACREFRIG` / `HVACDRAIN` / `HVACPOWERWIRE` → `HVACQTO`. Đến 29/11: Phase 1 xong, Phase 2 đã
-có bản kế hoạch chi tiết (`docs/PHASE2_PLAN.md`), người dùng đã duyệt ngày 29/11 (làm MVP trước).
+`HVACREFRIG` / `HVACDRAIN` / `HVACPOWERWIRE` → `HVACQTO`. Đến 30/11: Phase 1 xong, Phase 2
+(`docs/PHASE2_PLAN.md`, duyệt 29/11) xong cả 7 bước, chỉ còn người dùng thử tay.
 
 ## Nguyên tắc (giữ ở mọi phase)
 
@@ -25,7 +25,7 @@ mcp_server.py (Python, venv) ── file tools ──► arch_rooms.py, heat_loa
 Add-in (AutoCAD) ── chạy Core/Writer có sẵn khi CMDACTIVE = 0 ── preview + Yes/No
 ```
 
-## Trạng thái (cập nhật 29/11/2026)
+## Trạng thái (cập nhật 30/11/2026)
 
 - Người dùng chọn host **VS Code + GitHub Copilot Free**, bắt đầu Phase 1 rồi Phase 2, và
   dùng 5 bản vẽ trong `CAD/` làm bộ đánh giá.
@@ -35,24 +35,30 @@ Add-in (AutoCAD) ── chạy Core/Writer có sẵn khi CMDACTIVE = 0 ── pr
 - **Đợt chỉnh Phase 1 (A5) đã xong** (29/11, commit `a8db2cf`): đánh dấu tool chỉ đọc/phá huỷ,
   báo tiến độ, đầu ra có cấu trúc (`aitools/schemas.py`), prompt mẫu `hvac_assistant`, dò
   thư mục cài AutoCAD qua registry (`AcadLocation`) cho `accoreconsole`. Toàn bộ test Python:
-  82 qua (29/11).
+  82 qua (29/11); 111 qua (30/11, sau giai đoạn C2).
 - **Phase 2 (A6): kế hoạch đã duyệt 29/11** (`docs/PHASE2_PLAN.md`, mục 8 "Quyết định 29/11";
   khoảng 6,5 session; bỏ đường đọc qua COM vì cầu nối đã làm được việc đó). **Bước 1–5 (MVP) xong
   29/11 trên máy PC** (17 tool MCP; kiểm đầu-cuối như Copilot bằng `tests/BridgeCoreTests/Acad/run-e2e-real.ps1`);
-  hướng dẫn `docs/AI_BRIDGE_GUIDE.md`, thử tay `docs/MANUAL_TESTS.md`. Còn ZWCAD (máy Admin) và bước 6–7.
+  hướng dẫn `docs/AI_BRIDGE_GUIDE.md`, thử tay `docs/MANUAL_TESTS.md`. **Bước 6** (phòng → tải → dàn lạnh →
+  tuyến: `propose_rooms`, `propose_loads`, `propose_units`, `propose_routes`) **xong 30/11 trên máy PC**, nâng
+  lên **21 tool MCP**; **bước 7** (build ZWCAD, suite `bridge`) **xong 30/11 trên máy Admin**. Chỉ còn người
+  dùng thử tay (T1–T10, T31–T32, T35–T40, T45–T47 trong `docs/MANUAL_TESTS.md`).
   - **Làm lần lượt, MVP trước:** cầu nối + `propose_norm`, `propose_ductline`, `export_boq`
     (khoảng 4,5 session), người dùng thử tay, rồi phòng → tải → dàn lạnh → tuyến.
   - Cầu nối bật bằng tay với `HVACAIBRIDGE` (`autostart` tuỳ chọn, mặc định tắt).
   - `export_boq` hiện hộp Save trong CAD mỗi lần; Cancel trả `cancelled` cho AI.
   - Chưa chọn gì thì tool từ chối (`nothing_selected`), AI nhắc người dùng chọn trước.
   - Thiết lập AI truyền vào không lưu thành giá trị nhớ của dialog.
-- `.vscode/mcp.json` có lại mục `hvac-cad` (29/11, `${workspaceFolder}`), nên Copilot thấy
-  các tool Phase 1 sau khi reload VS Code.
+- **Tính cỡ và cửa sổ duyệt** (`docs/SIZING_REVIEW_PLAN.md`, duyệt 30/11): giai đoạn P0 (spike palette),
+  C1 (cửa sổ duyệt phòng, `HVACREVIEW`) và C2 (`propose_rooms` mở cửa sổ duyệt, kết thúc đọc bằng
+  `cad_result`) xong 30/11 trên máy Admin; **kế tiếp C3**, rồi D1, D2, A1–A2, B1–B2 (E để sau).
+- `.vscode/mcp.json` có mục `hvac-cad` (`${workspaceFolder}`): người dùng xoá ở commit `97a8807` (30/11)
+  rồi yêu cầu thêm lại; đã thêm lại 30/11 tối, giống hệt trước. Copilot thấy đủ 21 tool sau khi reload VS Code.
 - **A7 = cách B** (29/11): `HVACNORM`, `HVACDUCTLINE`, `HVACQTO` thành tool cho host qua cầu nối
   Phase 2, chạy trên bản vẽ đang mở. Cách A (`process_drawing` chạy headless trên bản sao) bị bỏ.
 - **Đang chờ người dùng quyết định**: có làm khung chat ngay trong AutoCAD (lệnh `HVACAI`,
   khung dock, gọi Claude API trả theo lượng dùng qua một tiến trình Python ngoài AutoCAD,
-  đề xuất có nút Xem/Áp dụng/Bỏ) trong Phase 2 không, và có tạo tài khoản Claude API với
+  đề xuất có nút Xem/Áp dụng/Bỏ; nay thuộc Phase 3) không, và có tạo tài khoản Claude API với
   giới hạn chi phí không. Copilot Free không có API cho ứng dụng tự viết.
 
 ### Chuẩn hoá ống và lập lại BOQ (yêu cầu 23/11/2026)

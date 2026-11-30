@@ -473,7 +473,9 @@ dialog, osnap và các lựa chọn khác mặc định** đều phải thử ta
   suite scripted có thêm 3 tình huống `ductline`, `bridge_ductline`, `bridge_qto` (29/11) và 8 tình huống của bước 6 (30/11,
   xem T40); chỉ 9 lỗi đã biết của `stretch_*`.
 - Tự động: đây chính là phần tự động. **30/11 (máy Admin): build 0 lỗi 0 cảnh báo; `run-zw-tests.ps1 -Suite all` 1 077 qua, 0 lỗi (scripted
-  24 tình huống: 146 qua + đúng 9 lỗi đã biết của `stretch_*`; có thêm suite `bridge` 301).** Chạy lại ở máy Admin sau khi gỡ khoá tự nạp
+  24 tình huống: 146 qua + đúng 9 lỗi đã biết của `stretch_*`; có thêm suite `bridge` 301).** Mới nhất, sau giai đoạn C2 (30/11, máy Admin):
+  **1 313 qua, 0 lỗi** (smoke 16, duct 516, unit 28, oduriser 33, norm 37, scripted 200 trên 31 tình huống, bridge 359, palette 62,
+  palette-form 62). Chạy lại ở máy Admin sau khi gỡ khoá tự nạp
   (`register-zwcad.ps1 -Unregister`), rồi đăng ký lại.
 
 ### T32. Cầu nối AI trên ZWCAD
@@ -509,7 +511,7 @@ dialog, osnap và các lựa chọn khác mặc định** đều phải thử ta
 - Mong đợi: add-in tự nạp một lần; gỡ thì không nạp nữa. Script đã viết nhưng chưa chạy lần nào.
 - Tự động: không có.
 
-### T40. Bước 6 trên ZWCAD (30/11, chưa kiểm)
+### T40. Bước 6 trên ZWCAD (30/11; phần tự động đã qua, còn thử tay)
 - [ ] Đạt
 - Ghi chú:
 
@@ -521,7 +523,7 @@ dialog, osnap và các lựa chọn khác mặc định** đều phải thử ta
 - Mong đợi: 8 tình huống qua như AutoCAD và dump hai CAD giống nhau (0,01 mm). Điểm cần xem riêng trên ZWCAD:
   - `HVACROOMS` / `HVACLOAD` chạy `python.exe` riêng từ ZWCAD (đường dẫn lấy từ `HVACAI_TEST_SETTINGS`, runner ghi);
   - `bridge_rooms` / `bridge_loads` dùng `HVACAIBRIDGE _Serve` + `tests\Scripted\bridge_client.py` song song với ZWCAD (pipe
-    thật trong ZWCAD, file phiên ở `<work>\bridge-home`): chưa chạy lần nào trên ZWCAD;
+    thật trong ZWCAD, file phiên ở `<work>\bridge-home`): đã qua trên ZWCAD trong test tự động 30/11;
   - `Editor.SelectAll` với bộ lọc xdata (phòng cũ, tuyến nháp cũ), `GetPoint` có từ khoá `Shaft` trong `_Replay`, preview
     `PipeTransients`, `RegionFromPoints` của vùng crossing (`CrossingOrWindowSelectedObject.GetPickPoints`);
   - `ssget "_C"` trong script ZWCAD (tình huống `bridge_rooms`).

@@ -3,9 +3,9 @@
 Lập ngày 29/11/2026 theo quyết định A6 của người dùng. **Đã duyệt ngày 29/11/2026, làm MVP trước**
 (cầu nối + `propose_norm`, `propose_ductline`, `export_boq`), rồi mới đến phòng → tải → dàn lạnh →
 tuyến. Các câu trả lời của người dùng nằm ở mục 8; các mục dưới đã sửa theo đó. **Bước 1–5 xong 29/11: MVP
-xong phần máy PC** (xem "Tiến độ" cuối mục 7); còn build/kiểm ZWCAD trên máy Admin và người dùng thử tay
-(`docs/MANUAL_TESTS.md`, phần 1). Hướng dẫn dùng: `docs/AI_BRIDGE_GUIDE.md`. **Bước 6 xong 30/11 phần máy PC**
-(người dùng cho làm trước khi thử tay MVP). **Bước 7 (ZWCAD) xong 30/11 trên máy Admin** (xem "Tiến độ"); còn người dùng thử tay.
+xong phần máy PC** (xem "Tiến độ" cuối mục 7). Hướng dẫn dùng: `docs/AI_BRIDGE_GUIDE.md`. **Bước 6 xong 30/11 phần máy PC**
+(người dùng cho làm trước khi thử tay MVP). **Bước 7 (ZWCAD) xong 30/11 trên máy Admin** (xem "Tiến độ"). **Cả 7 bước
+đã xong; chỉ còn người dùng thử tay** (`docs/MANUAL_TESTS.md`, phần 1 và 1b, T31–T32, T40, T45–T47).
 Bản này chi tiết
 hoá mục "Phase 2" trong `docs/AI_MCP_PLAN.md` và chọn **cách B** ở mục 4.1.7 của
 `docs/SESSION_HANDOFF.md`: `HVACNORM`, `HVACDUCTLINE` và `HVACQTO` thành tool chạy trên **bản vẽ
@@ -663,8 +663,9 @@ trước đây, vì phạm vi nay gồm 7 tool đề xuất, phần tách logic 
 **Rủi ro:**
 - **Copilot có thể ngắt tool call** khi người dùng chờ lâu trước khi bấm Yes. Đã có `pending` +
   `cad_result`. Cần đo thời gian chờ tối đa thật của VS Code.
-- `.vscode/mcp.json` đã có lại mục `hvac-cad` cho Copilot (29/11, dùng `${workspaceFolder}`); cần
-  reload VS Code để Copilot thấy.
+- `.vscode/mcp.json` có mục `hvac-cad` cho Copilot (dùng `${workspaceFolder}`). Người dùng xoá nó ở commit
+  `97a8807` (30/11) rồi yêu cầu thêm lại; đã thêm lại 30/11 tối, giống hệt trước. Cần reload VS Code
+  (hoặc `MCP: List Servers` → `hvac-cad` → Start) để Copilot thấy.
 - `SendStringToExecute` trên ZWCAD khi dùng thật chưa được kiểm.
 - Yêu cầu bắt đầu lúc người dùng gõ chen vào có thể chạy giữa chừng; khi đó add-in trả `failed` và
   ghi log.

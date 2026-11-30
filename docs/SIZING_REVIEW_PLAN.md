@@ -588,7 +588,7 @@ Kết quả:
 | `rooms_review_cancel` | 6 kiểm qua | 6 kiểm qua |
 | `rooms_review_drafts` (nháp còn lại, Discard, Continue) | 10 kiểm qua | 10 kiểm qua, giống AutoCAD |
 | `HVACREVIEWTEST` (R1-R8 + Commit / Cancel / `U` / `HVACREVIEW`) | 39 kiểm (không cửa sổ) | 62/62 (PaletteSet) và 62/62 (form) |
-| Toàn bộ scripted | 192 kiểm qua (29 kịch bản) | 184 qua, 0 lỗi (29 kịch bản; KNOWN cũ của stretch_* không đổi) |
+| Toàn bộ scripted | 192 kiểm qua (28 kịch bản) | 184 qua, 0 lỗi (28 kịch bản; KNOWN cũ của stretch_* không đổi) |
 | Cầu nối (`run-replay.ps1`, suite `bridge`) | 254/254 | 301/301 |
 
 Không cần `#if ZWCAD`: `PaletteSet`, `Hatch.AppendLoop` (transient), `DBText` transient, `SetCurrentView`, `SendStringToExecute`, sự kiện database chạy như nhau trên hai CAD
@@ -618,7 +618,7 @@ Kết quả:
 | Python (`discover -s tests`) | 111 qua (thêm 6: `review` mặc định, `review=False` gửi yêu cầu cũ, từ chối lần hai, bốn trạng thái, hub C# thật, mô tả tool) | |
 | Cầu nối (`run-replay.ps1` / suite `bridge`) | 285/285 (254 + 31: lần chạy 5 `servereview`) | 359/359 (301 + 58: `servereview` và `live-review`, run sống qua Idle + `HVACAIRUN` + PaletteSet thật) |
 | Kịch bản `bridge_rooms_review`, `_cancel`, `_edits` | qua, dump giống `rooms`, `rooms_review_cancel`, `rooms_review_edits` | qua; dump hai CAD giống nhau 0,01 mm |
-| Scripted toàn bộ (32 kịch bản) | 429 qua, 0 lỗi, 18 KNOWN cũ (4 `stretch_*` x2 mặt + 6 xdata `ACAD` rỗng) | 200 qua (`-Suite all`: 1313 qua, 0 lỗi) |
+| Scripted toàn bộ (31 kịch bản) | 429 qua, 0 lỗi, 18 KNOWN cũ (4 `stretch_*` x2 mặt + 6 xdata `ACAD` rỗng) | 200 qua (`-Suite all`: 1313 qua, 0 lỗi) |
 | `run-e2e-real.ps1 -Run rooms_chain` | 40/40 kiểm của chính run (chuỗi chạy bằng review + Commit thử); thêm `prepare --arch-only` để không cần bản vẽ thầu (máy `Admin` không có) | |
 | `run-core-tests.ps1` | 93 261 qua, 0 lỗi | |
 

@@ -26,8 +26,10 @@ ngoài git.
     P0 (`c63607a`, `e58b61b`), C1 (`a1ac428`, `34528eb`, `66ba642`), C2 (`7804096`, `f673fc1`, `807ac91`, `88e96ea`),
     ghi chú "tiếp tục từ đâu" (`84ef741`).
   - **`97a8807` ("fff#", người dùng tự commit 30/11 17:57) xoá mục server `hvac-cad` khỏi `.vscode/mcp.json`**
-    (file chỉ còn `"servers": {}`). Copilot trong VS Code không thấy tool MCP nào cho tới khi mục này được
-    thêm lại (mục 4.1.10). `.mcp.json` của Claude Code không đổi.
+    (file chỉ còn `"servers": {}`). **Người dùng yêu cầu thêm lại (30/11 tối, "thêm lại hvac-cad"): đã thêm
+    lại đúng như trước `97a8807`** (`${workspaceFolder}\venv\Scripts\python.exe` + `${workspaceFolder}\mcp_server.py`;
+    chạy thử qua stdio: 21 tool). Reload VS Code (`Developer: Reload Window`, hoặc `MCP: List Servers` → `hvac-cad`
+    → Start) để Copilot thấy server. `.mcp.json` của Claude Code không đổi.
 - **5 bản vẽ đánh giá trong `CAD/` có trong git** (thêm từ commit đầu `14d5d21`, cùng
   `MEP_DWT_3.dwg` và `P-KT_dieu chinh_2.11_HVACLOAD.csv`). **Người dùng chốt 29/11: giữ chúng
   trong git** (mục 4.1.9). Không `git rm`.
@@ -99,10 +101,9 @@ ngoài git.
    powershell -File cad_addin\register-zwcad.ps1     # ZWCAD tự nạp add-in khi khởi động
    ```
 7. Phần AI: mở thư mục repo trong VS Code, mở `.vscode/mcp.json`, bấm **Start** trên
-   `hvac-cad`, rồi dùng Copilot Chat ở chế độ **Agent**. (**Từ `97a8807` (30/11) file này không còn mục
-   `hvac-cad`**; muốn dùng Copilot thì thêm lại mục cũ: `"hvac-cad": {"type": "stdio", "command":
-   "${workspaceFolder}\\venv\\Scripts\\python.exe", "args": ["${workspaceFolder}\\mcp_server.py"]}`, rồi
-   reload VS Code.) Cấu hình riêng máy: chép
+   `hvac-cad`, rồi dùng Copilot Chat ở chế độ **Agent**. (Mục `hvac-cad` bị xoá ở `97a8807` và đã được
+   thêm lại 30/11 theo yêu cầu người dùng: `"hvac-cad": {"type": "stdio", "command":
+   "${workspaceFolder}\\venv\\Scripts\\python.exe", "args": ["${workspaceFolder}\\mcp_server.py"]}`.) Cấu hình riêng máy: chép
    `aitools_config.example.json` thành `aitools_config.json` (bị `.gitignore`). Tool chạy trên
    bản vẽ đang mở cần gõ `HVACAIBRIDGE` → `Start` trong CAD: xem `docs/AI_BRIDGE_GUIDE.md`.
 8. Mở Claude Code trong thư mục repo và gửi câu mở đầu:
@@ -225,7 +226,7 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
   - C# lõi (`tests\run-core-tests.ps1`, 10 project): **93 261** (trong đó `BridgeCoreTests` 777 × 3 locale,
     `RoomsCoreTests` 696 với `ReviewTests` 137 × 3).
   - Python (`discover -s tests`): **111**.
-  - Test lệnh bằng script (`tests/Scripted`): **32 tình huống**. AutoCAD 2023 (`run-acad-scripted.ps1 -ZwDump`,
+  - Test lệnh bằng script (`tests/Scripted`): **31 tình huống**. AutoCAD 2023 (`run-acad-scripted.ps1 -ZwDump`,
     gồm phần so dump với ZWCAD): **429 qua**, 18 KNOWN cũ (4 `stretch_*` × 2 mặt, 6 tình huống chỉ khác ở
     xdata `ACAD` rỗng trên MTEXT nhãn phòng). ZWCAD: **200 qua**. C1 thêm `rooms_review`, `rooms_review_edits`,
     `rooms_review_cancel`, `rooms_review_drafts`; C2 thêm `bridge_rooms_review`, `_cancel`, `_edits` (dump giống
@@ -272,6 +273,7 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 | 30/11 | `f196b7b5` (máy `Admin`, agent con) | **Giai đoạn C1** của `docs/SIZING_REVIEW_PLAN.md` (duyệt phòng): `HVACROOMS` mặc định ghi bản nháp trên `HVAC-ROOM-DRAFT` rồi mở cửa sổ duyệt; `HVACREVIEW` mở lại, `HVACREVIEWDO` (ẩn) chạy các nút, Commit / Cancel; ô "Quick" trong dialog giữ Yes/No cũ. File: `ReviewCore.cs`, `RoomsReview.cs`, `HvacReview.cs` (viết lại từ spike), `ReviewPalette.cs`, `RoomsWriter.cs` (`WriteDrafts`, `CommitDrafts`), `ReviewRuntimeTest.cs`; test: `ReviewTests.cs`, 4 kịch bản `rooms_review*`, `<tên>.env` cho từng kịch bản, `HVACREVIEWTEST`. Chưa làm: C2 (cầu nối), C3. T41-T44 trong `docs/MANUAL_TESTS.md`. Đĩa C: của máy `Admin` gần đầy, xoá thư mục test cũ trong `%TEMP%` (`HvacScripted`, `HvacAiZwTests`) sau mỗi lần chạy. |
 | 30/11 | `f196b7b5` (máy `Admin`, agent con) | **Giai đoạn C2** của `docs/SIZING_REVIEW_PLAN.md` (cầu nối mở duyệt phòng): `propose_rooms` có `review` (mặc định true): add-in ghi bản nháp, mở cửa sổ duyệt và trả NGAY `review_open` + `review_id`, hàng đợi rảnh; kết thúc đọc bằng `cad_result(review_id)`: `review_open` / `committed` / `cancelled` / `abandoned` (`BridgeHub.SucceedReview` / `EndReview`, `ReviewApp.Watch`). `review: false` giữ Yes/No cũ (các test cũ gọi `review=False`). Tool thử `test_review`. Test: `BridgeCoreTests`, `test_bridge.py`, `test_aitools.py`, `run-replay.ps1` lần chạy 5, suite `bridge` ZWCAD (run `servereview`, `live-review`), kịch bản `bridge_rooms_review*`, `rooms_chain`. Thử tay: T45-T47. Đĩa C: gần đầy, đặt TEMP/TMP sang `D:\hvac_tmp`. |
 | 30/11 tối | `54890397` (máy `PC`, agent con) | Kéo về 20 commit của máy `Admin`; cập nhật file này (trạng thái, bảng Phase 2 và `SIZING_REVIEW_PLAN`, số test mới nhất, quyết định 30/11, mẹo) và mục "Next steps" của `CLAUDE.md`. Ghi nhận `97a8807` của người dùng xoá `hvac-cad` khỏi `.vscode/mcp.json`. |
+| 30/11 tối | `54890397` (máy `PC`, agent con) | Theo yêu cầu "sửa nốt các mâu thuẫn và thêm lại hvac-cad": thêm lại `hvac-cad` vào `.vscode/mcp.json` (chạy thử stdio: 21 tool); sửa số liệu cũ trong `CLAUDE.md`, `docs/AI_MCP_PLAN.md`, `docs/PHASE2_PLAN.md`, file này (ZWCAD 1313 sau C2; số kịch bản scripted thật là 31, sau C1 là 28, trước đó ghi nhầm 32 / 29). |
 
 ## 4. Việc đang dở
 
@@ -302,7 +304,7 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
   - Đã pull (30/11 tối). Còn chạy lại với AutoCAD 2021: `tests\run-core-tests.ps1`, `venv\Scripts\python.exe -m unittest discover -s tests`, `run-replay.ps1`, `run-acad-scripted.ps1`, `tests\ReviewSpike\run-acad-spike.ps1` (hai script này mặc định AutoCAD 2023: thêm `-Acc "C:\Program Files\Autodesk\AutoCAD 2021\accoreconsole.exe"`) và `run-e2e-real.ps1` (máy `PC` có bộ bản vẽ thầu). Chưa chạy (mục 2).
   - Phần ZWCAD (`run-zw-tests.ps1`, các suite `palette` và `bridge`) chỉ chạy được trên máy `Admin`.
 - **Việc dọn dẹp trên máy `Admin`:**
-  - Mục server `hvac-cad` của `.vscode/mcp.json` đã bị xoá và **người dùng đã commit việc xoá** (`97a8807`, "fff#"). Đây không phải thay đổi của agent; người dùng quyết định có thêm lại không (mục 4.1.10). Không có mục này thì Copilot trong VS Code không thấy các tool MCP.
+  - ~~Mục server `hvac-cad` của `.vscode/mcp.json` bị xoá ở `97a8807`~~ **Đã thêm lại 30/11 tối** theo yêu cầu người dùng (mục 1, mục 4.1.10). Còn reload VS Code để Copilot thấy server.
   - `D:\hvac_tmp` chứa đầu ra test của agent và có thể xóa.
   - Ổ C gần đầy, có lúc chỉ còn vài trăm MB, làm test bị treo. Khi chạy test, đặt `TEMP` sang ổ D.
 - **Thử tay:** T1–T47 trong `docs/MANUAL_TESTS.md`. Riêng cửa sổ duyệt là T41–T47.
@@ -338,8 +340,8 @@ Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_P
     - **Thử tay** theo `docs/MANUAL_TESTS.md` (T1–T47, có "Lộ trình ngắn đề xuất"; cửa sổ duyệt T41–T44,
       qua Copilot T45–T47), một đợt vào lúc khác. Claude không nhắc thử tay sau từng bước; việc thử tay
       mới thì thêm vào file đó.
-    - **`.vscode/mcp.json`:** quyết định có thêm lại mục `hvac-cad` không (người dùng xoá ở `97a8807`).
-      Thử tay qua Copilot (T4–T10, T15, T35–T39, T45–T47) cần mục này; cách thêm ở mục 1, "Trên máy mới", bước 7.
+    - ~~**`.vscode/mcp.json`:** quyết định có thêm lại mục `hvac-cad` không~~ **Chốt 30/11: thêm lại** (người dùng:
+      "thêm lại hvac-cad"); đã thêm, giống hệt trước `97a8807`. Thử tay qua Copilot (T4–T10, T15, T35–T39, T45–T47) dùng mục này.
     - **Khởi động lại Claude Code** (cho `hvac-cad` trong `.mcp.json`) và **reload VS Code**
       (`Developer: Reload Window`) để server MCP nối lại và thấy đủ 21 tool.
     - ~~Chuẩn bị máy `Admin` cho bước 7~~ **Xong 30/11.**
@@ -464,6 +466,8 @@ Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_P
   - thiết lập AI truyền vào **không** được lưu thành giá trị nhớ của dialog.
 - **30/11:** làm bước 6 (phòng → tải → dàn lạnh → tuyến) **trước** khi thử tay MVP, đảo thứ tự
   "thử tay MVP rồi mới làm bước 6–7" của kế hoạch.
+- **30/11 tối:** thêm lại server `hvac-cad` vào `.vscode/mcp.json` (người dùng xoá ở `97a8807`, rồi yêu cầu
+  "thêm lại hvac-cad"); giữ nguyên dạng cũ với `${workspaceFolder}`.
 
 **Chuẩn hoá ống, ống gió và lập lại BOQ (23/11)**
 - **Ít tool:**
