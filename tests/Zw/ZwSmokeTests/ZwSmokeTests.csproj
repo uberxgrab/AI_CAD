@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <Compile Include="SmokeTests.cs" />
+    <Reference Include="System.Windows.Forms" />
     <Reference Include="ZwManaged">
       <HintPath>$(ZwDir)\ZwManaged.dll</HintPath>
       <Private>False</Private>

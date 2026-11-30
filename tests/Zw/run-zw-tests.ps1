@@ -2,7 +2,11 @@
 # exist for accoreconsole (HVACDUCT/HVACDUCTALIGN, HVACPLACEUNITS, HVACPLACEODU/HVACRISER, HVACNORM/
 # HVACDUCTLINE), run inside ZWCAD on COPIES of the drawings.
 #
-#   powershell -File tests\Zw\run-zw-tests.ps1 [-Suite smoke|writers|scripted|all|duct|unit|oduriser|norm] [-Scenario all|name,name] [-ZwDir D:\ZWCAD] [-TimeoutSec 300] [-NoBuild]
+#   powershell -File tests\Zw\run-zw-tests.ps1 [-Suite smoke|writers|scripted|bridge|all|duct|unit|oduriser|norm] [-Scenario all|name,name] [-ZwDir D:\ZWCAD] [-TimeoutSec 300] [-NoBuild] [-AddinDll <dll>]
+#
+# Suites: smoke, the writer suites (duct, unit, oduriser, norm), scripted (the commands, tests\Scripted) and bridge (the AI
+# bridge, the ZWCAD twin of tests\BridgeCoreTests\Acad\run-replay.ps1, see the bridge section below). "all" runs norm last: it
+# never leaves by itself, so the runner stops it, and the next ZWCAD start shows a "Crashed in your last running" box (answered).
 #
 # ZWCAD has no console like accoreconsole, so every suite runs in its own, separate ZWCAD.exe instance
 # (started with  ZWCAD.exe [drawing] /b run.scr ), with the user's ZWCAD profile and settings. The script
@@ -30,12 +34,13 @@
 #   second time; the run warns about it (the smoke test then fails "loaded exactly once").
 # - Exit code 0 means every suite finished and every check passed; 1 failed checks; 2 a suite did not finish.
 param(
-    [ValidateSet('smoke', 'writers', 'scripted', 'all', 'duct', 'unit', 'oduriser', 'norm')][string]$Suite = 'all',
+    [ValidateSet('smoke', 'writers', 'scripted', 'bridge', 'all', 'duct', 'unit', 'oduriser', 'norm')][string]$Suite = 'all',
     [string]$Scenario = 'all',
     [switch]$StrictKnown,
     [string]$ZwDir = 'D:\ZWCAD',
     [int]$TimeoutSec = 300,
-    [switch]$NoBuild
+    [switch]$NoBuild,
+    [string]$AddinDll = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -72,6 +77,46 @@ public static class ZwWindows {
 }
 '@
 
+# After an instance of ours was stopped (the norm suite never leaves by itself, a timeout), the NEXT ZWCAD start shows a modal
+# "ZWCAD Crashed in your last running, do you want to send diagnostic information back to ZWSOFT?" box, which stops the script
+# (found 30/11: instances after a stopped one stalled until the timeout). The poll loop answers "No" to that box in the
+# instance it started itself (nothing is sent, "Remember my choice" is not ticked, no setting changes).
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class ZwCrashDialog {
+    delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, EnumProc cb, IntPtr l);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    public static bool AnswerNo(int pid) {
+        IntPtr no = IntPtr.Zero; bool found = false;
+        EnumWindows((h, l) => {
+            uint p; GetWindowThreadProcessId(h, out p);
+            if (p != (uint)pid || !IsWindowVisible(h)) return true;
+            var cn = new StringBuilder(64); GetClassName(h, cn, 64);
+            if (cn.ToString() != "#32770") return true;
+            IntPtr candidate = IntPtr.Zero; bool text = false;
+            EnumChildWindows(h, (c, l2) => {
+                var t = new StringBuilder(512); GetWindowText(c, t, 512);
+                var k = new StringBuilder(64); GetClassName(c, k, 64);
+                if (k.ToString() == "Static" && t.ToString().IndexOf("Crashed in your last running", StringComparison.OrdinalIgnoreCase) >= 0) text = true;
+                if (k.ToString() == "Button" && t.ToString() == "No") candidate = c;
+                return true; }, IntPtr.Zero);
+            if (text && candidate != IntPtr.Zero) { no = candidate; found = true; }
+            return true; }, IntPtr.Zero);
+        if (!found) return false;
+        SendMessage(no, 0x00F5, IntPtr.Zero, IntPtr.Zero);   // BM_CLICK
+        return true;
+    }
+}
+'@
+
 # ---------------------------------------------------------------- warnings about the environment
 $others = @(Get-Process -Name ZWCAD -ErrorAction SilentlyContinue)
 if ($others.Count -gt 0) {
@@ -85,7 +130,9 @@ if ($autoload.Count -gt 0) {
 
 # ---------------------------------------------------------------- build
 $projects = [ordered]@{
-    addin    = @{ Proj = 'cad_addin\HvacAiCadAddin.Zw.csproj'; Dll = 'cad_addin\bin\Zw\Debug\net48\HvacAiCadAddin.dll' }
+    # The add-in is built into its own folder (OutDir), never into cad_addin\bin\Zw: a ZWCAD with the autoload key holds
+    # that DLL locked. -AddinDll <path> runs an add-in DLL that is already built instead (no build of it).
+    addin    = @{ Proj = 'cad_addin\HvacAiCadAddin.Zw.csproj'; Dll = "$buildRoot\addin\HvacAiCadAddin.dll" }
     smoke    = @{ Proj = 'tests\Zw\ZwSmokeTests\ZwSmokeTests.csproj'; Dll = "$buildRoot\smoke\bin\Debug\net48\ZwSmokeTests.dll" }
     duct     = @{ Proj = 'tests\Zw\ZwDuctTests\ZwDuctTests.csproj'; Dll = "$buildRoot\duct\bin\Debug\net48\DuctAcadTests.dll" }
     unit     = @{ Proj = 'tests\Zw\ZwUnitTests\ZwUnitTests.csproj'; Dll = "$buildRoot\unit\bin\Debug\net48\UnitAcadTests.dll" }
@@ -93,13 +140,16 @@ $projects = [ordered]@{
     norm     = @{ Proj = 'tests\Zw\ZwNormTests\ZwNormTests.csproj'; Dll = "$buildRoot\norm\bin\Debug\net48\NormAcadTests.dll" }
     scripted = @{ Proj = 'tests\Zw\ZwScriptedTests\ZwScriptedTests.csproj'; Dll = "$buildRoot\scripted\bin\Debug\net48\ScriptedTests.dll" }
 }
-$suites = switch ($Suite) { 'writers' { @('duct', 'unit', 'oduriser', 'norm') } 'all' { @('smoke', 'duct', 'unit', 'oduriser', 'norm', 'scripted') } default { @($Suite) } }
-$needed = @('addin', 'smoke') + ($suites | Where-Object { $_ -ne 'smoke' })
+$suites = switch ($Suite) { 'writers' { @('duct', 'unit', 'oduriser', 'norm') } 'all' { @('smoke', 'duct', 'unit', 'oduriser', 'scripted', 'bridge', 'norm') } default { @($Suite) } }
+# The bridge suite uses the test commands of the scripted suite (HVACTESTSAFE / RESTORE / TRACE / INFO), so it needs that DLL too.
+$needed = @('addin', 'smoke') + @($suites | ForEach-Object { if ($_ -eq 'bridge') { 'scripted' } else { $_ } } | Where-Object { $_ -ne 'smoke' } | Select-Object -Unique)
 
 if (-not $NoBuild) {
     foreach ($name in $needed) {
         Write-Output "building $name"
-        $out = & dotnet build (Join-Path $repo $projects[$name].Proj) -c Debug -p:Platform=x64 "-p:ZwDir=$ZwDir" 2>&1
+        if ($name -eq 'addin' -and $AddinDll) { continue }
+        [string[]]$extra = if ($name -eq 'addin') { @("-p:OutDir=$buildRoot\addin\") } else { @() }
+        $out = & dotnet build (Join-Path $repo $projects[$name].Proj) -c Debug -p:Platform=x64 "-p:ZwDir=$ZwDir" @extra 2>&1
         if ($LASTEXITCODE -ne 0) { $out | Select-Object -Last 15 | ForEach-Object { Write-Output $_ }; Write-Error "build of $name failed"; exit 2 }
     }
 }
@@ -110,6 +160,7 @@ New-Item -ItemType Directory -Force $dllDir | Out-Null
 $dlls = @{}
 foreach ($name in $needed) {
     $src = $projects[$name].Dll
+    if ($name -eq 'addin' -and $AddinDll) { $src = $AddinDll }
     if (-not [System.IO.Path]::IsPathRooted($src)) { $src = Join-Path $repo $src }
     if (-not (Test-Path -LiteralPath $src)) { Write-Error "missing $src (build first)"; exit 2 }
     $target = Join-Path $dllDir (Split-Path $src -Leaf)
@@ -121,7 +172,7 @@ Copy-Item -LiteralPath (Join-Path $repo 'CAD\MEP_DWT_3.dwg') $template -Force
 
 # ---------------------------------------------------------------- one ZWCAD instance per suite
 function Invoke-ZwSuite {
-    param([string]$Name, [string[]]$Netload, [string[]]$Commands, [hashtable]$Env, [string]$Drawing = '', [string]$Log, [switch]$NoSummary, [switch]$NoFinish)
+    param([string]$Name, [string[]]$Netload, [string[]]$Commands, [hashtable]$Env, [string]$Drawing = '', [string]$Log, [switch]$NoSummary, [switch]$NoFinish, [scriptblock]$OnPoll)
 
     $dir = Join-Path $work $Name
     New-Item -ItemType Directory -Force $dir | Out-Null
@@ -156,10 +207,13 @@ function Invoke-ZwSuite {
 
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $doneSeen = $null
+    $crashAnswered = $false
     $finished = $false
     $summary = $null
     while ($sw.Elapsed.TotalSeconds -lt $TimeoutSec) {
         if ($p.HasExited) { $finished = $true; break }
+        if ($OnPoll) { & $OnPoll }
+        if (-not $crashAnswered -and [ZwCrashDialog]::AnswerNo($pidMine)) { $crashAnswered = $true; Write-Host "[$Name] answered No to the 'ZWCAD Crashed in your last running' box (an earlier instance of this run was stopped)" }
         if (Test-Path $done) {
             if (-not $doneSeen) { $doneSeen = [Diagnostics.Stopwatch]::StartNew() }
             elseif ($doneSeen.Elapsed.TotalSeconds -gt 25) { break }   # asked to quit, but did not (the norm suite does this, see CLAUDE.md)
@@ -182,7 +236,7 @@ function Invoke-ZwSuite {
     $exit = if ($p.HasExited) { $p.ExitCode } else { 'n/a' }
     Write-Host "[$Name] ZWCAD exit code $exit after $([int]$sw.Elapsed.TotalSeconds) s"
 
-    $result = [pscustomobject]@{ Name = $Name; Passed = 0; Failed = 0; Finished = $false; Fails = @(); Notes = @() }
+    $result = [pscustomobject]@{ Name = $Name; Passed = 0; Failed = 0; Finished = $false; Fails = @(); Notes = @(); TimedOut = $timedOut }
     if ($NoSummary) {
         # Scripted suite: no SUMMARY line; the run counts as finished when HVACZWFINISH ran (the done file).
         $result.Finished = (Test-Path $done)
@@ -208,8 +262,20 @@ function Invoke-ZwSuite {
     return $result
 }
 
+# An instance that stalls at startup (seen on 30/11: twice, one in 30 instances, nothing at all in the log, only the ZWCAD
+# frame) is run once more; a second timeout counts as the failure it is. Not for runs with a pipe client beside them.
+function Invoke-ZwSuiteRetry {
+    param([string]$Name, [string[]]$Netload, [string[]]$Commands, [hashtable]$Env, [string]$Drawing = '', [string]$Log, [switch]$NoSummary, [switch]$NoFinish, [scriptblock]$OnPoll)
+    $r = Invoke-ZwSuite @PSBoundParameters
+    if ($r.TimedOut) {
+        Write-Host "[$Name] timed out: running it once more"
+        $r = Invoke-ZwSuite @PSBoundParameters
+    }
+    return $r
+}
+
 $results = @()
-foreach ($name in ($suites | Where-Object { $_ -ne 'scripted' })) {
+foreach ($name in ($suites | Where-Object { $_ -ne 'scripted' -and $_ -ne 'bridge' })) {
     $log = Join-Path $work "$name\$name.log"
     New-Item -ItemType Directory -Force (Join-Path $work $name) | Out-Null
     switch ($name) {
@@ -251,16 +317,22 @@ if ($suites -contains 'scripted') {
         HVACTEST_WORK = $sWork; HVACTEST_LOG = $sLog; HVACTEST_CAD = 'zwcad'; HVACTEST_CAD_VERSION = 'ZWCAD 2026'
         HVACTEST_ONLY = ($names -join ','); HVACAI_TEST_SETTINGS = (New-ScenarioSettings -Repo $repo -Work $sWork) }
     # Instance 1 builds the scenario drawings; then one instance per scenario.
-    $null = Invoke-ZwSuite -Name 'scripted-build' -Netload @($dlls['smoke'], $dlls['scripted']) -Commands @('HVACTESTBUILD') -Env $testEnv -Log (Join-Path $sWork 'build.zwlog') -NoSummary
+    $null = Invoke-ZwSuiteRetry -Name 'scripted-build' -Netload @($dlls['smoke'], $dlls['scripted']) -Commands @('HVACTESTBUILD') -Env $testEnv -Log (Join-Path $sWork 'build.zwlog') -NoSummary
     $notFinished = @()
     foreach ($name in $names) {
         $dwg = Join-Path $sWork "drawings\$name.dwg"
         if (-not (Test-Path -LiteralPath $dwg)) { Write-Host "[scripted] scenario drawing not built: $name"; $notFinished += $name; continue }
         $body = Get-ScenarioBody -ScenarioDir $scenarioDir -Name $name -Cad 'zwcad'
         $built = New-ScenarioScript -Pre @('HVACTESTINFO', 'HVACTESTTRACE', 'HVACTESTSAFE', '_.ZOOM', '_E') -Body $body -Footer @('HVACTESTRESTORE', 'HVACZWFINISH') -TailPath (Join-Path $sWork "$name.tail.scr")
-        $client = Start-ScenarioClient -Repo $repo -ScenarioDir $scenarioDir -Name $name -Work $sWork -TimeoutSec $TimeoutSec
-        $null = Invoke-ZwSuite -Name "s_$name" -Netload @($dlls['addin'], $dlls['smoke'], $dlls['scripted']) -Commands $built.Lines -NoFinish:$built.Deferred -Drawing $dwg -Env $testEnv -Log (Join-Path $sWork "$name.zwlog") -NoSummary
-        Stop-ScenarioClient $client
+        # An instance that hangs before its script runs (seen once on 30/11, a startup stall: nothing in the log) is run once
+        # more; a second timeout counts as the failure it is.
+        for ($attempt = 1; $attempt -le 2; $attempt++) {
+            $client = Start-ScenarioClient -Repo $repo -ScenarioDir $scenarioDir -Name $name -Work $sWork -TimeoutSec $TimeoutSec
+            $ran = Invoke-ZwSuite -Name "s_$name" -Netload @($dlls['addin'], $dlls['smoke'], $dlls['scripted']) -Commands $built.Lines -NoFinish:$built.Deferred -Drawing $dwg -Env $testEnv -Log (Join-Path $sWork "$name.zwlog") -NoSummary
+            Stop-ScenarioClient $client
+            if (-not $ran.TimedOut) { break }
+            Write-Host "[scripted] $name timed out (attempt $attempt of 2)"
+        }
         if (-not (Test-Path (Join-Path $dumpDir "$name.zwcad.json"))) { $notFinished += $name }
     }
     # HVACTESTSAFE sets OSMODE 0 in the user's ZWCAD profile and HVACTESTRESTORE puts it back; a killed instance leaves
@@ -276,6 +348,127 @@ if ($suites -contains 'scripted') {
     $r = [pscustomobject]@{ Name = 'scripted'; Passed = 0; Failed = 0; Finished = ($notFinished.Count -eq 0 -and [bool]$summary); Fails = @(); Notes = @() }
     if ("$summary" -match 'passed=(\d+) failed=(\d+)') { $r.Passed = [int]$Matches[1]; $r.Failed = [int]$Matches[2] }
     if ($notFinished.Count -gt 0) { Write-Host "[scripted] did not finish: $($notFinished -join ', ')" }
+    $results += $r
+}
+
+# ---------------------------------------------------------------- the bridge suite (Phase 2 step 7)
+# The ZWCAD twin of tests\BridgeCoreTests\Acad\run-replay.ps1: the same objects, selections, request files and checker
+# (bridge_acad_check.py --cad ZWCAD), from tests\BridgeCoreTests\Acad\BridgeScripts.ps1, one ZWCAD instance per run (the
+# test answer is an environment variable of the instance):
+#   replay (answer no), proposals (yes), cancel (cancel): "HVACAIBRIDGE _Replay" inside the command;
+#   serve (yes): "HVACAIBRIDGE _Serve" with a real pipe client beside it (standard library, then the MCP tool functions).
+# The drawing is a BLANK one made by HVACZWMAKEBLANK (ZWCAD opens the template with a blocking "Missing SHX Files" dialog);
+# the template's blocks and layers come in through HVACAI_TEST_TEMPLATE, as in the scripted suite. OSMODE goes through
+# HVACTESTSAFE / HVACTESTRESTORE (the user's profile). The bridge home, the Python work folder and the project maps are in
+# the work folder, so nothing reaches the user's %LOCALAPPDATA%\HvacAiCad and a bridge the user started is never contacted.
+if ($suites -contains 'bridge') {
+    . (Join-Path $repo 'tests\BridgeCoreTests\Acad\BridgeScripts.ps1')
+    . (Join-Path $repo 'tests\Scripted\ScriptedCommon.ps1')
+    $bridgeSrc = Join-Path $repo 'tests\BridgeCoreTests\Acad'
+    $checker = Join-Path $bridgeSrc 'bridge_acad_check.py'
+    $python = Join-Path $repo 'venv\Scripts\python.exe'
+    $bWork = Join-Path $work 'bridge'
+    New-Item -ItemType Directory -Force $bWork | Out-Null
+    $bLog = Join-Path $bWork 'testmode.log'
+    $bridgeDwg = Join-Path $bWork 'bridge_work.dwg'
+    Copy-BridgeRequestFiles -From $bridgeSrc -Work $bWork
+    $bEnv = @{
+        HVACAI_TEST = '1'; HVACAI_TEST_TEMPLATE = $template; HVACAI_TEST_LOG = $bLog; HVACAI_TEST_WORK = $bWork
+        HVACTEST_WORK = $bWork; HVACTEST_LOG = $bLog; HVACTEST_CAD = 'zwcad'; HVACTEST_CAD_VERSION = 'ZWCAD 2026'
+        HVACAI_BRIDGE_HOME = (Join-Path $bWork 'home'); AITOOLS_CONFIG = (Write-BridgeAiConfig -Work $bWork); HVACZW_BLANKDWG = $bridgeDwg }
+    Remove-Item Env:HVACAI_TEST_SETTINGS -ErrorAction SilentlyContinue
+    $bridgeDlls = @($dlls['addin'], $dlls['smoke'], $dlls['scripted'])
+    $bodies = Get-BridgeBodies -Work $bWork
+    $bNotFinished = @()
+    $liveVariants = @('units', 'boq')
+
+    # One run: its own ZWCAD instance on a copy of the blank drawing, the setup objects, then the body of the run.
+    function Invoke-BridgeRun {
+        param([string]$Label, [string[]]$Body, [string]$Answer, [switch]$Live, [switch]$Retry, [scriptblock]$OnPoll)
+        $env2 = $bEnv.Clone()
+        $env2['HVACAI_TEST_ANSWER'] = $Answer
+        # bridge_work.dwg in a folder per run: the checks expect that drawing name
+        New-Item -ItemType Directory -Force (Join-Path $bWork "run-$Label") | Out-Null
+        $dwg = Join-Path $bWork "run-$Label\bridge_work.dwg"
+        Copy-Item -LiteralPath $bridgeDwg $dwg -Force
+        $lines = @('HVACTESTINFO', 'HVACTESTTRACE', 'HVACTESTSAFE') + (Get-BridgeSetupLines) + @('_.ZOOM', '_E') + $Body
+        if (-not $Live) { $lines += 'HVACTESTRESTORE' }
+        $run = if ($Retry) { 'Invoke-ZwSuiteRetry' } else { 'Invoke-ZwSuite' }
+        $r = & $run -Name "b_$Label" -Netload $bridgeDlls -Commands $lines -NoFinish:$Live -Drawing $dwg -Env $env2 -Log (Join-Path $bWork "$Label.zwlog") -NoSummary -OnPoll $OnPoll
+        if (-not $r.Finished) { $script:bNotFinished += $Label }
+        return $r
+    }
+
+    # The blank drawing.
+    $null = Invoke-ZwSuiteRetry -Name 'b_blank' -Netload @($dlls['smoke']) -Commands @('HVACZWMAKEBLANK') -Env $bEnv.Clone() -Log (Join-Path $bWork 'blank.zwlog') -NoSummary
+    if (-not (Test-Path -LiteralPath $bridgeDwg)) {
+        Write-Host '[bridge] the blank drawing was not made; no bridge run'
+        $bNotFinished += 'blank'
+    } else {
+        $null = Invoke-BridgeRun -Retry -Label 'replay' -Body $bodies.replay -Answer (Get-BridgeAnswer 'replay')
+        Set-BridgeSnapshotResult -Work $bWork
+        $null = Invoke-BridgeRun -Retry -Label 'proposals' -Body $bodies.proposals -Answer (Get-BridgeAnswer 'proposals')
+        Move-BridgeWorkbook -Work $bWork -To 'boq_replay.xml'
+        $null = Invoke-BridgeRun -Retry -Label 'cancel' -Body $bodies.cancel -Answer (Get-BridgeAnswer 'cancel')
+        Move-BridgeWorkbook -Work $bWork -To 'boq_after_cancel.xml'
+
+        # serve: the pipe client starts first and waits for the session file.
+        $env:HVACAI_BRIDGE_HOME = $bEnv.HVACAI_BRIDGE_HOME; $env:AITOOLS_CONFIG = $bEnv.AITOOLS_CONFIG
+        $client = Start-Process -FilePath $python -ArgumentList @('-I', "`"$checker`"", 'client', "`"$bWork`"", '--timeout', '240', '--tools', '--cad', 'ZWCAD') `
+            -RedirectStandardOutput (Join-Path $bWork 'client.stdout.txt') -RedirectStandardError (Join-Path $bWork 'client.stderr.txt') -PassThru -WindowStyle Hidden
+        $null = $client.Handle
+        $null = Invoke-BridgeRun -Label 'serve' -Body $bodies.serve -Answer (Get-BridgeAnswer 'serve')
+        if (-not $client.WaitForExit(30000)) {
+            Write-Host "[bridge] client did not finish: stopping my python pid $($client.Id)"
+            Stop-Process -Id $client.Id -Force -ErrorAction SilentlyContinue
+        }
+        Get-Content -LiteralPath (Join-Path $bWork 'client.stderr.txt') -ErrorAction SilentlyContinue | Select-Object -Last 30 | ForEach-Object { Write-Host "[bridge] client: $_" }
+        Move-BridgeWorkbook -Work $bWork -To 'boq_serve.xml'
+
+        # live: the script starts the bridge and ENDS, so ZWCAD sits idle (nothing is running, CMDACTIVE 0) and the Idle / timer
+        # dispatcher and "_.HVACAIRUN " (SendStringToExecute) work as for a user. HVACZWQUITWHEN quits ZWCAD when the pipe
+        # client has ended (the OnPoll block writes the quit file); a bridge home per run keeps the sessions apart. The selection
+        # comes last in the script (a command after it would clear the pickfirst set); a command tool uses it, so each variant
+        # has its own run: units (the room: reads, test_confirm, propose_units) and boq (the CHWS line: export_boq).
+        $liveSelect = @{ units = $script:SelectTest; boq = $script:SelectBoq }
+        foreach ($variant in $liveVariants) {
+            $liveHome = Join-Path $bWork "home-live-$variant"
+            $quitFile = Join-Path $bWork "live-$variant.quit"
+            Remove-Item -LiteralPath $quitFile -ErrorAction SilentlyContinue
+            $env:HVACAI_BRIDGE_HOME = $liveHome
+            $liveClient = Start-Process -FilePath $python -ArgumentList @('-I', "`"$checker`"", 'live', "`"$bWork`"", '--timeout', '120', '--home', "`"$liveHome`"", '--cad', 'ZWCAD', '--variant', $variant) `
+                -RedirectStandardOutput (Join-Path $bWork "live-$variant.stdout.txt") -RedirectStandardError (Join-Path $bWork "live-$variant.stderr.txt") -PassThru -WindowStyle Hidden
+            $null = $liveClient.Handle
+            $bEnv['HVACAI_BRIDGE_HOME'] = $liveHome
+            $bEnv['HVACZW_QUITFILE'] = $quitFile
+            $bEnv['HVACZW_QUITAFTER'] = '150'
+            $liveBody = @('HVACAIBRIDGE', 'Start', 'HVACTESTRESTORE', 'HVACZWQUITWHEN', $liveSelect[$variant])
+            $null = Invoke-BridgeRun -Label "live-$variant" -Body $liveBody -Answer (Get-BridgeAnswer 'serve') -Live -OnPoll {
+                if ($liveClient.HasExited -and -not (Test-Path -LiteralPath $quitFile)) { Set-Content -Path $quitFile -Value 'client ended' }
+            }
+            if (-not $liveClient.WaitForExit(30000)) {
+                Write-Host "[bridge] live client ($variant) did not finish: stopping my python pid $($liveClient.Id)"
+                Stop-Process -Id $liveClient.Id -Force -ErrorAction SilentlyContinue
+            }
+            Get-Content -LiteralPath (Join-Path $bWork "live-$variant.stderr.txt") -ErrorAction SilentlyContinue | Select-Object -Last 30 | ForEach-Object { Write-Host "[bridge] live client ($variant): $_" }
+            Move-BridgeWorkbook -Work $bWork -To "boq_live_$variant.xml"
+        }
+    }
+
+    # HVACTESTSAFE sets OSMODE 0 in the user's profile; a killed instance leaves <work>\osmode.orig, which one more instance restores.
+    if (Test-Path (Join-Path $bWork 'osmode.orig')) {
+        Write-Host '[bridge] WARNING: OSMODE was not restored by a killed instance; restoring it from osmode.orig'
+        $null = Invoke-ZwSuite -Name 'b_repair' -Netload @($dlls['smoke'], $dlls['scripted']) -Commands @('HVACTESTRESTORE') -Env $bEnv.Clone() -Log (Join-Path $bWork 'repair.zwlog') -NoSummary
+    }
+    foreach ($key in @($bEnv.Keys) + @('HVACAI_TEST_ANSWER')) { Remove-Item "Env:$key" -ErrorAction SilentlyContinue }
+
+    Read-ScenarioLog $bLog | Where-Object { $_ -like 'FAIL*' -or $_ -like 'TESTMODE*' } | ForEach-Object { Write-Host "[bridge] $_" }
+    $lines = @(& $python -I $checker check $bWork --cad ZWCAD --live ($liveVariants -join ','))
+    $lines | Where-Object { $_ -like 'FAIL*' -or $_ -like 'SUMMARY*' } | ForEach-Object { Write-Host "[bridge] $_" }
+    $summary = $lines | Where-Object { $_ -like 'SUMMARY*' } | Select-Object -Last 1
+    $r = [pscustomobject]@{ Name = 'bridge'; Passed = 0; Failed = 0; Finished = ($bNotFinished.Count -eq 0 -and [bool]$summary); Fails = @(); Notes = @() }
+    if ("$summary" -match 'passed=(\d+) failed=(\d+)') { $r.Passed = [int]$Matches[1]; $r.Failed = [int]$Matches[2] }
+    if ($bNotFinished.Count -gt 0) { Write-Host "[bridge] did not finish: $($bNotFinished -join ', ')" }
     $results += $r
 }
 

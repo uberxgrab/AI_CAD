@@ -59,6 +59,65 @@ namespace ZwSmokeTests
         [CommandMethod("HVACZWFINISH", CommandFlags.Session)]
         public void Finish()
         {
+            FinishNow();
+        }
+
+        // The live bridge run (run-zw-tests.ps1 -Suite bridge) must end with an IDLE ZWCAD, so that its Idle / timer dispatcher
+        // and the commands it queues run as for a user: a command that waits would keep CMDACTIVE above 0. This command returns
+        // at once and arms a timer on the main thread that finishes the run (as HVACZWFINISH) when the file named by
+        // HVACZW_QUITFILE exists (the runner writes it when the pipe client has ended), or after HVACZW_QUITAFTER seconds.
+        private static System.Windows.Forms.Timer quitTimer;
+
+        [CommandMethod("HVACZWQUITWHEN")]
+        public void QuitWhen()
+        {
+            try
+            {
+                string file = Environment.GetEnvironmentVariable("HVACZW_QUITFILE");
+                int seconds;
+                if (!int.TryParse(Environment.GetEnvironmentVariable("HVACZW_QUITAFTER"), out seconds) || seconds <= 0)
+                    seconds = 240;
+                DateTime limit = DateTime.UtcNow.AddSeconds(seconds);
+                quitTimer = new System.Windows.Forms.Timer { Interval = 500 };
+                quitTimer.Tick += (sender, args) =>
+                {
+                    if ((string.IsNullOrEmpty(file) || !File.Exists(file)) && DateTime.UtcNow < limit)
+                        return;
+                    quitTimer.Stop();
+                    Log("INFO HVACZWQUITWHEN: " + (!string.IsNullOrEmpty(file) && File.Exists(file) ? "quit file found" : "time limit reached"));
+                    FinishNow();
+                };
+                quitTimer.Start();
+                Log("INFO HVACZWQUITWHEN armed (file " + file + ", limit " + seconds + " s)");
+            }
+            catch (System.Exception ex)
+            {
+                Log("FAIL HVACZWQUITWHEN :: " + ex);
+            }
+        }
+
+        // A blank drawing for the bridge suite (HVACZW_BLANKDWG): ZWCAD opens the template with a blocking "Missing SHX Files"
+        // dialog, so the bridge runs open this blank one (bridge_work.dwg); the template's blocks and layers come in through
+        // HVACAI_TEST_TEMPLATE as in the scripted suite.
+        [CommandMethod("HVACZWMAKEBLANK")]
+        public void MakeBlank()
+        {
+            try
+            {
+                string path = Environment.GetEnvironmentVariable("HVACZW_BLANKDWG");
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                using (Database db = new Database(true, true))
+                    db.SaveAs(path, DwgVersion.Current);
+                Log("INFO blank drawing saved: " + path);
+            }
+            catch (System.Exception ex)
+            {
+                Log("FAIL HVACZWMAKEBLANK :: " + ex);
+            }
+        }
+
+        private static void FinishNow()
+        {
             string done = Environment.GetEnvironmentVariable("HVACZW_DONE");
             try
             {
