@@ -30,7 +30,7 @@ màn hình: preview, dialog, bấm chuột, osnap, giao diện Copilot). Các l�
 
 Nếu chỉ có một buổi: T1 → T4 → T5 → T6 → T7 → T8 (cầu nối qua Copilot), rồi T11 → T12 → T13 (ba lệnh gốc). Phần
 còn lại làm dần theo thứ tự trong file. Chuỗi phòng → tải → dàn lạnh → tuyến qua Copilot (bước 6, 30/11): T35 → T39. Cửa sổ duyệt phòng (palette, giai đoạn P0 và C1
-của `docs/SIZING_REVIEW_PLAN.md`, 30/11): T41 (AutoCAD 2023), T42 (ZWCAD 2026), T43 (trọn luồng `HVACROOMS` trên mặt bằng thật), T44 (sửa nháp bằng công cụ CAD).
+của `docs/SIZING_REVIEW_PLAN.md`, 30/11): T41 (AutoCAD 2023), T42 (ZWCAD 2026), T43 (trọn luồng `HVACROOMS` trên mặt bằng thật), T44 (sửa nháp bằng công cụ CAD); giai đoạn C3: T49-T51 (ZWCAD tự động: T48).
 
 ---
 
@@ -530,6 +530,26 @@ dialog, osnap và các lựa chọn khác mặc định** đều phải thử ta
   Không có `#if ZWCAD` mới; mọi API dùng ở bước 6 đã có sẵn trong các lệnh cũ.
 - Tự động: chỉ chạy được trên máy Admin (bước 7 thêm suite `bridge`).
 
+### T48. Giai đoạn C3 trên ZWCAD (máy Admin; viết 30/11 trên máy PC, **chưa chạy trên ZWCAD**)
+- [ ] Đạt
+- Ghi chú:
+
+- Điều kiện: máy `Admin`, đã pull; gỡ khoá tự nạp (`register-zwcad.ps1 -Unregister`) trước khi chạy, đăng ký lại sau.
+- Các bước và mong đợi:
+  1. `dotnet build cad_addin\HvacAiCadAddin.Zw.csproj -p:Configuration=Debug -p:Platform=x64`: 0 lỗi, 0 cảnh báo. C3 dùng thêm `Xrecord`,
+     `DBDictionary` (NOD) và `Editor.Command("_.-BOUNDARY", ...)`; chưa kiểm reflection trên ZWCAD (máy PC không có), nên lỗi biên dịch nếu có sẽ
+     hiện ở đây.
+  2. `powershell -File tests\Zw\run-zw-tests.ps1 -Suite palette`: hai lần chạy (PaletteSet, form) đều qua, mỗi lần có thêm các kiểm "C3 ..."
+     (ngữ cảnh đọc lại, cờ "shaft without an X mark", ô "Show closed openings" ẩn/hiện chỗ bít, thêm từ polyline, **`-BOUNDARY` thật** vẽ hộp
+     0,5 x 0,5 m thành dòng U2 0,25 m2 và không để lại gì khác, U hoàn tác, Commit xoá ngữ cảnh, U trả lại). Đây là lần đầu R10 chạy trong CAD có
+     màn hình: nếu kiểm `-BOUNDARY` hỏng, ghi lời nhắc của lệnh `-BOUNDARY` ZWCAD (trong `review.log` / dòng lệnh).
+  3. `powershell -File tests\Zw\run-zw-tests.ps1 -Suite scripted -Scenario rooms_review_walls` (nút "Recompute from walls" thật của palette bị bấm),
+     rồi `run-acad-scripted.ps1 -Scenario rooms_review_walls -ZwDump <thư mục dump ZWCAD>` trên AutoCAD 2023: 20/20 mỗi CAD, dump hai CAD giống
+     nhau (0,01 mm).
+  4. `powershell -File tests\Zw\run-zw-tests.ps1 -Suite all`: các suite cũ không đổi số (scripted thêm 20 kiểm của kịch bản mới; palette thêm các
+     kiểm C3; bridge 359).
+- Tự động trên máy PC (AutoCAD 2021): xem `docs/SIZING_REVIEW_PLAN.md` mục 10, "C3 xong".
+
 ---
 
 ## Phần 5. Cửa sổ duyệt phòng (palette), giai đoạn P0 và C1 của `docs/SIZING_REVIEW_PLAN.md` (30/11)
@@ -701,3 +721,65 @@ Trên ZWCAD còn có lần chạy sống (`live-review`: script `HVACAIBRIDGE St
      `abandoned`; prompt `hvac_assistant` bước 6a nói người dùng duyệt trong CAD, không gọi `propose_loads` trước `committed`.
   3. Với `privacy_mode: numbers_only` (hoặc `redact`): kết quả `review_open` và `cad_result` không có tên phòng người dùng nhập (chỉ số liệu).
 - Tự động: các điểm 1-3 bằng test Python (schema, mô tả, che tên); cần người: Copilot có làm theo lời dặn không (không tự gọi bước kế).
+
+## Phần 7. Duyệt phòng: chỗ đã bít, hộp KT không có X, "Recompute from walls", "Add room", giai đoạn C3 của `docs/SIZING_REVIEW_PLAN.md` (30/11)
+
+Từ giai đoạn C3 cửa sổ duyệt phòng có thêm: ô **"Show closed openings"** (mặc định bật: các ô mở mà Python đã bít giữa hai đầu tường hiện bằng
+nét đứt đỏ, không ghi vào bản vẽ), cờ **"shaft without an X mark: check it"** (hộp KT nhận ra nhờ chữ HKT hoặc kích thước, bên trong không có dấu
+X), nút **"Recompute from walls"** (vẽ nét trên `HVAC-ROOM-SPLIT` để chia không gian mở, rồi bấm: Python chạy lại trên cùng vùng; dòng bạn đã
+thêm hoặc sửa đường bao / tên / loại được **giữ**, các dòng còn lại thay bằng kết quả mới) và nút **"Add room..."** (bấm một điểm trong phòng
+bị sót: CAD tự dò biên bằng `-BOUNDARY`; hoặc `[Polyline]` để chép một polyline kín có sẵn). Mỗi lần bấm nút là một nhóm Undo.
+
+Tự động đã có (30/11, máy PC, AutoCAD 2021): lõi (`ReviewC3Tests`, 133 kiểm x 3 locale), Python (`bridges`, `x_mark`), kịch bản `rooms_review_walls`
+(đổi tên, nét chia, Recompute, thêm từ polyline, Commit; 20 kiểm), `HVACREVIEWTEST` (51 kiểm). **Không tự động được trên AutoCAD**: accoreconsole không
+có lệnh BOUNDARY và không có cửa sổ (nét đứt đỏ, ô đánh dấu, nút). Trên ZWCAD: T48.
+
+### T49. Chỗ đã bít và cờ hộp KT không có X (AutoCAD và ZWCAD)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: bản sao `KT`, `HVACROOMS` mặc định (cửa sổ duyệt), chọn một tầng có cửa đi giữa các phòng và có hộp KT.
+- Các bước và mong đợi:
+  1. Cửa sổ mở: mỗi cửa / ô mở mà chương trình đã bít hiện **hai nét đứt đỏ** dọc hai mặt tường (chỉ là hình tạm). Zoom / pan / regen: nét vẫn đúng
+     chỗ. (Con số "(N openings closed)" ở dòng lệnh đếm cả chỗ nối khe 50 mm nên có thể lớn hơn số chỗ vẽ.)
+  2. Bỏ ô "Show closed openings": nét biến mất; đánh dấu lại: hiện lại. Đóng cửa sổ bằng [x]: nét biến mất; `HVACREVIEW`: hiện lại.
+  3. Một chỗ bít sai (ví dụ hai phòng bị nối thành một, hoặc một ô bị bít không đúng chỗ): thấy được nhờ nét đỏ.
+  4. Hộp KT có chữ HKT nhưng không vẽ dấu X: cột Warnings có "shaft without an X mark: check it"; hộp có dấu X thì không. Đổi một phòng thành hộp KT
+     bằng "Room / shaft": nếu Python biết phòng đó không có X thì cũng hiện cờ này (đúng: chỉ là nhắc kiểm).
+  5. Commit rồi `U`: nháp hiện lại, `HVACREVIEW` vẫn vẽ chỗ bít (ngữ cảnh trả lại cùng nháp).
+- Tự động: số chỗ bít, cờ X, vẽ/ẩn (đếm transient), Commit/U của ngữ cảnh; cần người: nhìn nét đỏ trên màn hình, ô đánh dấu thật.
+
+### T50. "Recompute from walls" sau khi vẽ nét chia (AutoCAD và ZWCAD)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: như T49, có một không gian mở bị gộp thành một phòng lớn (cờ "large: may be two rooms joined").
+- Các bước và mong đợi:
+  1. Đổi tên một phòng khác (ví dụ R2 → "Phòng họp") và kéo grip một đỉnh của một phòng thứ ba.
+  2. Vẽ LINE trên layer `HVAC-ROOM-SPLIT` cắt ngang không gian mở (từ tường tới tường). Bấm **Recompute from walls**: dòng lệnh báo "kept N rows you added
+     or changed, replaced M rows with K found again"; phòng lớn thành hai dòng mới; phòng đã đổi tên và phòng đã kéo grip **giữ nguyên** (tên, hình); các
+     phòng khác giữ id cũ nếu không trùng.
+  3. `U` một lần: về đúng trước khi bấm (nét chia vẫn còn vì là lệnh riêng của bạn).
+  4. Bấm lại khi không có gì thay đổi: các dòng chưa sửa được thay bằng phòng y hệt (số dòng không đổi), không có dòng trùng.
+  5. Xoá một dòng bạn đã sửa rồi bấm lại: chương trình tìm lại phòng đó.
+  6. Commit: phòng ghi như T43.
+  7. Nháp tự vẽ không qua `HVACROOMS` (hoặc nháp của bản trước C3): bấm Recompute → dòng lệnh báo không biết layer tường ("run HVACROOMS again"),
+     không ghi gì.
+- Tự động: kịch bản `rooms_review_walls` (đổi tên + nét chia + Recompute + Commit), lõi của phép gộp; cần người: nút thật, thời gian chạy trên mặt bằng thật.
+
+### T51. "Add room..." bằng điểm (`-BOUNDARY`, R10) và bằng polyline (AutoCAD và ZWCAD)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: như T49, có một phòng bị sót (nhỏ hơn 1 m2, hoặc khép kín nhưng Python bỏ qua) và một polyline kín có sẵn (ví dụ đường bao trên layer khác).
+- Các bước và mong đợi:
+  1. Bấm **Add room...**: dòng lệnh hỏi `Pick a point inside the room to add or [Polyline] <done>:`. Bấm một điểm trong phòng bị sót (phòng đang thấy trên
+     màn hình): dòng mới `U<n>` có diện tích đúng; không còn polyline thừa nào trên layer hiện hành (những gì `-BOUNDARY` tạo đã bị xoá). Hỏi tiếp; Enter để
+     xong. Cả lần bấm là **một** `U`.
+  2. Bấm điểm nằm trong một dòng có sẵn: "not added: the point is inside row ..."; không ghi gì. Bấm điểm ở vùng hở: "no closed boundary ...".
+  3. Phòng có cột / đảo bên trong: đường bao lấy đúng biên ngoài (không lấy biên của đảo).
+  4. `P` (Polyline) rồi chọn polyline kín: dòng mới bằng đúng hình đó (cả cung); polyline gốc giữ nguyên layer. Chọn polyline hở: "not closed".
+  5. ZWCAD: lời nhắc của `-BOUNDARY` có thể khác AutoCAD; nếu không tạo được polyline, ghi lại lời nhắc (có thể do loại đối tượng của BOUNDARY đang là
+     Region: chỉnh trong `-BOUNDARY` → Advanced options → Object type → Polyline).
+- Tự động: thêm từ polyline (kịch bản, spike), đường từ chối khi không có biên; `-BOUNDARY` thật chỉ ở suite `palette` của ZWCAD (T48). Cần người: AutoCAD
+  thật (accoreconsole không có lệnh BOUNDARY), chuột, đảo.

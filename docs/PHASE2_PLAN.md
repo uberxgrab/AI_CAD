@@ -663,9 +663,9 @@ trước đây, vì phạm vi nay gồm 7 tool đề xuất, phần tách logic 
 **Rủi ro:**
 - **Copilot có thể ngắt tool call** khi người dùng chờ lâu trước khi bấm Yes. Đã có `pending` +
   `cad_result`. Cần đo thời gian chờ tối đa thật của VS Code.
-- `.vscode/mcp.json` có mục `hvac-cad` cho Copilot (dùng `${workspaceFolder}`). Người dùng xoá nó ở commit
-  `97a8807` (30/11) rồi yêu cầu thêm lại; đã thêm lại 30/11 tối, giống hệt trước. Cần reload VS Code
-  (hoặc `MCP: List Servers` → `hvac-cad` → Start) để Copilot thấy.
+- `.vscode/mcp.json` không có server nào: người dùng xoá mục `hvac-cad` ở commit `97a8807` (30/11), **quyết định có
+  chủ ý** (thư mục repo là `AI_CAD` trên cả hai máy; server MCP của Claude Code lấy từ `.mcp.json`). Không thêm lại
+  (lần thêm lại nhầm `5c701e2` đã hoàn tác ở `42b18b7`).
 - `SendStringToExecute` trên ZWCAD khi dùng thật chưa được kiểm.
 - Yêu cầu bắt đầu lúc người dùng gõ chen vào có thể chạy giữa chừng; khi đó add-in trả `failed` và
   ghi log.

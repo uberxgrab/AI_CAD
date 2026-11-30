@@ -1418,8 +1418,8 @@ the palette are driven. `HVACAI_ROOMS_REVIEW=quick` selects the Yes/No path (sce
 
 - **Thresholds of the warnings** are assumptions (`ReviewThresholds`): a `DT. x M2` label that differs by more than 15 % (plan),
   a room of 150 m2 or more ("may be two rooms joined"), under 2 m2, a shaft over 6 m2 (Python's `shaft_max_area_m2`), a name
-  missing, an outline that crosses itself or has no area (not written, stays a draft). The plan's "shaft without an X mark" is NOT
-  implemented: `rooms.json` has no per-room X flag (C3 can add one).
+  missing, an outline that crosses itself or has no area (not written, stays a draft). The plan's "shaft without an X mark" came
+  with phase C3 (below).
 - **Highlight** is the thick outline plus a faint solid hatch as transients; where a CAD does not draw the hatch only the outline
   shows (the hatch is wrapped in try/catch). Labels ("name  m2") are transient text, red for a row with a warning.
 - **A draft that was moved into the draft layer without a tag, or copied** (duplicate id) gets a user id `U<n>` for the session;
@@ -1437,3 +1437,36 @@ the palette are driven. `HVACAI_ROOMS_REVIEW=quick` selects the Yes/No path (sce
   controller, test driver), `ReviewHost.cs`, `ReviewPalette.cs`, `RoomsWriter.cs` (`AddRoom` split into `AddOutline` + `AddLabel`;
   `WriteDrafts`, `CommitDrafts`), `HvacRooms.cs`, `RoomsSettingsForm.cs`, `RoomsCore.cs`. One file beyond the plan's list:
   `ReviewRuntimeTest.cs` (the P0 runtime checks, now on the real session; test mode only).
+
+### Phase C3 (30/11): closed openings, shaft without an X, Recompute from walls, Add room
+
+- `arch_rooms.py` adds two optional fields to `rooms.json`: `bridges` (the openings closed between facing wall-end caps,
+  `[x1, y1, x2, y2]`, longest first, at most 500; the 50 mm drafting gap snaps are counted in `stats.bridges` but not listed;
+  `stats.openings` counts the listed ones) and `x_mark` per room (an X mark of two diagonals lies inside).
+- **Review context**: `HVACROOMS` (and the bridge `apply_rooms` with review) stores, in the same undo group as the drafts, ONE
+  xrecord `HVACAI_ROOMREVIEW` in the named objects dictionary: the wall layers and thresholds of the run (the bridge reads them
+  from the `request_rooms.json` that `propose_rooms` wrote in the snapshot folder), the bridges, and every draft as written
+  (handle, id, kind, name, `ReviewGeometry.ShapeKey` of the outline, X mark). Encoded/decoded by the CAD-free `ReviewContext`
+  (`ReviewCore.cs`). Commit of every draft and Cancel remove it (U brings it back). It is not in model space, so scripted dumps
+  are unchanged; the draft tag is unchanged.
+- **Flag** "shaft without an X mark: check it" (`ReviewFlags.ShaftWithoutX`) on a shaft whose X mark is known to be absent (a
+  shaft Python found by its HKT/gen/shaft text or size). Unknown (user outline, older run) gives no flag.
+- **Closed openings** are drawn as red dashes (three transient LINEs per opening; a transient cannot rely on a loaded linetype)
+  while the window shows and its box "Show closed openings" is ticked.
+- **Recompute from walls** (button, test op `recompute`): the model-space objects whose extents meet the searched area (the draft
+  tag's region; else the drafts' box + 1 m), minus objects on layers that are off/frozen and the command's own layers (rooms,
+  labels, drafts; `HVAC-ROOM-SPLIT` stays), are copied to a new snapshot and `arch_rooms.py` runs again (python/script from the
+  remembered HVACROOMS paths, else found from the add-in folder). `ReviewMerge.Plan`: a row is KEPT when its source is `user`, it
+  has no record in the context (a copy, an outline drawn on the draft layer) or its outline, name or kind changed (renamed rows
+  stay too: deleting a row is how to let the program find it again); every other row is erased and replaced by the rooms found
+  again, except found rooms that lie on a kept row (a point inside one is inside the other). Python's ids stay where no kept row
+  has them, the others get the first free `R<n>`. One transaction, one undo group (the hidden command).
+- **Add room...** (button): `Pick a point inside the room to add or [Polyline] <done>`. A point runs the CAD's own `-BOUNDARY`
+  through `Editor.Command` (boundary set = what is on screen, islands included); the closed polyline that holds the point becomes
+  a draft of the user and everything `-BOUNDARY` made is erased; a point inside an existing row is refused. `Polyline` copies a
+  closed LWPOLYLINE (Closed, or first vertex repeated) of any layer but the draft layer, with its arcs; the source stays. Test ops
+  `add_boundary` / `add_from_polyline` {x, y} (the smallest closed polyline around the point) and `draw_split` (a test stand-in
+  for the user's line on `HVAC-ROOM-SPLIT`).
+- **accoreconsole has no BOUNDARY command** (`-BOUNDARY` ends at once, verified with AutoCAD 2021): the traced room can only be
+  checked in a real CAD (the ZWCAD palette suite, `docs/MANUAL_TESTS.md`). No new CAD API beyond `Editor.Command`, `Xrecord` and
+  `DBDictionary`; no `#if ZWCAD`.

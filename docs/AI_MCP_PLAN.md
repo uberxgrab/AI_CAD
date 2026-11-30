@@ -52,8 +52,9 @@ Add-in (AutoCAD) ── chạy Core/Writer có sẵn khi CMDACTIVE = 0 ── pr
 - **Tính cỡ và cửa sổ duyệt** (`docs/SIZING_REVIEW_PLAN.md`, duyệt 30/11): giai đoạn P0 (spike palette),
   C1 (cửa sổ duyệt phòng, `HVACREVIEW`) và C2 (`propose_rooms` mở cửa sổ duyệt, kết thúc đọc bằng
   `cad_result`) xong 30/11 trên máy Admin; **kế tiếp C3**, rồi D1, D2, A1–A2, B1–B2 (E để sau).
-- `.vscode/mcp.json` có mục `hvac-cad` (`${workspaceFolder}`): người dùng xoá ở commit `97a8807` (30/11)
-  rồi yêu cầu thêm lại; đã thêm lại 30/11 tối, giống hệt trước. Copilot thấy đủ 21 tool sau khi reload VS Code.
+- `.vscode/mcp.json` không có server nào: người dùng xoá mục `hvac-cad` ở commit `97a8807` (30/11), **quyết định có
+  chủ ý** (thư mục repo là `AI_CAD` trên cả hai máy; server MCP của Claude Code lấy từ `.mcp.json`). Không thêm lại
+  (lần thêm lại nhầm `5c701e2` đã hoàn tác ở `42b18b7`).
 - **A7 = cách B** (29/11): `HVACNORM`, `HVACDUCTLINE`, `HVACQTO` thành tool cho host qua cầu nối
   Phase 2, chạy trên bản vẽ đang mở. Cách A (`process_drawing` chạy headless trên bản sao) bị bỏ.
 - **Đang chờ người dùng quyết định**: có làm khung chat ngay trong AutoCAD (lệnh `HVACAI`,

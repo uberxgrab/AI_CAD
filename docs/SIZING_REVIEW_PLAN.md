@@ -1,7 +1,7 @@
 # Kế hoạch: tính cỡ ống gió / ống nước lạnh và màn hình duyệt phòng, tải, dàn lạnh
 
 Lập ngày 30/11/2026 theo yêu cầu của người dùng (4 ý, mục 1). **Đã duyệt ngày 30/11/2026** với các đề xuất của bản nháp, trừ
-các chỉnh sửa của người dùng ở Q2, Q3, Q6 và hai loại hệ gió thêm ở Q17 (mục 9 "Quyết định 30/11"; các mục 3.A, 3.B, 5 đã sửa theo). Tiến độ ở mục 10 (P0 và C1 xong 30/11).
+các chỉnh sửa của người dùng ở Q2, Q3, Q6 và hai loại hệ gió thêm ở Q17 (mục 9 "Quyết định 30/11"; các mục 3.A, 3.B, 5 đã sửa theo). Tiến độ ở mục 10 (P0, C1, C2 và C3 xong 30/11).
 Theo quy ước của repo, thêm file `.cs` mới và thay đổi luồng lệnh là thay đổi lớn, nên mỗi mục dưới đây liệt kê rõ file mới
 và file sửa. Mọi API CAD dùng ở đây phải chạy được trên AutoCAD 2023 **và** ZWCAD 2026 (mục 4). Phong cách theo
 `docs/PHASE2_PLAN.md`.
@@ -540,7 +540,7 @@ và bộ kiểm tự động, sẽ thành `HVACREVIEW`/`HVACREVIEWDO` ở C1):
 | **R7** chọn từ palette | `SetImpliedSelection` + `SelectImplied` đạt; grip nhìn thấy: **thử tay** | **Đạt**: chọn dòng trong palette làm phòng thành vùng chọn trước; grip nhìn thấy: **thử tay** |
 | **R8** đổi / đóng bản vẽ | accoreconsole chỉ có một bản vẽ: **thử tay** | **Đạt (tự động)**: mở bản vẽ hai (`DocumentActivated`), palette theo sang (0 phòng), chuyển lại (5 phòng), đóng bản vẽ hai (`DocumentToBeDestroyed`) |
 | **R9** gõ lệnh ngay sau khi bấm palette | **Thử tay** (T41 bước 7) | **Thử tay** (T42) |
-| **R10** `-BOUNDARY` cho "bấm điểm trong phòng" | Chưa làm: thuộc C3, không thuộc spike | Chưa làm (như vậy) |
+| **R10** `-BOUNDARY` cho "bấm điểm trong phòng" | Làm ở C3 (xem dưới): accoreconsole **không có** lệnh BOUNDARY, chỉ kiểm được đường từ chối; thử tay T51 | Làm ở C3; kiểm trong suite `palette` (chưa chạy, máy `Admin`, T48) |
 
 Phát hiện: (1) **Không cần `#if ZWCAD`**: cùng mã, qua phép đổi namespace, biên dịch và chạy trên ZWCAD (`PaletteSet`, `PaletteSetStyles`,
 `DockSides`, `ShowModelessDialog`, `SetCurrentView`, `TransientManager`, `LockDocument`, `Open`/`CloseAndDiscard` đều có cùng tên và cùng hành vi
@@ -625,3 +625,62 @@ Kết quả:
 Các bản vẽ / kịch bản cũ: `bridge_rooms`, `run-replay` "rooms" và `test_bridge` gọi `review=False` (dump `bridge_rooms` không đổi). Phát hiện: (1) Commit thay mất đường bao mà phòng được tìm từ đó, nên trong cùng bản vẽ thử `review` Commit phải làm sau cùng (xem thứ tự lần chạy 5). (2) Một lần chạy ZWCAD bị crash (0xC0000005) lúc serve khi phiên điều phối bị khởi động lại giữa chừng; chạy lại sạch 359/359. (3) Một sửa lỗi trong lúc làm: lệnh sửa checker của tôi đã cắt nhầm một kiểm (`arch_rooms ran on the snapshot`), đã khôi phục (ZWCAD 300 thay vì 301 là vì thế).
 
 Lựa chọn còn mở: (a) `apply_rooms` ở add-in không có `review` thì là Yes/No (mặc định true nằm ở tool Python); (b) từ chối duyệt thứ hai dùng mã `failed` (không có mã riêng); (c) `window_error` thay vì thất bại khi cửa sổ không mở được; (d) `abandoned` cũng khi có duyệt mới cùng bản vẽ; (e) phát hiện "nháp đã mất" nhờ timer của cửa sổ hoặc tick của bộ điều phối cầu nối, tối đa vài trăm ms; (f) cầu nối dừng rồi Start lại thì kết thúc ghi vào hub cũ (cad_result của hub mới trả `unknown`). Thử tay còn lại: `docs/MANUAL_TESTS.md` T45-T47.
+
+**C3 xong 30/11 (máy `PC`, AutoCAD 2021; phần ZWCAD chưa chạy, chờ máy `Admin`).** Đúng dòng C3 của mục 6 ("`bridges` từ Python, vẽ chỗ bít,
+'Tính lại từ tường', 'Thêm từ polyline'") cùng hai việc mục 3.C / mục 4 giao cho C3: cờ "hộp KT không có dấu X" (C1 để lại) và R10 (`-BOUNDARY` cho
+"bấm điểm trong phòng"). Không làm D, A, B; không thêm file `.cs` nào của add-in (chỉ thêm file test `tests/RoomsCoreTests/ReviewC3Tests.cs`); không `#if ZWCAD`.
+
+Hành vi:
+- **Python** (`arch_rooms.py`): `rooms.json` có thêm `bridges` (các ô mở đã bít giữa hai đầu tường đối diện, `[x1,y1,x2,y2]`, dài trước, tối đa 500;
+  các chỗ nối khe 50 mm **không** liệt kê, vẫn đếm trong `stats.bridges`; `stats.openings` = số đã liệt kê) và `x_mark` theo phòng (có dấu X hai
+  đường chéo bên trong). Hai trường đều tuỳ chọn: C# đọc được kết quả cũ.
+- **Ngữ cảnh duyệt trong bản vẽ:** cùng nhóm Undo với bản nháp, `HVACROOMS` (và `apply_rooms` của cầu nối khi `review`) ghi **một xrecord**
+  `HVACAI_ROOMREVIEW` trong từ điển NOD: layer tường + ngưỡng của lần chạy (cầu nối đọc từ `request_rooms.json` mà `propose_rooms` ghi trong thư mục
+  snapshot), các `bridges`, và từng nháp như lúc ghi (handle, id, loại, tên, khoá hình `ShapeKey`, dấu X). Commit hết nháp hoặc Cancel thì xoá nó (U trả
+  lại). Không nằm trong model space nên dump scripted không đổi; tag nháp không đổi (C1 ghi "không có từ điển NOD": C3 đổi lựa chọn đó vì danh sách
+  layer tường và 500 đoạn bít không vừa xdata một polyline).
+- **Cờ** "shaft without an X mark: check it" cho hộp KT mà Python biết là không có X (nhận ra nhờ chữ HKT/gen/shaft hoặc kích thước); không biết (người
+  dùng vẽ, lần chạy cũ) thì không cờ.
+- **Chỗ đã bít** vẽ bằng transient **đỏ nét đứt** (ba đoạn LINE mỗi chỗ: transient không dựa được vào linetype đã nạp) khi cửa sổ hiện và ô "Show closed
+  openings" được đánh dấu (mặc định có).
+- **"Recompute from walls"** (nút; thao tác test `recompute`): các đối tượng model space có extents chạm vùng đã tìm (vùng trong tag nháp; không có thì hộp
+  quanh các nháp + 1 m), trừ layer tắt/đóng băng và layer của chính lệnh (phòng, nhãn, nháp; `HVAC-ROOM-SPLIT` vẫn lấy), được chụp lại và Python chạy lại
+  với layer tường + ngưỡng của ngữ cảnh. **Giữ** dòng `source=user`, dòng không có bản ghi trong ngữ cảnh (bản sao, polyline người dùng vẽ) và dòng đã đổi
+  đường bao, **tên hoặc loại** (đúng "phòng người dùng đã sửa/thêm"; muốn chương trình tìm lại dòng đã sửa thì xoá dòng đó trước); các dòng còn lại bị xoá và
+  thay bằng kết quả mới, trừ phòng mới nằm đè dòng được giữ (một điểm trong của bên này nằm trong bên kia). Id của Python giữ nguyên nếu không trùng dòng được
+  giữ, còn lại lấy `R<n>` trống đầu tiên. Một giao dịch, một nhóm Undo (lệnh ẩn `HVACREVIEWDO`).
+- **"Add room..."** (nút; mục "Thêm từ polyline" của mục 3.C cộng R10): `Pick a point inside the room to add or [Polyline] <done>:`. Điểm: chạy `-BOUNDARY`
+  của chính CAD qua `Editor.Command` (tập biên = những gì trên màn hình, có đảo), polyline kín chứa điểm thành nháp của người dùng, mọi thứ `-BOUNDARY` tạo
+  ra bị xoá; điểm nằm trong một dòng có sẵn bị từ chối. `Polyline`: chép một LWPOLYLINE kín (Closed hoặc đỉnh đầu lặp lại) ở layer bất kỳ trừ layer nháp,
+  giữ cung; polyline gốc giữ nguyên. Thao tác test: `add_boundary` / `add_from_polyline` {x, y} (polyline kín nhỏ nhất quanh điểm), `draw_split` (thay cho nét
+  người dùng vẽ trên `HVAC-ROOM-SPLIT`).
+
+File: `arch_rooms.py`; `RoomsCore.cs` (`RoomItem.XMark`, `RoomsResult.Bridges`, `ReviewContextKey`, `ParseRequest`, `ResolvePaths`); `ReviewCore.cs`
+(`DraftRoom.XMark`, `ReviewGeometry.ShapeKey`, `ReviewFlags`, bốn loại sửa mới, `ReviewContext`, `ReviewOriginal`, `RecomputePlan`, `ReviewMerge`);
+`RoomsWriter.cs` (`WriteDrafts` có ngữ cảnh và danh sách xoá, `ReadContext` / `WriteContext` / `RemoveContext`, `AddDraft` có cung); `RoomsReview.cs` (đọc
+ngữ cảnh, chỗ bít, `AddFromBoundary`, `AddFromPolyline`, `AddInteractive`, `Recompute`, xoá ngữ cảnh khi Commit/Cancel); `HvacReview.cs` (nút mới, chỗ bít,
+driver bấm nút Recompute thật); `ReviewPalette.cs` (nút "Add room...", "Recompute from walls", ô "Show closed openings"); `HvacRooms.cs` (ghi ngữ cảnh,
+`ResolvePython`, `ObjectsInRegion`); `RoomsSettingsForm.cs` (dùng `ResolvePaths`); `BridgeHandlers.cs` (đọc `request_rooms.json`); `ReviewRuntimeTest.cs`
+(bước C3). Test: `tests/test_arch_rooms.py` (+4), `tests/RoomsCoreTests/ReviewC3Tests.cs` (133 kiểm x 3 locale), kịch bản `rooms_review_walls`, bước C3 của
+`HVACREVIEWTEST`.
+
+Kết quả (máy `PC`, AutoCAD 2021; nền trước khi sửa: core 93 261, Python 111, scripted 208/31 kịch bản, spike 39, replay 285, `rooms_chain` 40/40, đều qua):
+
+| Kiểm | AutoCAD 2021 | ZWCAD 2026 |
+|---|---|---|
+| `run-core-tests.ps1` | 93 660 qua (`RoomsCoreTests` 696 → 1 095) | cùng mã |
+| Python (`discover -s tests`) | 115 qua (+4: `bridges`, giới hạn 500, `x_mark`, hộp KT theo chữ không có X) | |
+| Scripted (32 kịch bản) | 228 qua, 0 lỗi; `rooms_review_walls` 20/20 (đổi tên R3, nét chia, Recompute: R3 giữ, phòng phải thành 14,4 + 15 m2, hai hộp KT tìm lại, U1 từ polyline 4 m2, Commit); 36 dump cũ **giống từng byte** trước khi sửa (chỉ file trả lời của cầu nối khác ở pid/id/đường dẫn và trường mới `openings`) | **chưa chạy** (máy `Admin`: `-Suite scripted`, rồi so dump bằng `-ZwDump`) |
+| `HVACREVIEWTEST` (`run-acad-spike.ps1 -Acc` 2021) | 51/51 (39 + 12: ngữ cảnh đọc lại, cờ X, vẽ/ẩn chỗ bít, thêm từ polyline, `-BOUNDARY` không có → từ chối không ghi, Commit xoá ngữ cảnh, U trả lại) | **chưa chạy** (suite `palette`: có thêm kiểm `-BOUNDARY` thật vẽ hộp 0,25 m2, U, ô "Show closed openings") |
+| Cầu nối `run-replay.ps1 -AcadDir` 2021 | 285/285 | **chưa chạy** (suite `bridge`, hồi quy) |
+| `run-e2e-real.ps1 -Run rooms_chain` | 40/40 kiểm của run (tổng 47 qua, 14 "lỗi" là các run khác không được yêu cầu, như nền) | |
+
+Phát hiện: (1) **accoreconsole không có lệnh BOUNDARY**: `-BOUNDARY` kết thúc ngay, điểm gõ sau đó thành "Unknown command" (thử trên bản vẽ trắng, AutoCAD
+2021). Vì vậy kịch bản scripted không dùng `add_boundary` và spike chỉ kiểm đường từ chối; R10 thật kiểm ở suite `palette` của ZWCAD và tay (T51). (2) Khi
+`-BOUNDARY` thiếu hoặc không tìm thấy biên, không có gì được ghi. (3) `Editor.TraceBoundary` không dùng: chưa kiểm được có trong ZWCAD (máy `PC` không có ZWCAD).
+
+Lựa chọn còn mở: (a) dòng chỉ đổi tên/loại cũng được giữ khi tính lại (theo câu chữ của mục 3.C; lựa chọn khác là mang tên sang phòng mới trùng chỗ); (b)
+phòng mới chồng một phần lên dòng được giữ mà không chứa điểm trong của nhau thì vẫn được thêm; (c) vùng tính lại là hộp chữ nhật quanh vùng chọn cũ (với cầu
+nối là hộp của snapshot), có thể lấy nhiều đối tượng hơn lần chọn đầu; (d) chỗ bít chỉ gồm ô mở giữa hai đầu tường, không gồm dây cung cửa và chỗ nối khe 50 mm.
+Thử tay: `docs/MANUAL_TESTS.md` T48 (ZWCAD, máy `Admin`), T49-T51. Giai đoạn kế theo mục 6 và Q14: **D1** (`LoadCore.Classify` + `w_per_m2_override`,
+`HVACLOADUNITS` với palette).
