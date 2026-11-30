@@ -1,7 +1,7 @@
 # Kế hoạch: tính cỡ ống gió / ống nước lạnh và màn hình duyệt phòng, tải, dàn lạnh
 
 Lập ngày 30/11/2026 theo yêu cầu của người dùng (4 ý, mục 1). **Đã duyệt ngày 30/11/2026** với các đề xuất của bản nháp, trừ
-các chỉnh sửa của người dùng ở Q2, Q3, Q6 (mục 9 "Quyết định 30/11"; các mục 3.A, 3.B, 5 đã sửa theo). Tiến độ ở mục 10.
+các chỉnh sửa của người dùng ở Q2, Q3, Q6 và hai loại hệ gió thêm ở Q17 (mục 9 "Quyết định 30/11"; các mục 3.A, 3.B, 5 đã sửa theo). Tiến độ ở mục 10.
 Theo quy ước của repo, thêm file `.cs` mới và thay đổi luồng lệnh là thay đổi lớn, nên mỗi mục dưới đây liệt kê rõ file mới
 và file sửa. Mọi API CAD dùng ở đây phải chạy được trên AutoCAD 2023 **và** ZWCAD 2026 (mục 4). Phong cách theo
 `docs/PHASE2_PLAN.md`.
@@ -78,7 +78,8 @@ lượng phía sau, nên:
 ```
 +- Cỡ ống gió (nét đơn) -----------------------------------------------+
 | Gốc: AHU-04  15000 CMH     Tổng miệng gió: 14200 CMH (lệch -5%)      |
-| Phương pháp: [Equal friction 0.80 Pa/m v]  Giữ chiều cao dọc tuyến [x]|
+| Loại hệ: [Cấp gió v]  Phương pháp: [Equal friction 0.80 Pa/m v]       |
+| Trần v: chính 7  nhánh 5  nhánh cuối 3 (m/s, sửa được)  Giữ chiều cao [x]|
 | Miệng gió            Nguồn               Lưu lượng (CMH)             |
 |  T1  (12400,3300)    block Supply Hepa   1200                        |
 |  T2  (15200,3300)    nhập tay            [ 800 ]   (sửa được)        |
@@ -99,9 +100,29 @@ lượng phía sau, nên:
 **Phương pháp (mặc định, đều sửa được; con số chưa xác nhận ghi rõ).**
 
 - Equal friction có trần vận tốc (ASHRAE; mặc định Revit 0,83 Pa/m): **0,8 Pa/m cấp và gió tươi, 0,65 Pa/m hồi và hút**.
-  Trần vận tốc theo vai trò: **chính 7 m/s, nhánh 5, nhánh cuối nối miệng gió 3** (khoảng khuyến nghị EngineeringToolbox
+  Trần vận tốc theo vai trò và **theo loại hệ (preset, mục dưới)**; preset cấp/hồi/gió tươi/hút: **chính 7 m/s, nhánh 5,
+  nhánh cuối nối miệng gió 3** (khoảng khuyến nghị EngineeringToolbox
   4–7, 3–5, 1–3; trần âm học ASHRAE trên trần giả NC35 ≈ 8,9 m/s). Không tìm thấy nguồn Việt Nam có vận tốc (TCVN 5687:2024
   mục 6.11 không nêu; trỏ sang TCVN 13580/13581:2023, **chưa tìm được bản**): đây là giá trị tạm chờ người dùng.
+- **Preset theo loại hệ** (quyết định 30/11, Q17): mỗi mạng chọn một preset trong dialog thiết lập tính cỡ của `HVACDUCTLINE`;
+  preset đặt sẵn trần vận tốc của từng vai trò và phương pháp (R Pa/m), tất cả sửa được trước khi tính:
+
+  | Preset | Chính | Nhánh | Nhánh cuối | R (Pa/m) | Ghi chú |
+  |---|---|---|---|---|---|
+  | Cấp gió / gió tươi (SA, OA, MA) | 7 | 5 | 3 | 0,8 | như trên |
+  | Hồi / hút / thải (RA, EA, TA, KE) | 7 | 5 | 3 | 0,65 | như trên |
+  | **Thông gió sự cố** | **20** | **15** | 15 | 0,8 (giữ làm tham chiếu; trần v là ràng buộc chính) | người dùng, 30/11 |
+  | **Hút khí thải dây chuyền sản xuất** | **10** (mọi vai trò) | 10 | 10 | 0,8 | người dùng, 30/11 |
+
+  Với hai preset mới người dùng chỉ cho trần vận tốc: nhánh cuối của "sự cố" đặt bằng nhánh (15, vì người dùng chỉ nêu chính và
+  nhánh), R giữ 0,8 Pa/m; **ở vận tốc cao như vậy Δp/m lớn hơn nhiều so với 0,8 Pa/m**, nên với hai preset này phương pháp mặc
+  định là "chỉ trần vận tốc" (chọn cỡ nhỏ nhất đạt v ≤ v_max, không áp R) và bảng vẫn hiện Pa/m để kỹ sư kiểm. Cả hai là
+  **giả định cần xác nhận** (mục Q17).
+  **Ánh xạ mã hệ → preset (giả định):** `SA`, `OA`, `MA` → cấp/gió tươi; `RA`, `EA`, `TA`, `KE` → hồi/hút/thải;
+  `SE` (smoke exhaust duct, mã sẵn có của `HVACNORM`/`DuctLineCore`) → **thông gió sự cố** (giả định: hệ hút khói/sự cố cùng
+  preset; nếu người dùng muốn tách thì thêm mã `EV`); `PE` (process exhaust duct, mã sẵn có trong `HVACNORM`) → **hút khí
+  thải dây chuyền sản xuất**; `PA` (tăng áp thang) → cấp gió. Mạng chưa có tag `HVACNORM` hoặc layer lạ: preset do người dùng
+  chọn trong dialog. Preset là mặc định theo mã; người dùng luôn đổi được cho từng mạng.
 - Vai trò: đoạn có lưu lượng ≥ 50% gốc = chính; đoạn lá nối miệng gió = nhánh cuối; còn lại = nhánh.
 - Công thức (độc lập CAD): đường kính tương đương Huebscher `De = 1,30·(ab)^0,625 / (a+b)^0,25`; tổn áp
   `Δp/L = f/De · ρ·v²/2`, `v = Q/(π·De²/4)`; hệ số ma sát Colebrook lặp
@@ -378,6 +399,7 @@ test phải tính lại từ công thức, không chép số):
 | Lưu lượng nước ΔT 5 K | 0,0477 L/s mỗi kW; FCU 2,2 kW → 6,30 LPM (block template ghi 6,32) |
 | Lưu lượng tối đa theo cỡ (≤DN50: v ≤ 1,2; >DN50: 400 Pa/m và v ≤ 3) | 0,836 / 1,468 / 2,419 / 4,180 / 5,676 / 9,387 / 16,78 / 29,99 / 61,73 / 112,1 / 182,1 / 348,5 / 549,4 / 780,3 m3/h cho DN15…DN300 (mục 3.B) |
 | Chọn cỡ nước | kW tăng thì DN không giảm; cỡ về phía nhà máy không nhỏ hơn cỡ nhánh; DN tối thiểu của nhánh cuối; ghi tay thắng cỡ tự động |
+| Preset gió | mã SA/OA/MA, RA/EA/TA/KE, SE, PE → đúng preset; sự cố: trần v 20 (chính) / 15 (nhánh); sản xuất: 10; mọi đoạn v ≤ trần của preset (và vai trò) |
 | Chọn cỡ gió | Δp ≤ R và v ≤ v_max cho mọi đoạn; chiều cao tối đa (nếu đặt) không bao giờ bị vượt, kể cả khi tỷ lệ cạnh > 4 (khi đó chỉ có cờ cảnh báo); cỡ không nhỏ đi về phía gốc; "giữ chiều cao" giữ H khi đạt; khi lưu lượng tăng gấp đôi, diện tích không giảm |
 | Cây dòng chảy | lưu lượng gốc = tổng lá; mạng có vòng / phần rời được báo; lá không có số liệu bị đánh dấu |
 | `Classify` C# so với Python | cùng loại cho cùng danh sách tên (vector chung từ `heat_load_table.json`) |
@@ -485,6 +507,7 @@ lời cuối; các chỗ khác trong kế hoạch đã sửa theo.
 | Q14 | Thứ tự làm | Như đề xuất: P0 → C1 → C2 → D1 trước, sau đó A và B; A1 song song được. |
 | Q15 | Luồng mặc định `HVACROOMS` | Như đề xuất: duyệt bằng palette; "nhanh" là tuỳ chọn. |
 | Q16 | `w_per_m2_override` theo phòng | Như đề xuất: có (trường mới, tương thích ngược, có test). |
+| Q17 | Thêm hai loại hệ gió (người dùng bổ sung 30/11) | **Thông gió sự cố**: ống chính tối đa **20 m/s**, nhánh tối đa **15 m/s**. **Hút khí thải dây chuyền sản xuất**: **10 m/s**. Là preset vận tốc theo loại hệ, chọn cho từng mạng trong dialog tính cỡ `HVACDUCTLINE`, sửa được, cạnh cấp/gió tươi/hồi/hút. Ánh xạ mã hệ (giả định, mục 3.A): `SE` → sự cố, `PE` → sản xuất (cả hai mã đã có trong `HVACNORM`); nhánh cuối "sự cố" lấy 15; R Pa/m không áp cho hai preset này (chỉ trần vận tốc). |
 
 Con số "chưa xác nhận" còn lại (bước cỡ gió, dãy cỡ tròn EN 1506, "giữ chiều cao", hệ số đồng thời) vẫn là mặc định để kỹ sư duyệt.
 
