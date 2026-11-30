@@ -470,7 +470,9 @@ dialog, osnap và các lựa chọn khác mặc định** đều phải thử ta
 - Mong đợi: build 0 lỗi 0 cảnh báo (mọi file mới của Phase 2 tự đổi namespace qua `ZwMap.targets`, không có `#if ZWCAD`);
   suite scripted có thêm 3 tình huống `ductline`, `bridge_ductline`, `bridge_qto` (29/11) và 8 tình huống của bước 6 (30/11,
   xem T40); chỉ 9 lỗi đã biết của `stretch_*`.
-- Tự động: đây chính là phần tự động; chỉ chạy được trên máy Admin (Phase 2 bước 7 sẽ thêm suite `bridge`).
+- Tự động: đây chính là phần tự động. **30/11 (máy Admin): build 0 lỗi 0 cảnh báo; `run-zw-tests.ps1 -Suite all` 1 077 qua, 0 lỗi (scripted
+  24 tình huống: 146 qua + đúng 9 lỗi đã biết của `stretch_*`; có thêm suite `bridge` 301).** Chạy lại ở máy Admin sau khi gỡ khoá tự nạp
+  (`register-zwcad.ps1 -Unregister`), rồi đăng ký lại.
 
 ### T32. Cầu nối AI trên ZWCAD
 - [ ] Đạt
@@ -481,7 +483,12 @@ dialog, osnap và các lựa chọn khác mặc định** đều phải thử ta
 - Mong đợi: như AutoCAD. Điểm rủi ro: `SendStringToExecute("_.HVACAIRUN ")` (khi chạy script ZWCAD từng bỏ dấu xuống dòng
   đầu), `Application.Idle`, `CMDACTIVE`, `Editor.IsQuiescent`, `LockDocument`, `SelectImplied` ngoài lệnh. Nếu đề xuất báo
   "HVACAIRUN did not start within 5 s" thì ghi lại.
-- Tự động: chưa có trên ZWCAD (bước 7).
+- Tự động (30/11, `run-zw-tests.ps1 -Suite bridge`, 301/301): `_Replay` (empty/selected/duct/boq/cancel/units/routes), `_Serve` với client pipe
+  thật (thư viện chuẩn + hàm tool MCP thật gồm `propose_norm`, `propose_rooms`, `propose_loads`, `propose_units`) và hai lần chạy trực
+  tiếp khi ZWCAD rảnh (`HVACAIBRIDGE Start` rồi script kết thúc): bộ điều phối `Idle`/timer, `SelectImplied` ngoài lệnh, `LockDocument`,
+  `SendStringToExecute("_.HVACAIRUN ")` (bắt đầu sau ~0,02 s, không bị lỗi "bỏ dấu xuống dòng"), Yes/No, hộp Save ở chế độ test (`saved`,
+  `cancelled`). **Còn phải thử tay:** hộp Save thật, preview, pick bằng chuột của `propose_ductline`, lệnh gõ chen (hạn 5 s), autostart,
+  Copilot thật, hai phiên (AutoCAD + ZWCAD) cùng bật cầu nối.
 
 ### T33. Các lệnh có preview / dialog / block động trên ZWCAD
 - [ ] Đạt
@@ -506,7 +513,10 @@ dialog, osnap và các lựa chọn khác mặc định** đều phải thử ta
 
 - Các bước: sau T31, `powershell -File tests\Zw\run-zw-tests.ps1 -Suite scripted -Scenario rooms,load,units,routedraft,bridge_rooms,bridge_loads,bridge_units,bridge_routes`;
   rồi `run-acad-scripted.ps1 -ZwDump <thư mục dump ZWCAD>` trên máy có AutoCAD; rồi T35–T39 trong ZWCAD.
-- Mong đợi: 8 tình huống qua như AutoCAD và dump hai CAD giống nhau (0,01 mm). Điểm cần xem riêng trên ZWCAD (chưa kiểm):
+- Tự động (30/11): 8 tình huống qua trên ZWCAD (cả 24 tình huống: 146 qua + 9 đã biết); dump hai CAD giống nhau (0,01 mm) ở 14 tình huống;
+  `load`, `units`, `routedraft`, `bridge_loads`, `bridge_units`, `bridge_routes` chỉ khác ở bản ghi xdata `ACAD` rỗng trên 3 MTEXT nhãn phòng (ghi
+  `KNOWN`). Các điểm dưới đây đã chạy qua trong test tự động (trừ khi ghi khác); thử tay vẫn nên xem.
+- Mong đợi: 8 tình huống qua như AutoCAD và dump hai CAD giống nhau (0,01 mm). Điểm cần xem riêng trên ZWCAD:
   - `HVACROOMS` / `HVACLOAD` chạy `python.exe` riêng từ ZWCAD (đường dẫn lấy từ `HVACAI_TEST_SETTINGS`, runner ghi);
   - `bridge_rooms` / `bridge_loads` dùng `HVACAIBRIDGE _Serve` + `tests\Scripted\bridge_client.py` song song với ZWCAD (pipe
     thật trong ZWCAD, file phiên ở `<work>\bridge-home`): chưa chạy lần nào trên ZWCAD;

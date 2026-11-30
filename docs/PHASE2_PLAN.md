@@ -5,7 +5,7 @@ Lập ngày 29/11/2026 theo quyết định A6 của người dùng. **Đã duy�
 tuyến. Các câu trả lời của người dùng nằm ở mục 8; các mục dưới đã sửa theo đó. **Bước 1–5 xong 29/11: MVP
 xong phần máy PC** (xem "Tiến độ" cuối mục 7); còn build/kiểm ZWCAD trên máy Admin và người dùng thử tay
 (`docs/MANUAL_TESTS.md`, phần 1). Hướng dẫn dùng: `docs/AI_BRIDGE_GUIDE.md`. **Bước 6 xong 30/11 phần máy PC**
-(người dùng cho làm trước khi thử tay MVP); bước 7 (ZWCAD) chưa làm.
+(người dùng cho làm trước khi thử tay MVP). **Bước 7 (ZWCAD) xong 30/11 trên máy Admin** (xem "Tiến độ"); còn người dùng thử tay.
 Bản này chi tiết
 hoá mục "Phase 2" trong `docs/AI_MCP_PLAN.md` và chọn **cách B** ở mục 4.1.7 của
 `docs/SESSION_HANDOFF.md`: `HVACNORM`, `HVACDUCTLINE` và `HVACQTO` thành tool chạy trên **bản vẽ
@@ -298,10 +298,10 @@ trả lời được.
 | API / thành phần | AutoCAD 2021/2023/2024 | ZWCAD 2026 |
 |---|---|---|
 | `System.IO.Pipes`, `PipeSecurity`, `DataContractJsonSerializer` | .NET 4.8, không phụ thuộc CAD | Như AutoCAD (ZWCAD chạy CLR 4.8 64-bit, đã kiểm) |
-| `Application.Idle` | Có | Chưa kiểm: thêm vào smoke test (phản chiếu kiểu + đếm số lần sự kiện chạy) |
-| `GetSystemVariable("CMDACTIVE")`, `Editor.IsQuiescent` | Có | Chưa kiểm |
-| `Document.LockDocument` | Có (add-in chưa dùng chỗ nào) | Chưa kiểm: CLAUDE.md ghi hành vi document của ZWCAD chưa được test |
-| `SendStringToExecute` | Có (HVACSTRETCH dùng) | Có. **Lỗi đã biết:** khi chạy bằng script và đang có lệnh, ZWCAD bỏ dấu xuống dòng đầu. Cầu nối chỉ gửi khi `CMDACTIVE=0` và kết thúc chuỗi bằng dấu cách, nhưng vẫn phải kiểm khi dùng thật. Nếu lỗi: shim `#if ZWCAD` thử `DocumentCollection.ExecuteInCommandContextAsync` (có hay không trên ZWCAD: chưa kiểm) |
+| `Application.Idle` | Có | Có (kiểm 30/11 bằng lần chạy trực tiếp của suite `bridge`: tool đọc trả lời trong 0,1–0,2 s cùng timer 250 ms) |
+| `GetSystemVariable("CMDACTIVE")`, `Editor.IsQuiescent` | Có | Có (kiểm 30/11, `bridge` live) |
+| `Document.LockDocument` | Có (quanh tool đọc của cầu nối) | Có (kiểm 30/11, `bridge` live trên tài liệu thật của ZWCAD) |
+| `SendStringToExecute` | Có (HVACSTRETCH dùng) | Có. **Lỗi đã biết:** khi chạy bằng script và đang có lệnh, ZWCAD bỏ dấu xuống dòng đầu. Cầu nối chỉ gửi khi `CMDACTIVE=0` và kết thúc chuỗi bằng dấu cách, và đã kiểm 30/11: `HVACAIRUN` bắt đầu sau ~0,02 s, không cần shim. (Nếu lỗi thì shim `#if ZWCAD` thử `DocumentCollection.ExecuteInCommandContextAsync` (có hay không trên ZWCAD: chưa kiểm)) |
 | `TransientManager` (preview) | Có | Có (đã kiểm) |
 | `GetKeywords` / `GetPoint` / `GetSelection` / `SelectImplied` | Có | Có (scripted suite đã dùng) |
 | `PointMonitor` | Không dùng trong cầu nối | Đọc vị trí chuột thật, không đọc điểm nhập từ script. Cầu nối không dùng nên không bị ảnh hưởng |
@@ -377,7 +377,7 @@ trả lời được.
 | 4 | `propose_norm`, `propose_ductline`, `export_boq` (C# + Python) + `test_bridge.py` + replay | 1 |
 | 5 | **MVP xong:** build hai bản, replay trên AutoCAD, tài liệu, người dùng thử tay | 0,5 |
 | 6 | Tách Rooms/Load/Units/RouteDraft; `propose_rooms`/`loads`/`units`/`routes` + replay | 1,5 |
-| 7 | Suite `bridge` cho ZWCAD (máy Admin), sửa khác biệt | 0,5 |
+| 7 | Suite `bridge` cho ZWCAD (máy Admin), sửa khác biệt (**xong 30/11**) | 0,5 |
 
 **Tiến độ:**
 - **Bước 1 xong (29/11, máy PC).** Tách logic, giữ nguyên hành vi lệnh:
@@ -628,7 +628,34 @@ trả lời được.
     `ZwMap.targets`. `run-zw-tests.ps1` đã được sửa theo (settings Python, client của `bridge_rooms`/`bridge_loads`) nhưng **chưa chạy
     trên ZWCAD**; build ZWCAD chưa làm (máy PC không có ZWCAD): `docs/MANUAL_TESTS.md` T31, T40.
   - Còn thử tay: T35–T39 (`docs/MANUAL_TESTS.md` phần 1b), sau T1–T10.
-  - Để bước 7: suite `bridge` cho ZWCAD trên máy Admin (build hai bản, replay + scripted trên ZWCAD, sửa khác biệt).
+- **Bước 7 xong 30/11 (máy `Admin`, AutoCAD 2023 + ZWCAD 2026).** Không cần shim `#if ZWCAD` nào trong `cad_addin/src`.
+  - Build: cả hai bản 0 lỗi, 0 cảnh báo. `run-core-tests.ps1` 92 643 qua, Python 105 qua (không đổi).
+  - `run-zw-tests.ps1 -Suite all`: **1 077 qua, 0 lỗi** (smoke 16, duct 516, unit 28, oduriser 33, norm 37, scripted 146 + 9 lỗi
+    đã biết của `stretch_*`, bridge 301). Cả 24 tình huống scripted chạy trên ZWCAD, gồm 16 cái chưa từng chạy
+    (`HVACROOMS`/`HVACLOAD` gọi `python.exe` riêng, `bridge_rooms`/`bridge_loads` với pipe thật trong ZWCAD).
+  - **Suite `bridge`** (`-Suite bridge`, cũng nằm trong `all`): bản sinh đôi ZWCAD của `run-replay.ps1`. Cùng file yêu cầu, cùng
+    đối tượng/lựa chọn (`BridgeScripts.ps1`, dùng chung với `run-replay.ps1`), cùng `bridge_acad_check.py --cad ZWCAD`. Mỗi lần chạy là
+    một phiên ZWCAD riêng trên bản chép của bản vẽ trống `bridge_work.dwg` (`HVACZWMAKEBLANK`; không mở template vì hộp "Missing SHX
+    Files"): `replay`, `proposals`, `cancel`, `serve` (client pipe thật: thư viện chuẩn rồi hàm tool MCP thật, gồm `propose_norm`,
+    `propose_rooms`, `propose_loads`, `propose_units`) và hai lần chạy **trực tiếp** (`live-units`, `live-boq`): script bật cầu nối
+    rồi **kết thúc**, ZWCAD rảnh (`CMDACTIVE` 0), client pipe gọi tool. Kết quả 301/301; `run-replay.ps1` trên AutoCAD 2023 254/254.
+  - **Rủi ro đã kiểm trên ZWCAD:** `SendStringToExecute("_.HVACAIRUN ")` chạy `HVACAIRUN` sau khoảng 0,02 s (hạn 5 s không bao giờ
+    gần), lỗi "bỏ dấu xuống dòng đầu" không ảnh hưởng vì cầu nối chỉ gửi khi `CMDACTIVE` = 0 và chuỗi không có dấu xuống dòng;
+    bộ điều phối `Idle` + timer 250 ms trả lời tool đọc trong 0,1–0,2 s (không tách được Idle với timer); pipe với ACL người
+    dùng hiện tại và file phiên (`cad` = ZWCAD, xoá khi Stop) chạy trong tiến trình ZWCAD; `LockDocument` quanh tool đọc; `SelectImplied`
+    ngoài lệnh (nguồn `pickfirst`, bộ chọn còn nguyên sau một tool lệnh); Yes/No qua `HVACAI_TEST_ANSWER`; hộp Save của `export_boq`
+    (chế độ test: `saved` và `cancelled`); `propose_units` đặt dàn lạnh, `export_boq` ghi workbook.
+  - **Khác biệt tìm thấy:** (1) đặt xdata cho entity **trước** `AppendEntity` trong database phụ báo `eRegappIdNotFound` trên ZWCAD
+    (lỗi nằm ở trình dựng tình huống của test, đã sửa: đặt sau khi append; code production đã làm đúng thế); (2) trên ZWCAD, ba MTEXT
+    nhãn phòng do trình dựng tạo có thêm bản ghi xdata `ACAD` rỗng sau khi lưu/mở DWG (6 tình huống, so hai CAD: ghi `KNOWN`, nguyên
+    nhân suy ra, add-in chỉ đọc `HVACAI_*`); (3) sau khi một phiên ZWCAD của test bị dừng (suite `norm` không tự thoát), phiên kế
+    tiếp hiện hộp "ZWCAD Crashed in your last running ..." và đứng đến hết hạn: runner nay tự bấm "No" (không gửi gì, không tick
+    "Remember"), chạy `norm` cuối cùng trong `-Suite all` và thử lại một lần phiên bị quá hạn; (4) runner build add-in vào
+    `%TEMP%\HvacAiZwTests\build\addin` (không còn bị khoá bởi ZWCAD đang tự nạp).
+  - So hai CAD (`run-acad-scripted.ps1 -ZwDump`): AutoCAD 2023 155/155; dump hai CAD giống nhau (0,01 mm) ở 14 tình huống, 4 `stretch_*`
+    khác (đã biết), 6 tình huống khác nhau chỉ ở bản ghi `ACAD` nói trên.
+  - Còn cần người dùng thử tay trên ZWCAD: hộp Save thật, preview, pick bằng chuột (`propose_ductline`), lệnh gõ chen giữa yêu cầu
+    và `HVACAIRUN`, autostart, Copilot (`docs/MANUAL_TESTS.md` T32, T40).
 
 **Tổng: khoảng 6,5 session**, trong đó MVP (bước 1–5) là 4,5. Con số này lớn hơn ước tính "2 session"
 trước đây, vì phạm vi nay gồm 7 tool đề xuất, phần tách logic và test trên hai CAD.

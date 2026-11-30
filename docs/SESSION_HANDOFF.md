@@ -189,8 +189,8 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 
   - **Tổng cộng 21 tool MCP** (9 của Phase 1, 8 của bước 4, 4 của bước 6). Lệnh cầu nối:
     `HVACAIBRIDGE` và `HVACAIRUN`.
-  - Còn: **bước 7** (suite `bridge` cho ZWCAD, build hai CAD; chỉ làm được trên máy `Admin`, mục
-    4.2.1) và thử tay (T1–T10, T35–T39; ZWCAD T31–T32, T40). Chưa thử qua Copilot với AutoCAD thật.
+  - **Bước 7 xong 30/11** (máy `Admin`, mục 4.2.1); còn thử tay (T1–T10, T35–T39; ZWCAD T32, T40; phần tự động của T31 đã qua).
+    Chưa thử qua Copilot với AutoCAD thật.
 - `main.py --cad-status` (29/11, `9ae637b`): `cad_addin/python_bridge.py` nay tìm DLL managed ở
   `bin\x64\Debug\net48`, `bin\Debug\net48` và `bin\Zw\Debug\net48`, báo giờ sửa của từng file;
   bỏ trường `objectarx_sdk`. Chỉ đọc file, không nạp hay mở CAD.
@@ -207,8 +207,12 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
     và chuỗi phòng → tải → dàn → tuyến → U trên bản sao `CAD\P-KT_dieu chinh_2.11.dwg` tầng 9).
   - Các suite chạy không giao diện khác vẫn có: `tests/DuctAcadTests`, `tests/UnitCoreTests/Acad`,
     `tests/OduRiserCoreTests/Acad/run-tests.ps1`.
-- **Test trên ZWCAD: lần cuối 28/11 (máy `Admin`, AutoCAD 2023 + ZWCAD 2026), trước Phase 2.**
-  Chưa chạy lại từ đó (máy `PC` không có ZWCAD); phần mới của 29–30/11 chưa build bản ZWCAD.
+- **Test trên ZWCAD: lần cuối 30/11 (máy `Admin`, AutoCAD 2023 + ZWCAD 2026), Phase 2 bước 7.**
+  - Build hai bản 0 lỗi 0 cảnh báo; `run-core-tests.ps1` 92 643, Python 105; `run-zw-tests.ps1 -Suite all`: **1 077 qua, 0 lỗi**
+    (smoke 16, duct 516, unit 28, oduriser 33, norm 37, scripted 146 + 9 lỗi đã biết, bridge 301); AutoCAD 2023: scripted 155/155
+    (so hai CAD: 14 tình huống giống nhau, 4 `stretch_*` khác đã biết, 6 khác chỉ ở xdata `ACAD` rỗng trên MTEXT), `run-replay.ps1` 254/254.
+    Chi tiết và các khác biệt: `docs/PHASE2_PLAN.md` ("Tiến độ", bước 7) và CLAUDE.md ("ZWCAD 2026").
+  - **Kết quả 28/11 (trước Phase 2), giữ để so sánh:**
   - `tests\run-core-tests.ps1` (9 project C# lõi lúc đó): 90 519 qua, 0 lỗi.
   - `tests\Zw\run-zw-tests.ps1 -Suite all`: 708 qua, 0 lỗi (smoke 16, duct 516, unit 28,
     oduriser 33, norm 37, scripted 78). Mỗi suite chạy trong một phiên ZWCAD riêng; script chỉ
@@ -272,7 +276,9 @@ Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_P
     - **Chuẩn bị máy `Admin` cho bước 7** (mục 4.2.1).
 
 ### 4.2 Việc kỹ thuật
-1. **Việc tiếp theo: Phase 2 bước 7, chỉ làm được trên máy `Admin`** (máy `PC` không có ZWCAD).
+1. **Phase 2 bước 7 (ZWCAD): XONG 30/11 trên máy `Admin`** (kết quả ở mục 2 và `docs/PHASE2_PLAN.md`); phần dưới giữ làm tham khảo.
+   Phase 2 nay chỉ còn thử tay của người dùng. Ghi nhớ: `run-zw-tests.ps1` build add-in vào `%TEMP%\HvacAiZwTests\build\addin` và tự bấm
+   "No" vào hộp "ZWCAD Crashed in your last running" của phiên do nó mở; khoá tự nạp ZWCAD phải gỡ trước khi chạy và đăng ký lại sau.
    - Chuẩn bị (người dùng hoặc Claude trên máy đó, sau khi người dùng push):
      - ~~`git pull`~~, ~~đổi tên clone thành `C:\Users\Admin\AI_CAD`~~,
        ~~`pywin32` trong `venv`~~: **xong 30/11**;

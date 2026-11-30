@@ -86,6 +86,11 @@ Foundation for an MEP design-assistance toolkit, focused first on HVAC:
     `HVACZWFINISH`); `ZwDuctTests`, `ZwUnitTests`, `ZwOduRiserTests` and `ZwNormTests` link the
     SAME test files and `cad_addin\src` files as the accoreconsole projects above (same item
     lists; keep them in step) through the namespace mapping, so no test code is forked.
+    Phase 2 step 7 (30/11): the `bridge` suite of `run-zw-tests.ps1` is the ZWCAD twin of
+    `tests/BridgeCoreTests/Acad/run-replay.ps1` (see "ZWCAD 2026"); both runners take their objects,
+    selections and run bodies from `tests/BridgeCoreTests/Acad/BridgeScripts.ps1` and judge with the same
+    `bridge_acad_check.py` (`--cad ZWCAD`, live clients `live --variant units|boq`). `ZwSmokeTests` also has
+    `HVACZWMAKEBLANK` (the blank bridge drawing) and `HVACZWQUITWHEN` (quits an idle instance).
     `tests/run-core-tests.ps1` runs every AutoCAD-free C# core test project and summarises.
   - `tests/Scripted/`: scripted end-to-end tests of the interactive COMMANDS (see "Scripted
     end-to-end tests"). `ScriptedTests/` is the test DLL (scenario builder, JSON dump, test
@@ -466,7 +471,12 @@ powershell -File tests\run-core-tests.ps1 [-Only Duct,Norm]
 dotnet build cad_addin\HvacAiCadAddin.Zw.csproj -p:Configuration=Debug -p:Platform=x64
 
 # ZWCAD 2026: smoke test and the writer suites, each in its own ZWCAD.exe instance (exit 0 = all pass)
-powershell -File tests\Zw\run-zw-tests.ps1 [-Suite smoke|writers|all] [-ZwDir D:\ZWCAD] [-TimeoutSec 300] [-NoBuild]
+powershell -File tests\Zw\run-zw-tests.ps1 [-Suite smoke|writers|scripted|bridge|all] [-ZwDir D:\ZWCAD] [-TimeoutSec 300] [-NoBuild] [-AddinDll <built add-in dll>]
+# (the runner builds the add-in into %TEMP%\HvacAiZwTests\build\addin, never into cad_addin\bin\Zw, so a ZWCAD that holds that file locked does not stop it)
+
+# AI bridge on ZWCAD 2026 (the ZWCAD twin of run-replay.ps1) and on AutoCAD 2023 (baseline: same requests, same checker)
+powershell -File tests\Zw\run-zw-tests.ps1 -Suite bridge [-NoBuild]
+powershell -File tests\BridgeCoreTests\Acad\run-replay.ps1 -AcadDir "C:\Program Files\Autodesk\AutoCAD 2023" [-NoBuild] [-NoPipe]
 
 # Scripted end-to-end tests of the commands and AI-bridge tools (24 scenarios), on ZWCAD 2026 and on AutoCAD 2023 (accoreconsole)
 powershell -File tests\Zw\run-zw-tests.ps1 -Suite scripted [-Scenario name,name] [-TimeoutSec 60] [-StrictKnown]
@@ -610,9 +620,42 @@ below were checked on 2026-11-28 by `tests\Zw\run-zw-tests.ps1`; "unverified" is
   with `HVACAI_ROOM` xdata, since `UnitAcadTests` needs one), `HVACZWFINISH` (done marker,
   `CloseAndDiscard`, `Application.Quit()`). Because suites run on side databases, ZWCAD document
   behaviour (Undo across commands, `LockDocument`, `MdiActiveDocument.Editor`) is not exercised.
-- **Results** (ZWCAD 2026, 2026-11-28): smoke 16/16, duct 516/516, unit 28/28, oduriser 33/33,
-  norm 37/37 (`NORMTEST` 22 and `DUCTLINETEST` 15). No assertion was weakened or skipped.
-- **Scripted suite** (`run-zw-tests.ps1 -Suite scripted`, see "Scripted end-to-end tests"): 13 scenarios, 78 checks pass and 9 are KNOWN failures (2026-11-28). Pass on ZWCAD: `duct_elbow`, `align_edge`, `align_merge`, `pipesize`, `refrig`, `drain`, `powerwire`, `ctrlwire`, `qto` (each also with its AutoCAD accoreconsole result: identical expectations, same checks). The four `stretch_*` scenarios fail their stretch checks (the 9 KNOWN): see "ZWCAD difference found". Each scenario instance takes about 10 s; the suite about 3 minutes. `ductline`, `bridge_ductline` and `bridge_qto` (added 29/11, Phase 2 step 4) and the eight step 6 scenarios (30/11: `rooms`, `load`, `units`, `routedraft`, `bridge_rooms`, `bridge_loads`, `bridge_units`, `bridge_routes`; two of them run `bridge_client.py` beside ZWCAD) have NOT been run on ZWCAD yet (`docs/MANUAL_TESTS.md` T40).
+- **Results** (ZWCAD 2026, `run-zw-tests.ps1 -Suite all`, 2026-11-30): smoke 16/16, duct 516/516, unit 28/28, oduriser 33/33,
+  norm 37/37 (`NORMTEST` 22 and `DUCTLINETEST` 15), scripted 146 pass + 9 KNOWN, bridge 301/301: 1077 checks pass, 0 fail. No
+  assertion was weakened or skipped.
+- **Scripted suite** (`run-zw-tests.ps1 -Suite scripted`, see "Scripted end-to-end tests"), 2026-11-30: all 24 scenarios run;
+  146 checks pass and 9 are KNOWN (the four `stretch_*`, see "ZWCAD difference found"). The 16 scenarios that had not run on ZWCAD
+  (`ductline`, `bridge_ductline`, `bridge_qto`, `rooms`, `load`, `units`, `routedraft`, `bridge_rooms`, `bridge_loads`,
+  `bridge_units`, `bridge_routes`, ...) pass, `HVACROOMS` / `HVACLOAD` through `python.exe` and the two `bridge_client.py` scenarios
+  (real pipe inside ZWCAD) included. Against AutoCAD 2023 (`run-acad-scripted.ps1 -ZwDump <folder>`, same day): AutoCAD 155
+  checks pass; the two dumps are identical within 0.01 mm for 14 scenarios; 4 `stretch_*` differ (KNOWN, as before) and 6
+  (`load`, `units`, `routedraft`, `bridge_loads`, `bridge_units`, `bridge_routes`) differ only in an extra empty xdata
+  application `ACAD` on the three room-label MTEXTs that the scenario builder makes (KNOWN, `known-failures.json`: ZWCAD
+  seems to add it in its DWG round trip of MTEXT; the add-in reads only `HVACAI_*`). Each scenario instance takes about 10 s;
+  the suite about 6 minutes.
+- **Bridge suite** (`run-zw-tests.ps1 -Suite bridge`, Phase 2 step 7, 2026-11-30): 301/301. The ZWCAD twin of
+  `tests/BridgeCoreTests/Acad/run-replay.ps1` (which gives 254/254 on AutoCAD 2023 with the same checker and requests): one ZWCAD
+  instance per run on a copy of a BLANK drawing named `bridge_work.dwg` (`HVACZWMAKEBLANK`; the template is not opened because
+  of "Missing SHX Files", its blocks and layers come in through `HVACAI_TEST_TEMPLATE`), the objects made by LISP `entmakex` /
+  `sssetfirst` in the script (they work in ZWCAD scripts), OSMODE through `HVACTESTSAFE` / `HVACTESTRESTORE`, the bridge home /
+  Python work folder / project maps in the work folder (the session of a bridge the user started is never read). Runs: `replay`
+  (answer no), `proposals` (yes), `cancel` (the export_boq Save dialog cancelled), `serve` (`HVACAIBRIDGE _Serve` with the pipe
+  client: standard library, then the real `aitools/cad_tools.py` functions incl. `propose_norm`, `propose_rooms`, `propose_loads`,
+  `propose_units`) and two LIVE runs (`live-units`, `live-boq`): the script starts the bridge (`HVACAIBRIDGE Start`), selects the
+  objects LAST and ENDS, so ZWCAD sits idle with `CMDACTIVE` 0 (`HVACZWQUITWHEN` quits it when the client has ended), and a pipe
+  client (`bridge_acad_check.py live`) calls the tools: the Idle / 250 ms timer dispatcher, `SelectImplied` outside a command,
+  `LockDocument` and the queued `SendStringToExecute("_.HVACAIRUN ")` run as for a user. Confirmed on ZWCAD: the pipe with its
+  current-user ACL and the session file (`cad` = ZWCAD, removed on Stop); reads answered in 0.1-0.2 s; `HVACAIRUN` starts in
+  about 0.02 s (the 5 s limit is never near) and the Yes/No (`HVACAI_TEST_ANSWER`) and the test-mode Save dialog (`saved` and
+  `cancelled`) work; the pickfirst set survives a command tool; `propose_units` places its cassette; `export_boq` writes its
+  workbook. The ZWCAD "drops the first line break of `SendStringToExecute`" difference does NOT hit the bridge: it sends when
+  CMDACTIVE is 0 and the string has no line break. Not covered (needs the user): the real Save dialog, the preview, a pick by
+  mouse (`propose_ductline` needs one, so it is only in `_Replay`), a command typed between request and `HVACAIRUN`, autostart,
+  and Copilot itself.
+- **Differences found 30/11.** (1) Xdata set on an entity BEFORE `AppendEntity` in a side database fails with `eRegappIdNotFound`
+  (ZWCAD resolves the application name against the entity's own database); the scenario builder now sets it after the append
+  (the production writers already did). (2) The empty `ACAD` xdata record above. (3) The "Crashed in your last running" box
+  (Known pitfalls). (4) The add-in is built for the runner into its own folder (`-p:OutDir=`).
 - **Autoload.** `cad_addin\register-zwcad.ps1` writes `HKCU\Software\ZWSOFT\ZWCAD\2026\en-US\Applications\HvacAiCadAddin`
   (`LOADER`, `LOADCTRLS` 2, `MANAGED` 1). On machine `Admin` it is registered (since 2026-11-28; repointed to
   `C:\Users\Admin\AI_CAD\cad_addin\bin\Zw\Debug\net48\` on 2026-11-30), so unregister it before running
@@ -717,9 +760,19 @@ prompts, on a scenario drawing, and compares the resulting model space with revi
   it shows a window for the length of each suite and depends on that profile. It NETLOADs DLL
   copies from `%TEMP%\HvacAiZwTests\<timestamp>\`.
 - **ZWCAD locks the add-in DLL.** With the `register-zwcad.ps1` autoload key set, a running
-  ZWCAD holds `bin\Zw\...\HvacAiCadAddin.dll`, so a rebuild fails until ZWCAD exits (register a
-  copy with `-Dll` instead). A test instance would also load the add-in a second time from that
+  ZWCAD holds `bin\Zw\...\HvacAiCadAddin.dll`, so a rebuild into that folder fails until ZWCAD
+  exits (register a copy with `-Dll` instead). `run-zw-tests.ps1` therefore builds the add-in into
+  `%TEMP%\HvacAiZwTests\build\addin\` (`-p:OutDir=`), which is never locked; `-AddinDll <path>` runs
+  another built DLL. A test instance would also load the add-in a second time from the autoload
   key; the runner warns, and the smoke check "loaded exactly once" fails.
+- **ZWCAD "Crashed in your last running" box.** After a ZWCAD instance was stopped with Stop-Process
+  (the `norm` suite never leaves by itself; a timeout), the NEXT ZWCAD start shows a modal "ZWCAD
+  Crashed in your last running, do you want to send diagnostic information back to ZWSOFT?" box
+  that stops the script (found 30/11: instances after a stopped one stalled until the timeout, which
+  looked like random hangs). The runner's poll loop answers "No" to it in the instance it started
+  (BM_CLICK; nothing is sent, "Remember my choice" is not ticked) and logs a note. The user's own
+  ZWCAD may show the same box at its next start; the autoload key is unaffected. `-Suite all` runs
+  `norm` last for this reason.
 - **ZWCAD blocks on "Missing SHX Files".** Opening the template (or any drawing with missing
   fonts) as a document shows a modal dialog that stops a script. Tests read such drawings into
   a side `Database` and set `HostApplicationServices.WorkingDatabase` instead (the
