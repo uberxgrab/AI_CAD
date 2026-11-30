@@ -7,7 +7,7 @@ Bản trước: 28/11 (phần ZWCAD, máy `Admin`). File này tóm tắt các se
 clone repo về máy khác và làm tiếp. Quy tắc và kiến trúc dự án nằm trong `CLAUDE.md`
 và `AGENTS.md`; kế hoạch phần AI nằm trong `docs/AI_MCP_PLAN.md`, bản chi tiết của Phase 2
 trong `docs/PHASE2_PLAN.md` (đã duyệt 29/11; tiến độ ở "Tiến độ" cuối mục 7). Hướng dẫn dùng cầu
-nối AI: `docs/AI_BRIDGE_GUIDE.md`; mọi việc thử tay còn nợ: `docs/MANUAL_TESTS.md` (T1–T40). File
+nối AI: `docs/AI_BRIDGE_GUIDE.md`; mọi việc thử tay còn nợ: `docs/MANUAL_TESTS.md` (T1–T42). File
 này chỉ ghi phần không có ở đó: lịch sử, quyết định của người dùng, việc đang dở, và những thứ nằm
 ngoài git.
 
@@ -127,7 +127,7 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 - Nhánh `main`: phần ZWCAD (`d6c7cad`…`c4a9b44`) đã lên `origin/main`. Trên máy `PC`, 26 commit
   của 29–30/11 chưa push (mục 1).
 - **Người dùng chưa thử tay gì từ khi xong `HVACPIPESIZE`** (19/11). Mọi việc thử tay nằm ở
-  `docs/MANUAL_TESTS.md` (T1–T40), người dùng làm một đợt vào lúc khác; Claude không nhắc thử tay
+  `docs/MANUAL_TESTS.md` (T1–T42), người dùng làm một đợt vào lúc khác; Claude không nhắc thử tay
   sau từng bước. Cột "Đã thử tay" dưới đây ghi số mục T tương ứng.
 - **Chạy trên cả AutoCAD và ZWCAD 2026 (28/11):**
   - Cùng một mã nguồn `cad_addin/src`, viết cho AutoCAD.
@@ -237,6 +237,7 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 | 28/11 | `f196b7b5` (máy `Admin`, session chính cũ, tiếp sau khi compact) | **Chạy add-in trên ZWCAD 2026.** Đọc và tóm tắt 3 tài liệu .NET của ZWCAD (mục 7.7). Biên dịch thử bản sao với DLL ZWCAD: chỉ cần đổi namespace. Bước 1: project ZWCAD và script chạy test lõi. Bước 2: test nạp DLL trong ZWCAD. Bước 3: chạy lại test ghi bản vẽ trong ZWCAD. Bước 4: chế độ test bỏ qua dialog và 13 tình huống test lệnh bằng script trên cả hai CAD. Đăng ký ZWCAD tự nạp add-in. |
 | 29/11 | `54890397` (máy `PC`, tiếp; từ đây sửa code, lập kế hoạch, đọc file lớn đều giao agent con) | A5: chỉnh MCP server (annotations, tiến độ, đầu ra có cấu trúc `aitools/schemas.py`, prompt `hvac_assistant`, dò `AcadLocation`; `a8db2cf`). Dọn mục cũ E: `python_bridge.py` tìm DLL managed (`9ae637b`), tài liệu (`9898519`). Người dùng chốt A7 = cách B, duyệt `docs/PHASE2_PLAN.md` với 5 câu trả lời, giữ bản vẽ `CAD/` trong git, giữ thư mục `C:\Users\Admin\AI_CAD` với đường dẫn tương đối, build trên máy `PC` bằng AutoCAD 2021 (`d725806`, `afb1974`, `164ad4c`). Phase 2 bước 1–5 (MVP). Người dùng cho biết chưa thử tay gì từ khi xong `HVACPIPESIZE`: lập `docs/MANUAL_TESTS.md`, sửa ghi chép sai "đã thử 22/11" của bốn lệnh phòng → tuyến. |
 | 30/11 | `54890397` (máy `PC`, agent con) | Phase 2 bước 6 (người dùng chọn làm trước khi thử tay MVP): tách logic bốn lệnh phòng → tải → dàn → tuyến, 4 tool `propose_*` (tổng 21 tool MCP), 8 tình huống scripted, replay, E2E trên bản sao P-KT; T35–T40. Cập nhật file này. |
+| 30/11 | `f196b7b5` (máy `Admin`, agent con) | Ghi quyết định duyệt `docs/SIZING_REVIEW_PLAN.md` (tính cỡ ống gió / nước lạnh, duyệt phòng-tải-dàn lạnh bằng palette; chỉnh Q2, Q3, Q6, thêm Q17) và làm **giai đoạn P0** (spike palette): `ReviewHost.cs`, `ReviewPalette.cs`, `HvacReview.cs` (`HVACREVIEWSPIKE`, `HVACREVIEWDO`), `tests/ReviewSpike/`, suite `palette` của runner ZWCAD (44/44 PaletteSet và form), 23/23 headless AutoCAD 2023. R1 trên AutoCAD 2023 thật, R2, R9 chờ thử tay (T41, T42). Kết quả từng R1–R10 ở mục 10 của kế hoạch. |
 
 ## 4. Việc đang dở
 

@@ -29,7 +29,8 @@ màn hình: preview, dialog, bấm chuột, osnap, giao diện Copilot). Các l�
 ## Lộ trình ngắn đề xuất
 
 Nếu chỉ có một buổi: T1 → T4 → T5 → T6 → T7 → T8 (cầu nối qua Copilot), rồi T11 → T12 → T13 (ba lệnh gốc). Phần
-còn lại làm dần theo thứ tự trong file. Chuỗi phòng → tải → dàn lạnh → tuyến qua Copilot (bước 6, 30/11): T35 → T39.
+còn lại làm dần theo thứ tự trong file. Chuỗi phòng → tải → dàn lạnh → tuyến qua Copilot (bước 6, 30/11): T35 → T39. Cửa sổ duyệt (palette, giai đoạn P0
+của `docs/SIZING_REVIEW_PLAN.md`, 30/11): T41 (AutoCAD 2023), T42 (ZWCAD 2026).
 
 ---
 
@@ -525,3 +526,56 @@ dialog, osnap và các lựa chọn khác mặc định** đều phải thử ta
   - `ssget "_C"` trong script ZWCAD (tình huống `bridge_rooms`).
   Không có `#if ZWCAD` mới; mọi API dùng ở bước 6 đã có sẵn trong các lệnh cũ.
 - Tự động: chỉ chạy được trên máy Admin (bước 7 thêm suite `bridge`).
+
+---
+
+## Phần 5. Cửa sổ duyệt (palette), giai đoạn P0 của `docs/SIZING_REVIEW_PLAN.md` (30/11)
+
+Lệnh thử: `HVACREVIEWSPIKE` (mở palette liệt kê các polyline kín trên layer `HVAC-ROOM` của bản vẽ đang mở; rê chuột / chọn
+dòng thì phòng sáng lên, nhấp đôi thì zoom tới phòng, nút "Rename selected (spike)" gọi lệnh ẩn `HVACREVIEWDO`). Đây chỉ là
+spike; giao diện thật làm ở giai đoạn C1. Tự động đã có (30/11): trên ZWCAD, một `ZWCAD.exe` riêng, **cả PaletteSet lẫn form
+không modal** (`run-zw-tests.ps1 -Suite palette`, 44/44 mỗi bên: hiện/neo/ẩn, lưới có 5 phòng, chuỗi sự kiện rê/chọn → làm sáng,
+làm sáng thấy được trên màn hình bằng ảnh chụp cửa sổ và còn sau regen và sau zoom đi rồi về, zoom bằng `SetCurrentView`, nút
+chạy lệnh ẩn và nút xám khi lệnh chạy, sự kiện database khi ghi / xoá / `U`, chọn dòng → vùng chọn trước, đổi/đóng bản vẽ); trên
+AutoCAD 2023 chỉ phần không cần cửa sổ (`tests\ReviewSpike\run-acad-spike.ps1`, 23/23: accoreconsole không có `PaletteSet`). Phần
+dưới là thứ chỉ người ngồi trước CAD mới kiểm được.
+
+### T41. Palette trên AutoCAD 2023 thật (R1, R2, R6, R7, R8, R9)
+- [ ] Đạt
+- Ghi chú:
+
+- Điều kiện: AutoCAD 2023 (`acad.exe`), DLL mới (`NETLOAD` bản `bin\x64\Debug\net48`), một **bản sao** bản vẽ có vài polyline kín
+  trên layer `HVAC-ROOM` (ví dụ một bản vẽ sau `HVACROOMS`, hoặc tự vẽ vài hình chữ nhật rồi `CHPROP` sang layer đó).
+- Các bước và mong đợi:
+  1. **R1:** gõ `HVACREVIEWSPIKE`. Palette "HVAC review (spike)" hiện, neo bên phải, có lưới các phòng. Kéo ra nổi, neo lại
+     trái/phải, bấm [x] đóng, gõ lại lệnh thì mở lại đúng chỗ cũ. Nhìn bố cục lưới và các nút có vừa chiều rộng không.
+  2. **R2 (rê chuột, điều chưa kiểm tự động được):** bản vẽ đang có tiêu điểm (vừa bấm vào vùng vẽ). **Không bấm** vào palette,
+     chỉ rê chuột từ bản vẽ sang một dòng trong lưới: phòng đó có sáng (viền vàng dày) ngay không, hay phải bấm vào palette trước?
+     Ghi rõ kết quả: nếu chỉ sáng sau khi bấm, yêu cầu "trỏ vào tên thì sáng" phải đổi thành "chọn dòng thì sáng" (kế hoạch mục 8).
+     Rê ra khỏi lưới thì sáng trở về dòng đang chọn (hoặc tắt nếu chưa chọn).
+  3. **R7:** bấm một dòng: phòng sáng **và** polyline đó hiện grip (vùng chọn trước) mà không cần chọn trong bản vẽ. Mở palette lần đầu
+     không được tự chọn dòng nào.
+  4. Nhấp đôi một dòng: bản vẽ zoom tới phòng đó, phòng vẫn sáng. Pan/zoom bằng chuột giữa: phòng vẫn sáng.
+  5. **R6:** với palette đang mở, kéo grip một đỉnh của phòng (đổi hình): sau khi thả, cột m2 của dòng cập nhật (vài phần giây). Gõ
+     `E` xoá một phòng: dòng biến mất. `U`: dòng trở lại. Vẽ một polyline kín mới trên layer `HVAC-ROOM` (PLINE, `C`): dòng mới hiện.
+  6. Nút "Rename selected": chọn dòng, bấm nút: tên đổi thành "Renamed by HVACREVIEWDO", dòng lệnh hiện "rename ... done.", nút xám
+     trong lúc lệnh chạy. **`U` một lần** trả tên cũ.
+  7. **R9:** bấm một dòng trong palette, rồi **gõ ngay** `LINE` (hoặc `ZOOM`) mà không bấm vào bản vẽ hay dòng lệnh: chữ có vào dòng
+     lệnh không, hay vào palette? (Ghi kết quả; nếu chữ không vào dòng lệnh thì thử `PaletteSet.KeepFocus` ở giai đoạn C1.)
+  8. Khi đang giữa một lệnh khác (ví dụ `LINE` chưa kết thúc), nút "Rename selected" xám; rê chuột và nhấp đôi vẫn dùng được.
+  9. **R8:** mở thêm một bản vẽ (không có phòng) bằng `NEW`/`OPEN`: palette đổi sang danh sách trống; chuyển lại bản vẽ đầu: có lại
+     các phòng; đóng bản vẽ thứ hai: palette vẫn ở bản vẽ đầu.
+- Tự động: xem phần đầu của Phần 5. Build AutoCAD 2023 sạch (0 lỗi, 0 cảnh báo) và API `PaletteSet` có trong `AcMgd.dll` 2023; chưa
+  có gì chạy trong cửa sổ AutoCAD thật.
+
+### T42. Palette và form dự phòng trên ZWCAD 2026 thật (R2, R6, R7, R9, bố cục)
+- [ ] Đạt
+- Ghi chú:
+
+- Điều kiện: ZWCAD 2026, add-in đã nạp (autoload của `register-zwcad.ps1` hoặc `NETLOAD`), bản sao bản vẽ có phòng như T41.
+- Các bước: làm lại các bước 1–9 của T41 trên ZWCAD với `HVACREVIEWSPIKE`. Thêm: đặt biến môi trường
+  `HVACAI_REVIEW_HOST=form` trước khi mở ZWCAD và lặp lại bước 1–2, 4, 6 để xem form không modal (dự phòng) dùng được thế nào
+  (form là cửa sổ nổi, không neo; mất focus khi bấm vào bản vẽ không?).
+- Mong đợi: như T41. Đã biết từ test tự động: trên ZWCAD PaletteSet hiện, neo phải (300 x 827 px), lưới có 5 hàng, làm sáng thấy
+  được trên màn hình và còn sau regen / zoom; `SendStringToExecute("_.HVACREVIEWDO ")` từ nút chạy đúng khi ZWCAD rảnh.
+- Tự động: `tests\Zw\run-zw-tests.ps1 -Suite palette` (xem đầu Phần 5).

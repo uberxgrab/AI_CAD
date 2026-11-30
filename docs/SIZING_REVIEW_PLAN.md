@@ -513,4 +513,47 @@ Con số "chưa xác nhận" còn lại (bước cỡ gió, dãy cỡ tròn EN 1
 
 ## 10. Tiến độ
 
-(Chưa có giai đoạn nào xong khi viết dòng này; mỗi giai đoạn ghi kết quả ở đây khi xong.)
+Mỗi giai đoạn ghi kết quả ở đây khi xong.
+
+**P0 xong 30/11 (máy `Admin`, AutoCAD 2023 + ZWCAD 2026).** Code (file mới đã duyệt trong mục 3.C; `HvacReview.cs` tạm chứa lệnh thử
+và bộ kiểm tự động, sẽ thành `HVACREVIEW`/`HVACREVIEWDO` ở C1):
+- `cad_addin/src/ReviewHost.cs`: `IReviewHost` (`Kind`, `Visible`, `Show`, `Hide`, `Describe`), `ReviewHost.Create` chọn theo biến môi
+  trường `HVACAI_REVIEW_HOST` = `palette` (mặc định), `form` (form không modal, `Application.ShowModelessDialog`), `none` (accoreconsole,
+  không cửa sổ); `PaletteHost` (PaletteSet, GUID cố định để CAD nhớ vị trí, neo phải) và `FormHost`, tách bằng `NoInlining`.
+- `cad_addin/src/ReviewPalette.cs`: UserControl WinForms (lưới, nút Zoom, nút chạy lệnh ẩn), `IReviewPaletteActions`; chỉ chọn dòng sau
+  khi người dùng bấm/gõ phím trong lưới (lưới tự chọn dòng đầu khi hiện), không link vào project accoreconsole.
+- `cad_addin/src/HvacReview.cs`: lệnh `HVACREVIEWSPIKE` (mở palette cho bản vẽ đang mở, đọc polyline kín trên `HVAC-ROOM`), `HVACREVIEWDO`
+  (ẩn, chạy việc palette xếp hàng, như `HVACAIRUN`), `HVACREVIEWSPIKETEST` (chỉ trong test mode); phiên theo từng bản vẽ (sự kiện
+  database chỉ đánh dấu bẩn, làm mới bằng timer 250 ms khi CAD rảnh), làm sáng bằng transient, zoom bằng `SetCurrentView`, `SetImpliedSelection`
+  khi chọn dòng, theo `DocumentActivated`, nút xám khi có lệnh chạy.
+- `tests/ReviewSpike/run-acad-spike.ps1` (accoreconsole, `HVACAI_REVIEW_HOST=none`) và suite `palette` của `tests/Zw/run-zw-tests.ps1` (hai
+  `ZWCAD.exe` riêng: PaletteSet và form).
+
+| Kiểm | AutoCAD 2023 | ZWCAD 2026 |
+|---|---|---|
+| **R1** palette hiện, neo, ẩn, hiện lại | **Chưa kiểm trong cửa sổ** (accoreconsole không có `PaletteSet`; không chạy `acad.exe`). Build sạch, API có trong `AcMgd.dll` 2023. Thử tay: T41 | **Đạt (tự động)**: PaletteSet 300x827 neo phải, lưới 5 hàng, ẩn/hiện lại; form dự phòng cũng đạt |
+| **R2** rê chuột → làm sáng | Chuỗi sự kiện đạt (headless); chuột thật **thử tay** T41 | Chuỗi sự kiện đạt (gọi đúng handler `CellMouseEnter`); chuột thật **thử tay** T42 |
+| **R3** transient | Thêm/xoá/regen không lỗi (headless); nhìn thấy: **thử tay** | **Đạt (tự động)**: thấy trên màn hình (ảnh chụp cửa sổ bằng `PrintWindow`: ~19 000 điểm ảnh vàng với, 4 không), còn sau regen và sau zoom đi rồi về |
+| **R4** zoom bằng `SetCurrentView` ngoài lệnh, dưới `LockDocument` | **Đạt (headless)**: tâm view đúng phòng, chiều cao 14 000 | **Đạt (tự động)**, cả nhấp đôi qua handler |
+| **R5** nút gọi lệnh ẩn | **Đạt (headless)**: `HVACREVIEWDO` chạy trong lệnh (CMDACTIVE > 0), một `U` hoàn tác cả bước; (accoreconsole chỉ chạy chuỗi `SendStringToExecute` sau khi script hết, nên script gọi lệnh ẩn và `U` giữa các bước) | **Đạt (tự động)**: `PerformClick` → `SendStringToExecute("_.HVACREVIEWDO ")` chạy khi rảnh; nút xám trong lúc lệnh chạy và sáng lại; một `U` hoàn tác cả bước |
+| **R6** sự kiện database | **Đạt (headless)**: ghi, xoá (`ObjectErased`), `U` (`ObjectUnerased`) đều đánh dấu bẩn, danh sách làm mới | **Đạt (tự động)** như vậy, danh sách palette cập nhật; grip thật: **thử tay** (T41 bước 5) |
+| **R7** chọn từ palette | `SetImpliedSelection` + `SelectImplied` đạt; grip nhìn thấy: **thử tay** | **Đạt**: chọn dòng trong palette làm phòng thành vùng chọn trước; grip nhìn thấy: **thử tay** |
+| **R8** đổi / đóng bản vẽ | accoreconsole chỉ có một bản vẽ: **thử tay** | **Đạt (tự động)**: mở bản vẽ hai (`DocumentActivated`), palette theo sang (0 phòng), chuyển lại (5 phòng), đóng bản vẽ hai (`DocumentToBeDestroyed`) |
+| **R9** gõ lệnh ngay sau khi bấm palette | **Thử tay** (T41 bước 7) | **Thử tay** (T42) |
+| **R10** `-BOUNDARY` cho "bấm điểm trong phòng" | Chưa làm: thuộc C3, không thuộc spike | Chưa làm (như vậy) |
+
+Phát hiện: (1) **Không cần `#if ZWCAD`**: cùng mã, qua phép đổi namespace, biên dịch và chạy trên ZWCAD (`PaletteSet`, `PaletteSetStyles`,
+`DockSides`, `ShowModelessDialog`, `SetCurrentView`, `TransientManager`, `LockDocument`, `Open`/`CloseAndDiscard` đều có cùng tên và cùng hành vi
+trong các kiểm tra). `PaletteSet` không có `Close()` (cả hai CAD): ẩn bằng `Visible = false`. (2) Một lệnh `U` trong accoreconsole hoàn tác
+cả một lệnh kiểm không ghi gì nếu lệnh đó có undo marker, nên lệnh kiểm dùng `NoUndoMarker`. (3) Trong accoreconsole, method chứa trực tiếp
+các lời gọi `Editor` / `DocumentManager` chỉ có trong `AcMgd` làm tiến trình sập (mã 0xC00000FD) ngay khi bắt đầu chạy method (nghi do JIT; chưa tách ra lời gọi nào là thủ phạm); gói chúng vào method `NoInlining` riêng là đủ
+(giống `DialogHost`). (4) Lưới WinForms tự chọn dòng đầu khi hiện, nên chỉ nhận lựa chọn sau thao tác người dùng. (5) Đo trên ZWCAD: ảnh chụp
+bằng `PrintWindow` thấy được vùng vẽ; `CopyFromScreen` chỉ thấy 4 điểm vàng cả khi có highlight (chưa rõ lý do, có thể cửa sổ của instance test không nằm trên cùng).
+
+**Quyết định cho giai đoạn C:** giữ **PaletteSet làm mặc định** (đã chạy đúng trên ZWCAD 2026 trong mọi kiểm tự động) và **form không modal làm dự phòng**
+(đã chạy đúng trên ZWCAD, đặt `HVACAI_REVIEW_HOST=form`; đổi sang mặc định chỉ là sửa một dòng trong `ReviewHost.Mode`). **Còn một điều kiện:** PaletteSet trên
+AutoCAD 2023 thật chưa được thấy chạy (T41); nếu T41 thất bại ở R1, mặc định của AutoCAD chuyển sang form, phần còn lại của giai đoạn C không đổi. R2 (rê chuột khi
+bản vẽ có focus) và R9 (gõ ngay sau khi bấm) quyết định giao diện chi tiết và chờ T41/T42.
+
+Test 30/11: palette suite ZWCAD 44/44 + 44/44 (PaletteSet, form); `run-acad-spike.ps1` 23/23; smoke ZWCAD 16/16 (23 lệnh, tên không trùng, mọi lệnh
+public không tham số); `run-core-tests.ps1` 92 643 qua; Python 105 qua.
