@@ -614,7 +614,9 @@ below were checked on 2026-11-28 by `tests\Zw\run-zw-tests.ps1`; "unverified" is
   norm 37/37 (`NORMTEST` 22 and `DUCTLINETEST` 15). No assertion was weakened or skipped.
 - **Scripted suite** (`run-zw-tests.ps1 -Suite scripted`, see "Scripted end-to-end tests"): 13 scenarios, 78 checks pass and 9 are KNOWN failures (2026-11-28). Pass on ZWCAD: `duct_elbow`, `align_edge`, `align_merge`, `pipesize`, `refrig`, `drain`, `powerwire`, `ctrlwire`, `qto` (each also with its AutoCAD accoreconsole result: identical expectations, same checks). The four `stretch_*` scenarios fail their stretch checks (the 9 KNOWN): see "ZWCAD difference found". Each scenario instance takes about 10 s; the suite about 3 minutes. `ductline`, `bridge_ductline` and `bridge_qto` (added 29/11, Phase 2 step 4) and the eight step 6 scenarios (30/11: `rooms`, `load`, `units`, `routedraft`, `bridge_rooms`, `bridge_loads`, `bridge_units`, `bridge_routes`; two of them run `bridge_client.py` beside ZWCAD) have NOT been run on ZWCAD yet (`docs/MANUAL_TESTS.md` T40).
 - **Autoload.** `cad_addin\register-zwcad.ps1` writes `HKCU\Software\ZWSOFT\ZWCAD\2026\en-US\Applications\HvacAiCadAddin`
-  (`LOADER`, `LOADCTRLS` 2, `MANAGED` 1). It was written but NOT run during development.
+  (`LOADER`, `LOADCTRLS` 2, `MANAGED` 1). On machine `Admin` it is registered (since 2026-11-28; repointed to
+  `C:\Users\Admin\AI_CAD\cad_addin\bin\Zw\Debug\net48\` on 2026-11-30), so unregister it before running
+  `tests\Zw\run-zw-tests.ps1` and register it again afterwards.
   `start_zw.scr` NETLOADs `bin\Zw\Debug\net48\HvacAiCadAddin.dll` for the Visual Studio start action.
 
 ## Scripted end-to-end tests
@@ -740,10 +742,13 @@ prompts, on a scenario drawing, and compares the resulting model space with revi
   `.vscode/settings.json` use `${workspaceFolder}`, the PowerShell scripts use
   `$PSScriptRoot`, and Python uses `Path(__file__)`. The `.csproj` takes the AutoCAD
   folder from `AcadDir` (first installed of 2023, 2021, 2024; see
-  `cad_addin\AcadDir.props`). If a clone is moved or renamed (machine `Admin` may
-  still have it at `C:\Users\Admin\hvac_ai`: rename it back to `AI_CAD`), close VS
-  Code, AutoCAD and Claude Code first, then recreate `venv`, because a venv breaks
-  when its folder moves.
+  `cad_addin\AcadDir.props`). If a clone is moved or renamed, close VS Code, AutoCAD
+  and Claude Code first, then recreate `venv`, because a venv breaks when its folder
+  moves. Outside the repo, also repoint the autoload keys (AutoCAD
+  `HKCU\...\Applications\HvacAiCadAddin` `LOADER`; ZWCAD via `register-zwcad.ps1`),
+  `%APPDATA%\HvacAiCadAddin\template.settings`, and run `git worktree repair`.
+  Machine `Admin` was renamed back from `hvac_ai` to `AI_CAD` on 2026-11-30 (see
+  `docs/SESSION_HANDOFF.md` §1); its AutoCAD key now loads `bin\x64\Debug\net48\`.
 - **Windows consoles are cp1252.** Python that prints Vietnamese must call
   `sys.stdout.reconfigure(encoding="utf-8")` (the CLIs do), and `python -I` ignores
   `PYTHONIOENCODING`.

@@ -27,10 +27,21 @@ ngoài git.
   `Admin`, người dùng push từ đó: `git push origin --tags`.
 - **Thư mục repo là `C:\Users\Admin\AI_CAD` (người dùng chốt 29/11, đảo lại quyết định 28/11
   đổi tên thành `hvac_ai`).** Từ 29/11 các đường dẫn trong repo đã trỏ về `AI_CAD` hoặc là
-  đường dẫn tương đối. Máy `PC` đã đúng thư mục này. **Máy `Admin`:** nếu đã đổi tên clone
-  thành `C:\Users\Admin\hvac_ai` thì đổi tên lại thành `AI_CAD` (đóng VS Code, AutoCAD, ZWCAD,
-  Claude Code trước) rồi tạo lại `venv` (bước 4), vì `venv` hỏng khi thư mục bị dời; hoặc giữ
-  thư mục đó và sửa 3 file có đường dẫn tuyệt đối ở bước 1.
+  đường dẫn tương đối. Máy `PC` đã đúng thư mục này. **Máy `Admin`: đã đổi tên lại thành
+  `C:\Users\Admin\AI_CAD` ngày 30/11** và đã sửa các chỗ ngoài repo còn trỏ vào `hvac_ai`:
+  - khoá tự nạp AutoCAD 2023 (`HKCU\...\R24.2\ACAD-6101:409\Applications\HvacAiCadAddin`,
+    `LOADER` nay là `AI_CAD\cad_addin\bin\x64\Debug\net48`, đúng thư mục của lệnh build có
+    `-p:Platform=x64`; trước đó trỏ vào `bin\Debug\net48`, một DLL cũ từ 20/11);
+  - khoá tự nạp ZWCAD (`register-zwcad.ps1`, trỏ vào `AI_CAD\cad_addin\bin\Zw\Debug\net48`);
+  - `%APPDATA%\HvacAiCadAddin\template.settings`;
+  - `git worktree repair` cho 5 worktree trong `C:\Users\Admin\hvac_ai_worktrees\`;
+  - `venv`: không tạo lại được vì các MCP server đang chạy từ nó. `python.exe`, các thư viện,
+    script `activate` và `pip.exe` đã chạy được; các launcher khác trong `venv\Scripts`
+    (`ezdxf.exe`, `mcp.exe`, …) vẫn trỏ đường dẫn cũ nhưng repo không dùng. Muốn sạch hẳn thì
+    tạo lại `venv` khi đã đóng VS Code và Claude Code;
+  - memory của Claude đã chép sang `...\.claude\projects\c--Users-Admin-AI-CAD\memory\`.
+
+  Còn lại, không cần sửa: lịch sử thư mục của hộp `NETLOAD` trong AutoCAD và ZWCAD.
 
 ### Trên máy mới
 1. Clone repo vào `C:\Users\Admin\AI_CAD` (quyết định 29/11).
@@ -261,13 +272,12 @@ Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_P
 ### 4.2 Việc kỹ thuật
 1. **Việc tiếp theo: Phase 2 bước 7, chỉ làm được trên máy `Admin`** (máy `PC` không có ZWCAD).
    - Chuẩn bị (người dùng hoặc Claude trên máy đó, sau khi người dùng push):
-     - `git pull`;
-     - nếu clone đang ở `C:\Users\Admin\hvac_ai` thì đổi tên lại thành `C:\Users\Admin\AI_CAD`
-       (đóng VS Code, AutoCAD, ZWCAD, Claude Code trước) rồi tạo lại `venv` (mục 1, bước 4);
-     - `venv\Scripts\pip install -r requirements.txt` (thêm `pywin32==312`);
-     - gỡ khoá tự nạp ZWCAD (`register-zwcad.ps1 -Unregister`) nếu nó trỏ vào `bin\Zw\...`, để build
-       không bị khoá và test không nạp add-in hai lần;
-     - build cả hai bản: `HvacAiCadAddin.csproj` (AutoCAD 2023) và `HvacAiCadAddin.Zw.csproj`.
+     - ~~`git pull`~~, ~~đổi tên clone thành `C:\Users\Admin\AI_CAD`~~,
+       ~~`pywin32` trong `venv`~~: **xong 30/11**;
+     - ~~build cả hai bản~~: **xong 30/11** (AutoCAD 2023 và ZWCAD đều 0 lỗi, 0 cảnh báo; bản ZWCAD
+       biên dịch được cả phần Phase 2). Test lõi 92 643 và Python 105 vẫn qua ở thư mục mới;
+     - còn: gỡ khoá tự nạp ZWCAD (`register-zwcad.ps1 -Unregister`) **trước khi chạy**
+       `run-zw-tests.ps1`, để test không nạp add-in hai lần; đăng ký lại sau khi test xong.
    - Việc của bước 7 (`docs/PHASE2_PLAN.md`, bảng các bước): `tests\run-core-tests.ps1`;
      `tests\Zw\run-zw-tests.ps1 -Suite all` (scripted nay 24 tình huống; chỉ 9 lỗi đã biết của
      `stretch_*` được chấp nhận); thêm suite `bridge` cho ZWCAD (replay + scripted của cầu nối trên
