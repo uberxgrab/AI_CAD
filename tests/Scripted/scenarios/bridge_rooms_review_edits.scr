@@ -1,0 +1,8 @@
+; propose_rooms through the AI bridge with the review window, with the user's edits: bridge_rooms_review_edits.env runs the operations of
+; rooms_review_edits.review.json (rename, shaft <-> room, add / delete / move vertices, then commit) inside the bridge request, after
+; it answered review_open. The dump must equal the one of "rooms_review_edits" (HVACROOMS through the same window).
+(setvar "PICKFIRST" 1)
+(sssetfirst nil (ssget "_C" '(-1000 -1000) '(11000 7000)))
+HVACAIBRIDGE
+_Serve
+120

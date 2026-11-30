@@ -1,1 +1,1 @@
-[{"id": "rooms", "tool": "propose_rooms", "args": {"wall_layers": ["A-WALL"]}}]
+[{"id": "rooms", "tool": "propose_rooms", "args": {"wall_layers": ["A-WALL"], "review": false}}]

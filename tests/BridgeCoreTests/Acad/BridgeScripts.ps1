@@ -68,10 +68,13 @@ function Get-BridgeBodies {
         $script:SelectBoq,
         'HVACAIBRIDGE', '_Replay', (Join-Path $Work 'requests_cancel.jsonl'), (Join-Path $Work 'responses_cancel.jsonl'))
     $r.serve = @($script:SelectServe, 'HVACAIBRIDGE', '_Serve', '120', 'HVACAIBRIDGE', '_Status', 'HVACAIBRIDGE', '_Stop')
+    # Run 5 (phase C2, the room review): the same selection and the same served bridge, but with NO test answer, so a review
+    # stays open until the client's test_review ends it (bridge_acad_check.py client --review).
+    $r.servereview = $r.serve
     return $r
 }
 
-$script:BridgeAnswers = @{ replay = 'no'; proposals = 'yes'; cancel = 'cancel'; serve = 'yes' }
+$script:BridgeAnswers = @{ replay = 'no'; proposals = 'yes'; cancel = 'cancel'; serve = 'yes'; servereview = '' }
 function Get-BridgeAnswer { param([string]$Run) return $script:BridgeAnswers[$Run] }
 
 # Run 1's snapshot gets a result file, so that run 2's apply_norm reaches the session check (another CAD process).

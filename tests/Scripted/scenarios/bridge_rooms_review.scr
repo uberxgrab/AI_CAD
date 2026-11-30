@@ -1,0 +1,11 @@
+; propose_rooms through the AI bridge WITH the review window (the default, phase C2 of docs/SIZING_REVIEW_PLAN.md) on the drawing of
+; "rooms": the same crossing selected first (pickfirst), then HVACAIBRIDGE _Serve while tests\Scripted\bridge_client.py calls the real
+; MCP tools: propose_rooms (snapshot, arch_rooms.py in the client, apply_rooms with review: the drafts are written, the request
+; answers review_open at once) and then cad_result until the review ended. bridge_rooms_review.env commits the review with no edit
+; (HVACAI_TEST_ANSWER=yes) a moment after the request answered. No answer line is needed: nothing is asked. The dump must equal the
+; "rooms" dump.
+(setvar "PICKFIRST" 1)
+(sssetfirst nil (ssget "_C" '(-1000 -1000) '(11000 7000)))
+HVACAIBRIDGE
+_Serve
+120

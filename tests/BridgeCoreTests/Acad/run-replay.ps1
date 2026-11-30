@@ -25,6 +25,11 @@
 #   apply_norm in CAD; cad_tagged, cad_drawing_info, export_boq; step 6: propose_loads with no HVAC-ROOM outline,
 #   propose_units, propose_rooms without and with wall layers -> arch_rooms.py here, apply_rooms in CAD); then
 #   "HVACAIBRIDGE _Status" and "_Stop".
+# Run 5 (review, unless -NoPipe, NO HVACAI_TEST_ANSWER / HVACAI_TEST_REVIEW; phase C2 of docs/SIZING_REVIEW_PLAN.md): the same
+#   served bridge, with bridge_acad_check.py client --review calling the real propose_rooms (default review=true): the request
+#   answers review_open at once and the queue is free, cad_result says review_open, a second review is refused, and the test
+#   tool test_review plays the user (erase the drafts -> abandoned, Commit -> committed, Cancel -> cancelled); run 4 also
+#   runs propose_rooms with the review committed by HVACAI_TEST_ANSWER=yes (and the Yes/No path with review=false).
 # accoreconsole has no Idle loop for a user, so the Idle / timer dispatcher and SendStringToExecute("_.HVACAIRUN ")
 # are NOT exercised here, nor the real Save dialog, picking with a mouse or the preview; they need a manual test.
 #
@@ -143,6 +148,22 @@ if ($NoPipe) {
     Get-Content -LiteralPath $clientErr -ErrorAction SilentlyContinue | Select-Object -Last 30 | ForEach-Object { Write-Output "client: $_" }
     if (-not $ok) { exit 2 }
     Move-BridgeWorkbook -Work $work -To 'boq_serve.xml'
+
+    # ---- run 5: the room review through the real tool functions, no test answer (a review stays open until test_review)
+    Remove-Item Env:HVACAI_TEST_ANSWER, Env:HVACAI_TEST_REVIEW -ErrorAction SilentlyContinue
+    $clientOut = Join-Path $work 'review.client.stdout.txt'
+    $clientErr = Join-Path $work 'review.client.stderr.txt'
+    $client = Start-Process -FilePath $python -ArgumentList @('-I', "`"$checker`"", 'client', "`"$work`"", '--timeout', '240', '--review') `
+        -RedirectStandardOutput $clientOut -RedirectStandardError $clientErr -PassThru -NoNewWindow
+    $null = $client.Handle
+    $ok = Invoke-Acc -Label 'servereview' -ScriptLines ($header + $bodies.servereview + $footer)
+    if (-not $client.WaitForExit(30000)) {
+        Write-Output "review client did not finish: stopping my python pid $($client.Id)"
+        Stop-Process -Id $client.Id -Force -ErrorAction SilentlyContinue
+    }
+    Get-Content -LiteralPath $clientErr -ErrorAction SilentlyContinue | Select-Object -Last 30 | ForEach-Object { Write-Output "review client: $_" }
+    if (-not $ok) { exit 2 }
+    $checkArgs += '--review'
 }
 Remove-Item Env:HVACAI_TEST_ANSWER, Env:HVACAI_BRIDGE_HOME, Env:AITOOLS_CONFIG -ErrorAction SilentlyContinue
 

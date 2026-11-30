@@ -1,0 +1,2 @@
+[{"id": "rooms", "tool": "propose_rooms", "args": {"wall_layers": ["A-WALL"]}},
+ {"id": "result", "tool": "cad_result", "args": {"request_id": "@rooms.review_id"}, "until": ["committed", "cancelled", "abandoned"]}]

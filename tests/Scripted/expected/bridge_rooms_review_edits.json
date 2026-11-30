@@ -1,0 +1,16 @@
+{
+ "scenario": "bridge_rooms_review_edits",
+ "about": "propose_rooms through the AI bridge with the review window and the user's edits (the operations of rooms_review_edits.review.json run inside the request, after it answered review_open): the drafts the AI was told about (3: two rooms and a shaft) become four outlines after the edits (R2 renamed, R1 shaft -> room, U1 added as a shaft, U2 added and deleted, R3 narrowed). The drawing must equal the one of rooms_review_edits (same_as), and cad_result says committed with four rooms written.",
+ "same_as": "rooms_review_edits",
+ "checks": [
+  {"name": "four closed outlines on HVAC-ROOM", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "closed": true}, "count": 4},
+  {"name": "no draft is left on HVAC-ROOM-DRAFT", "where": {"layer": "HVAC-ROOM-DRAFT"}, "count": 0}
+ ],
+ "reply_checks": [
+  {"name": "propose_rooms: review_open with the three drafts found, nothing written yet", "id": "rooms", "data": {
+   "status": "review_open", "answer": "review_open", "drafts": 3, "rooms": 2, "shafts": 1}},
+  {"name": "cad_result: committed, four rooms written (the edits), none left as a draft", "id": "result", "data": {
+   "state": "committed", "status": "committed",
+   "written": {"rooms": 4, "replaced_earlier": 0, "layer": "HVAC-ROOM"}, "left_as_drafts": 0}}
+ ]
+}

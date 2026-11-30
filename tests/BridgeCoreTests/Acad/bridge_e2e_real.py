@@ -94,8 +94,12 @@ def _size_value(group: dict) -> float:
     return 0.0
 
 
-def prepare(work: Path) -> int:
+def prepare(work: Path, arch_only: bool = False) -> int:
+    """arch_only (run-e2e-real.ps1 passes it when only rooms_chain runs): just the architecture plan, no wastewater or
+    ventilation drawing is analysed (those runs need the tender drawings; rooms_chain needs only the architecture copy)."""
     sys.path.insert(0, str(REPO))
+    if arch_only:
+        return prepare_arch(work)
     import ezdxf
     import mep_normalize as mn
     counts = {"norm_model_space": len(ezdxf.readfile(work / "norm_copy.dxf").modelspace())}
@@ -552,16 +556,31 @@ async def run_rooms_chain(run: Run, call: Tools, c: Checks) -> None:
     c.ok(s, "suggested walls (the HVACROOMS dialog's rule) include A-Tuong and Cot",
          {"A-Tuong", "Cot"} <= set(need.get("suggested_walls") or []), need.get("suggested_walls"))
     c.ok(s, "nothing sent to CAD for writing", "answer" not in need, need.get("answer"))
+    # Phase C2 of docs/SIZING_REVIEW_PLAN.md: propose_rooms opens the review window (the default); the test answer (yes) commits
+    # the drafts with no edit a moment after the request answered review_open, and cad_result reads the end.
     err, rooms, t = await call("rooms_yes", "propose_rooms", {"wall_layers": ARCH_WALLS})
     c.ok(s, "propose_rooms with wall_layers returns", not err, t)
-    c.eq(s, "status done, answer yes", ("done", "yes"), (rooms.get("status"), rooms.get("answer")))
+    c.eq(s, "status review_open, answer review_open (the request is finished, the review is not)", ("review_open", "review_open"),
+         (rooms.get("status"), rooms.get("answer")))
+    c.eq(s, "review_id is the request id", rooms.get("id"), rooms.get("review_id"))
     found = rooms.get("found") or {}
     c.ok(s, "rooms and a shaft found", (found.get("rooms") or 0) >= 1 and (found.get("shafts") or 0) >= 1, found.get("stats"))
-    written = rooms.get("written") or {}
-    c.eq(s, "every room and shaft written", (found.get("rooms") or 0) + (found.get("shafts") or 0), written.get("rooms"))
-    c.eq(s, "undo hint", "U once", rooms.get("undo"))
-    c.ok(s, "progress reached the Yes/No stage", any("Yes / No" in (m or "") for m in call.progress.get("rooms_yes", [])),
+    c.eq(s, "every room and shaft is a draft", (found.get("rooms") or 0) + (found.get("shafts") or 0), rooms.get("drafts"))
+    c.ok(s, "nothing is written as a room before Commit", "written" not in rooms, sorted(rooms))
+    c.ok(s, "progress reached the review stage", any("review window" in (m or "") for m in call.progress.get("rooms_yes", [])),
          call.progress.get("rooms_yes"))
+    end = {}
+    for attempt in range(60):
+        err, end, t = await call("rooms_end", "cad_result", {"id": rooms.get("review_id")})
+        if err or end.get("state") != "review_open":
+            break
+        await asyncio.sleep(0.5)
+    c.ok(s, "cad_result returns", not err, t)
+    c.eq(s, "the review ended as committed", ("committed", "committed"), (end.get("state"), end.get("status")))
+    written = end.get("written") or {}
+    c.eq(s, "every room and shaft written", (found.get("rooms") or 0) + (found.get("shafts") or 0), written.get("rooms"))
+    c.eq(s, "undo hint", "U once", end.get("undo"))
+    c.eq(s, "no draft left over", 0, end.get("left_as_drafts"))
     err, tagged, t = await call("rooms_tagged", "cad_tagged", {"kind": "rooms"})
     c.eq(s, "cad_tagged rooms = the written outlines", written.get("rooms"), tagged.get("total", tagged.get("count")))
     run.results_extra["rooms"] = {"found": found, "written": written}
@@ -676,7 +695,7 @@ def check(work: Path) -> int:
     for tool, status, answer in [("apply_norm", None, "yes"), ("apply_norm", None, "no"), ("propose_ductline", None, "yes"),
                                  ("export_boq", None, "saved"), ("export_boq", None, "cancelled"),
                                  ("export_boq", "nothing_selected", None), ("cad_drawing_info", "busy", None),
-                                 ("apply_rooms", None, "yes"), ("apply_loads", None, "yes"), ("propose_units", None, "yes"),
+                                 ("apply_rooms", None, "review_open"), ("apply_rooms", None, "committed"), ("apply_loads", None, "yes"), ("propose_units", None, "yes"),
                                  ("propose_routes", None, "yes")]:
         ok = any(t == tool and (status is None or s == status) and (answer is None or a == answer) for t, s, a in seen)
         log(f"CAD log has {tool} {status or ''}{answer or ''}".replace("  ", " "), ok, sorted(map(str, seen))[:40])
@@ -702,9 +721,10 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=["prepare", "drive", "check"])
     parser.add_argument("rest", nargs="+")
+    parser.add_argument("--arch-only", action="store_true", help="prepare: only the architecture plan (run rooms_chain alone)")
     args = parser.parse_args()
     if args.mode == "prepare":
-        return prepare(Path(args.rest[0]))
+        return prepare(Path(args.rest[0]), args.arch_only)
     if args.mode == "drive":
         sys.path.insert(0, str(REPO))
         return asyncio.run(drive_async(args.rest[0], Path(args.rest[1])))

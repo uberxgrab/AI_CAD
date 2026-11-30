@@ -139,9 +139,13 @@ $aiConfig = Join-Path $work 'aitools_config.json'
 @{ work_dir = (Join-Path $work 'aiwork'); drawing_dirs = @($work); acad_order = @('2021', '2024', '2023');
    bridge_queue_timeout_s = 120; bridge_user_timeout_s = 240 } | ConvertTo-Json | Set-Content -Encoding ASCII -Path $aiConfig
 $env:AITOOLS_CONFIG = $aiConfig
-& $python -I $driver prepare $work
+# Only rooms_chain: no tender drawing is analysed (the two stand-in copies above are never used by a run).
+$prepareArgs = @('prepare', "`"$work`"")
+if (@($Run | Where-Object { $_ -ne 'rooms_chain' }).Count -eq 0) { $prepareArgs += '--arch-only' }
+& $python -I $driver @prepareArgs
 if ($LASTEXITCODE -ne 0) { Write-Error 'prepare failed'; exit 2 }
-$plan = Get-Content -Raw -LiteralPath (Join-Path $work 'plan.json') | ConvertFrom-Json
+$planFile = Join-Path $work 'plan.json'
+$plan = if (Test-Path -LiteralPath $planFile) { Get-Content -Raw -LiteralPath $planFile | ConvertFrom-Json } else { [pscustomobject]@{ layer = ''; bbox = @(0, 0, 0, 0); root = @(0, 0) } }
 $arch = Get-Content -Raw -LiteralPath (Join-Path $work 'arch_plan.json') | ConvertFrom-Json
 
 $env:HVACAI_TEST = '1'

@@ -7,7 +7,9 @@ The scenario script selects the objects (pickfirst) and runs "HVACAIBRIDGE _Serv
 beside the CAD run. It waits for the bridge session (HVACAI_BRIDGE_HOME, set by the runner, as for the add-in), holds
 one idle pipe connection so _Serve keeps serving while Python works between the tool's own connections, and calls the
 REAL MCP tool functions of aitools/cad_tools.py listed in the calls file ([{"id", "tool", "args"}]; only the tools in
-TOOLS). Each result is written as a protocol-like result line {"type": "result", "id", "ok": true, "data"} (an error as
+TOOLS). A string argument "@<id>.<key>" is the value of that key in the data returned by the call with that id (the review
+id of an earlier propose_rooms, for cad_result); "until": [states] repeats the call every 0.3 s until its "state" is one of
+them (the end of a review that the add-in's test answer commits or cancels a moment after the request answered review_open). Each result is written as a protocol-like result line {"type": "result", "id", "ok": true, "data"} (an error as
 {"type": "error", "id", "code", "message"}) to the responses file, which HVACTESTDUMP copies next to the dump for the
 reply_checks of compare.py. The file is written BEFORE the idle connection is closed, so it exists when _Serve ends.
 AITOOLS_CONFIG (set by the runner) keeps the Python work folder in the run's work folder.
@@ -24,7 +26,19 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
 TOOLS = {"propose_rooms", "propose_loads", "propose_units", "propose_routes", "cad_selection", "cad_tagged",
-         "cad_drawing_info"}
+         "cad_drawing_info", "cad_result"}
+
+
+def resolve(value, data_by_id: dict):
+    """"@id.key" -> data_by_id[id][key]; anything else is returned as it is."""
+    if isinstance(value, str) and value.startswith("@") and "." in value:
+        call_id, key = value[1:].split(".", 1)
+        return (data_by_id.get(call_id) or {}).get(key)
+    if isinstance(value, dict):
+        return {k: resolve(v, data_by_id) for k, v in value.items()}
+    if isinstance(value, list):
+        return [resolve(v, data_by_id) for v in value]
+    return value
 
 
 def main(argv: list[str]) -> int:
@@ -41,6 +55,7 @@ def main(argv: list[str]) -> int:
         if not sessions:
             time.sleep(0.3)
     lines = []
+    data_by_id: dict = {}
     keep = None
     try:
         if not sessions:
@@ -58,7 +73,13 @@ def main(argv: list[str]) -> int:
                 lines.append({"v": 1, "type": "error", "id": call["id"], "code": "bad_tool", "message": tool})
                 continue
             try:
-                data = getattr(cad_tools, tool)(**(call.get("args") or {}))
+                args = resolve(call.get("args") or {}, data_by_id)
+                data = getattr(cad_tools, tool)(**args)
+                until = call.get("until")
+                while until and data.get("state") not in until and time.monotonic() < deadline:
+                    time.sleep(0.3)
+                    data = getattr(cad_tools, tool)(**args)
+                data_by_id[call["id"]] = data
                 lines.append({"v": 1, "type": "result", "id": call["id"], "ok": True, "data": data})
             except Exception as exc:   # noqa: BLE001  (reported as a reply; compare.py fails on it)
                 lines.append({"v": 1, "type": "error", "id": call["id"], "code": type(exc).__name__,

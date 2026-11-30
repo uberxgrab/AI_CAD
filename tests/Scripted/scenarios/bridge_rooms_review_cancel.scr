@@ -1,0 +1,8 @@
+; propose_rooms through the AI bridge with the review window, cancelled: bridge_rooms_review_cancel.env answers the review with no
+; (HVACAI_TEST_ANSWER=no = the Cancel button) a moment after the request answered review_open. The drafts are erased and nothing
+; else is written: the dump must equal "rooms_review_cancel" (the plan alone).
+(setvar "PICKFIRST" 1)
+(sssetfirst nil (ssget "_C" '(-1000 -1000) '(11000 7000)))
+HVACAIBRIDGE
+_Serve
+120

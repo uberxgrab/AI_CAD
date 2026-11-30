@@ -10,8 +10,14 @@ r"""Checks of the headless AI-bridge test in accoreconsole (tests/BridgeCoreTest
         tool functions of aitools/cad_tools.py (HVACAI_BRIDGE_HOME and AITOOLS_CONFIG from the environment):
         cad_sessions, propose_norm without a map (needs_map) and with one (apply_norm in CAD), cad_tagged,
         cad_drawing_info, export_boq; their results go to <work>/tools_results.json.
-    python bridge_acad_check.py check <work> [--no-pipe]
-        Checks the replay responses, the snapshot files, the request log and (unless --no-pipe) the pipe replies.
+        --review (run 5, HVACAI_TEST_ANSWER and HVACAI_TEST_REVIEW unset): instead of the protocol requests, the room REVIEW
+        through the real tool functions (phase C2 of docs/SIZING_REVIEW_PLAN.md): propose_rooms answers review_open and the
+        queue is free while the review is open, cad_result(review_id) says review_open, a second review is refused, then the
+        test tool test_review ends reviews as the user would (erase = E / U -> abandoned, commit, cancel); results go to
+        <work>/review_results.json.
+    python bridge_acad_check.py check <work> [--no-pipe] [--review]
+        Checks the replay responses, the snapshot files, the request log and (unless --no-pipe) the pipe replies; with
+        --review also the review run.
         Prints PASS/FAIL lines and "SUMMARY passed=<n> failed=<m>"; exit code 0 when nothing failed.
 
 Not a unittest module (its name does not start with "test"), so the Python suite does not collect it.
@@ -28,7 +34,7 @@ from pathlib import Path
 DRAWING = "bridge_work.dwg"
 CAD = "AutoCAD"          # "ZWCAD" with --cad ZWCAD (run-zw-tests.ps1 -Suite bridge)
 TOOLS = ["cad_drawing_info", "cad_selection", "cad_tagged", "cad_result", "apply_norm", "propose_ductline", "export_boq",
-         "apply_rooms", "apply_loads", "propose_units", "propose_routes", "test_confirm"]
+         "apply_rooms", "apply_loads", "propose_units", "propose_routes", "test_review", "test_confirm"]
 REPO = Path(__file__).resolve().parents[3]
 NORM_MAP = {"M-P-WS": "WS", "M-HVAC-CHWS": "CHWS"}
 
@@ -393,11 +399,20 @@ def connect(work: Path, timeout: float, home: Path | None, session_name: str = "
     return pipe, session
 
 
-def run_client(work: Path, timeout: float, home: Path | None = None, tools: bool = False) -> int:
-    connection = connect(work, timeout, home)
+def run_client(work: Path, timeout: float, home: Path | None = None, tools: bool = False, review: bool = False) -> int:
+    connection = connect(work, timeout, home, "review_session.json" if review else "pipe_session.json")
     if connection is None:
         return 2
     pipe, session = connection
+    if review:
+        # Run 5: only the room review, through the tool functions (the connection stays open so _Serve keeps serving).
+        try:
+            run_review_tools(work)
+        except (OSError, EOFError, ValueError) as ex:
+            print(f"client: {ex}", file=sys.stderr)
+        finally:
+            pipe.close()
+        return 0
 
     replies: list[dict] = []
 
@@ -448,12 +463,129 @@ def run_client(work: Path, timeout: float, home: Path | None = None, tools: bool
     return 0
 
 
+def run_review_tools(work: Path) -> None:
+    """Run 5: the room review of propose_rooms (phase C2) as Copilot would drive it, with the test tool test_review standing in
+    for the user's Commit / Cancel / E in CAD. HVACAI_TEST_ANSWER and HVACAI_TEST_REVIEW are unset, so a review stays open."""
+    import traceback
+    sys.path.insert(0, str(REPO))
+    from aitools import bridge, cad_tools
+    results: dict = {}
+
+    def step(name, call):
+        try:
+            results[name] = call()
+        except Exception as ex:  # noqa: BLE001
+            results[name] = {"error": type(ex).__name__, "message": str(ex)}
+            if not isinstance(ex, (cad_tools.CadToolError, bridge.BridgeError)):
+                traceback.print_exc(file=sys.stderr)
+
+    def user(action: str):
+        """What the user does in CAD (a test tool: the add-in presses the button / erases the drafts, like E or U)."""
+        return lambda: bridge.request(bridge.pick_session(), "test_review", {"action": action}, "normal")["data"]
+
+    def propose(name):
+        step(name, lambda: cad_tools.propose_rooms(wall_layers=["bridge-test"]))
+
+    def end_of(name, source):
+        step(name, lambda: cad_tools.cad_result(results[source]["id"]))
+
+    # 1. the review opens: the request is finished, the queue is free, the drawing was not changed except the drafts
+    propose("open")
+    end_of("still_open", "open")
+    step("refused", lambda: cad_tools.propose_rooms(wall_layers=["bridge-test"]))
+    step("info_while_open", lambda: cad_tools.cad_drawing_info())
+    step("rooms_while_open", lambda: cad_tools.cad_tagged("rooms"))
+    # 2. the user erases the drafts (E / U): abandoned
+    step("erase", user("erase"))
+    end_of("abandoned", "open")
+    step("rooms_after_abandon", lambda: cad_tools.cad_tagged("rooms"))
+    # 3. a new review, cancelled by the user: only the drafts go
+    propose("open2")
+    step("cancel", user("cancel"))
+    end_of("cancelled", "open2")
+    step("rooms_after_cancel", lambda: cad_tools.cad_tagged("rooms"))
+    # 4. a new review, committed by the user (last: the written room replaces the outline the room was found from)
+    propose("open3")
+    step("commit", user("commit"))
+    end_of("committed", "open3")
+    step("rooms_after_commit", lambda: cad_tools.cad_tagged("rooms"))
+    step("info_end", lambda: cad_tools.cad_drawing_info())
+    (work / "review_results.json").write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def check_review(c: Checker, work: Path) -> None:
+    path = work / "review_results.json"
+    if not c.ok("review: results written", path.is_file(), path):
+        return
+    r = json.loads(path.read_text(encoding="utf-8"))
+    opened = r.get("open") or {}
+    c.eq("review: propose_rooms answers review_open (status and answer)", ("review_open", "review_open"),
+         (opened.get("status"), opened.get("answer")))
+    c.eq("review: review_id is the request id", opened.get("id"), opened.get("review_id"))
+    c.ok("review: what the model is told: wait, do not go on, cad_result",
+         all(w in (opened.get("answer_meaning") or "") for w in ("cad_result", "ĐỪNG gọi bước kế", "HVAC-ROOM-DRAFT")), opened.get("answer_meaning"))
+    c.eq("review: one draft, one room, no shaft", (1, 1, 0, "HVAC-ROOM-DRAFT"),
+         (opened.get("drafts"), opened.get("rooms"), opened.get("shafts"), opened.get("layer")))
+    c.ok("review: the host window kind is reported (none in accoreconsole, palette or form in ZWCAD)",
+         opened.get("window") == "none" if CAD == "AutoCAD" else opened.get("window") in ("palette", "form"), opened.get("window"))
+    c.eq("review: one row is flagged (the room has no name: the test outline carries none, but the id R1)", 1, opened.get("flagged_rows"))
+    c.ok("review: no written count before Commit", "written" not in opened, sorted(opened))
+    c.eq("review: the 20 m2 room and the wall layer", (["BRIDGE-TEST"], 20.0),
+         (opened.get("wall_layers"), (opened.get("found") or {}).get("total_area_m2")))
+    still = r.get("still_open") or {}
+    c.eq("review: cad_result says review_open while the user reviews", ("review_open", "review_open", "review_open"),
+         (still.get("state"), still.get("status"), still.get("answer")))
+    c.eq("review: cad_result keeps the review id", opened.get("id"), still.get("review_id"))
+    refused = r.get("refused") or {}
+    c.eq("review: a second review is refused while one is open", "CadToolError", refused.get("error"))
+    c.ok("review: the refusal says how to go on", "still open" in (refused.get("message") or "") and "Commit or Cancel" in (refused.get("message") or ""),
+         refused.get("message"))
+    info = {l.get("name"): l.get("objects") for l in (r.get("info_while_open") or {}).get("layers") or []}
+    c.eq("review: the queue is free: a read tool runs while the review is open and sees the draft", 1, info.get("HVAC-ROOM-DRAFT"))
+    while_open = [i for i in (r.get("rooms_while_open") or {}).get("items") or [] if i.get("layer") == "HVAC-ROOM"]
+    c.eq("review: nothing is written as a room before Commit (only the original tagged outline exists, on BRIDGE-TEST)", 0, len(while_open))
+    # abandoned
+    c.eq("review: test erase removed the draft", 1, (r.get("erase") or {}).get("erased"))
+    gone = r.get("abandoned") or {}
+    c.eq("review: erased drafts end the review as abandoned", ("abandoned", "abandoned"), (gone.get("state"), gone.get("status")))
+    c.ok("review: abandoned says why", "drafts are gone" in (gone.get("reason") or ""), gone.get("reason"))
+    c.ok("review: abandoned tells the model not to call again", "đừng tự gọi lại" in (gone.get("answer_meaning") or ""), gone.get("answer_meaning"))
+    c.eq("review: abandoned wrote nothing", 0, len([i for i in (r.get("rooms_after_abandon") or {}).get("items") or [] if i.get("layer") == "HVAC-ROOM"]))
+    # cancelled: only the drafts went, nothing was written
+    cancelled = r.get("cancelled") or {}
+    c.eq("review: Cancel ends the review as cancelled, one draft erased", ("cancelled", "cancelled", 1),
+         (cancelled.get("state"), cancelled.get("status"), cancelled.get("drafts_erased")))
+    after_cancel = [i for i in (r.get("rooms_after_cancel") or {}).get("items") or [] if i.get("layer") == "HVAC-ROOM"]
+    c.eq("review: Cancel wrote nothing (no outline on HVAC-ROOM)", 0, len(after_cancel))
+    # committed
+    done = r.get("committed") or {}
+    c.eq("review: Commit ends the review as committed", ("committed", "committed"), (done.get("state"), done.get("status")))
+    c.eq("review: committed: one room written, the original tagged outline replaced", (1, 1, "HVAC-ROOM"),
+         ((done.get("written") or {}).get("rooms"), (done.get("written") or {}).get("replaced_earlier"), (done.get("written") or {}).get("layer")))
+    c.eq("review: committed: nothing left as a draft, U once", (0, "U once"), (done.get("left_as_drafts"), done.get("undo")))
+    after_commit = [i for i in (r.get("rooms_after_commit") or {}).get("items") or [] if i.get("layer") == "HVAC-ROOM"]
+    c.eq("review: one outline on HVAC-ROOM after Commit", 1, len(after_commit))
+    end_layers = {l.get("name"): l.get("objects") for l in (r.get("info_end") or {}).get("layers") or []}
+    c.ok("review: no draft is left at the end", not end_layers.get("HVAC-ROOM-DRAFT"), end_layers.get("HVAC-ROOM-DRAFT"))
+    # the request log
+    ids = [opened.get("id"), (r.get("open2") or {}).get("id"), (r.get("open3") or {}).get("id")]
+    c.ok("review: the three reviews have request ids", all(ids), ids)
+    entries = [e for e in log_entries(work / "home") if e.get("id") in ids]
+    ends = [(e.get("id"), e.get("tool"), e.get("answer")) for e in entries if e.get("event") == "review_end"]
+    c.eq("review: the three ends are in the request log, in order", list(zip(ids, ["apply_rooms"] * 3, ["abandoned", "cancelled", "committed"])), ends)
+    opens = [(e.get("id"), e.get("status"), e.get("answer")) for e in entries if not e.get("event")]
+    c.eq("review: the three requests are logged as ok / review_open", [(i, "ok", "review_open") for i in ids], opens)
+    refused_log = [e for e in log_entries(work / "home") if e.get("tool") == "apply_rooms" and e.get("status") == "failed"]
+    c.eq("review: the refused request is logged as failed", 1, len(refused_log))
+
+
 def run_live(work: Path, timeout: float, home: Path | None = None, variant: str = "units") -> int:
     """A pipe client for a LIVE bridge ("HVACAIBRIDGE Start", the script has ended, the CAD sits idle): the requests are taken
     by the Idle / timer dispatcher, and a command tool by HVACAIRUN, which the bridge queued with SendStringToExecute. Records
     each request with the time it took (<work>/live_<variant>.json), so a request that never starts shows up as a failed step.
     variant "units": the BRIDGE-TEST objects are selected (reads, test_confirm, propose_units); "boq": the CHWS DN100 line
-    (export_boq)."""
+    (export_boq); "review" (phase C2): the BRIDGE-TEST objects, the real tool functions: propose_rooms opens the review
+    through HVACAIRUN (the real window host), the test tool test_review cancels the first review and commits the second."""
     import threading
     connection = connect(work, timeout, home, f"live_{variant}_session.json")
     if connection is None:
@@ -516,7 +648,9 @@ def run_live(work: Path, timeout: float, home: Path | None = None, variant: str 
         steps["hello"] = {"final": hello}
         call("l-info", "cad_drawing_info", expect_drawing=DRAWING.upper())
         call("l-sel", "cad_selection", {})
-        if variant == "boq":
+        if variant == "review":
+            live_review(steps, state, work)
+        elif variant == "boq":
             call("l-boq", "export_boq", {"contingency_factor": 1.05, "file_name": "BOQ live"}, privacy="numbers_only")
         else:
             call("l-confirm", "test_confirm")
@@ -532,6 +666,40 @@ def run_live(work: Path, timeout: float, home: Path | None = None, variant: str 
         pipe.close()
         save()
     return 0
+
+
+def live_review(steps: dict, state: dict, work: Path) -> None:
+    """The live review calls: the real tool functions (they open their own pipe connections while the client's idle one stays
+    open); every step is timed and recorded in <work>/live_review.json by the caller."""
+    sys.path.insert(0, str(REPO))
+    from aitools import bridge, cad_tools
+
+    def step(name, fn, wait=90):
+        started = time.time()
+        state["deadline"] = started + wait
+        record = {"final": None, "elapsed_s": None, "data": None}
+        steps[name] = record
+        try:
+            record["data"] = fn()
+        except Exception as ex:  # noqa: BLE001
+            record["data"] = {"error": type(ex).__name__, "message": str(ex)}
+        record["final"] = True
+        record["elapsed_s"] = round(time.time() - started, 2)
+        print(f"{name}: {json.dumps(record['data'], ensure_ascii=False)[:300]}")
+        return record["data"] or {}
+
+    def user(action):
+        return lambda: bridge.request(bridge.pick_session(), "test_review", {"action": action}, "normal")["data"]
+
+    first = step("r-open1", lambda: cad_tools.propose_rooms(wall_layers=["bridge-test"]))
+    step("r-still1", lambda: cad_tools.cad_result(first.get("id") or "none"))
+    step("r-refused", lambda: cad_tools.propose_rooms(wall_layers=["bridge-test"]))
+    step("r-cancel", user("cancel"))
+    step("r-cancelled", lambda: cad_tools.cad_result(first.get("id") or "none"))
+    second = step("r-open2", lambda: cad_tools.propose_rooms(wall_layers=["bridge-test"]))
+    step("r-commit", user("commit"))
+    step("r-committed", lambda: cad_tools.cad_result(second.get("id") or "none"))
+    step("r-rooms", lambda: cad_tools.cad_tagged("rooms"))
 
 
 def run_tools(work: Path) -> None:
@@ -563,8 +731,9 @@ def run_tools(work: Path) -> None:
     step("loads_none", lambda: cad_tools.propose_loads())
     step("units", lambda: cad_tools.propose_units(max_kw=3.6, mode="numbers_only"))
     step("rooms_need", lambda: cad_tools.propose_rooms())
-    step("rooms", lambda: cad_tools.propose_rooms(wall_layers=["bridge-test"]))
+    step("rooms", lambda: cad_tools.propose_rooms(wall_layers=["bridge-test"], review=False))
     step("rooms_tagged", lambda: cad_tools.cad_tagged("rooms"))
+    # (The review path has its own run, 5: a Commit replaces the outline the room was found from, so it cannot follow here.)
     (work / "tools_results.json").write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
@@ -698,6 +867,9 @@ def check_live(c: Checker, work: Path, variant: str) -> None:
     c.ok(f"{label} l-sel source", sel.get("source") in ("pickfirst", "implied_cache"), sel.get("source"))
     after = (r.get("l-info-after") or {}).get("final") or {}
     c.eq(f"{label} the bridge still answers at the end", "result", after.get("type"))
+    if variant == "review":
+        check_live_review(c, label, r)
+        return
     if variant == "boq":
         boq = r.get("l-boq") or {}
         c.eq(f"{label} l-boq replies (HVACAIRUN started, Save dialog of test mode)", ["ack", "progress:waiting_save_dialog", "result"], boq.get("types"))
@@ -726,6 +898,29 @@ def check_live(c: Checker, work: Path, variant: str) -> None:
     c.eq(f"{label} the cassette is in the drawing (HVACAI_PLACED)", 1, tagged.get("count"))
 
 
+def check_live_review(c: Checker, label: str, r: dict) -> None:
+    """Phase C2 on a live bridge: propose_rooms -> review_open through the Idle dispatcher and HVACAIRUN with the real window
+    host, the user's Cancel / Commit through test_review (also HVACAIRUN), cad_result for each end."""
+    def d(name):
+        return (r.get(name) or {}).get("data") or {}
+    opened = d("r-open1")
+    c.eq(f"{label} propose_rooms answers review_open", ("review_open", "review_open", 1), (opened.get("status"), opened.get("answer"), opened.get("drafts")))
+    c.ok(f"{label} the real window host is reported (palette or form)", opened.get("window") in ("palette", "form"), opened.get("window"))
+    c.eq(f"{label} cad_result: review_open while the window is open", "review_open", d("r-still1").get("state"))
+    c.eq(f"{label} a second review is refused while one is open", "CadToolError", d("r-refused").get("error"))
+    c.eq(f"{label} test_review cancel ran in HVACAIRUN", "cancel", d("r-cancel").get("action"))
+    c.eq(f"{label} cancelled, one draft erased", ("cancelled", 1), (d("r-cancelled").get("state"), d("r-cancelled").get("drafts_erased")))
+    c.eq(f"{label} a new review opens after Cancel", "review_open", d("r-open2").get("status"))
+    c.eq(f"{label} test_review commit ran in HVACAIRUN", "commit", d("r-commit").get("action"))
+    done = d("r-committed")
+    c.eq(f"{label} committed, one room written, the original outline replaced", ("committed", 1, 1),
+         (done.get("state"), (done.get("written") or {}).get("rooms"), (done.get("written") or {}).get("replaced_earlier")))
+    rooms = [i for i in d("r-rooms").get("items") or [] if i.get("layer") == "HVAC-ROOM"]
+    c.eq(f"{label} one outline on HVAC-ROOM after Commit", 1, len(rooms))
+    c.ok(f"{label} every step came back in time", all((r.get(k) or {}).get("final") for k in ("r-open1", "r-still1", "r-refused", "r-cancel",
+         "r-cancelled", "r-open2", "r-commit", "r-committed", "r-rooms")), [k for k, v in r.items() if isinstance(v, dict) and not v.get("final")])
+
+
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser()
@@ -735,14 +930,15 @@ def main() -> int:
     parser.add_argument("--no-pipe", action="store_true")
     parser.add_argument("--home", type=Path, default=None)
     parser.add_argument("--tools", action="store_true")
+    parser.add_argument("--review", action="store_true", help="client: the room review run; check: also check its results")
     parser.add_argument("--cad", choices=["AutoCAD", "ZWCAD"], default="AutoCAD")
-    parser.add_argument("--variant", choices=["units", "boq"], default="units")
+    parser.add_argument("--variant", choices=["units", "boq", "review"], default="units")
     parser.add_argument("--live", default="", help="check: the live runs to check, e.g. units,boq (run-zw-tests.ps1 -Suite bridge)")
     args = parser.parse_args()
     global CAD
     CAD = args.cad
     if args.mode == "client":
-        return run_client(args.work, args.timeout, args.home, args.tools)
+        return run_client(args.work, args.timeout, args.home, args.tools, args.review)
     if args.mode == "live":
         return run_live(args.work, args.timeout, args.home, args.variant)
     c = Checker()
@@ -755,6 +951,8 @@ def main() -> int:
         check_tools(c, args.work)
         for variant in [v for v in args.live.split(",") if v]:
             check_live(c, args.work, variant)
+        if args.review:
+            check_review(c, args.work)
     print(f"SUMMARY passed={c.passed} failed={c.failed}")
     return 0 if c.failed == 0 else 1
 

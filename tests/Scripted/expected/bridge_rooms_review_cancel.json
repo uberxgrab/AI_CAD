@@ -1,0 +1,16 @@
+{
+ "scenario": "bridge_rooms_review_cancel",
+ "about": "propose_rooms through the AI bridge with the review window, cancelled (HVACAI_TEST_ANSWER=no = Cancel): the request answered review_open, the drafts were erased and nothing else was written, so the drawing is the plan alone (same_as rooms_review_cancel), and cad_result says cancelled with the three drafts erased.",
+ "same_as": "rooms_review_cancel",
+ "checks": [
+  {"name": "no draft is left on HVAC-ROOM-DRAFT", "where": {"layer": "HVAC-ROOM-DRAFT"}, "count": 0},
+  {"name": "nothing was written as a room", "where": {"layer": "HVAC-ROOM"}, "count": 0},
+  {"name": "nothing else: 4 + 3 entities", "where": {}, "count": 7}
+ ],
+ "reply_checks": [
+  {"name": "propose_rooms: review_open with three drafts", "id": "rooms", "data": {
+   "status": "review_open", "answer": "review_open", "drafts": 3, "layer": "HVAC-ROOM-DRAFT"}},
+  {"name": "cad_result: cancelled, three drafts erased, no rooms written", "id": "result", "data": {
+   "state": "cancelled", "status": "cancelled", "answer": "cancelled", "drafts_erased": 3}}
+ ]
+}

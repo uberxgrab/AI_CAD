@@ -429,6 +429,13 @@ namespace ScriptedTests
             // the real MCP tool functions (bridge_client.py) against HVACAIBRIDGE _Serve, propose_units and propose_routes
             // through _Replay. Each dump must be identical to the one of the command it stands for.
             new Scenario { Name = "bridge_rooms", Build = BuildRoomsPlan },
+
+            // propose_rooms with the review window (default review=true, phase C2 of docs/SIZING_REVIEW_PLAN.md): the request answers
+            // review_open, the add-in's test answer commits (yes) or cancels (no) a moment later, cad_result reads the end. The
+            // dumps equal "rooms" and "rooms_review_cancel".
+            new Scenario { Name = "bridge_rooms_review", Build = BuildRoomsPlan },
+            new Scenario { Name = "bridge_rooms_review_cancel", Build = BuildRoomsPlan },
+            new Scenario { Name = "bridge_rooms_review_edits", Build = BuildRoomsPlan },
             new Scenario { Name = "bridge_loads", Build = b => BuildTaggedRooms(b, false) },
             new Scenario { Name = "bridge_units", Build = b => BuildTaggedRooms(b, true) },
             new Scenario { Name = "bridge_routes", Build = BuildRouteDraft },

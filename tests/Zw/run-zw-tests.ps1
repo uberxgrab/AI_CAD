@@ -386,7 +386,7 @@ if ($suites -contains 'bridge') {
     $bridgeDlls = @($dlls['addin'], $dlls['smoke'], $dlls['scripted'])
     $bodies = Get-BridgeBodies -Work $bWork
     $bNotFinished = @()
-    $liveVariants = @('units', 'boq')
+    $liveVariants = @('units', 'boq', 'review')
 
     # One run: its own ZWCAD instance on a copy of the blank drawing, the setup objects, then the body of the run.
     function Invoke-BridgeRun {
@@ -431,12 +431,24 @@ if ($suites -contains 'bridge') {
         Get-Content -LiteralPath (Join-Path $bWork 'client.stderr.txt') -ErrorAction SilentlyContinue | Select-Object -Last 30 | ForEach-Object { Write-Host "[bridge] client: $_" }
         Move-BridgeWorkbook -Work $bWork -To 'boq_serve.xml'
 
+        # servereview (phase C2): the room review through the real tool functions with NO test answer (a review stays open until
+        # the client's test_review ends it); the same run as run 5 of run-replay.ps1.
+        $reviewClient = Start-Process -FilePath $python -ArgumentList @('-I', "`"$checker`"", 'client', "`"$bWork`"", '--timeout', '240', '--review', '--cad', 'ZWCAD') `
+            -RedirectStandardOutput (Join-Path $bWork 'review.client.stdout.txt') -RedirectStandardError (Join-Path $bWork 'review.client.stderr.txt') -PassThru -WindowStyle Hidden
+        $null = $reviewClient.Handle
+        $null = Invoke-BridgeRun -Label 'servereview' -Body $bodies.servereview -Answer (Get-BridgeAnswer 'servereview')
+        if (-not $reviewClient.WaitForExit(30000)) {
+            Write-Host "[bridge] review client did not finish: stopping my python pid $($reviewClient.Id)"
+            Stop-Process -Id $reviewClient.Id -Force -ErrorAction SilentlyContinue
+        }
+        Get-Content -LiteralPath (Join-Path $bWork 'review.client.stderr.txt') -ErrorAction SilentlyContinue | Select-Object -Last 30 | ForEach-Object { Write-Host "[bridge] review client: $_" }
+
         # live: the script starts the bridge and ENDS, so ZWCAD sits idle (nothing is running, CMDACTIVE 0) and the Idle / timer
         # dispatcher and "_.HVACAIRUN " (SendStringToExecute) work as for a user. HVACZWQUITWHEN quits ZWCAD when the pipe
         # client has ended (the OnPoll block writes the quit file); a bridge home per run keeps the sessions apart. The selection
         # comes last in the script (a command after it would clear the pickfirst set); a command tool uses it, so each variant
         # has its own run: units (the room: reads, test_confirm, propose_units) and boq (the CHWS line: export_boq).
-        $liveSelect = @{ units = $script:SelectTest; boq = $script:SelectBoq }
+        $liveSelect = @{ units = $script:SelectTest; boq = $script:SelectBoq; review = $script:SelectTest }
         foreach ($variant in $liveVariants) {
             $liveHome = Join-Path $bWork "home-live-$variant"
             $quitFile = Join-Path $bWork "live-$variant.quit"
@@ -449,7 +461,8 @@ if ($suites -contains 'bridge') {
             $bEnv['HVACZW_QUITFILE'] = $quitFile
             $bEnv['HVACZW_QUITAFTER'] = '150'
             $liveBody = @('HVACAIBRIDGE', 'Start', 'HVACTESTRESTORE', 'HVACZWQUITWHEN', $liveSelect[$variant])
-            $null = Invoke-BridgeRun -Label "live-$variant" -Body $liveBody -Answer (Get-BridgeAnswer 'serve') -Live -OnPoll {
+            $liveAnswer = if ($variant -eq 'review') { Get-BridgeAnswer 'servereview' } else { Get-BridgeAnswer 'serve' }
+            $null = Invoke-BridgeRun -Label "live-$variant" -Body $liveBody -Answer $liveAnswer -Live -OnPoll {
                 if ($liveClient.HasExited -and -not (Test-Path -LiteralPath $quitFile)) { Set-Content -Path $quitFile -Value 'client ended' }
             }
             if (-not $liveClient.WaitForExit(30000)) {
@@ -469,7 +482,7 @@ if ($suites -contains 'bridge') {
     foreach ($key in @($bEnv.Keys) + @('HVACAI_TEST_ANSWER')) { Remove-Item "Env:$key" -ErrorAction SilentlyContinue }
 
     Read-ScenarioLog $bLog | Where-Object { $_ -like 'FAIL*' -or $_ -like 'TESTMODE*' } | ForEach-Object { Write-Host "[bridge] $_" }
-    $lines = @(& $python -I $checker check $bWork --cad ZWCAD --live ($liveVariants -join ','))
+    $lines = @(& $python -I $checker check $bWork --cad ZWCAD --live ($liveVariants -join ',') --review)
     $lines | Where-Object { $_ -like 'FAIL*' -or $_ -like 'SUMMARY*' } | ForEach-Object { Write-Host "[bridge] $_" }
     $summary = $lines | Where-Object { $_ -like 'SUMMARY*' } | Select-Object -Last 1
     $r = [pscustomobject]@{ Name = 'bridge'; Passed = 0; Failed = 0; Finished = ($bNotFinished.Count -eq 0 -and [bool]$summary); Fails = @(); Notes = @() }

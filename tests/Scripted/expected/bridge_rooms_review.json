@@ -1,0 +1,20 @@
+{
+ "scenario": "bridge_rooms_review",
+ "about": "propose_rooms through the AI bridge with the review window (default review=true, phase C2 of docs/SIZING_REVIEW_PLAN.md) on the rooms drawing: apply_rooms writes the drafts and answers review_open at once (queue freed), the add-in's test answer (yes) commits them a moment later with no edit, and cad_result then says committed. The drawing must be identical to the one HVACROOMS writes (same_as rooms): the draft layer and tag are gone, the shaft in colour 6, the labels written at Commit.",
+ "same_as": "rooms",
+ "checks": [
+  {"name": "thirteen entities, as rooms", "where": {}, "count": 13},
+  {"name": "no draft is left on HVAC-ROOM-DRAFT", "where": {"layer": "HVAC-ROOM-DRAFT"}, "count": 0}
+ ],
+ "reply_checks": [
+  {"name": "propose_rooms: status and answer review_open at once, three drafts, none written yet", "id": "rooms", "data": {
+   "status": "review_open", "answer": "review_open", "wall_layers": ["A-WALL"],
+   "settings": {"max_opening": 1800, "min_room_area_m2": 1, "min_room_width": 400},
+   "found": {"rooms": 2, "shafts": 1, "total_area_m2": 60},
+   "rooms": 2, "shafts": 1, "drafts": 3, "layer": "HVAC-ROOM-DRAFT"}},
+  {"name": "cad_result: the review ended as committed, three rooms written, one undo step", "id": "result", "data": {
+   "state": "committed", "status": "committed", "answer": "committed",
+   "written": {"rooms": 3, "replaced_earlier": 0, "layer": "HVAC-ROOM", "label_layer": "HVAC-ROOM-TEXT"},
+   "left_as_drafts": 0, "undo": "U once"}}
+ ]
+}
