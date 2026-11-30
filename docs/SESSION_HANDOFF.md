@@ -497,6 +497,8 @@ Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_P
   nối mặc định `review_open`, `review: false` giữ Yes/No. Thứ tự: P0 → C1 → C2 → D1, rồi A và B (A1 song song được).
 - Q16: có trường `w_per_m2_override` theo phòng.
 - Người dùng cho làm C1 ngay sau P0 ("đồng ý ... làm tiếp C1"), rồi C2.
+- 30/11, sau C3 ("đồng ý đề xuất", Q18-Q19 của kế hoạch, làm trên máy PC): "Recompute from walls" mang tên của dòng chỉ đổi tên sang đúng một phòng tìm
+  lại chứa điểm trong của nó (không được thì giữ dòng + cờ), và cờ "overlaps room" ở cả hai dòng chồng nhau trên 0,5 m2 và 2 %; ZWCAD chưa chạy (T48).
 
 **AutoCAD và ZWCAD (28/11)**
 - **Từ 28/11, mọi kế hoạch xây dựng hay sửa lệnh phải khả thi cho cả AutoCAD và ZWCAD

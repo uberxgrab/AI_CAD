@@ -276,7 +276,8 @@ phòng dính nhau, phòng rò ra ngoài. Đề xuất, theo giá trị:
 - Cờ ⚠ theo dòng (tính trong C#, không cần Python): diện tích khác nhãn `DT. x M2` quá 15% (`RoomItem.LabelAreaM2` đã có),
   phòng rất lớn / rất nhỏ, thiếu tên, hộp KT không có dấu X.
 - Sửa tường: người dùng vẽ đường lên `HVAC-ROOM-SPLIT` (đã có) rồi bấm **"Tính lại từ tường"**: chụp lại cùng vùng chọn, chạy
-  lại Python, **giữ** các phòng người dùng đã sửa/thêm (`source=user` hoặc hình đã đổi), thay các phòng tự động còn lại.
+  lại Python, **giữ** các phòng người dùng đã sửa/thêm (`source=user` hoặc hình đã đổi), thay các phòng tự động còn lại. Dòng chỉ đổi tên: tên
+  sang phòng tìm lại (Q18); phòng tìm lại chồng một phần lên dòng được giữ: thêm, cờ ở cả hai (Q19).
   Phần này phức tạp nhất, đặt ở giai đoạn C3.
 
 **Khi có chuyện bất thường** (mọi trường hợp đều an toàn vì trạng thái nằm trong bản vẽ):
@@ -508,6 +509,8 @@ lời cuối; các chỗ khác trong kế hoạch đã sửa theo.
 | Q15 | Luồng mặc định `HVACROOMS` | Như đề xuất: duyệt bằng palette; "nhanh" là tuỳ chọn. |
 | Q16 | `w_per_m2_override` theo phòng | Như đề xuất: có (trường mới, tương thích ngược, có test). |
 | Q17 | Thêm hai loại hệ gió (người dùng bổ sung 30/11) | **Thông gió sự cố**: ống chính tối đa **20 m/s**, nhánh tối đa **15 m/s**. **Hút khí thải dây chuyền sản xuất**: **10 m/s**. Là preset vận tốc theo loại hệ, chọn cho từng mạng trong dialog tính cỡ `HVACDUCTLINE`, sửa được, cạnh cấp/gió tươi/hồi/hút. Ánh xạ mã hệ (giả định, mục 3.A): `SE` → sự cố, `PE` → sản xuất (cả hai mã đã có trong `HVACNORM`); nhánh cuối "sự cố" lấy 15; R Pa/m không áp cho hai preset này (chỉ trần vận tốc). |
+| Q18 | "Tính lại từ tường": dòng **chỉ đổi tên** (lựa chọn mở (a) của C3; người dùng "đồng ý đề xuất" 30/11) | Hình và loại (room / shaft) như lúc ghi, chỉ tên khác: nếu **đúng một** phòng tìm lại chứa điểm trong của dòng thì dòng được thay bằng phòng đó, **giữ id và tên người dùng** (hình, loại, nhãn, dấu X là của phòng tìm lại; bản ghi ngữ cảnh lưu tên Python nên lần tính sau dòng vẫn là "chỉ đổi tên"). Không có phòng nào, có hơn một, điểm trong cách một đường bao tìm lại dưới **100 mm** (`ReviewThresholds.CarryNameEdgeMm`: nằm trên/sát tường hay nét chia mới), hai dòng cùng trỏ một phòng, hoặc phòng đó nằm đè một dòng được giữ: **giữ dòng như cũ** và gắn cờ "name not carried to a room found again: check it" (lưu trong ngữ cảnh kèm khoá hình; cờ mất khi sửa đường bao hoặc ở lần tính lại sau). "Điểm trong" = `ReviewModel.LabelPointOf` (điểm nhãn Python khi còn nằm trong đường bao, không thì điểm trong của `InteriorPoint`); "chứa" = chẵn-lẻ trên dây cung. `set_type` / nút Room / shaft đổi **loại** (`DraftRoom.Kind`, cột "Loại" của mục 3.C), nên dòng đổi tên rồi đổi loại vẫn **giữ** như dòng đã sửa. Dòng đổi đường bao hoặc loại và dòng người dùng thêm: giữ như trước. |
+| Q19 | Phòng tìm lại **chồng một phần** lên dòng được giữ (lựa chọn mở (b) của C3; 30/11) | Vẫn thêm như trước; cờ mới "overlaps room &lt;id&gt;" ở **cả hai** dòng. Cờ tính trong mô hình cho mọi cặp dòng (không chỉ sau tính lại): diện tích chung (chính xác cho đa giác đơn, kể cả lõm; cung bỏ qua) **trên 0,5 m2 và trên 2 %** phòng nhỏ hơn (`ReviewThresholds.OverlapMinM2`, `OverlapMinShare`), nên chạm cạnh, chạm góc và dải mỏng dọc tường không tính. Dòng lệnh của tính lại báo số cặp. |
 
 Con số "chưa xác nhận" còn lại (bước cỡ gió, dãy cỡ tròn EN 1506, "giữ chiều cao", hệ số đồng thời) vẫn là mặc định để kỹ sư duyệt.
 
@@ -679,8 +682,36 @@ Phát hiện: (1) **accoreconsole không có lệnh BOUNDARY**: `-BOUNDARY` kế
 2021). Vì vậy kịch bản scripted không dùng `add_boundary` và spike chỉ kiểm đường từ chối; R10 thật kiểm ở suite `palette` của ZWCAD và tay (T51). (2) Khi
 `-BOUNDARY` thiếu hoặc không tìm thấy biên, không có gì được ghi. (3) `Editor.TraceBoundary` không dùng: chưa kiểm được có trong ZWCAD (máy `PC` không có ZWCAD).
 
-Lựa chọn còn mở: (a) dòng chỉ đổi tên/loại cũng được giữ khi tính lại (theo câu chữ của mục 3.C; lựa chọn khác là mang tên sang phòng mới trùng chỗ); (b)
-phòng mới chồng một phần lên dòng được giữ mà không chứa điểm trong của nhau thì vẫn được thêm; (c) vùng tính lại là hộp chữ nhật quanh vùng chọn cũ (với cầu
+Lựa chọn còn mở: (a) ~~dòng chỉ đổi tên/loại cũng được giữ khi tính lại~~ **quyết định 30/11 (Q18, bổ sung bên dưới): dòng chỉ đổi tên mang tên sang
+phòng tìm lại; đổi loại vẫn giữ**; (b) phòng mới chồng một phần lên dòng được giữ mà không chứa điểm trong của nhau thì vẫn được thêm **và (Q19, 30/11)
+cả hai dòng có cờ "overlaps room"**; (c) vùng tính lại là hộp chữ nhật quanh vùng chọn cũ (với cầu
 nối là hộp của snapshot), có thể lấy nhiều đối tượng hơn lần chọn đầu; (d) chỗ bít chỉ gồm ô mở giữa hai đầu tường, không gồm dây cung cửa và chỗ nối khe 50 mm.
 Thử tay: `docs/MANUAL_TESTS.md` T48 (ZWCAD, máy `Admin`), T49-T51. Giai đoạn kế theo mục 6 và Q14: **D1** (`LoadCore.Classify` + `w_per_m2_override`,
 `HVACLOADUNITS` với palette).
+
+**Bổ sung C3, 30/11 (máy `PC`, AutoCAD 2021): hai lựa chọn mở (a), (b) theo quyết định của người dùng ("đồng ý đề xuất"), xem Q18, Q19 ở mục 9.** Không thêm
+file `.cs` của add-in, không API CAD mới, không `#if ZWCAD`.
+- `ReviewCore.cs`: `ReviewGeometry.DistanceToOutline`, `OverlapMm2` (diện tích chung chính xác của hai đa giác đơn: phần biên của mỗi bên nằm trong bên kia,
+  cạnh chung cùng chiều tính một lần, ngược chiều là chạm, không tính; dời gốc để toạ độ cỡ triệu giữ độ chính xác), `SignificantOverlap`;
+  `ReviewThresholds.OverlapMinM2` 0,5, `OverlapMinShare` 0,02, `CarryNameEdgeMm` 100; `ReviewFlags.NameNotCarried`, `OverlapsPrefix`; `ReviewModel.FlagsOf` /
+  `FlagTextOf` (cờ của từng dòng + cờ cần các dòng khác hoặc ngữ cảnh; cặp chồng tính lại sau mỗi `Sync` / `Apply`); `ReviewContext.RenamedOnly`,
+  `NameNotCarried` (handle → khoá hình, ghi sau các bản gốc **chỉ khi có**, nên ngữ cảnh không có nó giống hệt C3 và trình đọc C3 bỏ qua nó), `AddOriginal`
+  với tên Python; `ReviewMerge.Plan` (thêm `Carried`, `NotCarried`, `PartlyOverlapping`, `ToWrite`), `ReviewMerge.CarryTarget`.
+- `RoomsReview.cs`: cửa sổ, nhãn transient và `flagged_rows` của cầu nối (`BridgeHandlers.cs`) dùng `FlagsOf`; `Recompute` xoá cả dòng được mang tên, ghi
+  phòng tìm lại mang id + tên người dùng, lưu danh sách tên không mang được; `RoomsWriter.WriteDrafts` có tham số tuỳ chọn `foundNames`.
+- Test: `ReviewC3Tests.cs` +76 kiểm mỗi locale (diện tích chung: trùng, nửa, chạm cạnh/góc, trong nhau, chữ thập, chữ L, toạ độ lớn; ngưỡng; cờ cả hai dòng,
+  chạm không cờ, cập nhật sau xoá/sửa đỉnh; mang tên sang phòng trùng / sang nửa chứa điểm trong (id của nửa kia đánh lại) / theo điểm nhãn / hộp KT; không
+  mang: điểm cách nét chia 50 mm (110 mm thì mang), không phòng nào, hai dòng một phòng, phòng đè dòng người dùng, đổi loại, đổi hình; cờ mất khi sửa đường
+  bao; ngữ cảnh). Kiểm `Merge` cũ đổi theo: R3 nay được mang tên thay vì giữ. Kịch bản mới `rooms_review_carry` (cùng mặt bằng: đổi tên R3, R4, nét chia
+  x = 6000, Recompute, Commit: R3 "Phòng A" 29,4, R4 "Phòng B" 24, R5 mới 5,4 m2; trước quyết định R4 bị giữ nguyên 29,4).
+
+| Kiểm (AutoCAD 2021) | Kết quả |
+|---|---|
+| Build `HvacAiCadAddin.csproj` (`AcadDir` 2021) | 0 lỗi, 0 cảnh báo |
+| `run-core-tests.ps1` | 93 888 qua (`RoomsCoreTests` 1 095 → 1 323) |
+| Python | 115 qua |
+| Scripted (33 kịch bản) | 245 qua (228 + 17 của `rooms_review_carry`); 33 dump cũ **giống từng byte** với lần chạy C3; dump `rooms_review_walls` khác đúng một dòng: đường bao R3 nay là đường bao tìm lại (cùng hộp 4,9 x 6 m, đỉnh đầu khác), mọi kiểm vẫn qua |
+| `HVACREVIEWTEST` (`run-acad-spike.ps1 -Acc` 2021) | 51/51 |
+| Cầu nối `run-replay.ps1 -AcadDir` 2021 | 285/285 |
+
+ZWCAD chưa chạy (máy `Admin`, T48 bước 3: thêm `rooms_review_carry`).

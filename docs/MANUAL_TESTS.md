@@ -543,9 +543,10 @@ dialog, osnap và các lựa chọn khác mặc định** đều phải thử ta
      (ngữ cảnh đọc lại, cờ "shaft without an X mark", ô "Show closed openings" ẩn/hiện chỗ bít, thêm từ polyline, **`-BOUNDARY` thật** vẽ hộp
      0,5 x 0,5 m thành dòng U2 0,25 m2 và không để lại gì khác, U hoàn tác, Commit xoá ngữ cảnh, U trả lại). Đây là lần đầu R10 chạy trong CAD có
      màn hình: nếu kiểm `-BOUNDARY` hỏng, ghi lời nhắc của lệnh `-BOUNDARY` ZWCAD (trong `review.log` / dòng lệnh).
-  3. `powershell -File tests\Zw\run-zw-tests.ps1 -Suite scripted -Scenario rooms_review_walls` (nút "Recompute from walls" thật của palette bị bấm),
-     rồi `run-acad-scripted.ps1 -Scenario rooms_review_walls -ZwDump <thư mục dump ZWCAD>` trên AutoCAD 2023: 20/20 mỗi CAD, dump hai CAD giống
-     nhau (0,01 mm).
+  3. `powershell -File tests\Zw\run-zw-tests.ps1 -Suite scripted -Scenario rooms_review_walls,rooms_review_carry` (nút "Recompute from walls" thật
+     của palette bị bấm), rồi `run-acad-scripted.ps1 -Scenario rooms_review_walls,rooms_review_carry -ZwDump <thư mục dump ZWCAD>` trên AutoCAD 2023:
+     20/20 và 17/17 mỗi CAD, dump hai CAD giống nhau (0,01 mm). Bổ sung 30/11 (mang tên khi tính lại, cờ "overlaps room"): không có API CAD mới, chỉ lõi
+     `ReviewCore.cs` và `RoomsWriter.WriteDrafts` (thêm một tham số tuỳ chọn); `rooms_review_carry` là kiểm ZWCAD riêng của phần này.
   4. `powershell -File tests\Zw\run-zw-tests.ps1 -Suite all`: các suite cũ không đổi số (scripted thêm 20 kiểm của kịch bản mới; palette thêm các
      kiểm C3; bridge 359).
 - Tự động trên máy PC (AutoCAD 2021): xem `docs/SIZING_REVIEW_PLAN.md` mục 10, "C3 xong".
@@ -757,15 +758,25 @@ có lệnh BOUNDARY và không có cửa sổ (nét đứt đỏ, ô đánh dấ
 - Các bước và mong đợi:
   1. Đổi tên một phòng khác (ví dụ R2 → "Phòng họp") và kéo grip một đỉnh của một phòng thứ ba.
   2. Vẽ LINE trên layer `HVAC-ROOM-SPLIT` cắt ngang không gian mở (từ tường tới tường). Bấm **Recompute from walls**: dòng lệnh báo "kept N rows you added
-     or changed, replaced M rows with K found again"; phòng lớn thành hai dòng mới; phòng đã đổi tên và phòng đã kéo grip **giữ nguyên** (tên, hình); các
-     phòng khác giữ id cũ nếu không trùng.
+     or changed, replaced M rows with K found again, carried 1 names to rooms found again"; phòng lớn thành hai dòng mới; phòng đã kéo grip **giữ nguyên**
+     (hình); phòng **chỉ** đổi tên (quyết định 30/11) được thay bằng phòng tìm lại chứa điểm trong của nó, **giữ id và tên bạn đặt** (hình là hình tìm lại,
+     ở đây giống cũ); các phòng khác giữ id cũ nếu không trùng.
+  2b. (Quyết định 30/11) Đổi tên phòng lớn (ví dụ "Sảnh"), rồi vẽ nét chia **cách xa** nhãn của nó và bấm lại: tên "Sảnh" sang nửa chứa nhãn (giữ id), nửa
+     kia là dòng mới. Làm lại với nét chia đi **qua** nhãn (cách dưới 100 mm): dòng "Sảnh" giữ nguyên hình cũ, có cờ "name not carried to a room found
+     again: check it" (cờ mất khi bạn sửa đường bao của dòng đó); hai nửa tìm lại nằm trên nó nên không thêm. Đổi tên rồi đổi phòng ↔ hộp KT (Room / shaft):
+     dòng được giữ như phòng đã sửa (room / shaft là "loại").
+  2c. (Quyết định 30/11) Vẽ trên layer nháp một polyline kín chồng **một phần** lên một phòng (khoảng 1 x 2 m, không chứa nhãn của nhau): cả hai dòng có cờ
+     "overlaps room <id>" ngay (không cần Recompute); kéo nó ra cho chỉ chạm cạnh: cờ mất. Sau Recompute, phòng tìm lại chồng một phần lên dòng được giữ vẫn
+     được thêm và cả hai có cờ (dòng lệnh: "... found again partly overlap a kept row (flagged)"). Ngưỡng: chung trên 0,5 m2 **và** trên 2 % phòng nhỏ hơn.
   3. `U` một lần: về đúng trước khi bấm (nét chia vẫn còn vì là lệnh riêng của bạn).
   4. Bấm lại khi không có gì thay đổi: các dòng chưa sửa được thay bằng phòng y hệt (số dòng không đổi), không có dòng trùng.
   5. Xoá một dòng bạn đã sửa rồi bấm lại: chương trình tìm lại phòng đó.
   6. Commit: phòng ghi như T43.
   7. Nháp tự vẽ không qua `HVACROOMS` (hoặc nháp của bản trước C3): bấm Recompute → dòng lệnh báo không biết layer tường ("run HVACROOMS again"),
      không ghi gì.
-- Tự động: kịch bản `rooms_review_walls` (đổi tên + nét chia + Recompute + Commit), lõi của phép gộp; cần người: nút thật, thời gian chạy trên mặt bằng thật.
+- Tự động: kịch bản `rooms_review_walls` (đổi tên + nét chia + Recompute + Commit) và `rooms_review_carry` (hai phòng đổi tên, nét chia qua phòng phải:
+  tên sang phòng tìm lại, 24 + 5,4 m2), lõi của phép gộp, của việc mang tên và của diện tích chồng (`ReviewC3Tests`); cần người: nút thật, cờ trong cửa sổ,
+  thời gian chạy trên mặt bằng thật.
 
 ### T51. "Add room..." bằng điểm (`-BOUNDARY`, R10) và bằng polyline (AutoCAD và ZWCAD)
 - [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
