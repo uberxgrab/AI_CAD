@@ -2,10 +2,11 @@
 # exist for accoreconsole (HVACDUCT/HVACDUCTALIGN, HVACPLACEUNITS, HVACPLACEODU/HVACRISER, HVACNORM/
 # HVACDUCTLINE), run inside ZWCAD on COPIES of the drawings.
 #
-#   powershell -File tests\Zw\run-zw-tests.ps1 [-Suite smoke|writers|scripted|bridge|all|duct|unit|oduriser|norm] [-Scenario all|name,name] [-ZwDir D:\ZWCAD] [-TimeoutSec 300] [-NoBuild] [-AddinDll <dll>]
+#   powershell -File tests\Zw\run-zw-tests.ps1 [-Suite smoke|writers|scripted|bridge|palette|all|duct|unit|oduriser|norm] [-Scenario all|name,name] [-ZwDir D:\ZWCAD] [-TimeoutSec 300] [-NoBuild] [-AddinDll <dll>]
 #
 # Suites: smoke, the writer suites (duct, unit, oduriser, norm), scripted (the commands, tests\Scripted) and bridge (the AI
-# bridge, the ZWCAD twin of tests\BridgeCoreTests\Acad\run-replay.ps1, see the bridge section below). "all" runs norm last: it
+# bridge, the ZWCAD twin of tests\BridgeCoreTests\Acad\run-replay.ps1, see the bridge section below) and palette (phase P0 of
+# docs/SIZING_REVIEW_PLAN.md, the review window, see the palette section below). "all" runs norm last: it
 # never leaves by itself, so the runner stops it, and the next ZWCAD start shows a "Crashed in your last running" box (answered).
 #
 # ZWCAD has no console like accoreconsole, so every suite runs in its own, separate ZWCAD.exe instance
@@ -34,7 +35,7 @@
 #   second time; the run warns about it (the smoke test then fails "loaded exactly once").
 # - Exit code 0 means every suite finished and every check passed; 1 failed checks; 2 a suite did not finish.
 param(
-    [ValidateSet('smoke', 'writers', 'scripted', 'bridge', 'all', 'duct', 'unit', 'oduriser', 'norm')][string]$Suite = 'all',
+    [ValidateSet('smoke', 'writers', 'scripted', 'bridge', 'palette', 'all', 'duct', 'unit', 'oduriser', 'norm')][string]$Suite = 'all',
     [string]$Scenario = 'all',
     [switch]$StrictKnown,
     [string]$ZwDir = 'D:\ZWCAD',
@@ -140,9 +141,9 @@ $projects = [ordered]@{
     norm     = @{ Proj = 'tests\Zw\ZwNormTests\ZwNormTests.csproj'; Dll = "$buildRoot\norm\bin\Debug\net48\NormAcadTests.dll" }
     scripted = @{ Proj = 'tests\Zw\ZwScriptedTests\ZwScriptedTests.csproj'; Dll = "$buildRoot\scripted\bin\Debug\net48\ScriptedTests.dll" }
 }
-$suites = switch ($Suite) { 'writers' { @('duct', 'unit', 'oduriser', 'norm') } 'all' { @('smoke', 'duct', 'unit', 'oduriser', 'scripted', 'bridge', 'norm') } default { @($Suite) } }
+$suites = switch ($Suite) { 'writers' { @('duct', 'unit', 'oduriser', 'norm') } 'all' { @('smoke', 'duct', 'unit', 'oduriser', 'scripted', 'bridge', 'palette', 'norm') } default { @($Suite) } }
 # The bridge suite uses the test commands of the scripted suite (HVACTESTSAFE / RESTORE / TRACE / INFO), so it needs that DLL too.
-$needed = @('addin', 'smoke') + @($suites | ForEach-Object { if ($_ -eq 'bridge') { 'scripted' } else { $_ } } | Where-Object { $_ -ne 'smoke' } | Select-Object -Unique)
+$needed = @('addin', 'smoke') + @($suites | ForEach-Object { if ($_ -eq 'bridge') { 'scripted' } elseif ($_ -eq 'palette') { 'smoke' } else { $_ } } | Where-Object { $_ -ne 'smoke' } | Select-Object -Unique)
 
 if (-not $NoBuild) {
     foreach ($name in $needed) {
@@ -275,7 +276,7 @@ function Invoke-ZwSuiteRetry {
 }
 
 $results = @()
-foreach ($name in ($suites | Where-Object { $_ -ne 'scripted' -and $_ -ne 'bridge' })) {
+foreach ($name in ($suites | Where-Object { $_ -ne 'scripted' -and $_ -ne 'bridge' -and $_ -ne 'palette' })) {
     $log = Join-Path $work "$name\$name.log"
     New-Item -ItemType Directory -Force (Join-Path $work $name) | Out-Null
     switch ($name) {
@@ -470,6 +471,28 @@ if ($suites -contains 'bridge') {
     if ("$summary" -match 'passed=(\d+) failed=(\d+)') { $r.Passed = [int]$Matches[1]; $r.Failed = [int]$Matches[2] }
     if ($bNotFinished.Count -gt 0) { Write-Host "[bridge] did not finish: $($bNotFinished -join ', ')" }
     $results += $r
+}
+
+# ---------------------------------------------------------------- the palette suite (phase P0 of docs/SIZING_REVIEW_PLAN.md)
+# The review window spike: HVACREVIEWSPIKETEST (add-in, test mode) builds a few rooms in the blank drawing the instance starts
+# with, opens the REAL review window, and runs the runtime checks R1-R8 as a chain of steps advanced by a timer while ZWCAD is
+# idle (the script ends right after arming it; HVACZWQUITWHEN quits ZWCAD when the test writes its quit file). Two instances:
+# the PaletteSet (the plan's choice) and, as the fallback, the modeless form (HVACAI_REVIEW_HOST=form). The same steps run
+# headless on AutoCAD 2023 in tests\ReviewSpike\run-acad-spike.ps1. What needs a person is listed in docs\MANUAL_TESTS.md.
+if ($suites -contains 'palette') {
+    foreach ($mode in @('palette', 'form')) {
+        $pName = if ($mode -eq 'palette') { 'palette' } else { 'palette-form' }
+        $pDir = Join-Path $work $pName
+        New-Item -ItemType Directory -Force $pDir | Out-Null
+        $pLog = Join-Path $pDir "$pName.log"
+        $quitFile = Join-Path $pDir 'quit.txt'
+        $pEnv = @{ HVACAI_TEST = '1'; HVACAI_REVIEW_HOST = $mode; HVACAI_REVIEW_LOG = $pLog; HVACAI_REVIEW_QUITFILE = $quitFile
+                   HVACZW_QUITFILE = $quitFile; HVACZW_QUITAFTER = '150'; HVACAI_TEST_WORK = $pDir }
+        $r = Invoke-ZwSuiteRetry -Name $pName -Netload @($dlls['addin'], $dlls['smoke']) -Commands @('HVACREVIEWSPIKETEST', 'HVACZWQUITWHEN') -NoFinish -Env $pEnv -Log $pLog
+        $r.Name = $pName
+        $results += $r
+        foreach ($key in $pEnv.Keys) { Remove-Item "Env:$key" -ErrorAction SilentlyContinue }
+    }
 }
 
 # ---------------------------------------------------------------- summary
