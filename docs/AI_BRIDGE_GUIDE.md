@@ -94,9 +94,19 @@ cần **vùng chọn riêng** trong CAD; chọn trước rồi mới hỏi Copil
    Lần đầu Copilot nhận `needs_wall_layers`: danh sách layer của vùng chọn (đếm cả đối tượng trong block) và các
    layer gợi ý (giống dialog `HVACROOMS`: layer đã tick lần trước, hoặc theo tên tường / cột / kính / cửa). Bạn xác
    nhận: "Layer tường là A-Tuong, Cot, VACH KINH, aH-Wall, Net cat, A-Netthay." Copilot gọi lại với `wall_layers`;
-   `arch_rooms.py` chạy trong MCP server (CAD không bị treo), rồi CAD hiện preview phòng (xanh lá) và hộp kỹ thuật
-   (tím) với tên và diện tích. Bấm **Yes**: các đường bao lên `HVAC-ROOM`, nhãn lên `HVAC-ROOM-TEXT`; phòng cũ của
-   lần chạy trước trong vùng đó được thay. Phòng bị dính nhau: vẽ thêm nét trên layer `HVAC-ROOM-SPLIT` rồi làm lại.
+   `arch_rooms.py` chạy trong MCP server (CAD không bị treo). Từ 30/11 (giai đoạn C2) **mặc định CAD mở cửa sổ duyệt**
+   (cùng cửa sổ của lệnh `HVACROOMS`, xem `docs/MANUAL_TESTS.md` T43) thay cho Yes/No: các phòng và hộp kỹ thuật được ghi
+   thành **bản nháp** trên layer `HVAC-ROOM-DRAFT` (xanh lá, hộp KT tím, không in), và Copilot nhận ngay `review_open` cùng
+   `review_id`. Copilot nói với bạn rằng cửa sổ duyệt đã mở, **chưa** ghi phòng, nó đang chờ bạn, và **không** tự chạy bước
+   tải. Bạn duyệt trong CAD: rê chuột lên một dòng thì phòng sáng, nhấp đôi để zoom, đổi tên, đổi phòng ↔ hộp KT, xoá, sửa đường
+   bao bằng grip, rồi bấm **Commit** (đường bao lên `HVAC-ROOM`, nhãn lên `HVAC-ROOM-TEXT`; phòng cũ của lần chạy trước trong
+   vùng đó được thay; một nhóm Undo) hoặc **Cancel** (xoá bản nháp, không ghi gì). Duyệt xong thì nói: "Tôi duyệt xong rồi."
+   Copilot gọi `cad_result(review_id)` và báo một trong bốn trạng thái: `review_open` (bạn vẫn đang duyệt), `committed` (đã ghi,
+   kèm số phòng; gõ `U` một lần là hoàn tác phần ghi và bản nháp hiện lại), `cancelled`, `abandoned` (bạn xoá nháp bằng `E` / `U`
+   hoặc đóng bản vẽ mà không bấm Commit hay Cancel). Trong lúc bạn duyệt, Copilot vẫn đọc được bản vẽ (`cad_drawing_info`,
+   `cad_tagged`), nhưng `propose_rooms` lần hai bị từ chối cho đến khi bạn Commit hoặc Cancel; đóng cửa sổ bằng [x] không kết
+   thúc gì (nháp còn, `HVACREVIEW` mở lại). Muốn luồng cũ (preview rồi Yes/No) thì nói: "Tìm phòng, hỏi tôi Yes/No như cũ"
+   (`review: false`). Phòng bị dính nhau: vẽ thêm nét trên layer `HVAC-ROOM-SPLIT` rồi làm lại.
 2. **Tính tải (`propose_loads`).** Chọn các đường bao phòng (ví dụ quét chọn cả mặt bằng: Copilot chỉ lấy các
    đường bao `HVAC-ROOM`), rồi:
    > "Tính tải lạnh các phòng đang chọn, hệ số an toàn 1,1. Phòng R5 là phòng họp."
@@ -127,7 +137,8 @@ Gõ `U` một lần sau mỗi bước là bỏ đúng bước đó (ví dụ sau
 ### 3.6 Khi bạn trả lời chậm
 
 Nếu bạn để preview hoặc hộp Save mở quá 240 s, tool trả `pending` để Copilot khỏi bị ngắt. Trả lời trong CAD
-xong thì nói: "Tôi đã bấm Yes, đọc kết quả đi." Copilot gọi `cad_result(id)` và nhận kết quả cuối.
+xong thì nói: "Tôi đã bấm Yes, đọc kết quả đi." Copilot gọi `cad_result(id)` và nhận kết quả cuối. Cửa sổ duyệt phòng
+(mục 3.5, bước 1) khác: tool trả ngay `review_open`, nên bạn duyệt bao lâu cũng được; Copilot chỉ đọc kết quả khi bạn nói đã xong.
 
 ## 4. Log và file tạm
 
@@ -150,6 +161,9 @@ xong thì nói: "Tôi đã bấm Yes, đọc kết quả đi." Copilot gọi `ca
 | "Chưa có đối tượng nào được chọn" (`nothing_selected`) | Chọn sau khi hỏi, hoặc vùng chọn bị bỏ (Esc) | Quét chọn trong CAD rồi bảo Copilot làm lại |
 | `busy` | CAD đang chạy lệnh khác hoặc đang chờ bạn ở dấu nhắc khác quá thời gian chờ (120 s) | Kết thúc lệnh đang chạy (Esc), rồi bảo Copilot làm lại |
 | `pending` | Bạn chưa trả lời preview/hộp Save trong 240 s | Trả lời trong CAD, rồi bảo Copilot đọc kết quả (`cad_result`) |
+| `review_open` | Cửa sổ duyệt phòng đang mở (bình thường) | Duyệt, Commit hoặc Cancel trong CAD, rồi bảo Copilot đọc `cad_result` |
+| `failed` ... "A room review is still open" | `propose_rooms` lần hai khi nháp lần trước còn trên `HVAC-ROOM-DRAFT` | Commit hoặc Cancel cuộc duyệt cũ (`HVACREVIEW` mở lại cửa sổ), rồi làm lại |
+| `abandoned` | Nháp bị xoá (`E`, `U`) hoặc bản vẽ đóng mà không Commit / Cancel | Không có phòng nào được ghi; `HVACREVIEW` mở lại nếu nháp còn, hoặc bảo Copilot tìm phòng lại |
 | `document_changed` | Đã đổi sang bản vẽ khác giữa chừng | Quay lại bản vẽ cũ, hoặc chọn lại và gọi lại tool |
 | `failed` ... "HVACAIRUN did not start within 5 s" | Gõ chen một lệnh đúng lúc cầu nối gửi lệnh | Không có gì bị ghi; bảo Copilot làm lại |
 | `failed` khi ghi BOQ | File `.xml` đang mở trong Excel | Đóng file trong Excel, làm lại |
@@ -161,6 +175,8 @@ xong thì nói: "Tôi đã bấm Yes, đọc kết quả đi." Copilot gọi `ca
 M-1-07~10 và M-4-12~14 trong `accoreconsole` của AutoCAD 2021, với Copilot được thay bằng chính client MCP stdio:
 mọi tool ở mục 3, câu trả lời yes/no/cancel giả lập, `pending` → `cad_result`, `busy`, hai phiên, Undo, log. Kết
 quả 29/11: 103/103 qua. Từ 30/11 (bước 6) nó chạy thêm chuỗi phòng → tải → dàn lạnh → tuyến nháp → `U` trên bản sao
-mặt bằng tầng 9 của `P-KT` (mục 3.5). Những gì **chỉ thử tay được**: preview trên màn hình, hộp Save thật (kể cả hỏi ghi đè),
+mặt bằng tầng 9 của `P-KT` (mục 3.5; từ C2 bước phòng đi qua cửa sổ duyệt, Commit bằng đáp án thử). Cầu nối mở duyệt
+phòng (`review_open` → `committed` / `cancelled` / `abandoned`) có test riêng ở `run-replay.ps1` (lần chạy 5) và hai kịch bản
+`bridge_rooms_review*` trên cả hai CAD. Những gì **chỉ thử tay được**: preview trên màn hình, hộp Save thật (kể cả hỏi ghi đè),
 bấm điểm bằng chuột/osnap, câu Yes/No do người trả lời, đường Idle + `HVACAIRUN` trong AutoCAD thật, giao diện và
 giới hạn thời gian của Copilot, ZWCAD. Xem `docs/MANUAL_TESTS.md`.

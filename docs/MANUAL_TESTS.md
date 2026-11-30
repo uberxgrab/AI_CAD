@@ -636,3 +636,66 @@ thứ chỉ người ngồi trước CAD mới kiểm được.
   5. Đổi layer một nháp sang `HVAC-ROOM`: dòng biến mất khỏi danh sách (không còn là nháp). Đổi lại: dòng trở lại.
   6. Lưu bản vẽ khi còn nháp, đóng, mở lại: `HVACREVIEW` hiện đúng các nháp (kể cả tên đã sửa).
 - Tự động: đọc / ghi nháp, đổi tên, loại, xoá, thêm, sửa đỉnh, diện tích có cung (test lõi). Cần người: thao tác chuột và các lệnh CAD thật.
+
+## Phần 6. Cầu nối AI mở cửa sổ duyệt phòng, giai đoạn C2 của `docs/SIZING_REVIEW_PLAN.md` (30/11)
+
+Từ giai đoạn C2, `propose_rooms` mặc định (`review: true`) **không còn hỏi Yes/No trong CAD**: Python tìm phòng xong thì add-in ghi các
+phòng thành bản nháp trên `HVAC-ROOM-DRAFT`, mở cửa sổ duyệt (như `HVACROOMS`, T43) và **trả ngay** cho Copilot `status: review_open`
+kèm `review_id`, để hàng đợi cầu nối rảnh trong lúc bạn duyệt. Bạn sửa rồi bấm **Commit** hoặc **Cancel** trong CAD (việc này có thể
+mất nhiều phút, không có giới hạn thời gian của Copilot). Copilot được dặn: đừng gọi bước kế, hỏi bạn khi nào xong, rồi gọi
+`cad_result(id=review_id)` để biết `committed` (đã ghi phòng), `cancelled` (xoá nháp, không ghi), `abandoned` (nháp bị xoá / `U` /
+đóng bản vẽ mà không Commit hay Cancel). `review: false` ("hỏi tôi Yes/No như cũ") giữ luồng preview + Yes/No.
+
+Tự động đã có (30/11, máy Admin): lõi (`BridgeCoreTests`: tham số `review`, trạng thái của `cad_result`, kết thúc muộn, nhật ký), Python
+(`test_bridge.py`, `test_aitools.py`: Copilot được dặn gì, `review: false` gửi đúng yêu cầu cũ, hub C# thật), accoreconsole
+(`run-replay.ps1`, lần chạy 5: `review_open` khi hàng đợi rảnh, từ chối nháp thứ hai, `abandoned` / `cancelled` / `committed` qua tool
+thử `test_review`), kịch bản `bridge_rooms_review` và `bridge_rooms_review_cancel` (hai CAD), `rooms_chain` của `run-e2e-real.ps1`.
+Trên ZWCAD còn có lần chạy sống (`live-review`: script `HVACAIBRIDGE Start` rồi kết thúc, `propose_rooms` mở PaletteSet thật qua Idle + `HVACAIRUN`, Cancel / Commit qua tool thử): 359/359 cả suite. Chưa có tay người: chuột trên cửa sổ, AutoCAD 2023 thật (không có `PaletteSet` trong accoreconsole), Copilot thật.
+
+### T45. Copilot mở duyệt phòng, bạn Commit (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: như T35 (bản sao `KT`, cầu nối đã `HVACAIBRIDGE Start`, Copilot thấy 21 tool), chưa có nháp trên bản vẽ.
+- Các bước và mong đợi:
+  1. Quét chọn mặt bằng. Hỏi Copilot: "Tìm phòng trong vùng đang chọn" → xác nhận layer tường → Copilot gọi lại với `wall_layers`.
+  2. CAD: cửa sổ duyệt mở (palette bên phải hoặc form), các nháp xanh lá trên `HVAC-ROOM-DRAFT`; **không có Yes/No ở dòng lệnh**. Copilot
+     trả lời ngay: nói đã mở cửa sổ duyệt, **chưa** ghi phòng, nói chờ bạn, và **không** tự chạy `propose_loads`.
+  3. Hỏi Copilot "xong chưa" khi bạn chưa Commit: nó gọi `cad_result` và báo `review_open` (vẫn đang duyệt), không làm gì khác.
+  4. Sửa vài chỗ trong cửa sổ (đổi tên, hộp KT ↔ phòng, kéo grip), bấm **Commit**. Dòng lệnh báo số phòng đã ghi.
+  5. Nói với Copilot "xong rồi": nó gọi `cad_result` → `committed`, nêu số phòng đã ghi và `U` một lần hoàn tác. Chỉ bây giờ mới đề nghị
+     bước kế (chọn các phòng rồi `propose_loads`). Phòng trên `HVAC-ROOM` giống kết quả `HVACROOMS` (T43).
+  6. Trong lúc cửa sổ còn mở (làm lại bước 1-2): gọi Copilot đọc tool khác (ví dụ `cad_drawing_info`, `cad_tagged`): chạy được ngay (hàng
+     đợi rảnh); `propose_rooms` lần hai bị từ chối "A room review is still open", nội dung nói bấm Commit hoặc Cancel trước.
+- Tự động: toàn bộ luồng này trừ cửa sổ thật và Copilot (chạy bằng tool thử `test_review`).
+
+### T46. Cancel, `U`, đóng bản vẽ, `HVACROOMS` Discard khi Copilot đang chờ (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt
+- Ghi chú:
+
+- Điều kiện: như T45, mỗi mục bắt đầu bằng một lần `propose_rooms` mới (đang `review_open`).
+- Các bước và mong đợi (mỗi bước xong, nói Copilot "xong rồi" để nó gọi `cad_result`):
+  1. **Cancel** trong cửa sổ: `cad_result` = `cancelled`, `drafts_erased` = số nháp; Copilot nói không có phòng nào được ghi và hỏi bạn muốn
+     sửa gì (layer tường, `HVAC-ROOM-SPLIT`), **không** tự gọi lại.
+  2. Gõ `E` chọn hết nháp (hoặc `U` ngay sau lệnh của Copilot): cửa sổ tự đóng; `cad_result` = `abandoned`, lý do "the drafts are gone".
+     (Tín hiệu đến trong tối đa 1 giây, từ timer của cửa sổ hoặc của bộ điều phối cầu nối.)
+  3. Đóng bằng nút [x] của palette: **chưa** kết thúc (nháp còn); `cad_result` vẫn `review_open`; `HVACREVIEW` mở lại được rồi Commit.
+  4. Lưu và **đóng bản vẽ** khi còn nháp: `cad_result` = `abandoned` ("the drawing was closed"); mở lại bản vẽ, `HVACREVIEW` vẫn hiện nháp
+     nhưng Copilot không còn đợi (gọi `propose_rooms` mới bị từ chối vì nháp còn: Commit / Cancel nháp cũ trước).
+  5. Gõ `HVACROOMS` tay khi nháp còn, chọn **Discard**: `cad_result` của lần review trước = `abandoned` ("discarded the drafts").
+  6. Sau **Commit**, gõ `U` một lần: phòng biến mất, nháp hiện lại; `cad_result` vẫn `committed` (trạng thái cuối không đổi, kết thúc đầu tiên
+     thắng) và `HVACREVIEW` mở lại cửa sổ.
+- Tự động: Cancel, Commit, `E` (abandoned), từ chối nháp thứ hai, hub / queue (cả kết thúc đầu tiên thắng); không tự động: [x], đóng bản vẽ
+  thật, `HVACROOMS` Discard trong CAD thật, `U` sau Commit với Copilot.
+
+### T47. Hai điều kiện của Copilot (không cần bản vẽ mới)
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước và mong đợi:
+  1. Hỏi Copilot "Tìm phòng, nhưng hỏi tôi Yes/No như cũ": nó gọi `propose_rooms(review=false)`; CAD hiện preview + Yes/No như trước C2, kết quả
+     `answer: yes/no/esc`.
+  2. Mô tả tool trong danh sách MCP (`propose_rooms`, `cad_result`) nêu `review`, `review_open`, `review_id`, `committed`, `cancelled`,
+     `abandoned`; prompt `hvac_assistant` bước 6a nói người dùng duyệt trong CAD, không gọi `propose_loads` trước `committed`.
+  3. Với `privacy_mode: numbers_only` (hoặc `redact`): kết quả `review_open` và `cad_result` không có tên phòng người dùng nhập (chỉ số liệu).
+- Tự động: các điểm 1-3 bằng test Python (schema, mô tả, che tên); cần người: Copilot có làm theo lời dặn không (không tự gọi bước kế).

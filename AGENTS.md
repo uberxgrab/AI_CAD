@@ -1403,7 +1403,10 @@ quick Yes/No is an option). `HVACROOMS` finds the rooms exactly as before; what 
    result is identical to the quick path (scripted scenario `rooms_review` has `same_as rooms`). Cancel erases the drafts.
 4. `HVACREVIEW` reopens the window for the drafts of the active drawing. A new `HVACROOMS` run that finds drafts asks
    `[Continue review/Discard and find again]`.
-5. The bridge `apply_rooms` (Yes/No in `HVACAIRUN`) is unchanged; the review for the bridge is phase C2.
+5. The bridge `apply_rooms` without `review` (Yes/No in `HVACAIRUN`) is unchanged. With `review: true` (phase C2, the default of the
+   Python tool `propose_rooms`) it writes the same drafts, opens this window and answers `review_open` at once (the queue is free);
+   `ReviewApp.Watch` tells the hub how the review ends (`committed` / `cancelled` / `abandoned`), which `cad_result(review_id)` reads.
+   See CLAUDE.md, `HVACAIRUN`, and the C2 section of `docs/SIZING_REVIEW_PLAN.md`.
 
 **Test mode.** `HVACAI_TEST_ANSWER` yes commits at once and no/esc cancels; otherwise `HVACAI_TEST_REVIEW` names a JSON file of
 operations (`rename`, `shaft`, `set_type`, `delete`, `add_polyline`, `move_vertex`, then `commit` or `cancel`; without a final

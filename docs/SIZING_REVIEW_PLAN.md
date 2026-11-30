@@ -598,3 +598,30 @@ Phát hiện và lựa chọn mở (chi tiết ở `AGENTS.md`, "HVACROOMS revie
 Python). (2) Ngưỡng cờ là giả định: lệch nhãn `DT.` > 15 %, ≥ 150 m2, < 2 m2, hộp KT > 6 m2. (3) Tô mờ khi làm sáng dùng hatch đặc transient bọc try/catch (nếu CAD không vẽ thì chỉ còn viền).
 (4) `PipeTransients.cs` không sửa (làm sáng và nhãn nằm trong `RoomsReviewSession`). (5) Chọn trong bản vẽ → dòng sáng theo (`ImpliedSelectionChanged`) để sau, như mục 3.C cho phép.
 (6) Nháp nằm trong model space. (7) Vùng tìm kiếm và chiều cao chữ lưu trong tag của mỗi nháp (không có từ điển NOD). (8) Đĩa C: của máy `Admin` gần đầy (có lúc còn 20 MB; hai file 500 MB trong `%TEMP%` có từ 27/11 không phải của test): một lần chạy accoreconsole treo tới hết 240 s vì `Copy-Item` hết chỗ (không phải lỗi mã; hồ sơ `/isolate` của accoreconsole cần ~500 MB). Các lần chạy cuối đặt `TEMP` của tiến trình PowerShell sang `D:\hvac_tmp` (không đổi cấu hình máy). Thử tay còn lại: `docs/MANUAL_TESTS.md` T41-T44.
+
+**C2 xong 30/11 (máy `Admin`, AutoCAD 2023 + ZWCAD 2026).** Cầu nối mở cửa sổ duyệt phòng thay Yes/No, đúng mục 7 của kế hoạch (không làm C3, D...).
+
+Hành vi (AI và người dùng thấy):
+- `propose_rooms` có `review` (mặc định `true`). Python vẫn chụp vùng chọn và chạy `arch_rooms.py` ở MCP server, rồi gửi `apply_rooms` với `review: true` (`review: false` gửi đúng yêu cầu cũ, add-in giữ preview + Yes/No).
+- Add-in (trong `HVACAIRUN`, một nhóm Undo): từ chối nếu nháp của lần duyệt trước còn trên `HVAC-ROOM-DRAFT` (`failed`, "A room review is still open ... Commit or Cancel"); ghi bản nháp, mở cửa sổ duyệt (palette / form; không mở được thì `window_error`, nháp vẫn còn cho `HVACREVIEW`), đăng ký `ReviewApp.Watch` rồi **trả ngay** `answer: review_open` + `review_id` (= id yêu cầu), `drafts`, `flagged_rows`, `window`, số phòng, hộp KT, diện tích và các dòng (tên theo chế độ riêng tư). Yêu cầu xong, **hàng đợi rảnh**: AI vẫn đọc được bản vẽ trong lúc người dùng duyệt.
+- Kết thúc muộn, đọc bằng `cad_result(review_id)` (trạng thái cao nhất là trạng thái duyệt; `final` vẫn là kết quả `review_open`, `review` là dữ liệu của kết thúc): `review_open` (đang duyệt); `committed` {written {rooms, replaced_earlier, layer, label_layer}, left_as_drafts, undo}; `cancelled` {drafts_erased}; `abandoned` {reason: nháp bị xoá / `U` / xoá hết dòng, bản vẽ đóng, hoặc `HVACROOMS` Discard; một duyệt mới cùng bản vẽ cũng chuyển duyệt cũ sang abandoned}. Kết thúc đầu tiên thắng. Đóng cửa sổ bằng [x] không phải kết thúc. Mỗi kết thúc là một dòng `event: review_end` cùng id trong log cầu nối.
+- Python nói gì với Copilot (`answer_meaning`, tiếng Việt, kèm tiếng Anh ở `review_open`): cửa sổ duyệt đã mở, bản nháp CHƯA là phòng, ĐỪNG gọi bước kế và đừng gọi lại `propose_rooms`, hỏi người dùng khi nào xong rồi gọi `cad_result(review_id)`; `committed` mới cho sang bước tải; `cancelled` / `abandoned` không tự gọi lại. Mô tả tool `propose_rooms` / `cad_result`, `INSTRUCTIONS` của MCP, prompt `hvac_assistant` (bước 6a) và `docs/AI_BRIDGE_GUIDE.md` đã sửa theo.
+- Chế độ test: `HVACAI_TEST_ANSWER` / `HVACAI_TEST_REVIEW` chạy SAU khi yêu cầu đã trả `review_open` (`_Replay` / `_Serve` nên thấy `review_open` trước, `committed` ở `cad_result`); tool thử `test_review` (commit / cancel / erase) thay người dùng.
+
+File: `BridgeCore.cs` (`BridgeReviewStates`, `BridgeQueue.SetReview` / `TryGetReview` (tối đa 16), `BridgeHub.SucceedReview` / `EndReview`, `BridgeLookup.ReviewState`, `cad_result`, `BridgeApplyRoomsArgs.Review`, sự kiện `review_end` của log, `test_review`), `BridgeHandlers.cs` (`ApplyRoomsReview`, `ReportReviewEnd`, `TestReview`), `HvacReview.cs` (`ReviewEnd`, `ReviewApp.Watch` theo từng bản vẽ / `NotifyEnd` / `PollWatched`, `ReviewTestDriver.EndNow`), `HvacRooms.cs` (`WriteDrafts`, `OpenReviewWindow`, báo Discard), `HvacAiBridge.cs` (`PollReview` trên tick). Không thêm file `.cs` nào; không `#if ZWCAD`.
+
+Kết quả:
+
+| Kiểm | AutoCAD 2023 | ZWCAD 2026 |
+|---|---|---|
+| `BridgeCoreTests` (3 locale) | 777 x 3 qua (thêm tham số `review`, trạng thái `cad_result`, kết thúc đầu tiên thắng, hàng đợi rảnh, log, loại 16, `test_review`) | cùng mã |
+| Python (`discover -s tests`) | 111 qua (thêm 6: `review` mặc định, `review=False` gửi yêu cầu cũ, từ chối lần hai, bốn trạng thái, hub C# thật, mô tả tool) | |
+| Cầu nối (`run-replay.ps1` / suite `bridge`) | 285/285 (254 + 31: lần chạy 5 `servereview`) | 359/359 (301 + 58: `servereview` và `live-review`, run sống qua Idle + `HVACAIRUN` + PaletteSet thật) |
+| Kịch bản `bridge_rooms_review`, `_cancel`, `_edits` | qua, dump giống `rooms`, `rooms_review_cancel`, `rooms_review_edits` | qua; dump hai CAD giống nhau 0,01 mm |
+| Scripted toàn bộ (32 kịch bản) | 429 qua, 0 lỗi, 18 KNOWN cũ (4 `stretch_*` x2 mặt + 6 xdata `ACAD` rỗng) | 200 qua (`-Suite all`: 1313 qua, 0 lỗi) |
+| `run-e2e-real.ps1 -Run rooms_chain` | 40/40 kiểm của chính run (chuỗi chạy bằng review + Commit thử); thêm `prepare --arch-only` để không cần bản vẽ thầu (máy `Admin` không có) | |
+| `run-core-tests.ps1` | 93 261 qua, 0 lỗi | |
+
+Các bản vẽ / kịch bản cũ: `bridge_rooms`, `run-replay` "rooms" và `test_bridge` gọi `review=False` (dump `bridge_rooms` không đổi). Phát hiện: (1) Commit thay mất đường bao mà phòng được tìm từ đó, nên trong cùng bản vẽ thử `review` Commit phải làm sau cùng (xem thứ tự lần chạy 5). (2) Một lần chạy ZWCAD bị crash (0xC0000005) lúc serve khi phiên điều phối bị khởi động lại giữa chừng; chạy lại sạch 359/359. (3) Một sửa lỗi trong lúc làm: lệnh sửa checker của tôi đã cắt nhầm một kiểm (`arch_rooms ran on the snapshot`), đã khôi phục (ZWCAD 300 thay vì 301 là vì thế).
+
+Lựa chọn còn mở: (a) `apply_rooms` ở add-in không có `review` thì là Yes/No (mặc định true nằm ở tool Python); (b) từ chối duyệt thứ hai dùng mã `failed` (không có mã riêng); (c) `window_error` thay vì thất bại khi cửa sổ không mở được; (d) `abandoned` cũng khi có duyệt mới cùng bản vẽ; (e) phát hiện "nháp đã mất" nhờ timer của cửa sổ hoặc tick của bộ điều phối cầu nối, tối đa vài trăm ms; (f) cầu nối dừng rồi Start lại thì kết thúc ghi vào hub cũ (cad_result của hub mới trả `unknown`). Thử tay còn lại: `docs/MANUAL_TESTS.md` T45-T47.
