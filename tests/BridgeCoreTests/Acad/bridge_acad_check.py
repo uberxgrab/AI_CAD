@@ -26,6 +26,7 @@ import time
 from pathlib import Path
 
 DRAWING = "bridge_work.dwg"
+CAD = "AutoCAD"          # "ZWCAD" with --cad ZWCAD (run-zw-tests.ps1 -Suite bridge)
 TOOLS = ["cad_drawing_info", "cad_selection", "cad_tagged", "cad_result", "apply_norm", "propose_ductline", "export_boq",
          "apply_rooms", "apply_loads", "propose_units", "propose_routes", "test_confirm"]
 REPO = Path(__file__).resolve().parents[3]
@@ -75,8 +76,12 @@ def data(replies: list[dict]) -> dict:
 
 def check_hello(c: Checker, label: str, hello: dict, pid: int | None = None) -> None:
     c.eq(f"{label} hello type", "hello", hello.get("type"))
-    c.eq(f"{label} hello cad", "AutoCAD", hello.get("cad"))
-    c.ok(f"{label} hello cad_version names accoreconsole", "(accoreconsole)" in (hello.get("cad_version") or ""), hello.get("cad_version"))
+    c.eq(f"{label} hello cad", CAD, hello.get("cad"))
+    version = hello.get("cad_version") or ""
+    if CAD == "AutoCAD":
+        c.ok(f"{label} hello cad_version names accoreconsole", "(accoreconsole)" in version, version)
+    else:
+        c.ok(f"{label} hello cad_version is the ZWCAD version", version[:1].isdigit() and "accoreconsole" not in version, version)
     c.eq(f"{label} hello drawing", DRAWING, hello.get("drawing"))
     c.eq(f"{label} hello protocols", [1], hello.get("protocols"))
     c.eq(f"{label} hello tools (test mode)", TOOLS, hello.get("tools"))
@@ -358,7 +363,8 @@ def check_log(c: Checker, work: Path, pid: int | None) -> None:
 
 # ---- pipe client -------------------------------------------------------------------------------------------
 
-def run_client(work: Path, timeout: float, home: Path | None = None, tools: bool = False) -> int:
+def connect(work: Path, timeout: float, home: Path | None, session_name: str = "pipe_session.json"):
+    """Waits for the session file of the served bridge, opens its pipe. Returns (pipe, session) or None."""
     work.mkdir(parents=True, exist_ok=True)
     sessions = (home or work / "home") / "bridge" / "sessions"
     deadline = time.time() + timeout
@@ -370,10 +376,10 @@ def run_client(work: Path, timeout: float, home: Path | None = None, tools: bool
             time.sleep(0.2)
     if session_file is None:
         print("client: no session file appeared", file=sys.stderr)
-        return 2
+        return None
     time.sleep(0.2)
     session = json.loads(session_file.read_text(encoding="utf-8"))
-    (work / "pipe_session.json").write_text(json.dumps(session), encoding="utf-8")
+    (work / session_name).write_text(json.dumps(session), encoding="utf-8")
 
     pipe = None
     while time.time() < deadline and pipe is None:
@@ -383,7 +389,15 @@ def run_client(work: Path, timeout: float, home: Path | None = None, tools: bool
             time.sleep(0.2)
     if pipe is None:
         print("client: could not open " + session["pipe"], file=sys.stderr)
+        return None
+    return pipe, session
+
+
+def run_client(work: Path, timeout: float, home: Path | None = None, tools: bool = False) -> int:
+    connection = connect(work, timeout, home)
+    if connection is None:
         return 2
+    pipe, session = connection
 
     replies: list[dict] = []
 
@@ -431,6 +445,92 @@ def run_client(work: Path, timeout: float, home: Path | None = None, tools: bool
         with open(work / "pipe_replies.jsonl", "w", encoding="utf-8") as out:
             for reply in replies:
                 out.write(json.dumps(reply, ensure_ascii=False) + "\n")
+    return 0
+
+
+def run_live(work: Path, timeout: float, home: Path | None = None, variant: str = "units") -> int:
+    """A pipe client for a LIVE bridge ("HVACAIBRIDGE Start", the script has ended, the CAD sits idle): the requests are taken
+    by the Idle / timer dispatcher, and a command tool by HVACAIRUN, which the bridge queued with SendStringToExecute. Records
+    each request with the time it took (<work>/live_<variant>.json), so a request that never starts shows up as a failed step.
+    variant "units": the BRIDGE-TEST objects are selected (reads, test_confirm, propose_units); "boq": the CHWS DN100 line
+    (export_boq)."""
+    import threading
+    connection = connect(work, timeout, home, f"live_{variant}_session.json")
+    if connection is None:
+        return 2
+    pipe, session = connection
+    replies: list[dict] = []
+    steps: dict[str, dict] = {}
+    state = {"deadline": time.time() + 30}
+
+    def save() -> None:
+        (work / f"live_{variant}.json").write_text(json.dumps(steps, ensure_ascii=False, indent=1), encoding="utf-8")
+        with open(work / f"live_{variant}_replies.jsonl", "w", encoding="utf-8") as out:
+            for reply in replies:
+                out.write(json.dumps(reply, ensure_ascii=False) + "\n")
+
+    def watchdog() -> None:
+        # One synchronous handle: a read in another thread would block the writes, so the main thread reads and this thread
+        # only ends the process (after saving what was seen) when a reply does not come in time.
+        while True:
+            time.sleep(0.5)
+            if time.time() > state["deadline"]:
+                steps["timeout"] = {"message": "no reply in time", "pending": [k for k, v in steps.items() if v.get("final") is None]}
+                save()
+                print("client: no reply in time", file=sys.stderr)
+                os._exit(3)
+
+    threading.Thread(target=watchdog, daemon=True).start()
+
+    def read() -> dict:
+        line = pipe.readline()
+        if not line:
+            raise EOFError("the bridge closed the pipe")
+        reply = json.loads(line.decode("utf-8"))
+        replies.append(reply)
+        print(json.dumps(reply, ensure_ascii=False)[:400])
+        return reply
+
+    def call(rid: str, tool: str, args: dict | None = None, privacy: str = "normal", wait: float = 40, **extra) -> dict:
+        message = {"v": 1, "type": "request", "id": rid, "tool": tool, "privacy": privacy, **extra}
+        if args is not None:
+            message["args"] = args
+        started = time.time()
+        state["deadline"] = started + wait
+        step = {"tool": tool, "final": None, "elapsed_s": None, "types": []}
+        steps[rid] = step
+        pipe.write((json.dumps(message, ensure_ascii=False) + "\n").encode("utf-8"))
+        while True:
+            reply = read()
+            if reply.get("id") == rid:
+                step["types"].append(reply.get("type") + (":" + str(reply.get("stage")) if reply.get("stage") else ""))
+                if reply.get("type") in ("result", "error"):
+                    step["final"] = reply
+                    step["elapsed_s"] = round(time.time() - started, 2)
+                    return step
+
+    try:
+        state["deadline"] = time.time() + 20
+        pipe.write((json.dumps({"v": 1, "type": "hello"}) + "\n").encode("utf-8"))
+        hello = read()
+        steps["hello"] = {"final": hello}
+        call("l-info", "cad_drawing_info", expect_drawing=DRAWING.upper())
+        call("l-sel", "cad_selection", {})
+        if variant == "boq":
+            call("l-boq", "export_boq", {"contingency_factor": 1.05, "file_name": "BOQ live"}, privacy="numbers_only")
+        else:
+            call("l-confirm", "test_confirm")
+            call("l-sel-after", "cad_selection", {})
+            call("l-units", "propose_units")
+            call("l-tagged", "cad_tagged", {"kind": "units"})
+        call("l-info-after", "cad_drawing_info")
+    except (OSError, EOFError, ValueError) as ex:
+        print(f"client: {ex}", file=sys.stderr)
+        steps["error"] = {"message": str(ex)}
+    finally:
+        state["deadline"] = time.time() + 1e9
+        pipe.close()
+        save()
     return 0
 
 
@@ -550,7 +650,7 @@ def check_pipe(c: Checker, work: Path) -> None:
         return
     session = json.loads(session_path.read_text(encoding="utf-8"))
     pid = session.get("pid")
-    c.eq("pipe: session cad", "AutoCAD", session.get("cad"))
+    c.eq("pipe: session cad", CAD, session.get("cad"))
     c.eq("pipe: session pipe name", rf"\\.\pipe\HvacAiCad-{pid}", session.get("pipe"))
     c.ok("pipe: session started", (session.get("started") or "").endswith("Z"), session.get("started"))
     replies = read_jsonl(work / "pipe_replies.jsonl")
@@ -579,18 +679,72 @@ def check_pipe(c: Checker, work: Path) -> None:
     c.eq("pipe: log session", pid, (entries.get("p-confirm") or {}).get("session"))
 
 
+def check_live(c: Checker, work: Path, variant: str) -> None:
+    """The live runs (run-zw-tests.ps1 -Suite bridge): the CAD sat idle after "HVACAIBRIDGE Start", so these requests went
+    through the Idle / timer dispatcher, and the command tools through the queued "_.HVACAIRUN "."""
+    label = f"live-{variant}:"
+    path = work / f"live_{variant}.json"
+    if not c.ok(f"{label} results written", path.is_file(), path):
+        return
+    r = json.loads(path.read_text(encoding="utf-8"))
+    c.ok(f"{label} every reply came in time", "timeout" not in r and "error" not in r, r.get("timeout") or r.get("error"))
+    check_hello(c, label, (r.get("hello") or {}).get("final") or {})
+    info = r.get("l-info") or {}
+    c.eq(f"{label} l-info (a read tool, Idle / timer dispatcher, LockDocument) is a result", "result", (info.get("final") or {}).get("type"))
+    c.eq(f"{label} l-info drawing", DRAWING, ((info.get("final") or {}).get("data") or {}).get("drawing"))
+    c.ok(f"{label} l-info answered within 5 s", (info.get("elapsed_s") or 99) < 5, info.get("elapsed_s"))
+    sel = ((r.get("l-sel") or {}).get("final") or {}).get("data") or {}
+    c.eq(f"{label} l-sel count (pickfirst set while the CAD sat idle)", 1 if variant == "boq" else 2, sel.get("count"))
+    c.ok(f"{label} l-sel source", sel.get("source") in ("pickfirst", "implied_cache"), sel.get("source"))
+    after = (r.get("l-info-after") or {}).get("final") or {}
+    c.eq(f"{label} the bridge still answers at the end", "result", after.get("type"))
+    if variant == "boq":
+        boq = r.get("l-boq") or {}
+        c.eq(f"{label} l-boq replies (HVACAIRUN started, Save dialog of test mode)", ["ack", "progress:waiting_save_dialog", "result"], boq.get("types"))
+        d = (boq.get("final") or {}).get("data") or {}
+        c.eq(f"{label} l-boq answer", "saved", d.get("answer"))
+        c.eq(f"{label} l-boq one steel row", 1, (d.get("rows_by_group") or {}).get("steel"))
+        c.eq(f"{label} l-boq contingency factor", 1.05, d.get("contingency_factor"))
+        c.ok(f"{label} l-boq started within 5 s (the HVACAIRUN limit)", (boq.get("elapsed_s") or 99) < 5, boq.get("elapsed_s"))
+        book = work / f"boq_live_{variant}.xml"
+        text = book.read_text(encoding="utf-8") if book.is_file() else ""
+        c.ok(f"{label} l-boq workbook has the 1.05 factor and the DN100 steel row", "1.05" in text and "DN100" in text, book)
+        return
+    confirm = r.get("l-confirm") or {}
+    c.eq(f"{label} l-confirm replies (HVACAIRUN started by SendStringToExecute)", ["ack", "progress:waiting_yes_no", "result"], confirm.get("types"))
+    c.eq(f"{label} l-confirm answer (HVACAI_TEST_ANSWER=yes)", {"answer": "yes", "selected": 2}, ((confirm.get("final") or {}).get("data")))
+    c.ok(f"{label} l-confirm started within 5 s (the HVACAIRUN limit)", (confirm.get("elapsed_s") or 99) < 5, confirm.get("elapsed_s"))
+    c.eq(f"{label} the pickfirst set survives a command tool", 2, (((r.get("l-sel-after") or {}).get("final") or {}).get("data") or {}).get("count"))
+    units = r.get("l-units") or {}
+    c.eq(f"{label} l-units replies", ["ack", "progress:waiting_yes_no", "result"], units.get("types"))
+    ud = (units.get("final") or {}).get("data") or {}
+    c.eq(f"{label} l-units answer", "yes", ud.get("answer"))
+    item = (ud.get("items") or [{}])[0]
+    c.eq(f"{label} l-units: 3 kW -> one 3.6 kW cassette", ("R1", 1, "FCU-CAS-3.6 kW", 32), (item.get("room"), item.get("units"), item.get("model"), item.get("index")))
+    c.eq(f"{label} l-units inserted from the template", 1, (ud.get("written") or {}).get("inserted"))
+    tagged = ((r.get("l-tagged") or {}).get("final") or {}).get("data") or {}
+    c.eq(f"{label} the cassette is in the drawing (HVACAI_PLACED)", 1, tagged.get("count"))
+
+
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["client", "check"])
+    parser.add_argument("mode", choices=["client", "live", "check"])
     parser.add_argument("work", type=Path)
     parser.add_argument("--timeout", type=float, default=120)
     parser.add_argument("--no-pipe", action="store_true")
     parser.add_argument("--home", type=Path, default=None)
     parser.add_argument("--tools", action="store_true")
+    parser.add_argument("--cad", choices=["AutoCAD", "ZWCAD"], default="AutoCAD")
+    parser.add_argument("--variant", choices=["units", "boq"], default="units")
+    parser.add_argument("--live", default="", help="check: the live runs to check, e.g. units,boq (run-zw-tests.ps1 -Suite bridge)")
     args = parser.parse_args()
+    global CAD
+    CAD = args.cad
     if args.mode == "client":
         return run_client(args.work, args.timeout, args.home, args.tools)
+    if args.mode == "live":
+        return run_live(args.work, args.timeout, args.home, args.variant)
     c = Checker()
     pid = check_replay_empty(c, args.work)
     check_replay_selected(c, args.work)
@@ -599,6 +753,8 @@ def main() -> int:
     if not args.no_pipe:
         check_pipe(c, args.work)
         check_tools(c, args.work)
+        for variant in [v for v in args.live.split(",") if v]:
+            check_live(c, args.work, variant)
     print(f"SUMMARY passed={c.passed} failed={c.failed}")
     return 0 if c.failed == 0 else 1
 

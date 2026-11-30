@@ -43,6 +43,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'BridgeScripts.ps1')
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $acc = Join-Path $AcadDir 'accoreconsole.exe'
 if (-not (Test-Path -LiteralPath $acc)) { Write-Error "accoreconsole.exe not found: $acc"; exit 2 }
@@ -67,10 +68,7 @@ $dll = Join-Path $dllDir 'HvacAiCadAddin.dll'
 
 $drawing = Join-Path $work 'bridge_work.dwg'
 Copy-Item -LiteralPath (Join-Path $repo 'CAD\MEP_DWT_3.dwg') $drawing -Force
-foreach ($f in @('requests_empty.jsonl', 'requests_selected.jsonl', 'requests_duct.jsonl', 'requests_boq.jsonl', 'requests_cancel.jsonl',
-        'requests_units.jsonl', 'requests_routes.jsonl')) {
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) $work -Force
-}
+Copy-BridgeRequestFiles -From $PSScriptRoot -Work $work
 
 $log = Join-Path $work 'testmode.log'
 $env:HVACAI_TEST = '1'
@@ -80,33 +78,12 @@ $env:HVACAI_TEST_TEMPLATE = $drawing
 $env:HVACAI_BRIDGE_HOME = Join-Path $work 'home'
 Remove-Item Env:HVACAI_TEST_SETTINGS -ErrorAction SilentlyContinue
 # The Python side (run 4): its work folder and the project maps (beside it) stay in the test folder.
-$aiConfig = Join-Path $work 'aitools_config.json'
-@{ work_dir = (Join-Path $work 'aiwork'); drawing_dirs = @($work); bridge_queue_timeout_s = 60; bridge_user_timeout_s = 120 } |
-    ConvertTo-Json | Set-Content -Encoding ASCII -Path $aiConfig
+$aiConfig = Write-BridgeAiConfig -Work $work
 $env:AITOOLS_CONFIG = $aiConfig
 
-# The objects every run starts with (see the header). OSMODE 0 so the typed pick point is not snapped.
-$setup = @(
-    '(setvar "PICKFIRST" 1)',
-    '(setvar "OSMODE" 0)',
-    '(regapp "HVACAI_ROOM")',
-    '(regapp "HVACAI_LOAD")',
-    "(entmakex '((0 . `"LWPOLYLINE`") (100 . `"AcDbEntity`") (8 . `"BRIDGE-TEST`") (100 . `"AcDbPolyline`") (90 . 4) (70 . 1) (10 0.0 0.0) (10 5000.0 0.0) (10 5000.0 4000.0) (10 0.0 4000.0) (-3 (`"HVACAI_ROOM`" (1000 . `"R1`") (1000 . `"room`") (1000 . `"Office A`") (1040 . 20.0)) (`"HVACAI_LOAD`" (1000 . `"office`") (1040 . 150.0) (1040 . 3.0) (1040 . 1.0)))))",
-    "(entmakex '((0 . `"LINE`") (8 . `"BRIDGE-TEST`") (10 100.0 100.0 0.0) (11 900.0 100.0 0.0)))",
-    "(entmakex '((0 . `"LINE`") (8 . `"BRIDGE-DUCT`") (10 -500000.0 -500000.0 0.0) (11 -494000.0 -500000.0 0.0)))",
-    "(entmakex '((0 . `"LINE`") (8 . `"BRIDGE-DUCT`") (10 -494000.0 -500000.0 0.0) (11 -494000.0 -496000.0 0.0)))",
-    "(entmakex '((0 . `"LINE`") (8 . `"BRIDGE-DUCT`") (10 -497000.0 -500000.0 0.0) (11 -497000.0 -503000.0 0.0)))",
-    "(setq hvbq (entmakex '((0 . `"LINE`") (8 . `"EIA_1 CHWS DN100`") (10 -500000.0 -510000.0 0.0) (11 -490000.0 -510000.0 0.0))))",
-    "(entmakex '((0 . `"LINE`") (8 . `"M-P-WS`") (10 -500000.0 -480000.0 0.0) (11 -490000.0 -480000.0 0.0)))",
-    "(entmakex '((0 . `"TEXT`") (8 . `"BRIDGE-NOTE`") (10 -495000.0 -479850.0 0.0) (40 . 250.0) (1 . `"WS-PPR-DN63`")))",
-    "(entmakex '((0 . `"LINE`") (8 . `"M-HVAC-CHWS`") (10 -500000.0 -470000.0 0.0) (11 -495000.0 -470000.0 0.0)))",
-    "(entmakex '((0 . `"TEXT`") (8 . `"BRIDGE-NOTE`") (10 -498000.0 -469850.0 0.0) (40 . 250.0) (1 . `"CHWS-DN50`")))"
-)
-$selectTest = "(sssetfirst nil (ssget `"_X`" '((8 . `"BRIDGE-TEST`"))))"
-$selectDuct = "(sssetfirst nil (ssget `"_X`" '((8 . `"BRIDGE-DUCT`"))))"
-$selectBoq = '(sssetfirst nil (ssadd hvbq))'
-$selectPlaced = "(sssetfirst nil (ssget `"_X`" '((0 . `"INSERT`") (-3 (`"HVACAI_PLACED`")))))"
-$selectServe = "(sssetfirst nil (ssget `"_X`" '((8 . `"BRIDGE-TEST,M-P-WS,M-HVAC-CHWS,BRIDGE-NOTE`"))))"
+# The objects every run starts with (see the header), the selections and the runs: BridgeScripts.ps1.
+$setup = Get-BridgeSetupLines -ZeroOsmode
+$bodies = Get-BridgeBodies -Work $work
 $header = @('SECURELOAD', '0', 'NETLOAD', "`"$dll`"") + $setup
 $footer = @('SECURELOAD', '1', '_.QUIT', '_Y')
 
@@ -130,69 +107,42 @@ function Invoke-Acc {
 }
 
 # ---- run 1: replay with an empty and a small selection
-$env:HVACAI_TEST_ANSWER = 'no'
-$replay = $header + @(
-    '(sssetfirst nil nil)',
-    'HVACAIBRIDGE', '_Replay', (Join-Path $work 'requests_empty.jsonl'), (Join-Path $work 'responses_empty.jsonl'),
-    $selectTest,
-    'HVACAIBRIDGE', '_Replay', (Join-Path $work 'requests_selected.jsonl'), (Join-Path $work 'responses_selected.jsonl')
-) + $footer
-$ok = Invoke-Acc -Label 'replay' -ScriptLines $replay
+$env:HVACAI_TEST_ANSWER = Get-BridgeAnswer 'replay'
+$ok = Invoke-Acc -Label 'replay' -ScriptLines ($header + $bodies.replay + $footer)
 if (-not $ok) { exit 2 }
+Set-BridgeSnapshotResult -Work $work
 
-# Run 1's snapshot gets a result file, so that run 2's apply_norm reaches the session check (another CAD process).
-$snapFolder = Join-Path $work 'home\work\bridge\s-snap'
-if (Test-Path -LiteralPath $snapFolder) { Set-Content -Encoding ASCII -Path (Join-Path $snapFolder 'norm.json') -Value '{"version":1,"status":"ok"}' }
-
-# ---- run 2: propose_ductline (the pick is the script line after the replay) and export_boq
-$env:HVACAI_TEST_ANSWER = 'yes'
-$proposals = $header + @(
-    $selectDuct,
-    'HVACAIBRIDGE', '_Replay', (Join-Path $work 'requests_duct.jsonl'), (Join-Path $work 'responses_duct.jsonl'),
-    '-500000,-500000',
-    $selectBoq,
-    'HVACAIBRIDGE', '_Replay', (Join-Path $work 'requests_boq.jsonl'), (Join-Path $work 'responses_boq.jsonl'),
-    $selectTest,
-    'HVACAIBRIDGE', '_Replay', (Join-Path $work 'requests_units.jsonl'), (Join-Path $work 'responses_units.jsonl'),
-    $selectPlaced,
-    'HVACAIBRIDGE', '_Replay', (Join-Path $work 'requests_routes.jsonl'), (Join-Path $work 'responses_routes.jsonl'),
-    '2500,-3000'
-) + $footer
-$ok = Invoke-Acc -Label 'proposals' -ScriptLines $proposals
+# ---- run 2: propose_ductline (the pick is the script line after the replay), export_boq, propose_units, propose_routes
+$env:HVACAI_TEST_ANSWER = Get-BridgeAnswer 'proposals'
+$ok = Invoke-Acc -Label 'proposals' -ScriptLines ($header + $bodies.proposals + $footer)
 if (-not $ok) { exit 2 }
-$workbook = Join-Path $work 'HVAC_Quantity_Takeoff.xml'
-if (Test-Path -LiteralPath $workbook) { Move-Item -LiteralPath $workbook (Join-Path $work 'boq_replay.xml') -Force }
+Move-BridgeWorkbook -Work $work -To 'boq_replay.xml'
 
 # ---- run 3: the Save dialog of export_boq cancelled
-$env:HVACAI_TEST_ANSWER = 'cancel'
-$cancel = $header + @(
-    $selectBoq,
-    'HVACAIBRIDGE', '_Replay', (Join-Path $work 'requests_cancel.jsonl'), (Join-Path $work 'responses_cancel.jsonl')
-) + $footer
-$ok = Invoke-Acc -Label 'cancel' -ScriptLines $cancel
+$env:HVACAI_TEST_ANSWER = Get-BridgeAnswer 'cancel'
+$ok = Invoke-Acc -Label 'cancel' -ScriptLines ($header + $bodies.cancel + $footer)
 if (-not $ok) { exit 2 }
-if (Test-Path -LiteralPath $workbook) { Move-Item -LiteralPath $workbook (Join-Path $work 'boq_after_cancel.xml') -Force }
+Move-BridgeWorkbook -Work $work -To 'boq_after_cancel.xml'
 
 # ---- run 4: real pipe clients (standard library, then the MCP tool functions) against HVACAIBRIDGE _Serve
 $checkArgs = @('check', $work)
 if ($NoPipe) {
     $checkArgs += '--no-pipe'
 } else {
-    $env:HVACAI_TEST_ANSWER = 'yes'
+    $env:HVACAI_TEST_ANSWER = Get-BridgeAnswer 'serve'
     $clientOut = Join-Path $work 'client.stdout.txt'
     $clientErr = Join-Path $work 'client.stderr.txt'
     $client = Start-Process -FilePath $python -ArgumentList @('-I', "`"$checker`"", 'client', "`"$work`"", '--timeout', '240', '--tools') `
         -RedirectStandardOutput $clientOut -RedirectStandardError $clientErr -PassThru -NoNewWindow
     $null = $client.Handle
-    $serve = $header + @($selectServe, 'HVACAIBRIDGE', '_Serve', '120', 'HVACAIBRIDGE', '_Status', 'HVACAIBRIDGE', '_Stop') + $footer
-    $ok = Invoke-Acc -Label 'serve' -ScriptLines $serve
+    $ok = Invoke-Acc -Label 'serve' -ScriptLines ($header + $bodies.serve + $footer)
     if (-not $client.WaitForExit(30000)) {
         Write-Output "client did not finish: stopping my python pid $($client.Id)"
         Stop-Process -Id $client.Id -Force -ErrorAction SilentlyContinue
     }
     Get-Content -LiteralPath $clientErr -ErrorAction SilentlyContinue | Select-Object -Last 30 | ForEach-Object { Write-Output "client: $_" }
     if (-not $ok) { exit 2 }
-    if (Test-Path -LiteralPath $workbook) { Move-Item -LiteralPath $workbook (Join-Path $work 'boq_serve.xml') -Force }
+    Move-BridgeWorkbook -Work $work -To 'boq_serve.xml'
 }
 Remove-Item Env:HVACAI_TEST_ANSWER, Env:HVACAI_BRIDGE_HOME, Env:AITOOLS_CONFIG -ErrorAction SilentlyContinue
 
