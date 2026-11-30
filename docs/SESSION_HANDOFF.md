@@ -243,6 +243,36 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 
 ## 4. Việc đang dở
 
+### 4.0 Tiếp tục từ đâu (cuối phiên 30/11, máy `Admin`)
+
+- **Đã xong và đã commit trên `main`** (người dùng tự push):
+  - Phase 2 bước 7 (ZWCAD): commit `6bf2f81` đến `dcb9220`.
+  - Kế hoạch `docs/SIZING_REVIEW_PLAN.md` được duyệt ngày 30/11. Các câu trả lời của người dùng ghi ở mục 9 của kế hoạch.
+  - Giai đoạn P0 (thử palette).
+  - Giai đoạn C1: `HVACROOMS` ghi bản nháp, `HVACREVIEW` mở cửa sổ duyệt phòng.
+  - Giai đoạn C2: `propose_rooms` của cầu nối AI mở cửa sổ duyệt, kết thúc đọc bằng `cad_result`. Commit `88e96ea`.
+  - Kết quả từng giai đoạn ở mục 10 của kế hoạch. Lần chạy cuối, ZWCAD `-Suite all` qua 1313 kiểm, 0 lỗi.
+- **Giai đoạn kế tiếp, theo thứ tự đã duyệt:**
+  1. C3: Python trả về `bridges` (chỗ đã nối kín), nút "Tính lại theo tường", thêm phòng bằng `-BOUNDARY` (R10).
+  2. D1: lệnh `HVACLOADUNITS` (một palette cho tải và dàn lạnh).
+  3. D2: tool cầu nối cho D.
+  4. A1, A2: chế độ tính cỡ của `HVACDUCTLINE`.
+  5. B1, B2: lệnh `HVACWATERSIZE`.
+  6. E: để sau.
+
+  Mỗi giai đoạn giao cho một agent, làm lần lượt, theo đúng mục 6–8 của kế hoạch.
+- **Chờ người dùng xác nhận:**
+  - Giả định mã `SE` = thông gió sự cố, `PE` = khí thải dây chuyền (Q17).
+  - Các ngưỡng cảnh báo của cửa sổ duyệt (mục "HVACROOMS review window" trong `AGENTS.md`).
+- **Trên máy `PC`** (không có ZWCAD):
+  - Pull về rồi chạy `tests\run-core-tests.ps1`, `venv\Scripts\python.exe -m unittest discover -s tests`, `run-replay.ps1` và `run-acad-scripted.ps1` với AutoCAD 2021.
+  - Phần ZWCAD (`run-zw-tests.ps1`, các suite `palette` và `bridge`) chỉ chạy được trên máy `Admin`.
+- **Việc dọn dẹp trên máy `Admin`:**
+  - `.vscode/mcp.json` đang bị xóa mục server `hvac-cad` mà chưa commit. Đây không phải thay đổi của agent; người dùng quyết định giữ hay khôi phục. Nếu bỏ mục này, Copilot trong VS Code không thấy các tool MCP.
+  - `D:\hvac_tmp` chứa đầu ra test của agent và có thể xóa.
+  - Ổ C gần đầy, có lúc chỉ còn vài trăm MB, làm test bị treo. Khi chạy test, đặt `TEMP` sang ổ D.
+- **Thử tay:** T1–T47 trong `docs/MANUAL_TESTS.md`. Riêng cửa sổ duyệt là T41–T47.
+
 ### 4.1 Chờ người dùng
 Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_PLAN.md` tham chiếu mục 4.1.7).
 
