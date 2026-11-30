@@ -78,7 +78,9 @@ namespace ScriptedTests
             entity.LayerId = layers[layer];
         }
 
-        private void Append(Func<Transaction, Entity> make)
+        // after: runs once the entity is in the database. Xdata is set there: ZWCAD resolves the application name against the
+        // entity's own database (eRegappIdNotFound before AppendEntity in a side database); AutoCAD accepts either.
+        private void Append(Func<Transaction, Entity> make, Action<Entity> after = null)
         {
             using (Transaction transaction = Db.TransactionManager.StartTransaction())
             {
@@ -88,6 +90,8 @@ namespace ScriptedTests
                 Entity entity = make(transaction);
                 model.AppendEntity(entity);
                 transaction.AddNewlyCreatedDBObject(entity, true);
+                if (after != null)
+                    after(entity);
                 transaction.Commit();
             }
         }
@@ -152,6 +156,7 @@ namespace ScriptedTests
         internal void Room(string id, string kind, string name, double area, double labelX, double labelY,
             double[] xy, string loadType = null, double wPerM2 = 0, double loadKw = 0, double safety = 0)
         {
+            List<TypedValue> values = null;
             Append(t =>
             {
                 Autodesk.AutoCAD.DatabaseServices.Polyline polyline = new Autodesk.AutoCAD.DatabaseServices.Polyline();
@@ -162,7 +167,7 @@ namespace ScriptedTests
                 SetLayer(t, polyline, "HVAC-ROOM");
                 if (kind == "shaft")
                     polyline.ColorIndex = 6;
-                List<TypedValue> values = new List<TypedValue>
+                values = new List<TypedValue>
                 {
                     new TypedValue((int)DxfCode.ExtendedDataRegAppName, "HVACAI_ROOM"),
                     new TypedValue((int)DxfCode.ExtendedDataAsciiString, id),
@@ -179,9 +184,11 @@ namespace ScriptedTests
                     values.Add(new TypedValue((int)DxfCode.ExtendedDataReal, safety));
                 }
 
-                using (ResultBuffer buffer = new ResultBuffer(values.ToArray()))
-                    polyline.XData = buffer;
                 return polyline;
+            }, entity =>
+            {
+                using (ResultBuffer buffer = new ResultBuffer(values.ToArray()))
+                    entity.XData = buffer;
             });
             Append(t =>
             {
@@ -192,12 +199,14 @@ namespace ScriptedTests
                 label.TextHeight = 250;
                 label.Attachment = AttachmentPoint.MiddleCenter;
                 label.Contents = name + "\\P" + area.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " m²";
+                return label;
+            }, entity =>
+            {
                 using (ResultBuffer buffer = new ResultBuffer(
                     new TypedValue((int)DxfCode.ExtendedDataRegAppName, "HVACAI_ROOM"),
                     new TypedValue((int)DxfCode.ExtendedDataAsciiString, id),
                     new TypedValue((int)DxfCode.ExtendedDataAsciiString, "label")))
-                    label.XData = buffer;
-                return label;
+                    entity.XData = buffer;
             });
         }
 
