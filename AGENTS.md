@@ -1382,3 +1382,55 @@ It needs in-AutoCAD acceptance testing.
 4. Try a template with a corner (L shape), a rotated and a mirrored unit, a different block among
    the units (it should use its insertion point), a unit beyond the end of the route, the `Other`
    keyword at the thermostat prompt, a template with an arc (refused), and Esc at each prompt.
+
+## HVACROOMS review window (phase C1 of `docs/SIZING_REVIEW_PLAN.md`, 30/11)
+
+The user approved the plan on 2026-11-30 (answers in its section 9; Q15: the review window is the default of `HVACROOMS`, the
+quick Yes/No is an option). `HVACROOMS` finds the rooms exactly as before; what changed is what happens after Python:
+
+1. Review window (default): the rooms are written as DRAFTS, one closed LWPOLYLINE per room on `HVAC-ROOM-DRAFT` (colour 3,
+   not plotted; shafts colour 6) tagged `HVACAI_ROOMDRAFT` [id][kind][name][source auto|user][label x][label y][DT label m2,
+   0 = none][text height][1070 has region][region min x, min y, max x, max y], in one undo group. The drawing is the state: the
+   window (a PaletteSet, or the modeless form with `HVACAI_REVIEW_HOST=form`) is only a view, so [x], a restart or `U` lose nothing.
+2. The window lists `#`, name (a typed name is written), type, m2 and the warnings of each draft; pointing at a row or selecting it
+   lights the outline up (transient), selecting also makes the outline the pickfirst set (grips), double-click zooms. Buttons:
+   Zoom, Rename, Room / shaft, Delete, Refresh, Commit, Cancel. Each write runs as the hidden command `HVACREVIEWDO` (queued with
+   `SendStringToExecute("_.HVACREVIEWDO ")` only when `CMDACTIVE` is 0): one undo group. Outlines are edited with the CAD's own
+   tools (grips, PEDIT, STRETCH, MOVE); a closed polyline drawn on the draft layer becomes a new row `U<n>`.
+3. Commit converts the drafts IN PLACE into the usual result (layer `HVAC-ROOM`, colour ByLayer or 6, tag `HVACAI_ROOM`
+   [id][kind][name][area]) and adds the label on `HVAC-ROOM-TEXT`; earlier `HVACAI_ROOM` objects inside the searched area are
+   erased first, as before. The area is recomputed from the outline (arcs included, rounded to 0.01 like Python). With no edit the
+   result is identical to the quick path (scripted scenario `rooms_review` has `same_as rooms`). Cancel erases the drafts.
+4. `HVACREVIEW` reopens the window for the drafts of the active drawing. A new `HVACROOMS` run that finds drafts asks
+   `[Continue review/Discard and find again]`.
+5. The bridge `apply_rooms` (Yes/No in `HVACAIRUN`) is unchanged; the review for the bridge is phase C2.
+
+**Test mode.** `HVACAI_TEST_ANSWER` yes commits at once and no/esc cancels; otherwise `HVACAI_TEST_REVIEW` names a JSON file of
+operations (`rename`, `shaft`, `set_type`, `delete`, `add_polyline`, `move_vertex`, then `commit` or `cancel`; without a final
+`commit`/`cancel` the review stays open) that run inside the `HVACROOMS` command; where the host has a window the real controls of
+the palette are driven. `HVACAI_ROOMS_REVIEW=quick` selects the Yes/No path (scenario `rooms`). A scenario's own variables are in
+`tests/Scripted/scenarios/<name>.env`.
+
+**Choices the code made** (for review):
+
+- **Thresholds of the warnings** are assumptions (`ReviewThresholds`): a `DT. x M2` label that differs by more than 15 % (plan),
+  a room of 150 m2 or more ("may be two rooms joined"), under 2 m2, a shaft over 6 m2 (Python's `shaft_max_area_m2`), a name
+  missing, an outline that crosses itself or has no area (not written, stays a draft). The plan's "shaft without an X mark" is NOT
+  implemented: `rooms.json` has no per-room X flag (C3 can add one).
+- **Highlight** is the thick outline plus a faint solid hatch as transients; where a CAD does not draw the hatch only the outline
+  shows (the hatch is wrapped in try/catch). Labels ("name  m2") are transient text, red for a row with a warning.
+- **A draft that was moved into the draft layer without a tag, or copied** (duplicate id) gets a user id `U<n>` for the session;
+  after Commit the id is written as is, so `U1` of one run can equal `U1` of an earlier run in the drawing (ids are not unique
+  across runs; nothing downstream relies on them).
+- **Label point**: Python's point is kept while it is inside the edited outline, else the area centroid, else the middle of the
+  longest inside stretch of a horizontal line through it.
+- **Drafts live in model space**; `HVACROOMS` used the current space before. Commit labels go into the space of the draft.
+- **Closing the window with [x]** keeps the drafts and says so on the command line; the window also closes by itself when the
+  last draft is gone (`U` of the run, or every row deleted).
+- **Active drawing**: the window follows `DocumentActivated`; switching to a drawing without drafts shows an empty list.
+- **Typing a name** in the list ends with Enter; leaving the cell does the same (`CellEndEdit`). An empty name is allowed.
+- Files: `ReviewCore.cs` (AutoCAD-free: rows, flags, edits, commit result, test script; tested by `tests/RoomsCoreTests/ReviewTests.cs`),
+  `RoomsReview.cs` (session: reading, transients, edits, commit, cancel), `HvacReview.cs` (`HVACREVIEW`, `HVACREVIEWDO`, the window
+  controller, test driver), `ReviewHost.cs`, `ReviewPalette.cs`, `RoomsWriter.cs` (`AddRoom` split into `AddOutline` + `AddLabel`;
+  `WriteDrafts`, `CommitDrafts`), `HvacRooms.cs`, `RoomsSettingsForm.cs`, `RoomsCore.cs`. One file beyond the plan's list:
+  `ReviewRuntimeTest.cs` (the P0 runtime checks, now on the real session; test mode only).

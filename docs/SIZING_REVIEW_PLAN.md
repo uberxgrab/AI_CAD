@@ -1,7 +1,7 @@
 # Kế hoạch: tính cỡ ống gió / ống nước lạnh và màn hình duyệt phòng, tải, dàn lạnh
 
 Lập ngày 30/11/2026 theo yêu cầu của người dùng (4 ý, mục 1). **Đã duyệt ngày 30/11/2026** với các đề xuất của bản nháp, trừ
-các chỉnh sửa của người dùng ở Q2, Q3, Q6 và hai loại hệ gió thêm ở Q17 (mục 9 "Quyết định 30/11"; các mục 3.A, 3.B, 5 đã sửa theo). Tiến độ ở mục 10.
+các chỉnh sửa của người dùng ở Q2, Q3, Q6 và hai loại hệ gió thêm ở Q17 (mục 9 "Quyết định 30/11"; các mục 3.A, 3.B, 5 đã sửa theo). Tiến độ ở mục 10 (P0 và C1 xong 30/11).
 Theo quy ước của repo, thêm file `.cs` mới và thay đổi luồng lệnh là thay đổi lớn, nên mỗi mục dưới đây liệt kê rõ file mới
 và file sửa. Mọi API CAD dùng ở đây phải chạy được trên AutoCAD 2023 **và** ZWCAD 2026 (mục 4). Phong cách theo
 `docs/PHASE2_PLAN.md`.
@@ -557,3 +557,44 @@ bản vẽ có focus) và R9 (gõ ngay sau khi bấm) quyết định giao diệ
 
 Test 30/11: palette suite ZWCAD 44/44 + 44/44 (PaletteSet, form); `run-acad-spike.ps1` 23/23; smoke ZWCAD 16/16 (23 lệnh, tên không trùng, mọi lệnh
 public không tham số); `run-core-tests.ps1` 92 643 qua; Python 105 qua.
+
+**C1 xong 30/11 (máy `Admin`, AutoCAD 2023 + ZWCAD 2026).** Duyệt phòng bằng palette, đúng phạm vi C1 của mục 6 (không làm C2: `review_open` của cầu nối;
+không làm C3: `bridges` từ Python, "Tính lại từ tường", "Thêm từ polyline"). Người dùng duyệt làm C1 ngay sau P0 ("đồng ý ... làm tiếp C1").
+
+Code (file mới đã duyệt trong mục 3.C; thêm một file ngoài danh sách: `ReviewRuntimeTest.cs`):
+- `ReviewCore.cs` (không CAD): `DraftRoom` (id, loại, tên, nguồn auto/user, đường bao + bulge, điểm nhãn, số `DT.` của bản vẽ), `ReviewGeometry` (diện tích có cung,
+  điểm trong, tự cắt, điểm bên trong), `ReviewThresholds`, `ReviewModel` (`Sync` từ bản vẽ giữ id, `Flags`, `Plan` kiểm thao tác rồi đổi thành `ReviewEdit`, `Apply`,
+  `BuildCommit`), `ReviewScript` (JSON thao tác của chế độ test). Test: `tests/RoomsCoreTests/ReviewTests.cs` (project `RoomsCoreTests`, 137 kiểm x 3 locale).
+- `RoomsReview.cs`: `RoomsReviewSession` (đọc các polyline kín trên `HVAC-ROOM-DRAFT`, sự kiện database chỉ đánh dấu bẩn, làm sáng + nhãn bằng transient, zoom bằng
+  `SetCurrentView`, chọn dòng → vùng chọn trước, `Apply` một `ReviewEdit`, `Commit`, `Cancel`). Không dùng kiểu cửa sổ nào, accoreconsole chạy cùng mã.
+- `HvacReview.cs` (viết lại từ spike): lệnh `HVACREVIEW`, `HVACREVIEWDO` (ẩn), `HVACREVIEWTEST` (chỉ test mode); `ReviewApp` (cửa sổ, hàng đợi, timer 250 ms, theo
+  `DocumentActivated`, nút xám khi có lệnh); `ReviewTestDriver` (chế độ test). Đã **bỏ** `HVACREVIEWSPIKE` và các lớp spike.
+- `ReviewPalette.cs` (cột `#`, Name, Type, m2, Warnings; lọc; dòng tóm tắt; nút Zoom, Rename, Room / shaft, Delete, Refresh, Commit, Cancel), `ReviewHost.cs` (không đổi).
+- `RoomsWriter.cs`: tách `AddRoom` thành `AddOutline` + `AddLabel`, thêm `WriteDrafts`, `AddDraft`, `CommitDrafts`; `RoomsCore.cs` (hằng số layer / xdata nháp, `Review` =
+  palette | quick); `HvacRooms.cs` (rẽ nhánh, hỏi `[Continue/Discard]`); `RoomsSettingsForm.cs` (ô "Check the rooms with").
+- Test: `tests/Scripted` có thêm `<tên>.env` (biến môi trường riêng của từng kịch bản, cả hai runner), 4 kịch bản `rooms_review`, `rooms_review_edits`, `rooms_review_cancel`,
+  `rooms_review_drafts`; `rooms.env` đặt `HVACAI_ROOMS_REVIEW=quick` (đường Yes/No cũ, dump không đổi); `DrawingDump.cs` không so vùng tìm kiếm lưu trong tag nháp
+  (hộp chọn crossing phụ thuộc view của từng CAD); `tests/ReviewSpike/run-acad-spike.ps1` và suite `palette` chạy `HVACREVIEWTEST` (các kiểm R1-R8 của P0 chuyển sang phiên thật,
+  thêm Room/shaft, Delete, Rename, Commit, Cancel qua lệnh ẩn, `U` sau mỗi bước, `HVACREVIEW` mở lại).
+
+Kết quả:
+
+| Kiểm | AutoCAD 2023 | ZWCAD 2026 |
+|---|---|---|
+| `ReviewTests` (lõi, 3 locale) | 137 x 3 qua (tổng project `RoomsCoreTests` 696) | như vậy (cùng mã) |
+| Kịch bản `rooms` (Yes/No nhanh) | qua, dump không đổi | qua |
+| `rooms_review` (palette, trả lời yes, không sửa) | qua; **dump giống từng thực thể `rooms`** (13 thực thể, 0,01 mm) | qua; giống `rooms` |
+| `rooms_review_edits` (đổi tên, hộp KT ↔ phòng, thêm + xoá + đổi loại đường bao, sửa hai đỉnh, Commit) | 18 kiểm qua | 18 kiểm qua, điều khiển bằng chính control của palette |
+| `rooms_review_cancel` | 6 kiểm qua | 6 kiểm qua |
+| `rooms_review_drafts` (nháp còn lại, Discard, Continue) | 10 kiểm qua | 10 kiểm qua, giống AutoCAD |
+| `HVACREVIEWTEST` (R1-R8 + Commit / Cancel / `U` / `HVACREVIEW`) | 39 kiểm (không cửa sổ) | 62/62 (PaletteSet) và 62/62 (form) |
+| Toàn bộ scripted | 192 kiểm qua (29 kịch bản) | 184 qua, 0 lỗi (29 kịch bản; KNOWN cũ của stretch_* không đổi) |
+| Cầu nối (`run-replay.ps1`, suite `bridge`) | 254/254 | 301/301 |
+
+Không cần `#if ZWCAD`: `PaletteSet`, `Hatch.AppendLoop` (transient), `DBText` transient, `SetCurrentView`, `SendStringToExecute`, sự kiện database chạy như nhau trên hai CAD
+(khác biệt đã biết của ZWCAD không chạm tới đường này vì nút chỉ gửi chuỗi khi `CMDACTIVE` = 0 và không có dấu xuống dòng).
+
+Phát hiện và lựa chọn mở (chi tiết ở `AGENTS.md`, "HVACROOMS review window"): (1) cờ "hộp KT không có dấu X" **chưa làm** (`rooms.json` không có cờ X theo phòng; C3 thêm trường
+Python). (2) Ngưỡng cờ là giả định: lệch nhãn `DT.` > 15 %, ≥ 150 m2, < 2 m2, hộp KT > 6 m2. (3) Tô mờ khi làm sáng dùng hatch đặc transient bọc try/catch (nếu CAD không vẽ thì chỉ còn viền).
+(4) `PipeTransients.cs` không sửa (làm sáng và nhãn nằm trong `RoomsReviewSession`). (5) Chọn trong bản vẽ → dòng sáng theo (`ImpliedSelectionChanged`) để sau, như mục 3.C cho phép.
+(6) Nháp nằm trong model space. (7) Vùng tìm kiếm và chiều cao chữ lưu trong tag của mỗi nháp (không có từ điển NOD). (8) Đĩa C: của máy `Admin` gần đầy (có lúc còn 20 MB; hai file 500 MB trong `%TEMP%` có từ 27/11 không phải của test): một lần chạy accoreconsole treo tới hết 240 s vì `Copy-Item` hết chỗ (không phải lỗi mã; hồ sơ `/isolate` của accoreconsole cần ~500 MB). Các lần chạy cuối đặt `TEMP` của tiến trình PowerShell sang `D:\hvac_tmp` (không đổi cấu hình máy). Thử tay còn lại: `docs/MANUAL_TESTS.md` T41-T44.

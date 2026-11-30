@@ -29,8 +29,8 @@ màn hình: preview, dialog, bấm chuột, osnap, giao diện Copilot). Các l�
 ## Lộ trình ngắn đề xuất
 
 Nếu chỉ có một buổi: T1 → T4 → T5 → T6 → T7 → T8 (cầu nối qua Copilot), rồi T11 → T12 → T13 (ba lệnh gốc). Phần
-còn lại làm dần theo thứ tự trong file. Chuỗi phòng → tải → dàn lạnh → tuyến qua Copilot (bước 6, 30/11): T35 → T39. Cửa sổ duyệt (palette, giai đoạn P0
-của `docs/SIZING_REVIEW_PLAN.md`, 30/11): T41 (AutoCAD 2023), T42 (ZWCAD 2026).
+còn lại làm dần theo thứ tự trong file. Chuỗi phòng → tải → dàn lạnh → tuyến qua Copilot (bước 6, 30/11): T35 → T39. Cửa sổ duyệt phòng (palette, giai đoạn P0 và C1
+của `docs/SIZING_REVIEW_PLAN.md`, 30/11): T41 (AutoCAD 2023), T42 (ZWCAD 2026), T43 (trọn luồng `HVACROOMS` trên mặt bằng thật), T44 (sửa nháp bằng công cụ CAD).
 
 ---
 
@@ -396,13 +396,14 @@ dialog, osnap và các lựa chọn khác mặc định** đều phải thử ta
 - Tự động: scripted `stretch_*` ×4 (điểm gõ). Theo handoff, ngày 28/11 đã thử trên ZWCAD; trên AutoCAD chưa nghiệm thu
   đủ danh sách này.
 
-### T25. `HVACROOMS` (21/11, chưa từng thử tay)
+### T25. `HVACROOMS` (21/11, chưa từng thử tay; từ 30/11 mặc định qua cửa sổ duyệt, xem T41-T44)
 - [ ] Đạt
 - Ghi chú:
 
 - Điều kiện: bản sao `KT`; `venv` có ezdxf/shapely.
-- Các bước: quét chọn một mặt bằng; `HVACROOMS`; tick layer tường/cột/kính/cửa (xem gợi ý theo tên); OK; chờ Python; xem
-  preview; Yes. Vẽ một nét trên `HVAC-ROOM-SPLIT` chia một không gian mở, chạy lại.
+- Các bước: quét chọn một mặt bằng; `HVACROOMS`; tick layer tường/cột/kính/cửa (xem gợi ý theo tên); chọn "Quick: preview and Yes/No"
+  trong dialog (luồng cũ; luồng mặc định mới là cửa sổ duyệt, thử ở T43); OK; chờ Python; xem preview; Yes. Vẽ một nét trên
+  `HVAC-ROOM-SPLIT` chia một không gian mở, chạy lại.
 - Mong đợi: polyline kín trên `HVAC-ROOM`, trục kỹ thuật màu 6, MText "tên / diện tích m²" trên `HVAC-ROOM-TEXT`; chạy lại
   thì phòng cũ trong vùng bị thay; lần sau dialog nhớ layer.
 - Tự động: `RoomsCoreTests`, `tests/test_arch_rooms.py`, pipeline đã chạy headless trong accoreconsole 2024. Cần người:
@@ -529,53 +530,109 @@ dialog, osnap và các lựa chọn khác mặc định** đều phải thử ta
 
 ---
 
-## Phần 5. Cửa sổ duyệt (palette), giai đoạn P0 của `docs/SIZING_REVIEW_PLAN.md` (30/11)
+## Phần 5. Cửa sổ duyệt phòng (palette), giai đoạn P0 và C1 của `docs/SIZING_REVIEW_PLAN.md` (30/11)
 
-Lệnh thử: `HVACREVIEWSPIKE` (mở palette liệt kê các polyline kín trên layer `HVAC-ROOM` của bản vẽ đang mở; rê chuột / chọn
-dòng thì phòng sáng lên, nhấp đôi thì zoom tới phòng, nút "Rename selected (spike)" gọi lệnh ẩn `HVACREVIEWDO`). Đây chỉ là
-spike; giao diện thật làm ở giai đoạn C1. Tự động đã có (30/11): trên ZWCAD, một `ZWCAD.exe` riêng, **cả PaletteSet lẫn form
-không modal** (`run-zw-tests.ps1 -Suite palette`, 44/44 mỗi bên: hiện/neo/ẩn, lưới có 5 phòng, chuỗi sự kiện rê/chọn → làm sáng,
-làm sáng thấy được trên màn hình bằng ảnh chụp cửa sổ và còn sau regen và sau zoom đi rồi về, zoom bằng `SetCurrentView`, nút
-chạy lệnh ẩn và nút xám khi lệnh chạy, sự kiện database khi ghi / xoá / `U`, chọn dòng → vùng chọn trước, đổi/đóng bản vẽ); trên
-AutoCAD 2023 chỉ phần không cần cửa sổ (`tests\ReviewSpike\run-acad-spike.ps1`, 23/23: accoreconsole không có `PaletteSet`). Phần
-dưới là thứ chỉ người ngồi trước CAD mới kiểm được.
+Từ giai đoạn C1, `HVACROOMS` mặc định **không còn hỏi Yes/No**: Python tìm phòng xong thì ghi các phòng thành **bản nháp** (polyline kín
+trên layer `HVAC-ROOM-DRAFT`, màu xanh lá, không in; hộp kỹ thuật màu 6) rồi mở cửa sổ duyệt (palette) bên phải bản vẽ. Người dùng xem,
+sửa (đổi tên, phòng ↔ hộp KT, xoá, sửa đường bao bằng grip / PEDIT / STRETCH, vẽ thêm polyline kín trên layer nháp), rồi **Commit** (ghi
+đúng kết quả cũ của `HVACROOMS`: layer `HVAC-ROOM`, nhãn trên `HVAC-ROOM-TEXT`, xoá phòng cũ cùng vùng; một nhóm Undo) hoặc **Cancel**
+(xoá bản nháp). Lệnh `HVACREVIEW` mở lại cửa sổ. Dialog của `HVACROOMS` có ô "Check the rooms with: Review window / Quick: preview and
+Yes/No" (nhanh = luồng cũ). Cột của cửa sổ: `#`, Name (gõ tên bằng nút Rename hoặc F2), Type, m2, Warnings (cờ ⚠ màu vàng nhạt:
+thiếu tên, diện tích lệch nhãn `DT.` hơn 15 %, ≥ 150 m2 "có thể dính hai phòng", < 2 m2, hộp KT > 6 m2, đường bao tự cắt, đường bao
+không có diện tích); ô lọc (tất cả / có cờ / phòng / hộp KT); dòng tóm tắt "N rooms, M shafts, X m2"; nút Zoom, Rename, Room / shaft,
+Delete, Refresh, Commit, Cancel.
 
-### T41. Palette trên AutoCAD 2023 thật (R1, R2, R6, R7, R8, R9)
+Tự động đã có (30/11, máy Admin): **ZWCAD 2026**, một `ZWCAD.exe` riêng mỗi lần, cả PaletteSet lẫn form không modal
+(`run-zw-tests.ps1 -Suite palette`, 62/62 mỗi bên: hiện / neo / ẩn, lưới và dòng tóm tắt, chuỗi sự kiện rê / chọn → làm sáng, làm sáng
+thấy được trên màn hình bằng ảnh chụp cửa sổ và còn sau regen / zoom, zoom bằng `SetCurrentView`, nút Room/shaft, Rename, Delete,
+Commit, Cancel chạy qua lệnh ẩn `HVACREVIEWDO` và nút xám khi lệnh chạy, sự kiện database khi ghi / xoá / `U`, `U` sau Commit và sau
+Cancel trả bản nháp về, `HVACREVIEW` mở lại, chọn dòng → vùng chọn trước, đổi / đóng bản vẽ); các kịch bản `rooms_review*` chạy
+`HVACROOMS` thật có điều khiển bằng chính các control của palette. **AutoCAD 2023** chỉ phần không cần cửa sổ
+(`tests\ReviewSpike\run-acad-spike.ps1`, 39 kiểm; kịch bản `rooms_review*`): accoreconsole không có `PaletteSet`. Phần dưới là
+thứ chỉ người ngồi trước CAD mới kiểm được.
+
+### T41. Cửa sổ duyệt phòng trên AutoCAD 2023 thật (R1, R2, R6, R7, R8, R9)
 - [ ] Đạt
 - Ghi chú:
 
-- Điều kiện: AutoCAD 2023 (`acad.exe`), DLL mới (`NETLOAD` bản `bin\x64\Debug\net48`), một **bản sao** bản vẽ có vài polyline kín
-  trên layer `HVAC-ROOM` (ví dụ một bản vẽ sau `HVACROOMS`, hoặc tự vẽ vài hình chữ nhật rồi `CHPROP` sang layer đó).
+- Điều kiện: AutoCAD 2023 (`acad.exe`), DLL mới (`NETLOAD` bản `bin\x64\Debug\net48`), một **bản sao** bản vẽ có mặt bằng như `KT`.
+  Quét chọn một mặt bằng, chạy `HVACROOMS` (tick layer tường, OK, đợi Python): lệnh kết thúc, cửa sổ "HVAC: review rooms" hiện.
 - Các bước và mong đợi:
-  1. **R1:** gõ `HVACREVIEWSPIKE`. Palette "HVAC review (spike)" hiện, neo bên phải, có lưới các phòng. Kéo ra nổi, neo lại
-     trái/phải, bấm [x] đóng, gõ lại lệnh thì mở lại đúng chỗ cũ. Nhìn bố cục lưới và các nút có vừa chiều rộng không.
+  1. **R1:** palette neo bên phải, có lưới các phòng và dòng tóm tắt. Kéo ra nổi, neo lại trái/phải, bấm [x] đóng (dòng lệnh báo
+     "Review window closed. The drafts stay on HVAC-ROOM-DRAFT; reopen with HVACREVIEW"), gõ `HVACREVIEW` thì mở lại đúng chỗ cũ.
+     Nhìn bố cục lưới và các nút có vừa chiều rộng không; tên dài, cột Warnings có đọc được không.
   2. **R2 (rê chuột, điều chưa kiểm tự động được):** bản vẽ đang có tiêu điểm (vừa bấm vào vùng vẽ). **Không bấm** vào palette,
-     chỉ rê chuột từ bản vẽ sang một dòng trong lưới: phòng đó có sáng (viền vàng dày) ngay không, hay phải bấm vào palette trước?
-     Ghi rõ kết quả: nếu chỉ sáng sau khi bấm, yêu cầu "trỏ vào tên thì sáng" phải đổi thành "chọn dòng thì sáng" (kế hoạch mục 8).
-     Rê ra khỏi lưới thì sáng trở về dòng đang chọn (hoặc tắt nếu chưa chọn).
-  3. **R7:** bấm một dòng: phòng sáng **và** polyline đó hiện grip (vùng chọn trước) mà không cần chọn trong bản vẽ. Mở palette lần đầu
-     không được tự chọn dòng nào.
-  4. Nhấp đôi một dòng: bản vẽ zoom tới phòng đó, phòng vẫn sáng. Pan/zoom bằng chuột giữa: phòng vẫn sáng.
-  5. **R6:** với palette đang mở, kéo grip một đỉnh của phòng (đổi hình): sau khi thả, cột m2 của dòng cập nhật (vài phần giây). Gõ
-     `E` xoá một phòng: dòng biến mất. `U`: dòng trở lại. Vẽ một polyline kín mới trên layer `HVAC-ROOM` (PLINE, `C`): dòng mới hiện.
-  6. Nút "Rename selected": chọn dòng, bấm nút: tên đổi thành "Renamed by HVACREVIEWDO", dòng lệnh hiện "rename ... done.", nút xám
-     trong lúc lệnh chạy. **`U` một lần** trả tên cũ.
+     chỉ rê chuột từ bản vẽ sang một dòng trong lưới: phòng đó có sáng (viền vàng dày, tô mờ) ngay không, hay phải bấm vào palette
+     trước? Ghi rõ kết quả: nếu chỉ sáng sau khi bấm, yêu cầu "trỏ vào tên thì sáng" phải đổi thành "chọn dòng thì sáng" (kế hoạch
+     mục 8). Rê ra khỏi lưới thì sáng trở về dòng đang chọn (hoặc tắt nếu chưa chọn).
+  3. **R7:** bấm một dòng: phòng sáng **và** polyline nháp đó hiện grip (vùng chọn trước) mà không cần chọn trong bản vẽ. Mở palette
+     lần đầu không được tự chọn dòng nào. Nhãn "tên  m2" (chữ xanh lơ, đỏ nếu có cờ) hiện trên mỗi phòng nháp.
+  4. Nhấp đôi một dòng (cột nào cũng được): bản vẽ zoom tới phòng đó, phòng vẫn sáng. Pan/zoom bằng chuột giữa: phòng vẫn sáng, nhãn
+     vẫn còn.
+  5. **R6:** với palette đang mở, kéo grip một đỉnh của phòng nháp: sau khi thả, cột m2 và cờ của dòng cập nhật (vài phần giây).
+     Gõ `E` xoá một phòng: dòng biến mất. `U`: dòng trở lại. Vẽ một polyline kín mới trên layer `HVAC-ROOM-DRAFT` (`PLINE`, `C`
+     sau `LAYER` đặt layer đó hiện hành): dòng mới `U1` hiện, tên trống, có cờ "no name".
+  6. Nút Rename (hoặc F2): gõ tên rồi Enter: dòng lệnh hiện thông báo, tên đổi, nút xám trong lúc lệnh chạy. **`U` một lần** trả
+     tên cũ. Nút "Room / shaft" đổi loại (hộp KT chuyển màu 6) và `U` một lần trả lại; nút Delete xoá nháp và `U` trả lại.
   7. **R9:** bấm một dòng trong palette, rồi **gõ ngay** `LINE` (hoặc `ZOOM`) mà không bấm vào bản vẽ hay dòng lệnh: chữ có vào dòng
-     lệnh không, hay vào palette? (Ghi kết quả; nếu chữ không vào dòng lệnh thì thử `PaletteSet.KeepFocus` ở giai đoạn C1.)
-  8. Khi đang giữa một lệnh khác (ví dụ `LINE` chưa kết thúc), nút "Rename selected" xám; rê chuột và nhấp đôi vẫn dùng được.
-  9. **R8:** mở thêm một bản vẽ (không có phòng) bằng `NEW`/`OPEN`: palette đổi sang danh sách trống; chuyển lại bản vẽ đầu: có lại
-     các phòng; đóng bản vẽ thứ hai: palette vẫn ở bản vẽ đầu.
+     lệnh không, hay vào palette? (Ghi kết quả; nếu chữ không vào dòng lệnh thì thử `PaletteSet.KeepFocus`.)
+  8. Khi đang giữa một lệnh khác (ví dụ `LINE` chưa kết thúc), các nút ghi (Rename, Room/shaft, Delete, Commit, Cancel) xám; rê chuột,
+     nhấp đôi, Zoom và Refresh vẫn dùng được.
+  9. **R8:** mở thêm một bản vẽ (không có nháp) bằng `NEW`/`OPEN`: palette đổi sang danh sách trống; chuyển lại bản vẽ đầu: có lại
+     các dòng; đóng bản vẽ thứ hai: palette vẫn ở bản vẽ đầu.
 - Tự động: xem phần đầu của Phần 5. Build AutoCAD 2023 sạch (0 lỗi, 0 cảnh báo) và API `PaletteSet` có trong `AcMgd.dll` 2023; chưa
   có gì chạy trong cửa sổ AutoCAD thật.
 
-### T42. Palette và form dự phòng trên ZWCAD 2026 thật (R2, R6, R7, R9, bố cục)
+### T42. Cửa sổ duyệt phòng và form dự phòng trên ZWCAD 2026 thật (R2, R6, R7, R9, bố cục)
 - [ ] Đạt
 - Ghi chú:
 
-- Điều kiện: ZWCAD 2026, add-in đã nạp (autoload của `register-zwcad.ps1` hoặc `NETLOAD`), bản sao bản vẽ có phòng như T41.
-- Các bước: làm lại các bước 1–9 của T41 trên ZWCAD với `HVACREVIEWSPIKE`. Thêm: đặt biến môi trường
-  `HVACAI_REVIEW_HOST=form` trước khi mở ZWCAD và lặp lại bước 1–2, 4, 6 để xem form không modal (dự phòng) dùng được thế nào
-  (form là cửa sổ nổi, không neo; mất focus khi bấm vào bản vẽ không?).
-- Mong đợi: như T41. Đã biết từ test tự động: trên ZWCAD PaletteSet hiện, neo phải (300 x 827 px), lưới có 5 hàng, làm sáng thấy
-  được trên màn hình và còn sau regen / zoom; `SendStringToExecute("_.HVACREVIEWDO ")` từ nút chạy đúng khi ZWCAD rảnh.
+- Điều kiện: ZWCAD 2026, add-in đã nạp (autoload của `register-zwcad.ps1` hoặc `NETLOAD`), bản sao bản vẽ như T41.
+- Các bước: làm lại các bước 1–9 của T41 trên ZWCAD. Thêm: đặt biến môi trường `HVACAI_REVIEW_HOST=form` trước khi mở ZWCAD và lặp
+  lại bước 1–2, 4, 6 để xem form không modal (dự phòng) dùng được thế nào (form là cửa sổ nổi, không neo; mất focus khi bấm vào
+  bản vẽ không?).
+- Mong đợi: như T41. Đã biết từ test tự động: trên ZWCAD PaletteSet hiện, neo phải (300 x 827 px), làm sáng thấy được trên màn hình
+  và còn sau regen / zoom; `SendStringToExecute("_.HVACREVIEWDO ")` từ các nút chạy đúng khi ZWCAD rảnh (bắt đầu sau ~0,02 s).
 - Tự động: `tests\Zw\run-zw-tests.ps1 -Suite palette` (xem đầu Phần 5).
+
+### T43. `HVACROOMS` qua cửa sổ duyệt, trọn luồng trên mặt bằng thật (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: bản sao `KT` (hoặc mặt bằng khác), `venv` có ezdxf/shapely.
+- Các bước và mong đợi:
+  1. Quét chọn một mặt bằng, `HVACROOMS`, tick layer tường, OK. Dòng lệnh: "found N rooms and M shafts, X m2 (K openings closed);
+     wrote N+M drafts on HVAC-ROOM-DRAFT. Nothing is written as rooms until Commit." Layer `HVAC-ROOM` chưa có gì mới (phòng của lần
+     chạy trước nếu có vẫn còn nguyên cho đến khi Commit).
+  2. Trong cửa sổ: tìm các dòng có cờ (lọc "with warnings"): phòng rất lớn (có thể dính hai phòng), thiếu tên, lệch nhãn `DT.`.
+     Sửa vài chỗ: đổi tên, kéo grip một góc, đổi một hộp KT thành phòng (hoặc ngược lại), xoá một phòng sai, vẽ thêm một đường bao
+     kín trên layer nháp.
+  3. **Commit.** Mong đợi: các nháp thành polyline trên `HVAC-ROOM` (hộp KT màu 6, phòng theo màu layer), nhãn "tên / diện tích m²" trên
+     `HVAC-ROOM-TEXT` đúng diện tích **sau khi sửa**, layer nháp hết đối tượng, cửa sổ tự ẩn, dòng lệnh báo số phòng đã ghi và số
+     đối tượng của lần chạy trước bị thay. Chạy `HVACLOAD` ngay sau đó phải đọc được các phòng này như trước.
+  4. **`U` một lần** sau Commit: các nháp hiện lại (layer nháp), phòng và nhãn biến mất; `HVACREVIEW` mở lại cửa sổ với các nháp
+     (kể cả phần đã sửa).
+  5. Chạy lại `HVACROOMS` khi còn nháp: hỏi `[Continue review/Discard and find again] <Continue>`. Continue mở lại cửa sổ; Discard xoá nháp
+     và tìm lại (số nháp bằng số phòng mới, không cộng dồn).
+  6. **Cancel**: nháp biến mất, không có gì khác đổi; `U` một lần trả nháp về.
+  7. Dialog `HVACROOMS`: chọn "Quick: preview and Yes/No": luồng cũ (preview + Yes/No, không có nháp). Dialog nhớ lựa chọn lần sau.
+- Tự động: kịch bản `rooms_review` (không sửa, dump giống từng thực thể với `rooms`), `rooms_review_edits` (đổi tên, hộp KT ↔ phòng,
+  thêm / xoá đường bao, sửa đỉnh, rồi Commit), `rooms_review_cancel`, `rooms_review_drafts` (Discard / Continue), cả hai CAD, và
+  `ReviewCore` trong `RoomsCoreTests`. Cần người: phòng thật, độ hợp lý của các cờ, grip và PEDIT trên nháp, U sau Commit bằng tay.
+
+### T44. Sửa đường bao nháp bằng công cụ CAD, cờ cảnh báo (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt
+- Ghi chú:
+
+- Điều kiện: như T43, đang có nháp và cửa sổ mở.
+- Các bước và mong đợi:
+  1. Chọn một nháp trong bản vẽ, `PEDIT` → `Fit`/thêm cung, hoặc kéo grip điểm giữa của một cạnh thành cung: m2 của dòng tính cả cung
+     (so với `AREA` của CAD). Commit: nhãn và xdata có diện tích đó.
+  2. `STRETCH` / `MOVE` / `ROTATE` một nháp: dòng cập nhật, nhãn dịch theo nếu điểm nhãn của Python vẫn nằm trong đường bao; nếu
+     đường bao bị kéo khỏi điểm nhãn thì nhãn nằm ở trọng tâm mới.
+  3. `COPY` một nháp: dòng mới `U<n>` (không trùng id), tên giữ hoặc trống, không báo lỗi.
+  4. Kéo một đỉnh qua đỉnh kia (đường bao tự cắt): dòng có cờ "outline crosses itself". Làm đường bao suy biến (diện tích 0): cờ "invalid
+     outline: not written"; Commit bỏ qua nháp đó (vẫn còn trong bản vẽ, dòng lệnh báo "left as drafts").
+  5. Đổi layer một nháp sang `HVAC-ROOM`: dòng biến mất khỏi danh sách (không còn là nháp). Đổi lại: dòng trở lại.
+  6. Lưu bản vẽ khi còn nháp, đóng, mở lại: `HVACREVIEW` hiện đúng các nháp (kể cả tên đã sửa).
+- Tự động: đọc / ghi nháp, đổi tên, loại, xoá, thêm, sửa đỉnh, diện tích có cung (test lõi). Cần người: thao tác chuột và các lệnh CAD thật.
