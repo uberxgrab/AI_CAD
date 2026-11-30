@@ -119,7 +119,10 @@ foreach ($name in $names) {
     New-Item -ItemType Directory -Force (Join-Path $Work $name) | Out-Null
     $script = New-ScenarioScript -Pre ($header + @('HVACTESTINFO', 'HVACTESTTRACE', 'HVACTESTSAFE', '_.ZOOM', '_E')) -Body $body -Footer $footer -TailPath $tail
     $client = Start-ScenarioClient -Repo $repo -ScenarioDir $scenarioDir -Name $name -Work $Work -TimeoutSec $TimeoutSec
+    $scenarioEnv = Get-ScenarioEnv -ScenarioDir $scenarioDir -Name $name
+    foreach ($key in $scenarioEnv.Keys) { Set-Item -Path "Env:$key" -Value $scenarioEnv[$key] }
     $ok = Invoke-Acc -Label $name -Drawing $dwg -ScriptLines $script.Lines
+    foreach ($key in $scenarioEnv.Keys) { Remove-Item "Env:$key" -ErrorAction SilentlyContinue }
     Stop-ScenarioClient $client
     if (-not (Test-Path (Join-Path $dumpDir "$name.acad.json"))) { $notFinished += $name }
 }

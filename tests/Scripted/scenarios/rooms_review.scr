@@ -1,0 +1,8 @@
+; HVACROOMS through the review window (the default): the same crossing as "rooms", the dialog defaults, arch_rooms.py, the rooms
+; written as drafts on HVAC-ROOM-DRAFT. rooms_review.env answers the review with yes (HVACAI_TEST_ANSWER), which commits at once
+; with no edit: the dump must equal the one of "rooms".
+HVACROOMS
+_C
+-1000,-1000
+11000,7000
+

@@ -408,6 +408,14 @@ namespace ScriptedTests
             // HVACROOMS: a 10 x 6 m plan on A-WALL (single lines) split into two rooms and a shaft, with name texts.
             new Scenario { Name = "rooms", Build = BuildRoomsPlan },
 
+            // The same command through the review window (phase C1 of docs/SIZING_REVIEW_PLAN.md; the default of HVACROOMS): the rooms
+            // become drafts, test mode answers the review (rooms_review.env, rooms_review_edits.env, rooms_review_cancel.env).
+            // Without an edit the dump must be identical to the one of "rooms" (the quick Yes/No path, rooms.env).
+            new Scenario { Name = "rooms_review", Build = BuildRoomsPlan },
+            new Scenario { Name = "rooms_review_edits", Build = BuildRoomsPlan },
+            new Scenario { Name = "rooms_review_cancel", Build = BuildRoomsPlan },
+            new Scenario { Name = "rooms_review_drafts", Build = BuildRoomsPlan },
+
             // HVACLOAD: the rooms HVACROOMS writes for that plan (outlines + labels, HVACAI_ROOM), no loads yet.
             new Scenario { Name = "load", Build = b => BuildTaggedRooms(b, false) },
 

@@ -1,0 +1,9 @@
+{
+ "scenario": "rooms_review",
+ "about": "HVACROOMS through the review window (phase C1 of docs/SIZING_REVIEW_PLAN.md, the default since then) on the drawing of 'rooms': the rooms are written as drafts on HVAC-ROOM-DRAFT, then HVACAI_TEST_ANSWER=yes commits them with no edit. The plan section 5 requires the result to be identical to the quick Yes/No path, so the dump must equal 'rooms' (same_as): the draft layer and the HVACAI_ROOMDRAFT tag are gone, shafts in colour 6, rooms ByLayer, the labels written at Commit.",
+ "same_as": "rooms",
+ "checks": [
+  {"name": "thirteen entities, as rooms", "where": {}, "count": 13},
+  {"name": "no draft is left on HVAC-ROOM-DRAFT", "where": {"layer": "HVAC-ROOM-DRAFT"}, "count": 0}
+ ]
+}

@@ -1,0 +1,7 @@
+; HVACROOMS through the review window; rooms_review_edits.env runs the operations of rooms_review_edits.review.json on the drafts
+; (rename, switch room/shaft, add and delete an outline, move vertices, set a type) and commits.
+HVACROOMS
+_C
+-1000,-1000
+11000,7000
+

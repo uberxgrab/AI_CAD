@@ -329,7 +329,12 @@ if ($suites -contains 'scripted') {
         # more; a second timeout counts as the failure it is.
         for ($attempt = 1; $attempt -le 2; $attempt++) {
             $client = Start-ScenarioClient -Repo $repo -ScenarioDir $scenarioDir -Name $name -Work $sWork -TimeoutSec $TimeoutSec
-            $ran = Invoke-ZwSuite -Name "s_$name" -Netload @($dlls['addin'], $dlls['smoke'], $dlls['scripted']) -Commands $built.Lines -NoFinish:$built.Deferred -Drawing $dwg -Env $testEnv -Log (Join-Path $sWork "$name.zwlog") -NoSummary
+            # The scenario's own variables (tests\Scripted\scenarios\<name>.env) are set for this instance only.
+            $scenarioEnv = Get-ScenarioEnv -ScenarioDir $scenarioDir -Name $name
+            $runEnv = $testEnv.Clone()
+            foreach ($key in $scenarioEnv.Keys) { $runEnv[$key] = $scenarioEnv[$key] }
+            $ran = Invoke-ZwSuite -Name "s_$name" -Netload @($dlls['addin'], $dlls['smoke'], $dlls['scripted']) -Commands $built.Lines -NoFinish:$built.Deferred -Drawing $dwg -Env $runEnv -Log (Join-Path $sWork "$name.zwlog") -NoSummary
+            foreach ($key in $scenarioEnv.Keys) { Remove-Item "Env:$key" -ErrorAction SilentlyContinue }
             Stop-ScenarioClient $client
             if (-not $ran.TimedOut) { break }
             Write-Host "[scripted] $name timed out (attempt $attempt of 2)"
@@ -474,7 +479,7 @@ if ($suites -contains 'bridge') {
 }
 
 # ---------------------------------------------------------------- the palette suite (phase P0 of docs/SIZING_REVIEW_PLAN.md)
-# The review window spike: HVACREVIEWSPIKETEST (add-in, test mode) builds a few rooms in the blank drawing the instance starts
+# The review window runtime checks (phase P0 spike, carried over to the real session in C1): HVACREVIEWTEST (add-in, test mode) builds a few draft rooms in the blank drawing the instance starts
 # with, opens the REAL review window, and runs the runtime checks R1-R8 as a chain of steps advanced by a timer while ZWCAD is
 # idle (the script ends right after arming it; HVACZWQUITWHEN quits ZWCAD when the test writes its quit file). Two instances:
 # the PaletteSet (the plan's choice) and, as the fallback, the modeless form (HVACAI_REVIEW_HOST=form). The same steps run
@@ -488,7 +493,7 @@ if ($suites -contains 'palette') {
         $quitFile = Join-Path $pDir 'quit.txt'
         $pEnv = @{ HVACAI_TEST = '1'; HVACAI_REVIEW_HOST = $mode; HVACAI_REVIEW_LOG = $pLog; HVACAI_REVIEW_QUITFILE = $quitFile
                    HVACZW_QUITFILE = $quitFile; HVACZW_QUITAFTER = '150'; HVACAI_TEST_WORK = $pDir }
-        $r = Invoke-ZwSuiteRetry -Name $pName -Netload @($dlls['addin'], $dlls['smoke']) -Commands @('HVACREVIEWSPIKETEST', 'HVACZWQUITWHEN') -NoFinish -Env $pEnv -Log $pLog
+        $r = Invoke-ZwSuiteRetry -Name $pName -Netload @($dlls['addin'], $dlls['smoke']) -Commands @('HVACREVIEWTEST', 'HVACZWQUITWHEN') -NoFinish -Env $pEnv -Log $pLog
         $r.Name = $pName
         $results += $r
         foreach ($key in $pEnv.Keys) { Remove-Item "Env:$key" -ErrorAction SilentlyContinue }

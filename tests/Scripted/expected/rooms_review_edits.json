@@ -1,0 +1,24 @@
+{
+ "scenario": "rooms_review_edits",
+ "about": "HVACROOMS through the review window with the scripted operations of rooms_review_edits.review.json (HVACAI_TEST_REVIEW), then Commit. The plan is the one of 'rooms': R1 the 1.96 m2 shaft HKT, R2 the 6 x 6 m room PHONG NGU (36 m2), R3 the L room VAN PHONG (22.04 m2). Operations: rename R2 to 'Phòng ngủ 1'; shaft R1 (the shaft becomes a room); add the 2 x 2 m outline 'Kho' (U1) and a 1 x 1 m outline 'Tam' (U2), delete U2; move vertices 2 and 3 of R3 from x = 10000 to x = 9000 (the L room is 3 m wide: 3 x 6 - 1.4 x 1.4 = 16.04 m2); set U1 to shaft. Commit then writes four closed outlines on HVAC-ROOM with HVACAI_ROOM [id][kind][name][area from the outline] (U1 in colour 6), four labels 'name\\Parea m2' on HVAC-ROOM-TEXT, and nothing is left on the draft layer. The areas follow from the geometry; the label points are Python's, kept while they lie inside the outline.",
+ "checks": [
+  {"name": "the plan is untouched: the outline and three lines on A-WALL", "where": {"layer": "A-WALL"}, "count": 4},
+  {"name": "the three name texts are untouched", "where": {"type": "TEXT", "layer": "A-TEXT"}, "count": 3},
+  {"name": "four closed outlines on HVAC-ROOM", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "closed": true}, "count": 4},
+  {"name": "no draft is left on HVAC-ROOM-DRAFT, and the deleted U2 is gone", "where": {"layer": "HVAC-ROOM-DRAFT"}, "count": 0},
+  {"name": "R1: the shaft was switched to a room: 1.96 m2, ByLayer", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "color": null, "xdata": {"HVACAI_ROOM": ["R1", "room", "HKT", 1.96]}}, "count": 1},
+  {"name": "R2: renamed, still 36 m2", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "xdata": {"HVACAI_ROOM": ["R2", "room", "Phòng ngủ 1", 36]}}, "count": 1},
+  {"name": "R3: two vertices moved, area recomputed from the outline: 3 x 6 - 1.4 x 1.4 = 16.04 m2", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "xdata": {"HVACAI_ROOM": ["R3", "room", "VAN PHONG", 16.04]}}, "count": 1},
+  {"name": "R3's six corners after the move", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "vertices": [[7400, 4600, 0], [7400, 6000, 0], [9000, 6000, 0], [9000, 0, 0], [6000, 0, 0], [6000, 4600, 0]]}, "count": 1},
+  {"name": "U1: the added 2 x 2 m outline, set to shaft: colour 6, 4 m2", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "color": "6", "xdata": {"HVACAI_ROOM": ["U1", "shaft", "Kho", 4]}}, "count": 1},
+  {"name": "U1's corners", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "vertices": [[11000, 0, 0], [13000, 0, 0], [13000, 2000, 0], [11000, 2000, 0]]}, "count": 1},
+  {"name": "U2 (added, then deleted) was never written as a room", "where": {"type": "LWPOLYLINE", "vertices": [[14000, 0, 0], [15000, 0, 0], [15000, 1000, 0], [14000, 1000, 0]]}, "count": 0},
+  {"name": "and has no label", "where": {"type": "MTEXT", "text": "re:^Tam"}, "count": 0},
+  {"name": "four labels on HVAC-ROOM-TEXT, height 250", "where": {"type": "MTEXT", "layer": "HVAC-ROOM-TEXT", "height": 250, "xdata": {"HVACAI_ROOM": ["re:^(R|U)\\d$", "label"]}}, "count": 4},
+  {"name": "label of R1: name and area", "where": {"type": "MTEXT", "text": "re:^HKT\\\\P2\\.0 m"}, "count": 1},
+  {"name": "label of R2: the new name", "where": {"type": "MTEXT", "text": "re:^Phòng ngủ 1\\\\P36\\.0 m"}, "count": 1},
+  {"name": "label of R3: the new area", "where": {"type": "MTEXT", "text": "re:^VAN PHONG\\\\P16\\.0 m"}, "count": 1},
+  {"name": "label of U1", "where": {"type": "MTEXT", "text": "re:^Kho\\\\P4\\.0 m"}, "count": 1},
+  {"name": "nothing else: 4 + 3 + 4 + 4 entities", "where": {}, "count": 15}
+ ]
+}

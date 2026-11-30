@@ -22,6 +22,26 @@ function Get-ScenarioBody {
     return @(Get-Content -LiteralPath $path -Encoding ASCII | ForEach-Object { $_.Replace('%SCENARIOS%', $full) })
 }
 
+# The environment variables of one scenario: tests\Scripted\scenarios\<name>.env, KEY=VALUE per line (a line that starts with
+# a semicolon is a comment; %SCENARIOS% is the scenarios folder). They are set in the CAD process of that scenario only
+# (the review scenarios say there how the review window is answered: HVACAI_TEST_ANSWER, HVACAI_TEST_REVIEW; the quick Yes/No
+# test of HVACROOMS says HVACAI_ROOMS_REVIEW=quick). Returns an ordered hashtable, empty when the scenario has no file.
+function Get-ScenarioEnv {
+    param([string]$ScenarioDir, [string]$Name)
+    $result = [ordered]@{}
+    $path = Join-Path $ScenarioDir "$Name.env"
+    if (-not (Test-Path -LiteralPath $path)) { return $result }
+    $full = (Resolve-Path -LiteralPath $ScenarioDir).Path
+    foreach ($line in (Get-Content -LiteralPath $path -Encoding UTF8)) {
+        $text = $line.Trim()
+        if ($text.Length -eq 0 -or $text.StartsWith(';')) { continue }
+        $at = $text.IndexOf('=')
+        if ($at -le 0) { throw "bad line in ${path}: $line" }
+        $result[$text.Substring(0, $at).Trim()] = $text.Substring($at + 1).Trim().Replace('%SCENARIOS%', $full)
+    }
+    return $result
+}
+
 # Reads the log lines of a run (UTF-8). Returns the lines.
 function Read-ScenarioLog {
     param([string]$Log)

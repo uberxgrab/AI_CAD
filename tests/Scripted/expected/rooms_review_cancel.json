@@ -1,0 +1,12 @@
+{
+ "scenario": "rooms_review_cancel",
+ "about": "HVACROOMS through the review window, answered 'no' (HVACAI_TEST_ANSWER=no = Cancel): the drafts written for the review are erased and nothing else is written, so the drawing is the plan alone: the outline and three lines on A-WALL and the three name texts. No room, no label, no draft.",
+ "checks": [
+  {"name": "the plan is untouched: the outline and three lines on A-WALL", "where": {"layer": "A-WALL"}, "count": 4},
+  {"name": "the three name texts are untouched", "where": {"type": "TEXT", "layer": "A-TEXT"}, "count": 3},
+  {"name": "no draft is left on HVAC-ROOM-DRAFT", "where": {"layer": "HVAC-ROOM-DRAFT"}, "count": 0},
+  {"name": "nothing was written as a room", "where": {"layer": "HVAC-ROOM"}, "count": 0},
+  {"name": "no label was written", "where": {"layer": "HVAC-ROOM-TEXT"}, "count": 0},
+  {"name": "nothing else: 4 + 3 entities", "where": {}, "count": 7}
+ ]
+}

@@ -1,0 +1,11 @@
+{"ops": [
+  {"op": "rename", "id": "R2", "name": "Phòng ngủ 1"},
+  {"op": "shaft", "id": "R1"},
+  {"op": "add_polyline", "points": [[11000, 0], [13000, 0], [13000, 2000], [11000, 2000]], "name": "Kho"},
+  {"op": "add_polyline", "points": [[14000, 0], [15000, 0], [15000, 1000], [14000, 1000]], "name": "Tam"},
+  {"op": "delete", "id": "U2"},
+  {"op": "move_vertex", "id": "R3", "index": 2, "x": 9000, "y": 6000},
+  {"op": "move_vertex", "id": "R3", "index": 3, "x": 9000, "y": 0},
+  {"op": "set_type", "id": "U1", "kind": "shaft"},
+  {"op": "commit"}
+]}

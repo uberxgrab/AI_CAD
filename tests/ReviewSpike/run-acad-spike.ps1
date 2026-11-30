@@ -1,13 +1,16 @@
-# Phase P0 of docs/SIZING_REVIEW_PLAN.md (palette spike), the headless half on AutoCAD 2023: accoreconsole.
+# The runtime checks of the room review window (docs/SIZING_REVIEW_PLAN.md: R1-R8 of phase P0, carried over to the real session of
+# phase C1), the headless half on AutoCAD 2023: accoreconsole.
 #
 #   powershell -File tests\ReviewSpike\run-acad-spike.ps1 [-Acc <accoreconsole.exe>] [-TimeoutSec 180] [-NoBuild]
 #
 # accoreconsole has no Windows.PaletteSet (AcMgd) and no window, so the review window itself is NOT created here
-# (HVACAI_REVIEW_HOST=none); what runs is everything under it, with the same code the palette calls: the room session,
-# the transient highlight (R3), zoom by SetCurrentView outside a command (R4), the queued write run by the hidden command
-# HVACREVIEWDO through SendStringToExecute (R5), database events on a write, an erase and U (R6), SetImpliedSelection (R7).
-# R1 (palette), the real mouse (R2), grips and typing (R7, R9) and drawing switches (R8) need a window: ZWCAD runs them
-# (tests\Zw\run-zw-tests.ps1 -Suite palette), and docs/MANUAL_TESTS.md lists what only a person can check on either CAD.
+# (HVACAI_REVIEW_HOST=none); what runs is everything under it, with the same code the palette calls: the review session on five
+# draft rooms (HVAC-ROOM-DRAFT), the flags and the summary, the labels and the transient highlight (R3), zoom by SetCurrentView
+# outside a command (R4), the queued writes run by the hidden command HVACREVIEWDO (switch room/shaft, delete, rename, Commit,
+# Cancel; the script itself plays the role of SendStringToExecute here), database events on a write, an erase and U (R6),
+# U after Commit and after Cancel, HVACREVIEW reopening, SetImpliedSelection (R7). R1 (palette), the real mouse (R2), grips and
+# typing (R7, R9) and drawing switches (R8) need a window: ZWCAD runs them (tests\Zw\run-zw-tests.ps1 -Suite palette), and
+# docs/MANUAL_TESTS.md lists what only a person can check on either CAD.
 #
 # Safety: the production add-in DLL is copied and run in a separate accoreconsole with /isolate (own profile folder),
 # SECURELOAD 0 before NETLOAD and 1 before QUIT, on a COPY of the template. acad.exe is never started or touched.
@@ -31,14 +34,14 @@ $addinSrc = Join-Path $repo 'cad_addin\bin\x64\Debug\net48\HvacAiCadAddin.dll'
 if (-not (Test-Path -LiteralPath $addinSrc)) { Write-Error "missing $addinSrc (build first)"; exit 2 }
 
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-if (-not $Work) { $Work = Join-Path $env:TEMP "HvacReviewSpike\$stamp\acad" }
-$iso = Join-Path $env:TEMP 'HvacReviewSpike\iso-acad'
+if (-not $Work) { $Work = Join-Path $env:TEMP "HvacReviewRuntime\$stamp\acad" }
+$iso = Join-Path $env:TEMP 'HvacReviewRuntime\iso-acad'
 New-Item -ItemType Directory -Force $Work, $iso | Out-Null
 $addin = Join-Path $Work 'HvacAiCadAddin.dll'
 Copy-Item -LiteralPath $addinSrc $addin -Force
-$dwg = Join-Path $Work 'spike_work.dwg'
+$dwg = Join-Path $Work 'review_work.dwg'
 Copy-Item -LiteralPath (Join-Path $repo 'CAD\MEP_DWT_3.dwg') $dwg -Force
-$log = Join-Path $Work 'spike.log'
+$log = Join-Path $Work 'review.log'
 Remove-Item $log -ErrorAction SilentlyContinue
 
 $env:HVACAI_TEST = '1'
@@ -49,16 +52,17 @@ $env:HVACAI_TEST_WORK = $Work
 
 # The test command runs the steps up to its next wait and returns. A queued string (the window code's HVACREVIEWDO and U) only
 # runs after the script has ended in accoreconsole, so here the script itself runs HVACREVIEWDO (the button's write) and U
-# (the undo of that write, then of the erase) between the calls, in the order the steps wait for them. Calls after the last
-# step do nothing.
+# (the undo of that write) between the calls, in the order the steps wait for them: switch room/shaft, delete, rename, Commit,
+# Cancel (five pairs). Calls after the last step do nothing.
 $lines = @('SECURELOAD', '0', 'NETLOAD', "`"$addin`"")
-$lines += @('HVACREVIEWSPIKETEST', 'HVACREVIEWDO', 'HVACREVIEWSPIKETEST', '_.U', 'HVACREVIEWSPIKETEST', 'HVACREVIEWDO', 'HVACREVIEWSPIKETEST', '_.U', 'HVACREVIEWSPIKETEST')
-for ($i = 0; $i -lt 6; $i++) { $lines += 'HVACREVIEWSPIKETEST' }
+$lines += 'HVACREVIEWTEST'
+for ($i = 0; $i -lt 5; $i++) { $lines += @('HVACREVIEWDO', 'HVACREVIEWTEST', '_.U', 'HVACREVIEWTEST') }
+for ($i = 0; $i -lt 6; $i++) { $lines += 'HVACREVIEWTEST' }
 $lines += @('SECURELOAD', '1', '_.QUIT', '_Y')
 $scr = Join-Path $Work 'run.scr'
 Set-Content -Encoding ASCII -Path $scr -Value $lines
 
-$argList = "/isolate hvacspike `"$iso`" /i `"$dwg`" /s `"$scr`" /l en-US"
+$argList = "/isolate hvacreview `"$iso`" /i `"$dwg`" /s `"$scr`" /l en-US"
 $p = Start-Process -FilePath $Acc -ArgumentList $argList -RedirectStandardOutput (Join-Path $Work 'stdout.txt') -PassThru -NoNewWindow
 $null = $p.Handle
 $sw = [Diagnostics.Stopwatch]::StartNew()

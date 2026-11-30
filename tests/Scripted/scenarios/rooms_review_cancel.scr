@@ -1,0 +1,7 @@
+; HVACROOMS through the review window; rooms_review_cancel.env answers the review with no (HVACAI_TEST_ANSWER): Cancel erases the
+; drafts and nothing else is written, so the drawing is the plan alone.
+HVACROOMS
+_C
+-1000,-1000
+11000,7000
+

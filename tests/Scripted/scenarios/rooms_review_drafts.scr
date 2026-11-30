@@ -1,0 +1,17 @@
+; HVACROOMS through the review window three times. Run 1: the rooms become drafts; the scripted operations (HVACAI_TEST_REVIEW) rename
+; one draft and end without commit or cancel, so the review stays open and the drafts stay in the drawing. Run 2: the drafts are found,
+; the answer Discard erases them and the plan is searched again (three drafts, not six). Run 3: Continue reopens the review of those
+; drafts (the rename is made again) and ends without a write.
+HVACROOMS
+_C
+-1000,-1000
+11000,7000
+
+HVACROOMS
+Discard
+_C
+-1000,-1000
+11000,7000
+
+HVACROOMS
+Continue

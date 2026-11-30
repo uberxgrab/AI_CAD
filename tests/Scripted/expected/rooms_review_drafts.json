@@ -1,0 +1,16 @@
+{
+ "scenario": "rooms_review_drafts",
+ "about": "HVACROOMS through the review window three times on the plan of 'rooms' (phase C1 of docs/SIZING_REVIEW_PLAN.md). Run 1 writes the rooms as drafts on HVAC-ROOM-DRAFT and the scripted operation renames R2 to 'Phòng ngủ 1'; the script has no commit or cancel, so the review stays open and the drafts stay in the drawing. Run 2 finds the drafts, the answer Discard erases them and the plan is searched again: three drafts, not six. Run 3 answers Continue and reopens the review of those drafts. The tag of a draft is HVACAI_ROOMDRAFT [id][kind][name][source][label x][label y][DT label m2, 0 = none][text height 250][1 = region stored][region, not compared (it comes from the pick box of the selection)]. Nothing is written as a room: no HVAC-ROOM outline, no label. [run-derived]: the label points (3000,2300), (8000,2300), (6700,5300) are arch_rooms.py's.",
+ "checks": [
+  {"name": "the plan is untouched: the outline and three lines on A-WALL", "where": {"layer": "A-WALL"}, "count": 4},
+  {"name": "the three name texts are untouched", "where": {"type": "TEXT", "layer": "A-TEXT"}, "count": 3},
+  {"name": "three drafts on HVAC-ROOM-DRAFT (the first three were discarded)", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM-DRAFT", "closed": true}, "count": 3},
+  {"name": "R1: the shaft draft is in colour 6, with its label point", "where": {"layer": "HVAC-ROOM-DRAFT", "color": "6", "xdata": {"HVACAI_ROOMDRAFT": ["R1", "shaft", "HKT", "auto", 6700, 5300, 0, 250, 1, "<region>", "<region>", "<region>", "<region>"]}}, "count": 1},
+  {"name": "R2: renamed in the draft's tag by the scripted operation", "where": {"layer": "HVAC-ROOM-DRAFT", "color": null, "xdata": {"HVACAI_ROOMDRAFT": ["R2", "room", "Phòng ngủ 1", "auto", 3000, 2300, 0, 250, 1, "<region>", "<region>", "<region>", "<region>"]}}, "count": 1},
+  {"name": "R3: the L room keeps its name", "where": {"layer": "HVAC-ROOM-DRAFT", "xdata": {"HVACAI_ROOMDRAFT": ["R3", "room", "VAN PHONG", "auto", 8000, 2300, 0, 250, 1, "<region>", "<region>", "<region>", "<region>"]}}, "count": 1},
+  {"name": "R3's six corners", "where": {"layer": "HVAC-ROOM-DRAFT", "vertices": [[7400, 4600, 0], [7400, 6000, 0], [10000, 6000, 0], [10000, 0, 0], [6000, 0, 0], [6000, 4600, 0]]}, "count": 1},
+  {"name": "nothing is written as a room", "where": {"layer": "HVAC-ROOM"}, "count": 0},
+  {"name": "and no label", "where": {"layer": "HVAC-ROOM-TEXT"}, "count": 0},
+  {"name": "nothing else: 4 + 3 + 3 entities", "where": {}, "count": 10}
+ ]
+}

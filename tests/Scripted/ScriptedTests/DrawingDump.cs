@@ -230,6 +230,13 @@ namespace ScriptedTests
                     }
                 }
 
+                // A draft room (HVACROOMS review window) remembers the searched region, which comes from the pick box of the
+                // crossing selection and so depends on the view of the CAD: its four numbers are not compared.
+                List<object> draft;
+                object draftValues;
+                if (apps.TryGetValue("HVACAI_ROOMDRAFT", out draftValues) && (draft = draftValues as List<object>) != null && draft.Count >= 13)
+                    for (int i = 9; i < 13; i++)
+                        draft[i] = "<region>";
                 xdata.Dispose();
                 item["xdata"] = apps;
             }
