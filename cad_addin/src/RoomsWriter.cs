@@ -35,7 +35,7 @@ namespace HvacAiCadAddin.Rooms
             transaction.AddNewlyCreatedDBObject(record, true);
         }
 
-        private static void EnsureLayer(Transaction transaction, Database db, string name, short colour)
+        private static void EnsureLayer(Transaction transaction, Database db, string name, short colour, bool plottable = true)
         {
             LayerTable table = (LayerTable)transaction.GetObject(db.LayerTableId, OpenMode.ForRead);
             if (table.Has(name))
@@ -46,6 +46,8 @@ namespace HvacAiCadAddin.Rooms
                 Name = name,
                 Color = Color.FromColorIndex(ColorMethod.ByAci, colour)
             };
+            if (!plottable)
+                record.IsPlottable = false;
             table.Add(record);
             transaction.AddNewlyCreatedDBObject(record, true);
         }
@@ -120,16 +122,7 @@ namespace HvacAiCadAddin.Rooms
 
         private static void AddRoom(Transaction transaction, Database db, BlockTableRecord space, RoomItem room, RoomsSettings settings)
         {
-            Polyline polyline = new Polyline();
-            polyline.SetDatabaseDefaults(db);
-            for (int i = 0; i < room.Polygon.Length; i++)
-                polyline.AddVertexAt(i, new Point2d(room.Polygon[i][0], room.Polygon[i][1]), 0, 0, 0);
-            polyline.Closed = true;
-            polyline.Layer = RoomsSettings.RoomLayer;
-            if (room.IsShaft)
-                polyline.ColorIndex = RoomsSettings.ShaftColor;
-            space.AppendEntity(polyline);
-            transaction.AddNewlyCreatedDBObject(polyline, true);
+            Polyline polyline = AddOutline(transaction, db, space, room.Polygon, null, RoomsSettings.RoomLayer, room.IsShaft);
             using (ResultBuffer tag = new ResultBuffer(
                 new TypedValue((int)DxfCode.ExtendedDataRegAppName, RoomsSettings.XDataApp),
                 new TypedValue((int)DxfCode.ExtendedDataAsciiString, room.Id ?? ""),
@@ -140,11 +133,34 @@ namespace HvacAiCadAddin.Rooms
                 polyline.XData = tag;
             }
 
+            AddLabel(transaction, db, space, room, settings.TextHeight);
+        }
+
+        // A closed LWPOLYLINE on the layer (a shaft in colour 6), appended to the space. The caller sets its xdata after the append
+        // (ZWCAD resolves the application name against the entity's own database).
+        private static Polyline AddOutline(Transaction transaction, Database db, BlockTableRecord space, double[][] polygon,
+            double[] bulges, string layer, bool shaft)
+        {
+            Polyline polyline = new Polyline();
+            polyline.SetDatabaseDefaults(db);
+            for (int i = 0; i < polygon.Length; i++)
+                polyline.AddVertexAt(i, new Point2d(polygon[i][0], polygon[i][1]), bulges != null && i < bulges.Length ? bulges[i] : 0, 0, 0);
+            polyline.Closed = true;
+            polyline.Layer = layer;
+            if (shaft)
+                polyline.ColorIndex = RoomsSettings.ShaftColor;
+            space.AppendEntity(polyline);
+            transaction.AddNewlyCreatedDBObject(polyline, true);
+            return polyline;
+        }
+
+        private static void AddLabel(Transaction transaction, Database db, BlockTableRecord space, RoomItem room, double textHeight)
+        {
             Point2d at = LabelPoint(room);
             MText label = new MText();
             label.SetDatabaseDefaults(db);
             label.Location = new Point3d(at.X, at.Y, 0);
-            label.TextHeight = settings.TextHeight;
+            label.TextHeight = textHeight;
             label.Attachment = AttachmentPoint.MiddleCenter;
             label.Contents = RoomsExchangeCore.LabelText(room);
             label.Layer = RoomsSettings.TextLayer;
@@ -157,6 +173,137 @@ namespace HvacAiCadAddin.Rooms
             {
                 label.XData = tag;
             }
+        }
+
+        // ---- draft rooms of the palette review (phase C1 of docs/SIZING_REVIEW_PLAN.md)
+
+        /// <summary>The tag of a draft (see <see cref="RoomsSettings.DraftXDataApp"/>).</summary>
+        internal static ResultBuffer DraftTag(string id, string kind, string name, string source, double[] label, double labelArea,
+            double textHeight, double[][] region)
+        {
+            bool hasRegion = region != null && region.Length >= 3;
+            double minX = hasRegion ? region[0][0] : 0, minY = hasRegion ? region[0][1] : 0;
+            double maxX = hasRegion ? region[2][0] : 0, maxY = hasRegion ? region[2][1] : 0;
+            return new ResultBuffer(
+                new TypedValue((int)DxfCode.ExtendedDataRegAppName, RoomsSettings.DraftXDataApp),
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, id ?? ""),
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, kind ?? "room"),
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, name ?? ""),
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, source ?? "auto"),
+                new TypedValue((int)DxfCode.ExtendedDataReal, label != null && label.Length >= 2 ? label[0] : 0),
+                new TypedValue((int)DxfCode.ExtendedDataReal, label != null && label.Length >= 2 ? label[1] : 0),
+                new TypedValue((int)DxfCode.ExtendedDataReal, labelArea),
+                new TypedValue((int)DxfCode.ExtendedDataReal, textHeight),
+                new TypedValue((int)DxfCode.ExtendedDataInteger16, (short)(hasRegion ? 1 : 0)),
+                new TypedValue((int)DxfCode.ExtendedDataReal, minX),
+                new TypedValue((int)DxfCode.ExtendedDataReal, minY),
+                new TypedValue((int)DxfCode.ExtendedDataReal, maxX),
+                new TypedValue((int)DxfCode.ExtendedDataReal, maxY));
+        }
+
+        /// <summary>
+        /// Writes the rooms as drafts (one transaction = one undo group): a closed outline per room on the draft layer (shafts in
+        /// colour 6) tagged with the draft application, nothing else. Returns the number written.
+        /// </summary>
+        internal static int WriteDrafts(Database db, ObjectId spaceId, IList<RoomItem> rooms, RoomsSettings settings, double[][] region)
+        {
+            int written = 0;
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                EnsureLayer(transaction, db, RoomsSettings.DraftLayer, RoomsSettings.DraftLayerColor, false);
+                EnsureRegApp(transaction, db, RoomsSettings.DraftXDataApp);
+                BlockTableRecord space = (BlockTableRecord)transaction.GetObject(spaceId, OpenMode.ForWrite);
+                foreach (RoomItem room in rooms)
+                {
+                    if (!RoomsExchangeCore.IsUsable(room))
+                        continue;
+                    Polyline polyline = AddOutline(transaction, db, space, room.Polygon, null, RoomsSettings.DraftLayer, room.IsShaft);
+                    using (ResultBuffer tag = DraftTag(room.Id, room.Kind, room.Name, "auto", room.LabelPoint,
+                        room.LabelAreaM2.HasValue ? room.LabelAreaM2.Value : 0, settings.TextHeight, region))
+                    {
+                        polyline.XData = tag;
+                    }
+
+                    written++;
+                }
+
+                transaction.Commit();
+            }
+
+            return written;
+        }
+
+        /// <summary>Adds one draft outline the user asked for (an "add outline" edit); returns its object id.</summary>
+        internal static ObjectId AddDraft(Database db, ObjectId spaceId, string id, string kind, string name, double[][] polygon,
+            double textHeight, double[][] region)
+        {
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                EnsureLayer(transaction, db, RoomsSettings.DraftLayer, RoomsSettings.DraftLayerColor, false);
+                EnsureRegApp(transaction, db, RoomsSettings.DraftXDataApp);
+                BlockTableRecord space = (BlockTableRecord)transaction.GetObject(spaceId, OpenMode.ForWrite);
+                Polyline polyline = AddOutline(transaction, db, space, polygon, null, RoomsSettings.DraftLayer, kind == "shaft");
+                using (ResultBuffer tag = DraftTag(id, kind, name, "user", null, 0, textHeight, region))
+                {
+                    polyline.XData = tag;
+                }
+
+                ObjectId created = polyline.ObjectId;
+                transaction.Commit();
+                return created;
+            }
+        }
+
+        /// <summary>
+        /// Commit: the earlier HVACROOMS objects inside the box are erased, then each draft becomes a room in place (layer
+        /// HVAC-ROOM, colour ByLayer or 6 for a shaft, the draft tag replaced by the HVACAI_ROOM tag) and gets its label.
+        /// One transaction.
+        /// </summary>
+        internal static int CommitDrafts(Database db, IList<ObjectId> drafts, IList<RoomItem> rooms, RoomsSettings settings,
+            IEnumerable<ObjectId> earlier, Extents3d? replaceBox, out int erased)
+        {
+            erased = 0;
+            int written = 0;
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                EnsureLayer(transaction, db, RoomsSettings.RoomLayer, RoomsSettings.RoomLayerColor);
+                EnsureLayer(transaction, db, RoomsSettings.TextLayer, RoomsSettings.TextLayerColor);
+                EnsureLayer(transaction, db, RoomsSettings.SplitLayer, RoomsSettings.SplitLayerColor);
+                EnsureRegApp(transaction, db, RoomsSettings.XDataApp);
+
+                if (replaceBox.HasValue)
+                    erased = EraseEarlier(transaction, earlier, replaceBox.Value);
+
+                for (int i = 0; i < drafts.Count; i++)
+                {
+                    RoomItem room = rooms[i];
+                    Polyline polyline = (Polyline)transaction.GetObject(drafts[i], OpenMode.ForWrite);
+                    BlockTableRecord space = (BlockTableRecord)transaction.GetObject(polyline.OwnerId, OpenMode.ForWrite);
+                    polyline.Layer = RoomsSettings.RoomLayer;
+                    polyline.ColorIndex = room.IsShaft ? RoomsSettings.ShaftColor : (short)256;
+                    using (ResultBuffer clear = new ResultBuffer(new TypedValue((int)DxfCode.ExtendedDataRegAppName, RoomsSettings.DraftXDataApp)))
+                    {
+                        polyline.XData = clear;
+                    }
+
+                    using (ResultBuffer tag = new ResultBuffer(
+                        new TypedValue((int)DxfCode.ExtendedDataRegAppName, RoomsSettings.XDataApp),
+                        new TypedValue((int)DxfCode.ExtendedDataAsciiString, room.Id ?? ""),
+                        new TypedValue((int)DxfCode.ExtendedDataAsciiString, room.Kind ?? "room"),
+                        new TypedValue((int)DxfCode.ExtendedDataAsciiString, room.Name ?? ""),
+                        new TypedValue((int)DxfCode.ExtendedDataReal, room.AreaM2)))
+                    {
+                        polyline.XData = tag;
+                    }
+
+                    AddLabel(transaction, db, space, room, settings.TextHeight);
+                    written++;
+                }
+
+                transaction.Commit();
+            }
+
+            return written;
         }
 
         internal static Point2d LabelPoint(RoomItem room)

@@ -1,20 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.Reflection;
 using System.Windows.Forms;
 
 namespace HvacAiCadAddin.Review
 {
-    /// <summary>One line of the review list (phase P0: the room list of the palette spike).</summary>
-    internal sealed class ReviewRow
-    {
-        public string Id;
-        public string Name;
-        public string Kind;
-        public double AreaM2;
-    }
-
     /// <summary>What the palette asks of the code behind it. All calls come on the CAD main thread.</summary>
     internal interface IReviewPaletteActions
     {
@@ -26,21 +18,44 @@ namespace HvacAiCadAddin.Review
 
         void Zoom(string id);
 
-        /// <summary>The "run" button: queue a write and start the hidden command that does it.</summary>
-        void Run(string selectedId);
+        /// <summary>The user typed a new name in the Name cell.</summary>
+        void Rename(string id, string name);
+
+        /// <summary>Room becomes shaft and the other way round.</summary>
+        void ToggleKind(string id);
+
+        void Delete(string id);
+
+        /// <summary>Read the drafts from the drawing again (areas and warnings are recomputed from the outlines).</summary>
+        void Refresh();
+
+        void Commit();
+
+        void Cancel();
     }
 
     /// <summary>
-    /// The WinForms content of the review window: a grid, and buttons. Plain WinForms controls only (no CAD type), but it is
-    /// NOT linked into the accoreconsole test projects, which show no window.
+    /// The WinForms content of the room review window (docs/SIZING_REVIEW_PLAN.md, section 3.C): a summary line, a filter, the
+    /// list (#, name, type, m2, warnings) and the buttons. Plain WinForms controls only (no CAD type), but it is NOT linked into
+    /// the accoreconsole test projects, which show no window.
     /// </summary>
     internal sealed class ReviewPalette : UserControl
     {
+        private const int NameColumn = 1;
+
         private readonly IReviewPaletteActions _actions;
         private readonly DataGridView _grid;
+        private readonly Label _summary;
+        private readonly ComboBox _filter;
         private readonly Button _zoom;
-        private readonly Button _run;
+        private readonly Button _rename;
+        private readonly Button _toggle;
+        private readonly Button _delete;
+        private readonly Button _refresh;
+        private readonly Button _commit;
+        private readonly Button _cancel;
         private readonly Label _status;
+        private readonly List<ReviewRow> _all = new List<ReviewRow>();
         private bool _filling;
 
         // A grid selects its first row when it is first shown. That is not the user's choice, so selections count only after
@@ -50,10 +65,14 @@ namespace HvacAiCadAddin.Review
         internal ReviewPalette(IReviewPaletteActions actions)
         {
             _actions = actions;
+            _summary = new Label { Dock = DockStyle.Top, AutoSize = false, Height = 32, Padding = new Padding(4, 6, 4, 2), Text = "" };
+            _filter = new ComboBox { Dock = DockStyle.Top, DropDownStyle = ComboBoxStyle.DropDownList };
+            _filter.Items.AddRange(new object[] { "Show: all", "Show: with warnings", "Show: rooms", "Show: shafts" });
+            _filter.SelectedIndex = 0;
             _grid = new DataGridView
             {
                 Dock = DockStyle.Fill,
-                ReadOnly = true,
+                ReadOnly = false,
                 AllowUserToAddRows = false,
                 AllowUserToDeleteRows = false,
                 AllowUserToResizeRows = false,
@@ -61,25 +80,48 @@ namespace HvacAiCadAddin.Review
                 MultiSelect = false,
                 SelectionMode = DataGridViewSelectionMode.FullRowSelect,
                 AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
+                EditMode = DataGridViewEditMode.EditProgrammatically,
                 BackgroundColor = SystemColors.Window
             };
             _grid.Columns.Add("id", "#");
             _grid.Columns.Add("name", "Name");
             _grid.Columns.Add("kind", "Type");
             _grid.Columns.Add("area", "m2");
-            _grid.Columns[0].FillWeight = 20;
-            _grid.Columns[3].FillWeight = 25;
+            _grid.Columns.Add("flags", "Warnings");
+            _grid.Columns[0].FillWeight = 14;
+            _grid.Columns[1].FillWeight = 40;
+            _grid.Columns[2].FillWeight = 16;
+            _grid.Columns[3].FillWeight = 16;
+            _grid.Columns[4].FillWeight = 60;
+            foreach (int index in new[] { 0, 2, 3, 4 })
+                _grid.Columns[index].ReadOnly = true;
 
             _zoom = new Button { Text = "Zoom", AutoSize = true };
-            _run = new Button { Text = "Rename selected (spike)", AutoSize = true };
-            _status = new Label { AutoSize = true, Text = "" };
-            FlowLayoutPanel buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.LeftToRight };
-            buttons.Controls.Add(_zoom);
-            buttons.Controls.Add(_run);
-            buttons.Controls.Add(_status);
+            _rename = new Button { Text = "Rename", AutoSize = true };
+            _toggle = new Button { Text = "Room / shaft", AutoSize = true };
+            _delete = new Button { Text = "Delete", AutoSize = true };
+            _refresh = new Button { Text = "Refresh", AutoSize = true };
+            _commit = new Button { Text = "Commit", AutoSize = true };
+            _cancel = new Button { Text = "Cancel", AutoSize = true };
+            _status = new Label { AutoSize = false, Dock = DockStyle.Bottom, Height = 36, Text = "" };
+            FlowLayoutPanel edits = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true };
+            edits.Controls.Add(_zoom);
+            edits.Controls.Add(_rename);
+            edits.Controls.Add(_toggle);
+            edits.Controls.Add(_delete);
+            edits.Controls.Add(_refresh);
+            FlowLayoutPanel ends = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.LeftToRight };
+            ends.Controls.Add(new Label { AutoSize = true, Text = "Edit outlines with grips in the drawing. F2 or Rename: type a name.", Margin = new Padding(3, 8, 12, 3) });
+            ends.Controls.Add(_commit);
+            ends.Controls.Add(_cancel);
             Controls.Add(_grid);
-            Controls.Add(buttons);
+            Controls.Add(_filter);
+            Controls.Add(_summary);
+            Controls.Add(edits);
+            Controls.Add(ends);
+            Controls.Add(_status);
 
+            _filter.SelectedIndexChanged += (sender, args) => Fill();
             _grid.CellMouseEnter += (sender, args) =>
             {
                 if (args.RowIndex >= 0)
@@ -87,7 +129,12 @@ namespace HvacAiCadAddin.Review
             };
             _grid.MouseLeave += (sender, args) => _actions.Hover(null);
             _grid.MouseDown += (sender, args) => _armed = true;
-            _grid.KeyDown += (sender, args) => _armed = true;
+            _grid.KeyDown += (sender, args) =>
+            {
+                _armed = true;
+                if (args.KeyCode == Keys.F2)
+                    BeginRename();
+            };
             _grid.VisibleChanged += (sender, args) => ClearUnarmedSelection();
             _grid.HandleCreated += (sender, args) => ClearUnarmedSelection();
             _grid.SelectionChanged += (sender, args) =>
@@ -100,13 +147,43 @@ namespace HvacAiCadAddin.Review
                 if (args.RowIndex >= 0)
                     _actions.Zoom(IdOf(args.RowIndex));
             };
-            _zoom.Click += (sender, args) =>
+            _grid.CellEndEdit += (sender, args) =>
             {
-                string id = SelectedId();
+                if (_filling || args.RowIndex < 0 || args.ColumnIndex != NameColumn)
+                    return;
+                string id = IdOf(args.RowIndex);
+                string text = Convert.ToString(_grid.Rows[args.RowIndex].Cells[NameColumn].Value, CultureInfo.CurrentCulture) ?? "";
                 if (id != null)
-                    _actions.Zoom(id);
+                    _actions.Rename(id, text.Trim());
             };
-            _run.Click += (sender, args) => _actions.Run(SelectedId());
+            _zoom.Click += (sender, args) => WithSelected(_actions.Zoom);
+            _rename.Click += (sender, args) => BeginRename();
+            _toggle.Click += (sender, args) => WithSelected(_actions.ToggleKind);
+            _delete.Click += (sender, args) => WithSelected(_actions.Delete);
+            _refresh.Click += (sender, args) => _actions.Refresh();
+            _commit.Click += (sender, args) => _actions.Commit();
+            _cancel.Click += (sender, args) => _actions.Cancel();
+        }
+
+        private void WithSelected(Action<string> action)
+        {
+            string id = SelectedId();
+            if (id != null)
+                action(id);
+            else
+                SetStatus("Select a row first.");
+        }
+
+        private void BeginRename()
+        {
+            if (_grid.SelectedRows.Count == 0)
+            {
+                SetStatus("Select a row first.");
+                return;
+            }
+
+            _grid.CurrentCell = _grid.Rows[_grid.SelectedRows[0].Index].Cells[NameColumn];
+            _grid.BeginEdit(true);
         }
 
         private void ClearUnarmedSelection()
@@ -130,18 +207,40 @@ namespace HvacAiCadAddin.Review
 
         internal int RowCount { get { return _grid.Rows.Count; } }
 
-        internal bool RunEnabled { get { return _run.Enabled; } }
+        internal int AllRowCount { get { return _all.Count; } }
 
-        internal Button RunButton { get { return _run; } }
+        internal string SummaryText { get { return _summary.Text; } }
+
+        internal bool WriteEnabled { get { return _commit.Enabled; } }
+
+        internal Button ToggleButton { get { return _toggle; } }
+
+        internal Button DeleteButton { get { return _delete; } }
+
+        internal Button CommitButton { get { return _commit; } }
+
+        internal Button CancelButton { get { return _cancel; } }
+
+        internal Button RefreshButton { get { return _refresh; } }
 
         internal void SetStatus(string text)
         {
             _status.Text = text ?? "";
         }
 
-        internal void SetRunEnabled(bool enabled)
+        internal void SetSummary(string text)
         {
-            _run.Enabled = enabled;
+            _summary.Text = text ?? "";
+        }
+
+        /// <summary>The buttons that write to the drawing wait while a command runs (they start a command themselves).</summary>
+        internal void SetWriteEnabled(bool enabled)
+        {
+            _rename.Enabled = enabled;
+            _toggle.Enabled = enabled;
+            _delete.Enabled = enabled;
+            _commit.Enabled = enabled;
+            _cancel.Enabled = enabled;
         }
 
         internal string SelectedId()
@@ -156,24 +255,71 @@ namespace HvacAiCadAddin.Review
             return rowIndex >= 0 && rowIndex < _grid.Rows.Count ? Convert.ToString(_grid.Rows[rowIndex].Cells[0].Value) : null;
         }
 
+        internal int IndexOf(string id)
+        {
+            for (int i = 0; i < _grid.Rows.Count; i++)
+            {
+                if (IdOf(i) == id)
+                    return i;
+            }
+
+            return -1;
+        }
+
+        /// <summary>The name shown in the list for a row, or null when the row is not shown.</summary>
+        internal string NameOf(string id)
+        {
+            int index = IndexOf(id);
+            return index < 0 ? null : Convert.ToString(_grid.Rows[index].Cells[NameColumn].Value, CultureInfo.CurrentCulture);
+        }
+
         /// <summary>Fills the list again and keeps the selected id when it is still there.</summary>
         internal void SetRows(IList<ReviewRow> rows)
+        {
+            _all.Clear();
+            _all.AddRange(rows);
+            Fill();
+        }
+
+        private bool Shown(ReviewRow row)
+        {
+            switch (_filter.SelectedIndex)
+            {
+                case 1:
+                    return !string.IsNullOrEmpty(row.Flags);
+                case 2:
+                    return row.Kind != "shaft";
+                case 3:
+                    return row.Kind == "shaft";
+                default:
+                    return true;
+            }
+        }
+
+        private void Fill()
         {
             string keep = SelectedId();
             _filling = true;
             try
             {
                 _grid.Rows.Clear();
-                foreach (ReviewRow row in rows)
-                    _grid.Rows.Add(row.Id, row.Name, row.Kind, row.AreaM2.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture));
+                foreach (ReviewRow row in _all)
+                {
+                    if (!Shown(row))
+                        continue;
+                    int index = _grid.Rows.Add(row.Id, row.Name, row.Kind == "shaft" ? "shaft" : "room",
+                        row.AreaM2.ToString("0.0", CultureInfo.InvariantCulture), row.Flags);
+                    if (!string.IsNullOrEmpty(row.Flags))
+                        _grid.Rows[index].DefaultCellStyle.BackColor = Color.LemonChiffon;
+                }
+
                 _grid.ClearSelection();
                 if (keep != null)
-                    for (int i = 0; i < _grid.Rows.Count; i++)
-                        if (IdOf(i) == keep)
-                        {
-                            _grid.Rows[i].Selected = true;
-                            break;
-                        }
+                {
+                    int index = IndexOf(keep);
+                    if (index >= 0)
+                        _grid.Rows[index].Selected = true;
+                }
             }
             finally
             {
@@ -181,8 +327,8 @@ namespace HvacAiCadAddin.Review
             }
         }
 
-        // Test hooks (used by ReviewSpikeTest): they raise the SAME events the user's mouse and keyboard raise, so the whole
-        // chain handler -> session -> transient runs. A real mouse over the palette (R2) can only be checked by hand.
+        // Test hooks (used by the runtime checks and the scripted tests): they raise the SAME events the user's mouse and keyboard
+        // raise, so the whole chain handler -> session -> transient runs. A real mouse over the palette can only be checked by hand.
         internal void SimulateHover(int rowIndex)
         {
             _grid.CreateControl();
@@ -201,12 +347,28 @@ namespace HvacAiCadAddin.Review
             _grid.ClearSelection();
             _grid.Rows[rowIndex].Selected = true;
             if (_grid.Rows[rowIndex].Cells.Count > 0)
-                _grid.CurrentCell = _grid.Rows[rowIndex].Cells[1];
+                _grid.CurrentCell = _grid.Rows[rowIndex].Cells[NameColumn];
+        }
+
+        /// <summary>Clicks a button as the user does (its Click handler runs), also when the window is not drawn yet.</summary>
+        internal void Press(Button button)
+        {
+            MethodInfo info = typeof(Control).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic);
+            if (info == null)
+                throw new InvalidOperationException("Control.OnClick not found");
+            info.Invoke(button, new object[] { EventArgs.Empty });
         }
 
         internal void SimulateDoubleClick(int rowIndex)
         {
             Raise("OnCellDoubleClick", new DataGridViewCellEventArgs(0, rowIndex));
+        }
+
+        /// <summary>Types a name in the Name cell of a row and ends the edit, as the user does.</summary>
+        internal void SimulateRename(int rowIndex, string name)
+        {
+            _grid.Rows[rowIndex].Cells[NameColumn].Value = name;
+            Raise("OnCellEndEdit", new DataGridViewCellEventArgs(NameColumn, rowIndex));
         }
 
         private void Raise(string method, DataGridViewCellEventArgs args)

@@ -25,7 +25,16 @@ namespace HvacAiCadAddin.Commands
         internal static RoomsSettings Load()
         {
             if (TestMode.Enabled)
-                return TestMode.LoadSettings("HVACROOMS.settings", RoomsSettings.Deserialize, new RoomsSettings());
+            {
+                RoomsSettings test = TestMode.LoadSettings("HVACROOMS.settings", RoomsSettings.Deserialize, new RoomsSettings());
+                // A scenario that tests the quick Yes/No path says so (the default is the review window).
+                string review = (Environment.GetEnvironmentVariable("HVACAI_ROOMS_REVIEW") ?? "").Trim();
+                if (string.Equals(review, RoomsSettings.ReviewQuick, StringComparison.OrdinalIgnoreCase))
+                    test.Review = RoomsSettings.ReviewQuick;
+                else if (string.Equals(review, RoomsSettings.ReviewPalette, StringComparison.OrdinalIgnoreCase))
+                    test.Review = RoomsSettings.ReviewPalette;
+                return test;
+            }
 
             try
             {
@@ -80,6 +89,7 @@ namespace HvacAiCadAddin.Commands
         private readonly TextBox areaBox = new TextBox { Width = 90 };
         private readonly TextBox widthBox = new TextBox { Width = 90 };
         private readonly TextBox heightBox = new TextBox { Width = 90 };
+        private readonly ComboBox reviewBox = new ComboBox { Width = 330, DropDownStyle = ComboBoxStyle.DropDownList };
         private readonly TextBox pythonBox = new TextBox { Width = 330 };
         private readonly TextBox scriptBox = new TextBox { Width = 330 };
         private readonly Label resolvedLabel = new Label { AutoSize = true, ForeColor = Color.DimGray };
@@ -158,7 +168,7 @@ namespace HvacAiCadAddin.Commands
             {
                 Dock = DockStyle.Bottom,
                 ColumnCount = 2,
-                Height = 230,
+                Height = 262,
                 Padding = new Padding(8, 4, 8, 0)
             };
             options.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 270));
@@ -167,6 +177,8 @@ namespace HvacAiCadAddin.Commands
             AddRow(options, "Smallest room (m2)", areaBox);
             AddRow(options, "Narrowest room (mm); thinner = wall cavity", widthBox);
             AddRow(options, "Label text height", heightBox);
+            reviewBox.Items.AddRange(new object[] { "Review window (edit, then Commit)", "Quick: preview and Yes/No" });
+            AddRow(options, "Check the rooms with", reviewBox);
             AddRow(options, "python.exe (blank = repository venv)", pythonBox);
             AddRow(options, "arch_rooms.py (blank = found automatically)", scriptBox);
             options.Controls.Add(resolvedLabel);
@@ -203,6 +215,7 @@ namespace HvacAiCadAddin.Commands
             areaBox.Text = Format(last.MinRoomAreaM2);
             widthBox.Text = Format(last.MinRoomWidth);
             heightBox.Text = Format(last.TextHeight);
+            reviewBox.SelectedIndex = last.QuickReview ? 1 : 0;
             pythonBox.Text = last.PythonExe;
             scriptBox.Text = last.ScriptPath;
             ShowResolved();
@@ -270,6 +283,7 @@ namespace HvacAiCadAddin.Commands
                 return;
             }
 
+            settings.Review = reviewBox.SelectedIndex == 1 ? RoomsSettings.ReviewQuick : RoomsSettings.ReviewPalette;
             settings.PythonExe = pythonBox.Text.Trim();
             settings.ScriptPath = scriptBox.Text.Trim();
             string error;

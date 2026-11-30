@@ -1,6 +1,6 @@
 <Project>
   <!--
-    Console tests for the AutoCAD-free HVACROOMS core (cad_addin/src/RoomsCore.cs): remembered
+    Console tests for the AutoCAD-free HVACROOMS core (cad_addin/src/RoomsCore.cs) and of the room review core (cad_addin/src/ReviewCore.cs): remembered
     settings, the JSON contract with arch_rooms.py, wall-layer suggestions and labels. Sdk.props is
     imported explicitly so the build folders can be set first: bin/ and obj/ stay in %TEMP%, outside
     the repository and outside cad_addin/ (whose SDK glob would compile this project into the add-in).
@@ -28,6 +28,7 @@
   <ItemGroup>
     <Reference Include="System.Runtime.Serialization" />
     <Compile Include="..\..\cad_addin\src\RoomsCore.cs" Link="RoomsCore.cs" />
+    <Compile Include="..\..\cad_addin\src\ReviewCore.cs" Link="ReviewCore.cs" />
     <Compile Include="..\PipeCoreTests\Check.cs" Link="Check.cs" />
   </ItemGroup>
 

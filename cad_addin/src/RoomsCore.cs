@@ -36,6 +36,17 @@ namespace HvacAiCadAddin.Rooms
         /// <summary>Extended-data application name of the polylines and labels this command writes.</summary>
         public const string XDataApp = "HVACAI_ROOM";
 
+        /// <summary>Layer of the draft rooms of the palette review (phase C1 of docs/SIZING_REVIEW_PLAN.md); not plotted.</summary>
+        public const string DraftLayer = "HVAC-ROOM-DRAFT";
+
+        /// <summary>
+        /// Extended-data application name of a draft room: [1000 id][1000 kind][1000 name][1000 source auto|user]
+        /// [1040 label x][1040 label y][1040 label area m2 from the drawing, 0 = none][1040 text height]
+        /// [1070 has region][1040 region min x][1040 min y][1040 max x][1040 max y].
+        /// </summary>
+        public const string DraftXDataApp = "HVACAI_ROOMDRAFT";
+
+        public const short DraftLayerColor = 3;
         public const short RoomLayerColor = 3;
         public const short TextLayerColor = 2;
         public const short SplitLayerColor = 1;
@@ -54,6 +65,18 @@ namespace HvacAiCadAddin.Rooms
         public double MinRoomWidth = 400;
 
         public double TextHeight = 250;
+
+        /// <summary>How the rooms are checked before they are written: the review window (default) or the quick Yes/No preview.</summary>
+        public const string ReviewPalette = "palette";
+
+        public const string ReviewQuick = "quick";
+
+        public string Review = ReviewPalette;
+
+        public bool QuickReview
+        {
+            get { return string.Equals(Review, ReviewQuick, StringComparison.OrdinalIgnoreCase); }
+        }
 
         /// <summary>python.exe; empty means the repository's venv next to arch_rooms.py.</summary>
         public string PythonExe = "";
@@ -90,6 +113,7 @@ namespace HvacAiCadAddin.Rooms
             Add(text, "minarea", Num(MinRoomAreaM2));
             Add(text, "minwidth", Num(MinRoomWidth));
             Add(text, "textheight", Num(TextHeight));
+            Add(text, "review", QuickReview ? ReviewQuick : ReviewPalette);
             Add(text, "python", OneLine(PythonExe));
             Add(text, "script", OneLine(ScriptPath));
             return text.ToString();
@@ -136,6 +160,9 @@ namespace HvacAiCadAddin.Rooms
                     case "textheight":
                         if (TryNumber(value, out number) && InRange(number, 1, 100000))
                             settings.TextHeight = number;
+                        break;
+                    case "review":
+                        settings.Review = string.Equals(value.Trim(), ReviewQuick, StringComparison.OrdinalIgnoreCase) ? ReviewQuick : ReviewPalette;
                         break;
                     case "python":
                         settings.PythonExe = value.Trim();
@@ -347,7 +374,8 @@ namespace HvacAiCadAddin.Rooms
         {
             return string.Equals(layer, RoomsSettings.RoomLayer, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(layer, RoomsSettings.TextLayer, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(layer, RoomsSettings.SplitLayer, StringComparison.OrdinalIgnoreCase);
+                || string.Equals(layer, RoomsSettings.SplitLayer, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(layer, RoomsSettings.DraftLayer, StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>MText contents: the name (or HKT / the id) and the area on a second line.</summary>

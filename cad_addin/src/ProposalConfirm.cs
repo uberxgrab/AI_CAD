@@ -68,7 +68,7 @@ namespace HvacAiCadAddin.Commands
             }
         }
 
-        private static bool TryTestAnswer(out ConfirmAnswer answer)
+        internal static bool TryTestAnswer(out ConfirmAnswer answer)
         {
             answer = ConfirmAnswer.Esc;
             if (!TestMode.Enabled)

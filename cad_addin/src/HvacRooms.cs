@@ -9,6 +9,7 @@ using Autodesk.AutoCAD.Geometry;
 using Autodesk.AutoCAD.Runtime;
 using HvacAiCadAddin.Ducts;
 using HvacAiCadAddin.Pipes;
+using HvacAiCadAddin.Review;
 using HvacAiCadAddin.Rooms;
 
 namespace HvacAiCadAddin.Commands
@@ -22,6 +23,10 @@ namespace HvacAiCadAddin.Commands
     // HVAC-ROOM-TEXT, in one undo group. Lines on HVAC-ROOM-SPLIT always count as walls, so the user
     // can split an open space and run the command again; a new run replaces the earlier rooms inside
     // the selected area. No changes are made before Yes.
+    //
+    // Since phase C1 of docs/SIZING_REVIEW_PLAN.md the default is a review window instead of the Yes/No: the rooms are written as
+    // drafts on HVAC-ROOM-DRAFT, a window lists them (rename, room/shaft, delete, grips on the outlines), and Commit writes the
+    // same result as Yes; Cancel erases the drafts. The dialog's "quick" option keeps the Yes/No path.
     public class HvacRoomsCommand
     {
         [CommandMethod("HVACROOMS", CommandFlags.UsePickSet)]
@@ -45,6 +50,34 @@ namespace HvacAiCadAddin.Commands
         {
             Database db = document.Database;
             Editor editor = document.Editor;
+
+            Action<string> log = text => editor.WriteMessage("{0}", text);
+
+            // 0. Drafts of an earlier run that are still in the drawing: review them or start again.
+            if (!RoomsSettingsStore.Load().QuickReview)
+            {
+                List<ObjectId> drafts = RoomsReviewSession.FindDrafts(document);
+                if (drafts.Count > 0)
+                {
+                    PromptKeywordOptions ask = new PromptKeywordOptions(string.Format(CultureInfo.InvariantCulture,
+                        "\n{0} drafts of an earlier HVACROOMS are still on {1}. [Continue review/Discard and find again] <Continue>: ",
+                        drafts.Count, RoomsSettings.DraftLayer));
+                    ask.Keywords.Add("Continue");
+                    ask.Keywords.Add("Discard");
+                    ask.Keywords.Default = "Continue";
+                    ask.AllowNone = true;
+                    PromptResult answer = editor.GetKeywords(ask);
+                    if (answer.Status != PromptStatus.OK && answer.Status != PromptStatus.None)
+                        return;
+                    if (answer.Status == PromptStatus.None || answer.StringResult == "Continue")
+                    {
+                        RoomsOperation.OpenReview(document, log);
+                        return;
+                    }
+
+                    log("\nHVACROOMS: " + RoomsReviewSession.EraseObjects(document, drafts) + " drafts discarded.");
+                }
+            }
 
             // 1. The plan: the pickfirst set or a new selection. Window/crossing areas give the region.
             PromptSelectionResult selection = editor.SelectImplied();
@@ -78,7 +111,6 @@ namespace HvacAiCadAddin.Commands
             }
 
             // 3. Snapshot, request, Python.
-            Action<string> log = text => editor.WriteMessage("{0}", text);
             RoomsResult result = RoomsOperation.FindRooms(db, ids, region, settings, python, script, log);
             if (result == null)
                 return;
@@ -90,7 +122,14 @@ namespace HvacAiCadAddin.Commands
                 return;
             }
 
-            // 4. Preview and confirm.
+            // 4. The review window (default): the rooms become drafts that the user checks, edits and commits there.
+            if (!settings.QuickReview)
+            {
+                RoomsOperation.BeginReview(document, rooms, result, settings, region, log);
+                return;
+            }
+
+            // 4. Quick: preview and confirm.
             if (RoomsOperation.Confirm(editor, rooms, result, settings) != ConfirmAnswer.Yes)
             {
                 editor.WriteMessage("\nNothing was written.");
@@ -170,6 +209,39 @@ namespace HvacAiCadAddin.Commands
             }
 
             return rooms;
+        }
+
+        /// <summary>
+        /// The review window path: writes the rooms as drafts (one undo group), opens the window, and (test mode only) lets the
+        /// scripted answer or operations drive it. The rooms are written as rooms only by Commit.
+        /// </summary>
+        internal static void BeginReview(Document document, List<RoomItem> rooms, RoomsResult result, RoomsSettings settings,
+            double[][] region, Action<string> log)
+        {
+            Database db = document.Database;
+            int shafts = 0;
+            double total = 0;
+            foreach (RoomItem room in rooms)
+            {
+                total += room.AreaM2;
+                if (room.IsShaft)
+                    shafts++;
+            }
+
+            int written = RoomsWriter.WriteDrafts(db, SymbolUtilityServices.GetBlockModelSpaceId(db), rooms, settings, region);
+            log(string.Format(CultureInfo.InvariantCulture,
+                "\nHVACROOMS: found {0} rooms and {1} shafts, {2:0.0} m2 in total ({3} openings closed); wrote {4} drafts on {5}. Nothing is written as rooms until Commit.",
+                rooms.Count - shafts, shafts, total, result.Stats != null ? result.Stats.Bridges : 0, written, RoomsSettings.DraftLayer));
+            OpenReview(document, log);
+        }
+
+        /// <summary>Opens the review window on the drafts of the drawing and prints how to use it.</summary>
+        internal static void OpenReview(Document document, Action<string> log)
+        {
+            ReviewApp app = ReviewApp.Instance;
+            app.Attach(document);
+            log("\n" + app.Open());
+            ReviewTestDriver.Run(document, log);
         }
 
         /// <summary>The preview (rooms green, shafts colour 6, name and area) and the Yes/No question.</summary>

@@ -36,6 +36,7 @@ namespace RoomsCoreTests
             Check.Case("label text", Labels);
             Check.Case("region from points", Region);
             Check.Case("find script and venv", FindScript);
+            ReviewTests.Run();
         }
 
         private static void SettingsRoundTrip()
