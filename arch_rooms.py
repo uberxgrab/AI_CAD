@@ -13,6 +13,12 @@ are snapped. Faces narrower than `min_room_width` (wall cavities) or smaller tha
 `min_room_area_m2` are dropped; the rest are rooms, and small X-marked or
 labelled faces are shafts. Method "closing" keeps the older morphological closing
 from arch_extract for comparison.
+
+Result fields the review window uses (phase C3 of docs/SIZING_REVIEW_PLAN.md, both optional
+for older readers): `bridges`, the openings closed between facing wall ends as
+[x1, y1, x2, y2] segments (at most MAX_BRIDGES; the 50 mm drafting gap snaps are not
+listed), and `x_mark` on each room (an X mark of two diagonals lies inside it), so that a
+shaft found only by its text or size can be flagged.
 """
 from __future__ import annotations
 
@@ -58,6 +64,9 @@ Seg = tuple[tuple[float, float], tuple[float, float]]
 
 # Lines the user draws to split open-plan spaces; always a barrier.
 SPLIT_LAYER = "HVAC-ROOM-SPLIT"
+
+# At most this many closed openings are listed in the result (`bridges`).
+MAX_BRIDGES = 500
 
 
 # ---------------------------------------------------------------- collection
@@ -234,11 +243,22 @@ def snap_gaps(segs: list[Seg], gap: float) -> list[LineString]:
 # ---------------------------------------------------------------- faces
 
 
-def faces_polygonize(lines: list[LineString], req: dict) -> tuple[list[Polygon], list[LineString]]:
+def faces_polygonize(lines: list[LineString], req: dict) -> tuple[list[Polygon], list[LineString], list[LineString]]:
+    """Faces, every added segment (openings and gap snaps), and the closed openings alone."""
     segs = _segments(lines)
-    bridges = bridge_openings(wall_end_caps(segs, req), req) + snap_gaps(segs, req["gap_snap"])
+    openings = bridge_openings(wall_end_caps(segs, req), req)
+    bridges = openings + snap_gaps(segs, req["gap_snap"])
     noded = unary_union(lines + bridges)
-    return [p for face in polygonize(noded) for p in ax._valid_polygons(face)], bridges
+    return [p for face in polygonize(noded) for p in ax._valid_polygons(face)], bridges, openings
+
+
+def bridge_list(openings: list[LineString], limit: int = MAX_BRIDGES) -> list[list[float]]:
+    """The closed openings as [x1, y1, x2, y2] (0.1 mm), longest first, at most `limit`."""
+    out = []
+    for line in sorted(openings, key=lambda g: -g.length)[:limit]:
+        (x1, y1), (x2, y2) = line.coords[0], line.coords[-1]
+        out.append([round(x1, 1), round(y1, 1), round(x2, 1), round(y2, 1)])
+    return out
 
 
 def faces_closing(lines: list[LineString], req: dict) -> list[Polygon]:
@@ -264,10 +284,11 @@ def extract(doc, req: dict) -> dict:
     if not lines:
         warnings.append("No wall curves on the chosen layers inside the selection.")
     bridges: list[LineString] = []
+    openings: list[LineString] = []
     if req["method"] == "closing":
         faces = faces_closing(lines, req)
     else:
-        faces, bridges = faces_polygonize(lines, req)
+        faces, bridges, openings = faces_polygonize(lines, req)
 
     region = Polygon(req["region"]) if req.get("region") else None
     min_area = req["min_room_area_m2"] * 1e6
@@ -285,15 +306,16 @@ def extract(doc, req: dict) -> dict:
             "id": room.id, "kind": room.kind, "name": room.name, "area_m2": room.area_m2,
             "label_area_m2": room.label_area_m2, "label_error_pct": room.label_error_pct,
             "texts": room.texts, "label_point": [round(inner.x, 1), round(inner.y, 1)],
-            "polygon": _ring(poly),
+            "polygon": _ring(poly), "x_mark": ax.x_marked(poly, marks, mark_tree),
         })
     labelled = [r for r in out_rooms if r["label_error_pct"] is not None]
     return {
         "version": 1, "status": "ok", "units": "mm", "method": req["method"],
         "rooms": out_rooms,
+        "bridges": bridge_list(openings),
         "envelope": [_ring(p) for p in sorted(envelope, key=lambda p: -p.area)[:1]],
         "stats": {
-            "wall_curves": len(lines), "bridges": len(bridges), "x_marks": len(marks),
+            "wall_curves": len(lines), "bridges": len(bridges), "openings": len(openings), "x_marks": len(marks),
             "faces": len(faces), "rooms": sum(1 for r in out_rooms if r["kind"] == "room"),
             "shafts": sum(1 for r in out_rooms if r["kind"] == "shaft"),
             "total_area_m2": round(sum(r["area_m2"] for r in out_rooms), 2),

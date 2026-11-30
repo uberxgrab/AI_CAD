@@ -117,6 +117,49 @@ class ArchRoomsTests(unittest.TestCase):
         self.assertEqual(result["rooms"], [])
         self.assertTrue(result["warnings"] == [] or result["stats"]["wall_curves"] > 0)
 
+    def test_bridges_list_the_closed_opening(self):
+        result = run_request(self.write_request(self.workspace_tmpdir()))
+        bridges = result["bridges"]
+        self.assertEqual(result["stats"]["openings"], len(bridges))
+        self.assertGreaterEqual(len(bridges), 2, bridges)
+        for b in bridges:
+            self.assertEqual(len(b), 4)
+        # the 1500 opening at x = 7000..8500 is closed along both wall faces (y = 3000 and y = 3200)
+        spans = {(round(min(b[0], b[2])), round(max(b[0], b[2])), round(b[1])) for b in bridges if b[1] == b[3]}
+        self.assertIn((7000, 8500, 3000), spans, bridges)
+        self.assertIn((7000, 8500, 3200), spans, bridges)
+        # the drafting gap snaps are counted in stats but not listed
+        self.assertGreaterEqual(result["stats"]["bridges"], len(bridges))
+
+    def test_bridges_are_capped_and_longest_first(self):
+        from shapely.geometry import LineString
+        from arch_rooms import MAX_BRIDGES, bridge_list
+        lines = [LineString([(0, i), (100 + i, i)]) for i in range(MAX_BRIDGES + 20)]
+        listed = bridge_list(lines)
+        self.assertEqual(len(listed), MAX_BRIDGES)
+        self.assertEqual(listed[0], [0, MAX_BRIDGES + 19, 100 + MAX_BRIDGES + 19, MAX_BRIDGES + 19])
+        self.assertEqual(bridge_list([]), [])
+
+    def test_x_mark_is_reported_per_room(self):
+        result = run_request(self.write_request(self.workspace_tmpdir()))
+        shafts = [r for r in result["rooms"] if r["kind"] == "shaft"]
+        self.assertEqual([s["x_mark"] for s in shafts], [True])
+        self.assertTrue(all(r["x_mark"] is False for r in result["rooms"] if r["kind"] == "room"))
+
+    def test_shaft_found_by_its_text_has_no_x_mark(self):
+        tmp = self.workspace_tmpdir()
+        path = self.write_request(tmp)
+        doc = ezdxf.readfile(tmp / "snapshot.dxf")
+        msp = doc.modelspace()
+        # a 1.2 x 1.2 box in the top-right corner named HKT, without an X
+        msp.add_line((8600, 4600), (9800, 4600), dxfattribs={"layer": "A-Tuong"})
+        msp.add_line((8600, 4600), (8600, 5800), dxfattribs={"layer": "A-Tuong"})
+        msp.add_text("HKT", dxfattribs={"layer": "A-Text", "insert": (9000, 5100)})
+        doc.saveas(tmp / "snapshot.dxf")
+        result = run_request(path)
+        shafts = sorted((r for r in result["rooms"] if r["kind"] == "shaft"), key=lambda r: r["label_point"][0])
+        self.assertEqual([s["x_mark"] for s in shafts], [True, False], shafts)
+
     def test_errors_are_written_to_the_result_file(self):
         tmp = self.workspace_tmpdir()
         path = self.write_request(tmp, dxf="missing.dxf")
