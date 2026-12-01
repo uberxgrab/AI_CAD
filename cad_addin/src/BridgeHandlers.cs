@@ -16,6 +16,7 @@ using HvacAiCadAddin.Pipes;
 using HvacAiCadAddin.Review;
 using HvacAiCadAddin.Rooms;
 using HvacAiCadAddin.Routes;
+using HvacAiCadAddin.Sizing;
 using HvacAiCadAddin.Takeoff;
 using HvacAiCadAddin.Units;
 
@@ -286,7 +287,41 @@ namespace HvacAiCadAddin.Commands
             Point3d rootWcs = rootPick.Value.TransformBy(editor.CurrentUserCoordinateSystem);
 
             DuctLineSettings settings = DuctLineOperation.Settings(options);
-            DuctLinePlan plan = DuctLineOperation.Plan(curves, new Vec2(rootWcs.X, rootWcs.Y), settings, log.Add);
+            Vec2 rootAt = new Vec2(rootWcs.X, rootWcs.Y);
+            DuctLinePlan plan;
+            DuctLineWriteExtras extras = null;
+            DuctSizingAi sizingAi = null;
+            if (options.SizeMode == DuctLineSizeMode.Calculate)
+            {
+                // Phase E: the A2 airflow and size table opens in CAD for the user; the AI only passes airflows and the preset.
+                sizingAi = DuctSizingAiFor(args);
+                hub.Progress(work, BridgeStages.WaitingUserTable,
+                    "The airflow and duct size table is open in CAD: the user checks the airflows and sizes, then Applies or Cancels.");
+                bool cancelled;
+                string planError;
+                plan = DuctLineOperation.PlanCalculated(editor, db, curves, rootAt, settings, log.Add, sizingAi, out extras, out cancelled,
+                    out planError);
+                if (plan == null)
+                {
+                    if (!cancelled)
+                        throw new BridgeException(BridgeErrorCodes.Failed, "The network could not be planned from the picked point: " + planError +
+                            " Nothing was drawn; ask the user to pick the fan / AHU end of the selected lines and call again.");
+                    string data = new BridgeJsonWriter().BeginObject()
+                        .Prop("answer", "cancelled")
+                        .Prop("message", "The user closed the sizing table without applying it; nothing was drawn.")
+                        .Prop("lines", (long)curves.Count)
+                        .EndObject().ToString();
+                    hub.Succeed(work, data, Outcome("cancelled", new Dictionary<string, double> { { "lines", curves.Count } }));
+                    return;
+                }
+            }
+            else
+            {
+                if (options.SizeMode == DuctLineSizeMode.Fixed)
+                    DuctLineOperation.IgnoreTags(curves);
+                plan = DuctLineOperation.Plan(curves, rootAt, settings, log.Add);
+            }
+
             if (!plan.Ok)
                 throw new BridgeException(BridgeErrorCodes.Failed, "The network could not be planned from the picked point: " + plan.Error +
                     " Nothing was drawn; ask the user to pick the fan / AHU end of the selected lines and call again.");
@@ -296,6 +331,8 @@ namespace HvacAiCadAddin.Commands
             string text = ProposalConfirm.ToText(answer);
             BridgeJsonWriter json = new BridgeJsonWriter().BeginObject().Prop("answer", text);
             WriteDuctPlan(json, plan, options, curves, rootWcs);
+            if (sizingAi != null)
+                WriteDuctSizing(json, plan, sizingAi);
             Dictionary<string, double> counts = new Dictionary<string, double>
             {
                 { "lines", curves.Count }, { "runs", plan.Runs.Count }, { "runs_failed", plan.Runs.Count(r => !r.Ok) }
@@ -308,7 +345,8 @@ namespace HvacAiCadAddin.Commands
                 return;
             }
 
-            DuctLineWriteSummary written = DuctLineOperation.Write(db, plan, options, templatePath, catalog, settings.Fittings, curveIds, log.Add);
+            DuctLineWriteSummary written = DuctLineOperation.Write(db, plan, options, templatePath, catalog, settings.Fittings, curveIds, log.Add,
+                extras);
             json.Name("written").BeginObject()
                 .Prop("runs", (long)written.Runs)
                 .Prop("ducts", (long)written.Ducts)
@@ -351,6 +389,9 @@ namespace HvacAiCadAddin.Commands
                 options.WeldTolerance = args.WeldTolerance.Value;
             if (args.EraseLines.HasValue)
                 options.EraseLines = args.EraseLines.Value;
+            // The remembered mode is not used: without size_mode the tool is what it was (the HVACNORM tags).
+            options.SizeMode = args.SizeMode == "calculate" ? DuctLineSizeMode.Calculate
+                : args.SizeMode == "fixed" ? DuctLineSizeMode.Fixed : DuctLineSizeMode.Tags;
             if (args.DefaultLayer != null)
             {
                 string wanted = layers.FirstOrDefault(l => string.Equals(l, args.DefaultLayer.Trim(), StringComparison.OrdinalIgnoreCase));
@@ -380,8 +421,11 @@ namespace HvacAiCadAddin.Commands
                 .Prop("default_size", options.SizeText)
                 .Prop("default_layer", options.Layer)
                 .Prop("weld_tolerance", options.WeldTolerance)
-                .Prop("erase_lines", options.EraseLines)
-                .EndObject()
+                .Prop("erase_lines", options.EraseLines);
+            // The reply of the default mode is what it was before phase E: size_mode is named only when it is not the HVACNORM tags.
+            if (options.SizeMode != DuctLineSizeMode.Tags)
+                json.Prop("size_mode", options.SizeMode.ToString().ToLowerInvariant());
+            json.EndObject()
                 .Name("planned").BeginObject()
                 .Prop("runs", (long)(plan.Runs.Count - failed.Count))
                 .Prop("runs_failed", (long)failed.Count)
@@ -402,6 +446,51 @@ namespace HvacAiCadAddin.Commands
 
             json.EndArray();
             WriteTexts(json, "reports", plan.Reports.Distinct());
+        }
+
+        /// <summary>The AI's part of the calculate mode: the preset, the bulk airflow and the named terminals (validated by CheckDuctLine).</summary>
+        private static DuctSizingAi DuctSizingAiFor(BridgeDuctLineArgs args)
+        {
+            DuctSizingAi ai = new DuctSizingAi { FillCmh = args.FillCmh };
+            if (args.Preset != null)
+            {
+                DuctPreset preset;
+                if (!Enum.TryParse(args.Preset, true, out preset) || !Enum.IsDefined(typeof(DuctPreset), preset))
+                    throw new BridgeException(BridgeErrorCodes.BadArgs, "preset must be supply, return, emergency or process.");
+                ai.Preset = preset;
+            }
+
+            if (args.Terminals != null)
+            {
+                foreach (BridgeTerminalArgs terminal in args.Terminals)
+                {
+                    ai.TerminalPoints.Add(new[] { terminal.Point[0], terminal.Point[1] });
+                    ai.TerminalCmh.Add(terminal.Cmh.Value);
+                }
+            }
+
+            return ai;
+        }
+
+        /// <summary>What the user's table gave: the sizes of the planned runs and what was passed by the AI and not found.</summary>
+        private static void WriteDuctSizing(BridgeJsonWriter json, DuctLinePlan plan, DuctSizingAi ai)
+        {
+            json.Name("sizing").BeginObject()
+                .Prop("preset", ai.UsedPreset.HasValue ? ai.UsedPreset.Value.ToString().ToLowerInvariant() : "")
+                .Prop("terminals", (long)ai.Terminals)
+                .Prop("terminals_with_airflow", (long)ai.WithFlow)
+                .Prop("terminals_named_by_ai", (long)ai.TerminalPoints.Count)
+                .Name("unmatched_terminals").BeginArray();
+            foreach (double[] point in ai.Unmatched.Take(MaxListed))
+                json.BeginArray().Number(Round(point[0])).Number(Round(point[1])).EndArray();
+            json.EndArray().Name("sizes").BeginArray();
+            foreach (IGrouping<string, Ducts.DuctSize> group in plan.Runs.Where(r => r.Ok).SelectMany(r => r.Sizes)
+                .GroupBy(s => s.Label).OrderBy(g => g.Key, StringComparer.Ordinal).Take(MaxListed))
+            {
+                json.BeginObject().Prop("size", group.Key).Prop("pieces", (long)group.Count()).EndObject();
+            }
+
+            json.EndArray().EndObject();
         }
 
         // ---- export_boq ---------------------------------------------------------------------------------------
@@ -1590,6 +1679,189 @@ namespace HvacAiCadAddin.Commands
                     ? "The cassette port positions (FCU-CAS / IU-CAS: refrigerant 475,-300, drain 475,-650 in block units) are ASSUMPTIONS: " +
                       "the template blocks show no ports. Check them on the real units."
                     : "The pipes end at the block insertion points.");
+        }
+
+        // ---- propose_water_sizes (phase E) --------------------------------------------------------------------
+
+        /// <summary>
+        /// HVACWATERSIZE for the AI: the selected LINEs / polylines are the network, the plant end is picked or given, the B2 table opens
+        /// in CAD with the AI's loads in it and the user edits and Applies there (the AI never decides a size). Apply moves the pipes onto
+        /// the EIA_1 type DN layers in this one undo group. The answer is applied or cancelled, with the size summary.
+        /// </summary>
+        internal static void ProposeWaterSizes(BridgeHub hub, BridgeWork work, Document document, BridgeSelection selection)
+        {
+            BridgeWaterSizesArgs args = work.ArgsAs<BridgeWaterSizesArgs>();
+            Database db = document.Database;
+            Editor editor = document.Editor;
+            Messages log = new Messages(editor);
+
+            // The options first, so bad args are refused before the user is asked to pick.
+            WaterSizeOptions options = WaterSizeOptionsFor(args);
+            WaterSizingAi ai = new WaterSizingAi { Options = options };
+            if (args.Terminals != null)
+            {
+                foreach (BridgeTerminalArgs terminal in args.Terminals)
+                {
+                    ai.TerminalPoints.Add(new[] { terminal.Point[0], terminal.Point[1] });
+                    ai.TerminalKw.Add(terminal.Kw.Value);
+                }
+            }
+
+            List<PipeSource> sources;
+            if (!WaterSizeOperation.ReadSources(db, Live(selection), log.Add, out sources))
+            {
+                string data = new BridgeJsonWriter().BeginObject()
+                    .Prop("answer", "nothing_to_do")
+                    .Prop("message", string.Format(CultureInfo.InvariantCulture,
+                        "None of the {0} selected objects is a usable LINE or polyline (not on a locked layer).", selection.Ids.Length))
+                    .Prop("selected", (long)selection.Ids.Length)
+                    .EndObject().ToString();
+                hub.Succeed(work, data, Outcome("nothing_to_do", new Dictionary<string, double> { { "lines", 0 } }));
+                return;
+            }
+
+            log.Add("\nAI bridge, propose_water_sizes: " + sources.Count.ToString(CultureInfo.InvariantCulture) + " lines, "
+                + PipeCatalog.Label(options.Kind) + ".");
+            Vec2 root;
+            string plantFrom;
+            if (args.PlantEnd == BridgeWaterSizesArgs.PlantEndPoint)
+            {
+                root = new Vec2(args.PlantPoint[0], args.PlantPoint[1]);
+                plantFrom = "point";
+            }
+            else
+            {
+                hub.Progress(work, BridgeStages.WaitingUserPick, "Pick the plant end of the network (the chiller, pump or riser end) in CAD.");
+                PromptPointResult pick = editor.GetPoint(new PromptPointOptions(
+                    "\nPick the plant end of the network (the chiller, pump or riser end, the root): "));
+                if (pick.Status != PromptStatus.OK)
+                {
+                    string data = new BridgeJsonWriter().BeginObject()
+                        .Prop("answer", "esc")
+                        .Prop("message", "The user did not pick the plant end of the network; nothing was changed.")
+                        .Prop("lines", (long)sources.Count)
+                        .EndObject().ToString();
+                    hub.Succeed(work, data, Outcome("esc", new Dictionary<string, double> { { "lines", sources.Count } }));
+                    return;
+                }
+
+                Point3d wcs = pick.Value.TransformBy(editor.CurrentUserCoordinateSystem);
+                root = new Vec2(wcs.X, wcs.Y);
+                plantFrom = "pick";
+            }
+
+            WaterNetwork network;
+            if (!WaterSizeOperation.BuildNetwork(sources, root, log.Add, out network))
+                throw new BridgeException(BridgeErrorCodes.Failed, "The network could not be built from the plant end: the selected lines have no " +
+                    "usable pipe at that point. Nothing was changed; ask the user to select the lines of ONE network and give or pick its plant end.");
+
+            hub.Progress(work, BridgeStages.WaitingUserTable,
+                "The water load and pipe size table is open in CAD: the user checks the loads and sizes, then Applies or Cancels.");
+            WaterSizingOutcome outcome = WaterSizingSession.Run(editor, db, network, log.Add, ai);
+            BridgeJsonWriter json = new BridgeJsonWriter().BeginObject();
+            Dictionary<string, double> counts = new Dictionary<string, double>
+            {
+                { "lines", sources.Count }, { "segments", network.Segments.Count }, { "terminals", network.Terminals.Count }
+            };
+            if (outcome == null)
+            {
+                log.Add("\nCancelled: nothing was changed.");
+                json.Prop("answer", "cancelled")
+                    .Prop("message", "The user closed the sizing table without applying it; nothing was changed.");
+                WriteWaterPlan(json, options, network, plantFrom, ai);
+                log.Write(json);
+                hub.Succeed(work, json.EndObject().ToString(), Outcome("cancelled", counts));
+                return;
+            }
+
+            string error;
+            using (PipeTemplateHolder template = new PipeTemplateHolder(editor))
+            {
+                if (!WaterSizeOperation.Write(db, sources, network, outcome, template.Open, log.Add, out error))
+                    throw new BridgeException(BridgeErrorCodes.Failed, error + " Nothing was changed.");
+            }
+
+            json.Prop("answer", "applied");
+            WriteWaterPlan(json, options, network, plantFrom, ai);
+            WaterNetworkSizing sizing = outcome.Sizing;
+            json.Name("sizing").BeginObject()
+                .Prop("terminal_total_kw", Math.Round(sizing.TerminalTotalKw, 2))
+                .Prop("root_flow_m3h", Math.Round(sizing.RootM3h, 2))
+                .Name("by_dn").BeginArray();
+            foreach (IGrouping<int, WaterSegmentSizing> group in sizing.Segments.GroupBy(r => r.Result.Dn).OrderBy(g => g.Key))
+                json.BeginObject().Prop("dn", (long)group.Key).Prop("segments", (long)group.Count()).EndObject();
+            json.EndArray().Name("segments").BeginArray();
+            foreach (WaterSegmentSizing row in sizing.Segments.Take(MaxRows))
+            {
+                json.BeginObject()
+                    .Prop("segment", (long)(row.Segment.Index + 1))
+                    .Prop("kw", Math.Round(row.Kw, 2))
+                    .Prop("flow_m3h", Math.Round(row.Result.FlowM3h, 2))
+                    .Prop("dn", (long)row.Result.Dn)
+                    .Prop("velocity", Math.Round(row.Result.Velocity, 2))
+                    .Prop("pa_per_m", Math.Round(row.Result.PaPerM, 0))
+                    .Prop("typed_by_user", row.Manual)
+                    .Prop("note", row.Note)
+                    .EndObject();
+            }
+
+            json.EndArray();
+            WriteTexts(json, "warnings", sizing.Warnings);
+            json.EndObject().Prop("undo", Undo);
+            log.Write(json);
+            counts["dn_layers"] = sizing.Segments.Select(r => r.Result.Dn).Distinct().Count();
+            hub.Succeed(work, json.EndObject().ToString(), Outcome("applied", counts));
+        }
+
+        /// <summary>The HVACWATERSIZE dialog's values without the dialog: the remembered options, then the AI's fields (validated like the dialog).</summary>
+        private static WaterSizeOptions WaterSizeOptionsFor(BridgeWaterSizesArgs args)
+        {
+            WaterSizeOptions options = WaterSizeStore.Load();
+            if (args.PipeType != null)
+            {
+                PipeKind kind;
+                if (!Enum.TryParse(args.PipeType.Trim(), true, out kind) || Array.IndexOf(WaterSizeOptions.Kinds, kind) < 0)
+                    throw new BridgeException(BridgeErrorCodes.BadArgs, "pipe_type must be CHWS, CHWR, CWS, CWR, HWS or HWR.");
+                options.Kind = kind;
+            }
+
+            if (args.DeltaT.HasValue)
+                options.DeltaT = args.DeltaT.Value;
+            if (args.Cop.HasValue)
+                options.Cop = args.Cop.Value;
+            if (args.Diversity.HasValue)
+                options.Diversity = args.Diversity.Value;
+            if (args.MinDn.HasValue)
+                options.MinDn = args.MinDn.Value;
+            if (args.FillKw.HasValue)
+                options.FillKw = args.FillKw.Value;
+            string error;
+            if (!options.IsValid(out error))
+                throw new BridgeException(BridgeErrorCodes.BadArgs, error);
+            return options;
+        }
+
+        private static void WriteWaterPlan(BridgeJsonWriter json, WaterSizeOptions options, WaterNetwork network, string plantFrom, WaterSizingAi ai)
+        {
+            Vec2 rootAt = network.Net.Nodes[network.RootNetNode].Point;
+            json.Name("root").Numbers(Round(rootAt.X), Round(rootAt.Y))
+                .Prop("plant_end_from", plantFrom)
+                .Prop("pipe_type", PipeCatalog.Label(options.Kind))
+                .Prop("segments", (long)network.Segments.Count)
+                .Prop("terminals", (long)network.Terminals.Count)
+                .Name("settings").BeginObject()
+                .Prop("delta_t", options.DeltaT)
+                .Prop("cop", options.Cop)
+                .Prop("diversity", options.Diversity)
+                .Prop("min_dn", (long)options.MinDn);
+            if (options.FillKw.HasValue)
+                json.Prop("fill_kw", options.FillKw.Value);
+            json.EndObject()
+                .Prop("terminals_named_by_ai", (long)ai.TerminalPoints.Count)
+                .Name("unmatched_terminals").BeginArray();
+            foreach (double[] point in ai.Unmatched.Take(MaxListed))
+                json.BeginArray().Number(Round(point[0])).Number(Round(point[1])).EndArray();
+            json.EndArray();
         }
 
         // ---- shared -------------------------------------------------------------------------------------------

@@ -53,7 +53,7 @@ A DWG name is converted from a copy automatically (can take minutes). These tool
 to a drawing. The cooling-load table holds placeholder W/m2 values.
 
 The drawing OPEN in AutoCAD / ZWCAD (cad_* tools, propose_norm, propose_ductline, export_boq,
-propose_rooms, propose_loads, propose_units, propose_load_units, propose_routes):
+propose_rooms, propose_loads, propose_units, propose_load_units, propose_routes, propose_water_sizes):
 they need the add-in loaded and the bridge started by the user (command HVACAIBRIDGE, Start).
 cad_sessions lists the CAD sessions; with two or more, ASK the user which one and pass
 session=<pid> (never pick one yourself). The tools work on the objects the user selected in CAD
@@ -66,7 +66,9 @@ review_open at once; the user edits and presses Commit / Cancel in CAD, which ca
 time: do not call the next step, ask the user, then read the end with cad_result(review_id)
 (review_open = still reviewing, committed, cancelled, abandoned). review=false keeps the Yes/No. propose_load_units works the same
 way for loads and indoor units (one review window; no Yes/No path). propose_ductline asks the user to
-pick the fan / AHU end in CAD. export_boq opens the CAD Save dialog every time (the user picks
+pick the fan / AHU end in CAD; with size_mode=calculate (and propose_water_sizes) the SIZING TABLE opens in CAD for
+the user, who edits airflows / loads and sizes and presses Apply: the AI never decides a size, it only passes
+airflows / loads and settings. export_boq opens the CAD Save dialog every time (the user picks
 folder and name). propose_norm needs a saved project map (map_name) or returns status
 needs_map with a proposal to confirm with the user. Rooms -> loads -> units -> routes on a selected
 plan: propose_rooms (needs wall_layers; without them status needs_wall_layers lists the layers to
@@ -356,6 +358,8 @@ def propose_norm(map_name: str | None = None, layer_map: dict[str, str | dict] |
 @cad_tool(read_only=False)
 def propose_ductline(default_size: str | None = None, default_layer: str | None = None,
                      weld_tolerance: float | None = None, erase_lines: bool | None = None,
+                     size_mode: str | None = None, preset: str | None = None, fill_cmh: float | None = None,
+                     terminals: list[dict] | None = None,
                      session: int | None = None, privacy_mode: str | None = None,
                      ctx: Context | None = None) -> CadToolResult:
     """HVACDUCTLINE on the single-line ducts of ONE system the user selected in CAD: CAD asks the user to PICK THE
@@ -363,9 +367,41 @@ def propose_ductline(default_size: str | None = None, default_layer: str | None 
     Sizes come from HVACNORM tags; untagged lines get default_size (e.g. 300x300, D250); runs of unknown system go
     on default_layer (a duct layer of the drawing or template). weld_tolerance in mm (1-1000), erase_lines = erase
     the single lines (otherwise kept without their size tag). Not passed values keep the dialog's remembered ones.
-    Returns runs drawn / failed with reasons and `answer` (yes / no / esc)."""
+    size_mode = tags (default, as above) | fixed (default_size for every line) | calculate: after the pick, the
+    airflow and duct SIZE TABLE opens in CAD for the USER (terminals with their airflow, segments with sizes,
+    warnings); the user edits airflows and sizes and presses Apply or Cancel, then sees the preview and answers
+    Yes/No. The AI never decides a size: it can only pass preset (supply | return | emergency | process; default the
+    preset of the lines' HVACNORM system), fill_cmh (CMH for terminals with no reading) and terminals =
+    [{point: [x, y], cmh}] (airflow per terminal, the terminal nearest the point within 500 mm; unmatched ones are
+    listed). Calculated ducts carry HVACAI_FLOW (check them later with the user's HVACDUCTCHECK).
+    Returns runs drawn / failed with reasons and `answer` (yes / no / esc / cancelled = the user closed the table;
+    with calculate also `sizing`: preset, terminals read, the sizes the user applied).
+    Long waits for the table are normal: if the call returns status pending, ask the user, then cad_result(id)."""
     return cad_tools.propose_ductline(default_size, default_layer, weld_tolerance, erase_lines, session,
-                                      privacy_mode, _progress(ctx))
+                                      privacy_mode, _progress(ctx), size_mode, preset, fill_cmh, terminals)
+
+
+@cad_tool(read_only=False)
+def propose_water_sizes(pipe_type: str | None = None, plant_end: str | list[float] = "pick",
+                        terminals: list[dict] | None = None, fill_kw: float | None = None,
+                        delta_t: float | None = None, cop: float | None = None, diversity: float | None = None,
+                        min_dn: int | None = None, session: int | None = None, privacy_mode: str | None = None,
+                        ctx: Context | None = None) -> CadToolResult:
+    """HVACWATERSIZE on the single-line chilled / condenser / hot water pipes of ONE network (supply or return) that
+    the user selected in CAD. plant_end = "pick" (default: the USER PICKS the plant end, the chiller / pump / riser, in
+    CAD) or [x, y] in mm. The load and pipe SIZE TABLE then opens in CAD for the USER (terminals with kW read from
+    the drawing, segments with DN sizes, velocity, Pa/m, warnings); the user edits loads and sizes and presses Apply,
+    which moves the pipes onto the template layers EIA_1 <type> DN<n> (cutting only where the size changes; one undo
+    group: U once), or Cancel. The AI never decides a size: it only passes pipe_type (CHWS | CHWR | CWS | CWR | HWS |
+    HWR; default the dialog's remembered one), terminals = [{point: [x, y], kw}] (the load of a terminal, the terminal
+    nearest the point within 500 mm; unmatched ones are listed), fill_kw (kW for terminals with no reading), delta_t
+    (K, 1-20, default 5), cop (condenser water, 1-15), diversity (0-1) and min_dn (smallest DN, default 20); values not
+    passed keep the dialog's remembered ones and nothing is saved. Sizes follow the ASHRAE limits (up to DN50 1.2 m/s;
+    above 400 Pa/m and 3 m/s) on the user's steel pipe table DN15-DN600. Returns `answer` applied | cancelled | esc,
+    the root, the settings, the loads and sizes per segment (kW, m3/h, DN, m/s, Pa/m) and the count of segments per
+    DN. Long waits for the table are normal: if the call returns status pending, ask the user, then cad_result(id)."""
+    return cad_tools.propose_water_sizes(pipe_type, plant_end, terminals, fill_kw, delta_t, cop, diversity, min_dn,
+                                         session, privacy_mode, _progress(ctx))
 
 
 @cad_tool(read_only=False)
@@ -487,7 +523,7 @@ thước tính bằng đơn vị bản vẽ (mặc định mm).
 Quy tắc bắt buộc:
 - Các tool đọc file DXF không ghi gì vào bản vẽ; bản DWG chỉ được chuyển đổi từ một BẢN SAO.
 - Bản vẽ ĐANG MỞ trong AutoCAD / ZWCAD chỉ được sửa qua các tool propose_* (norm, ductline, rooms,
-  loads, units, routes), và chỉ khi người dùng bấm Yes trong CAD sau khi xem preview (mỗi lần là một nhóm Undo: gõ U một lần để
+  loads, units, routes, water_sizes), và chỉ khi người dùng bấm Yes trong CAD sau khi xem preview (mỗi lần là một nhóm Undo: gõ U một lần để
   hoàn tác). export_boq không sửa bản vẽ, chỉ ghi file .xml vào chỗ người dùng chọn trong hộp Save.
 - Gọi get_privacy_mode trước tiên và tuân theo chế độ đó: normal = có chữ và hình; redact = chữ
   không phải nhãn diện tích / loại phòng / mã ngắn bị thay bằng [text]; numbers_only = không chữ,
@@ -526,7 +562,13 @@ Làm việc trên bản vẽ ĐANG MỞ trong CAD (cầu nối AI):
    bảng proposal, xác nhận với người dùng, gọi lại với layer_map và map_name. CAD hiện preview màu,
    người dùng bấm Yes/No trong CAD.
 4. Vẽ ống gió từ nét đơn (một hệ thống mỗi lần): propose_ductline. Báo người dùng BẤM ĐẦU QUẠT /
-   AHU trong CAD, xem preview rồi bấm Yes/No.
+   AHU trong CAD, xem preview rồi bấm Yes/No. Muốn tính cỡ từ lưu lượng: size_mode="calculate" (có thể kèm
+   preset, fill_cmh, terminals); BẢNG lưu lượng / cỡ mở trong CAD cho NGƯỜI DÙNG sửa rồi bấm Apply: AI không chọn
+   cỡ, chỉ chuyển số liệu. answer = cancelled là người dùng đóng bảng: không tự gọi lại.
+4b. Tính cỡ ống nước (CHWS/CHWR/CWS/CWR/HWS/HWR) của một mạng nét đơn: người dùng chọn các đường rồi
+   propose_water_sizes(pipe_type=...). Báo người dùng BẤM ĐẦU NHÀ MÁY (plant_end="pick") hoặc cho [x, y]; bảng
+   tải / cỡ ống mở trong CAD, người dùng sửa và bấm Apply (answer = applied) hoặc Cancel. Tool có thể chờ lâu:
+   status pending thì hỏi người dùng rồi cad_result(id).
 5. Xuất BOQ vùng chọn: export_boq(contingency_factor=...). CAD hiện hộp Save: người dùng chọn thư
    mục và tên file. answer = cancelled là người dùng bấm Cancel: không tự gọi lại.
 6. Phòng -> tải -> dàn lạnh -> tuyến trên mặt bằng đang chọn (mỗi bước người dùng chọn lại trong CAD):

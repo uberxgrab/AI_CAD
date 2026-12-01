@@ -371,4 +371,46 @@ namespace HvacAiCadAddin.Sizing
             }
         }
     }
+
+    /// <summary>Matches values given by position (an AI's airflow or load for a terminal) to the terminals of a network.</summary>
+    public static class TerminalMatch
+    {
+        /// <summary>
+        /// For each given point (x, y) the index of the terminal it names, or -1: the nearest terminal within the tolerance, a terminal
+        /// taking at most one given point (the closest pairs first). The given points left at -1 are the unmatched ones.
+        /// </summary>
+        public static int[] Assign(IList<double[]> terminals, IList<double[]> given, double tolerance)
+        {
+            int[] result = new int[given.Count];
+            for (int i = 0; i < result.Length; i++)
+                result[i] = -1;
+
+            List<double[]> pairs = new List<double[]>();
+            for (int g = 0; g < given.Count; g++)
+            {
+                for (int t = 0; t < terminals.Count; t++)
+                {
+                    double dx = given[g][0] - terminals[t][0];
+                    double dy = given[g][1] - terminals[t][1];
+                    double distance = Math.Sqrt(dx * dx + dy * dy);
+                    if (distance <= tolerance)
+                        pairs.Add(new[] { distance, g, t });
+                }
+            }
+
+            pairs.Sort((a, b) => a[0] != b[0] ? a[0].CompareTo(b[0]) : (a[1] != b[1] ? a[1].CompareTo(b[1]) : a[2].CompareTo(b[2])));
+            bool[] taken = new bool[terminals.Count];
+            foreach (double[] pair in pairs)
+            {
+                int g = (int)pair[1];
+                int t = (int)pair[2];
+                if (result[g] >= 0 || taken[t])
+                    continue;
+                result[g] = t;
+                taken[t] = true;
+            }
+
+            return result;
+        }
+    }
 }

@@ -5,7 +5,8 @@ Proposals (preview + Yes/No in CAD, one undo group each): propose_norm, propose_
 dialog every time; the drawing is not changed). Step 6: propose_rooms (arch_rooms.py here on the snapshot, then
 apply_rooms in CAD), propose_loads (heat_load.py here, then apply_loads; the W/m2 table is a PLACEHOLDER),
 propose_units and propose_routes (in the add-in; the route target is picked in CAD, the nearest shaft or a point).
-Phase D2 of docs/SIZING_REVIEW_PLAN.md: propose_load_units (HVACLOADUNITS: loads and indoor units as drafts in ONE review window;
+Phase E of docs/SIZING_REVIEW_PLAN.md: propose_ductline size_mode=calculate and propose_water_sizes open the sizing TABLE in CAD for the
+user (the AI passes airflows / loads and settings, never sizes). Phase D2 of docs/SIZING_REVIEW_PLAN.md: propose_load_units (HVACLOADUNITS: loads and indoor units as drafts in ONE review window;
 review_open at once, the end is read with cad_result, as for propose_rooms).
 
 Rules (decisions of 29/11): the selection is only the one the user made in CAD before asking (pickfirst); an empty
@@ -38,7 +39,9 @@ ANSWERS = {
     "esc": "Người dùng đã bấm Esc trong CAD; không có gì được ghi. Đừng tự gọi lại.",
     "nothing_to_do": "Không có gì để thay đổi / xuất với vùng chọn này.",
     "saved": "Đã ghi file BOQ vào chỗ người dùng chọn trong hộp Save của CAD.",
-    "cancelled": "Người dùng đã bấm Cancel ở hộp Save; không có file nào được ghi. Đừng tự gọi lại.",
+    "cancelled": "Người dùng đã bấm Cancel (hộp Save hoặc bảng cỡ trong CAD); không có file / thay đổi nào được ghi. Đừng tự gọi lại.",
+    "applied": "Người dùng đã kiểm tra bảng tải / cỡ ống trong CAD và bấm Apply: ống đã chuyển sang layer theo cỡ (một nhóm Undo: gõ U "
+               "một lần để hoàn tác). Các cỡ là do người dùng quyết định trong bảng, không phải do AI.",
 }
 # propose_rooms with review (default): the review window is open in CAD; how it ends is read with cad_result(review_id).
 REVIEW_MEANINGS = {
@@ -112,6 +115,7 @@ STAGE_TEXT = {
     "waiting_user_pick": "waiting for the user to pick a point in CAD (fan / AHU end, or the route target)",
     "waiting_yes_no": "preview shown in CAD: waiting for the user's Yes / No",
     "waiting_save_dialog": "waiting for the user in the CAD Save dialog",
+    "waiting_user_table": "sizing table open in CAD: waiting for the user to check the airflows / loads and sizes and press Apply",
     "running_python": "running Python",
 }
 
@@ -425,9 +429,40 @@ def _drawing_of(sess: dict) -> str | None:
     return name or None
 
 
+DUCT_SIZE_MODES = ("tags", "fixed", "calculate")
+DUCT_PRESETS = ("supply", "return", "emergency", "process")
+WATER_PIPE_TYPES = ("CHWS", "CHWR", "CWS", "CWR", "HWS", "HWR")
+SIZING_NOTE = ("Cỡ ống do NGƯỜI DÙNG quyết định trong bảng ở CAD (xem lưu lượng / tải, sửa, bấm Apply); AI chỉ chuyển số liệu "
+               "và cài đặt. (The user decides the sizes in the CAD table; the AI passes numbers and settings only.)")
+
+
+def _terminals(terminals, value: str, high: float) -> list[dict] | None:
+    """[{"point": [x, y], "cmh" | "kw": number}] -> the add-in's terminals (positions in mm; the nearest terminal within 500 mm)."""
+    if terminals is None:
+        return None
+    if not isinstance(terminals, (list, tuple)) or len(terminals) > 500:
+        raise CadToolError(f"terminals must be a list of {{point: [x, y], {value}: number}} (at most 500).")
+    rows = []
+    for i, item in enumerate(terminals):
+        try:
+            x, y = (float(v) for v in item["point"])
+            number = float(item[value])
+        except (TypeError, ValueError, KeyError):
+            raise CadToolError(f"terminals[{i}] must be {{point: [x, y], {value}: number}}.") from None
+        if not (0 <= number <= high):
+            raise CadToolError(f"terminals[{i}]: {value} must be between 0 and {high:g}.")
+        rows.append({"point": [x, y], value: number})
+    return rows
+
+
 def propose_ductline(default_size: str | None = None, default_layer: str | None = None,
                      weld_tolerance: float | None = None, erase_lines: bool | None = None, session: int | None = None,
-                     mode: str | None = None, progress=None) -> dict:
+                     mode: str | None = None, progress=None, size_mode: str | None = None, preset: str | None = None,
+                     fill_cmh: float | None = None, terminals: list[dict] | None = None) -> dict:
+    """HVACDUCTLINE on the selected single-line ducts. size_mode: tags (default: the HVACNORM tags, default_size for the
+    rest), fixed (default_size everywhere) or calculate (phase E: the CAD sizing table opens for the USER, who checks the
+    airflows and the sizes and presses Apply; preset supply | return | emergency | process, fill_cmh for terminals with no
+    reading and terminals = [{point: [x, y], cmh}] are only inputs to that table)."""
     mode = privacy.effective_mode(mode)
     sess = _session(session)
     args = {}
@@ -435,7 +470,75 @@ def propose_ductline(default_size: str | None = None, default_layer: str | None 
                        ("weld_tolerance", weld_tolerance), ("erase_lines", erase_lines)):
         if value is not None:
             args[key] = value
-    return _done(sess, mode, _call(sess, "propose_ductline", args, mode, progress), "propose_ductline")
+    if size_mode is not None:
+        size_mode = str(size_mode).strip().lower()
+        if size_mode not in DUCT_SIZE_MODES:
+            raise CadToolError("size_mode must be tags, fixed or calculate.")
+        args["size_mode"] = size_mode
+    if (preset is not None or fill_cmh is not None or terminals is not None) and size_mode != "calculate":
+        raise CadToolError("preset, fill_cmh and terminals are only for size_mode = calculate.")
+    if preset is not None:
+        preset = str(preset).strip().lower()
+        if preset not in DUCT_PRESETS:
+            raise CadToolError("preset must be supply, return, emergency or process.")
+        args["preset"] = preset
+    fill_cmh = _range("fill_cmh", fill_cmh, 0, 1e7)
+    if fill_cmh is not None:
+        args["fill_cmh"] = fill_cmh
+    rows = _terminals(terminals, "cmh", 1e7)
+    if rows is not None:
+        args["terminals"] = rows
+    out = _done(sess, mode, _call(sess, "propose_ductline", args, mode, progress), "propose_ductline")
+    if size_mode == "calculate" and out.get("status") == "done":
+        out["sizing_note"] = SIZING_NOTE
+    return out
+
+
+def propose_water_sizes(pipe_type: str | None = None, plant_end="pick", terminals: list[dict] | None = None,
+                        fill_kw: float | None = None, delta_t: float | None = None, cop: float | None = None,
+                        diversity: float | None = None, min_dn: int | None = None, session: int | None = None,
+                        mode: str | None = None, progress=None) -> dict:
+    """HVACWATERSIZE on the network lines the user selected (phase E): the plant end is "pick" (the user picks it in CAD) or
+    [x, y]; the CAD table opens for the USER with the loads (terminals = [{point: [x, y], kw}] only fill it in), who edits the
+    loads and sizes and presses Apply, which moves the pipes onto the EIA_1 <type> DN<n> layers (one undo group). Answer applied /
+    cancelled / esc with the size summary."""
+    mode = privacy.effective_mode(mode)
+    sess = _session(session)
+    args: dict = {}
+    if pipe_type is not None:
+        text = str(pipe_type).strip().upper()
+        if text not in WATER_PIPE_TYPES:
+            raise CadToolError("pipe_type must be one of " + ", ".join(WATER_PIPE_TYPES) + ".")
+        args["pipe_type"] = text
+    if plant_end is not None:
+        if isinstance(plant_end, str):
+            if plant_end.strip().lower() != "pick":
+                raise CadToolError('plant_end must be "pick" or [x, y] in mm.')
+            args["plant_end"] = "pick"
+        else:
+            try:
+                x, y = (float(v) for v in plant_end)
+            except (TypeError, ValueError):
+                raise CadToolError('plant_end must be "pick" or [x, y] in mm.') from None
+            args["plant_end"] = "point"
+            args["plant_point"] = [x, y]
+    rows = _terminals(terminals, "kw", 1e6)
+    if rows is not None:
+        args["terminals"] = rows
+    for key, value, low, high in (("fill_kw", fill_kw, 0, 1e6), ("delta_t", delta_t, 1, 20), ("cop", cop, 1, 15),
+                                  ("diversity", diversity, 1e-9, 1)):
+        number = _range(key, value, low, high)
+        if number is not None:
+            args[key] = number
+    if min_dn is not None:
+        try:
+            args["min_dn"] = int(min_dn)
+        except (TypeError, ValueError):
+            raise CadToolError("min_dn must be a pipe size such as 20.") from None
+    out = _done(sess, mode, _call(sess, "propose_water_sizes", args, mode, progress), "propose_water_sizes")
+    if out.get("status") == "done":
+        out["sizing_note"] = SIZING_NOTE
+    return out
 
 
 def export_boq(contingency_factor: float | None = None, gauge_bands: list[dict] | None = None,

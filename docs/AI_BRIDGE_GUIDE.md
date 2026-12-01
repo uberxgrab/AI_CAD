@@ -17,7 +17,7 @@ Danh sách thử tay (đánh dấu từng bước) nằm ở `docs/MANUAL_TESTS.
    **Developer: Reload Window**, rồi `Ctrl+Shift+P` → **MCP: List Servers** → `hvac-cad` phải ở trạng thái
    Running. Trong khung chat Copilot chọn chế độ **Agent**, bấm biểu tượng công cụ: phải thấy 22 tool, trong
    đó có `cad_sessions`, `cad_selection`, `propose_norm`, `propose_ductline`, `export_boq`, `cad_result`, và (bước 6,
-   30/11) `propose_rooms`, `propose_loads`, `propose_units`, `propose_routes`, và (giai đoạn D2, 01/12) `propose_load_units`.
+   30/11) `propose_rooms`, `propose_loads`, `propose_units`, `propose_routes`, và (giai đoạn D2, 01/12) `propose_load_units`, và (giai đoạn E, 01/12) `propose_water_sizes`.
 3. **AutoCAD 2021 (máy PC):** đóng AutoCAD nếu đang nạp bản add-in cũ (AutoCAD không thay được DLL đã nạp).
    Mở AutoCAD, gõ `NETLOAD` và chọn
    `C:\Users\Admin\AI_CAD\cad_addin\bin\x64\Debug\net48\HvacAiCadAddin.dll`.
@@ -73,6 +73,14 @@ CAD hỏi `Pick the start of the network (the fan / AHU end)`: **bấm vào đ�
 block ống gió, cút, côn, tap; bấm Yes. Copilot báo số tuyến vẽ được, số tuyến lỗi và lý do (tuyến quá ngắn cho
 phụ kiện thì giữ nét đơn, báo đỏ).
 
+**Tính cỡ ống gió từ lưu lượng (giai đoạn E, 01/12).** Nói "tính cỡ ống từ lưu lượng" thì Copilot gọi `propose_ductline` với
+`size_mode="calculate"` (mặc định vẫn là tag `HVACNORM`; `"fixed"` = một cỡ cho mọi đường). Sau khi bạn bấm đầu quạt/AHU, **bảng
+lưu lượng và cỡ ống của `HVACDUCTLINE` mở trong CAD cho bạn** (không phải Copilot quyết cỡ): kiểm tra lưu lượng từng miệng gió,
+sửa cỡ bằng tay nếu cần, bấm **Apply** (hoặc Cancel: Copilot nhận `cancelled`, không có gì được vẽ), rồi xem preview và bấm Yes/No như
+trên. Copilot chỉ được gửi vào bảng: loại hệ (`preset`: supply / return / emergency / process), lưu lượng điền cho miệng gió chưa
+đọc được (`fill_cmh`) và lưu lượng từng miệng gió theo toạ độ (`terminals`). Bảng có thể mở lâu: Copilot nhận `pending` thì hỏi bạn rồi
+gọi `cad_result`. Ống vẽ ra có tag `HVACAI_FLOW`; lệnh `HVACDUCTCHECK` (chỉ đọc) kiểm lại vận tốc và Pa/m của ống đã có.
+
 ### 3.4 Xuất BOQ (`export_boq`)
 
 Quét chọn vùng cần bóc khối lượng, rồi:
@@ -82,6 +90,18 @@ Quét chọn vùng cần bóc khối lượng, rồi:
 CAD mở **hộp Save** (như `HVACQTO`): bạn chọn thư mục và tên file `.xml`. Copilot báo tên file và số dòng theo
 nhóm (thiết bị, ống gió theo cỡ, thép, đồng, uPVC, ống khác). Bấm Cancel ở hộp Save thì Copilot nhận
 `cancelled`, không có file nào được ghi. Bản vẽ không bị đổi.
+
+### 3.4b Tính cỡ ống nước (`propose_water_sizes`, giai đoạn E, 01/12)
+
+Quét chọn các đường nét đơn của **một mạng** nước (cấp hoặc hồi), rồi:
+
+> "Tính cỡ ống nước lạnh cấp (CHWS) cho mạng đang chọn."
+
+CAD hỏi đầu nhà máy (bấm vào đầu chiller / bơm / ống đứng; Copilot cũng có thể truyền toạ độ), rồi **bảng tải (kW) và cỡ ống DN của
+`HVACWATERSIZE` mở trong CAD cho bạn**: sửa tải, sửa cỡ, bấm **Apply** (ống chuyển sang layer `EIA_1 CHWS DN<n>`, cắt đúng chỗ đổi
+cỡ, một nhóm Undo) hoặc Cancel. Copilot nhận `applied` (kèm bảng cỡ từng đoạn, số đoạn theo DN) hoặc `cancelled`. Nó chỉ gửi vào bảng: loại ống
+(`pipe_type`), tải từng đầu cuối theo toạ độ (`terminals`), `fill_kw`, ΔT, COP, hệ số đồng thời, DN nhỏ nhất. Bảng ống thép là bảng của
+bạn (DN15-DN600).
 
 ### 3.5 Phòng → tải lạnh → dàn lạnh → tuyến nháp (bước 6, 30/11)
 

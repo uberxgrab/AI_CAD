@@ -1,0 +1,12 @@
+; propose_water_sizes through the AI bridge (HVACAIBRIDGE _Replay) on the drawing of "watersize": the user selected the single lines first
+; (pickfirst, the filter of the tool leaves the blocks and the text out), the AI gives the plant end (0,0), the load table opens in CAD (test mode
+; accepts it: watersize.settings) and the user's Apply moves the pipes onto the size layers. Then HVACQTO on everything (as in watersize) so that the workbooks can be compared too. The dump must equal the watersize dump.
+(setvar "PICKFIRST" 1)
+(sssetfirst nil (ssget "_X" '((0 . "LINE,LWPOLYLINE"))))
+HVACAIBRIDGE
+_Replay
+%SCENARIOS%\bridge_watersize.requests.jsonl
+bridge_watersize.responses.jsonl
+HVACQTO
+ALL
+

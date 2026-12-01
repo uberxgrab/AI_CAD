@@ -1,0 +1,3 @@
+# propose_ductline size_mode=calculate: the AI passes the preset, the bulk airflow and the airflow of two terminals by position (the same numbers the
+# drawing already holds, so the dump equals ductline_sized), plus one position that matches no terminal. The sizes are the table's.
+{"v":1,"type":"request","id":"sized","tool":"propose_ductline","args":{"size_mode":"calculate","preset":"supply","fill_cmh":500,"terminals":[{"point":[3000,-3000],"cmh":1200},{"point":[6000,4000],"cmh":1800},{"point":[50000,50000],"cmh":900}]},"privacy":"normal"}

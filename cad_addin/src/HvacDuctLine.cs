@@ -243,19 +243,36 @@ namespace HvacAiCadAddin.Commands
         internal static DuctLinePlan PlanCalculated(Editor editor, Database db, List<DuctLineCurve> curves, Vec2 root,
             DuctLineSettings settings, Action<string> log, out DuctLineWriteExtras extras)
         {
+            bool cancelled;
+            string error;
+            return PlanCalculated(editor, db, curves, root, settings, log, null, out extras, out cancelled, out error);
+        }
+
+        /// <summary>
+        /// The same with the AI bridge's input (phase E; null = the command): the settings dialog is skipped and the AI's airflows are in
+        /// the table. Null result: cancelled = the user closed the table without applying; otherwise error says why the network failed.
+        /// </summary>
+        internal static DuctLinePlan PlanCalculated(Editor editor, Database db, List<DuctLineCurve> curves, Vec2 root,
+            DuctLineSettings settings, Action<string> log, DuctSizingAi ai, out DuctLineWriteExtras extras, out bool cancelled,
+            out string error)
+        {
             extras = null;
+            cancelled = false;
+            error = null;
             DuctLineNetwork network = DuctLinePlanner.BuildNetwork(curves, root, settings);
             if (!network.Ok)
             {
                 Report(network.Base, settings, log, false);
+                error = network.Base.Error;
                 return null;
             }
 
             DuctSizingOutcome outcome = DuctSizingSession.Run(editor, db, network,
-                curves.Where(c => c.System.Length > 0).Select(c => c.System), log);
+                curves.Where(c => c.System.Length > 0).Select(c => c.System), log, ai);
             if (outcome == null)
             {
                 log("\nNothing was drawn.");
+                cancelled = true;
                 return null;
             }
 

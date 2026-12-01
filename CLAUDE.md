@@ -31,7 +31,7 @@ User decision 01/12, to cut usage:
 Python pipeline (repo root): `main.py` (CLI), `parser.py`, `geometry.py`, `rules.py`, `models.py`, `reporting.py`, `config.json`.
 Tầng 0 (no AI; ezdxf + shapely): `tcvn3.py`, `arch_extract.py`, `arch_rooms.py` (`HVACROOMS` back end). `heat_load.py` +
 `heat_load_table.json` (`HVACLOAD` back end; W/m² values are PLACEHOLDERS). `mep_normalize.py` (back end of `mep_map` and `HVACNORM`).
-`mcp_server.py` + `aitools/` (MCP server, mcp 2.x `MCPServer`, stdio, never print to stdout; 22 tools: Phase 1 DXF tools and
+`mcp_server.py` + `aitools/` (MCP server, mcp 2.x `MCPServer`, stdio, never print to stdout; 23 tools: Phase 1 DXF tools and
 `cad_*` / `propose_*` / `export_boq` over the named-pipe bridge; privacy modes in `aitools_config.json`; failures raised as
 `ToolError`). Host: VS Code + Copilot via `.vscode/mcp.json` (the user removed its `hvac-cad` entry on 30/11 on purpose, commit
 `97a8807`: the Claude Code server comes from `.mcp.json`; do not restore it or suggest restoring it). Details: `docs/COMMANDS.md`.
@@ -103,6 +103,7 @@ The add-in registers these commands in `cad_addin/src/`:
 | `HVACQTO` | Selection to a SpreadsheetML quotation workbook with formulas and a contingency factor; classification rules in `docs/COMMANDS.md`. |
 | `HVACDUCTLINE` | Draws a single-line duct network of another office as `REC_`/`Round D` blocks and fittings. Sizes from `HVACNORM` tags, one fixed size, or (phase A2, 01/12) calculated from the airflow of the terminals with a settings dialog and an edit table (detail in `docs/COMMANDS.md`). Headless-verified on both CADs; dialogs/pick need in-CAD tests (T57-T58). |
 | `HVACWATERSIZE` | (phase B2, 01/12) Sizes a drawn single-line chilled / condenser / hot water network: select its lines, pick the plant end, settings dialog, edit table of terminal loads (kW, LPM) and segment sizes, Apply moves the pipes onto `EIA_1 <type> DN<n>` layers cutting only where the size changes (detail in `docs/COMMANDS.md`). Headless-verified on both CADs (`watersize`); dialogs/pick need in-CAD tests (T59-T60). |
+| `HVACDUCTCHECK` | (phase E, 01/12) Read-only check of drawn duct blocks: size, airflow (`HVACAI_FLOW` or typed), v, Pa/m and limit warnings of the system preset, listed on the command line and coloured green / yellow / red; writes nothing (detail in `docs/COMMANDS.md`). Core and scenario `ductcheck` verified on AutoCAD; colours and the Enter wait need in-CAD tests (T63). |
 | `HVACNORM` | Normalises pipes and single-line ducts of another office's drawing (layers, size tags). Writer verified headless; dialog needs in-CAD tests. |
 | `HVACCOUNT` | Totals `Line`/`Polyline` lengths on layers starting with `!` and containing `x`. |
 | `HVACDUCT` | Draws duct runs as dynamic blocks with generated elbows/transitions/taps (polylines tagged `HVACAI_FITTING`). Partly tested in AutoCAD. |
@@ -121,7 +122,7 @@ The add-in registers these commands in `cad_addin/src/`:
 | `HVACREVIEW` | Room review window (drafts on `HVAC-ROOM-DRAFT`, palette is only a view; Commit/Cancel; phase C1-C3). Headless + ZWCAD verified; real mouse/grips need manual tests (T41-T44). |
 | `HVACLOADUNITS` | Loads and indoor units in one review window (phase D1; drafts `HVACAI_LOADDRAFT` / `HVACAI_UNITDRAFT`; Commit equals `HVACLOAD` + `HVACPLACEUNITS`). Verified headless on both CADs; manual tests T52-T54. |
 | `HVACAIBRIDGE` | `[Start/Stop/Status/Autostart]` the named-pipe AI bridge `\\.\pipe\HvacAiCad-<pid>` (current user only); dispatcher on Idle + 250 ms timer; read tools and command tools. Headless on both CADs; Idle path needs manual tests. |
-| `HVACAIRUN` | Hidden: runs a bridge command tool (`apply_norm`, `propose_ductline`, `export_boq`, `apply_rooms`, `apply_loads`, `propose_units`, `propose_routes`) in command context, one undo group. Does nothing when typed. |
+| `HVACAIRUN` | Hidden: runs a bridge command tool (`apply_norm`, `propose_ductline`, `propose_water_sizes`, `export_boq`, `apply_rooms`, `apply_loads`, `propose_units`, `propose_routes`) in command context, one undo group. Does nothing when typed. |
 
 Phase C2 rule worth knowing: `apply_rooms` with `review: true` answers `review_open` at once, the queue is free, and the end
 (`committed` / `cancelled` / `abandoned`) is read with `cad_result(review_id)`.
@@ -131,7 +132,7 @@ Phase C2 rule worth knowing: `apply_rooms` with `review: true` answers `review_o
 Stretch and the duct/pipe/wire/room commands are implemented; most need in-CAD acceptance testing (nothing is hand-tested since
 `HVACPIPESIZE` except `HVACSTRETCH` on ZWCAD; `docs/MANUAL_TESTS.md`). Heat load is area-based with a PLACEHOLDER table; no envelope
 model; no common MEP quantity schema yet; AI error detection is rule-based only. Rooms (tầng 0) are geometry only (open-plan spaces merge:
-use `HVAC-ROOM-SPLIT`; openings over 1800 mm and single-line walls leak). Automated tests (01/12 after D2): 125 Python tests, 94,860 C# core
+use `HVAC-ROOM-SPLIT`; openings over 1800 mm and single-line walls leak). Automated tests (01/12 after D2; Python 131 after E): 125 Python tests, 94,860 C# core
 checks, headless writer/bridge/scripted suites on AutoCAD 2023 and ZWCAD 2026 (42 scenarios; 1543 ZWCAD checks); jigs, real-mouse previews,
 osnap and dialogs have no automated tests: test them manually. Counts and history: `docs/TESTING.md`.
 
@@ -141,7 +142,7 @@ osnap and dialogs have no automated tests: test them manually. Counts and histor
 2. Manual tests (`docs/MANUAL_TESTS.md`): the user runs them later in one batch; do not ask for a manual test after each step.
 3. AI Phase 2 steps 1-7 are done. Sizing and review plan (`docs/SIZING_REVIEW_PLAN.md`): P0, C1-C3, D1, D2 done (D2 01/12: `propose_load_units`, the loads and units review through the bridge, `review_open` /
    `cad_result` as `propose_rooms`; see its section 10); A1 done 01/12 (AutoCAD-free cores `FluidMathCore.cs`, `FlowTreeCore.cs`, `DuctSizingCore.cs`, checked in
-   `tests/DuctCoreTests/DuctSizingTests.cs`; no command change); A2 done 01/12 (`HVACDUCTLINE` calculate-from-airflow mode, scenario `ductline_sized`, T57-T58); B1 done 01/12 (AutoCAD-free `WaterSizingCore.cs`, checked in `tests/PipeCoreTests/WaterSizingTests.cs`); B2 done 01/12 (`HVACWATERSIZE`, scenario `watersize`, T59-T60), the milestone full run passed: phases A-D are all done, only E (bridge tools for A/B, later) is left.
+   `tests/DuctCoreTests/DuctSizingTests.cs`; no command change); A2 done 01/12 (`HVACDUCTLINE` calculate-from-airflow mode, scenario `ductline_sized`, T57-T58); B1 done 01/12 (AutoCAD-free `WaterSizingCore.cs`, checked in `tests/PipeCoreTests/WaterSizingTests.cs`); B2 done 01/12 (`HVACWATERSIZE`, scenario `watersize`, T59-T60), the milestone full run passed: phases A-D are all done; E done 01/12 (the sizing tables through the bridge: `propose_ductline size_mode=calculate` and `propose_water_sizes` open the A2 / B2 table in CAD for the user, who decides the sizes; read-only `HVACDUCTCHECK`; scenarios `bridge_ductline_sized`, `bridge_watersize`, `ductcheck`, replay run `sized`; T61-T63): the sizing and review plan is complete. The user's steel pipe wall table (DN15-DN600) replaced Schedule 40 in `WaterPipeTable` (01/12).
 4. Define a common MEP object/quantity schema before expanding takeoff. Replace the placeholder W/m² values when the user sends
    their table. Establish labelled drawing-error examples before adding AI prediction.
 

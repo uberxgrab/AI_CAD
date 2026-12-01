@@ -950,5 +950,44 @@ Chế độ mới của `HVACDUCTLINE`: ô "Duct sizes from" = "Calculate from t
   2. Để một lá không có số rồi Apply: cho phép (nếu có ít nhất một kW), đoạn đó DN20 và ghi chú "no load at this terminal"; Warnings nêu tên T<n>. Không có kW nào: nút Apply xám.
   3. Chọn kèm một đoạn ống rời không nối tới gốc: không đổi layer, có dòng "not connected to the root".
   4. Số sai ở dialog thiết lập (chữ, ΔT 0, DN nhỏ nhất không có trong bảng) báo lỗi đỏ, không đóng dialog. Đóng bảng bằng Cancel rồi mở lại: giá trị dialog được nhớ (không nhớ kW điền hàng loạt).
-  5. Mạng lớn hơn DN300: đoạn đó DN300 với ghi chú "above DN300" (bảng DN dừng ở DN300; thêm DN350-DN600 cần ID Schedule 40 do người dùng duyệt).
+  5. Mạng lớn hơn DN600: đoạn đó DN600 với ghi chú "above DN600" (bảng ống thép của người dùng DN15-DN600, ID = D ngoài - 2 x độ dày "mạ").
 - Tự động: các điểm 1-4 ở mức tính toán và tuỳ chọn trong `WaterNetworkTests`; cần người: dialog và bảng thật.
+
+## Phần 11. Cầu nối AI cho tính cỡ và `HVACDUCTCHECK`, giai đoạn E của `docs/SIZING_REVIEW_PLAN.md` (01/12)
+
+Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot không chọn cỡ): `propose_ductline` với `size_mode="calculate"` (bảng lưu lượng và cỡ ống gió của `HVACDUCTLINE`) và `propose_water_sizes` (bảng tải và cỡ ống nước của `HVACWATERSIZE`); lệnh mới `HVACDUCTCHECK` chỉ đọc. Tự động đã có (01/12, máy Admin): đối số và bảng tool (`BridgeCoreTests`), tool Python (`test_bridge.py`), kịch bản `bridge_ductline_sized` / `bridge_watersize` (dump giống `ductline_sized` / `watersize`), lần chạy `sized` của `run-replay.ps1` và bộ `bridge` của ZWCAD, lõi `DuctChecker` (`DuctSizingTests`) và kịch bản `ductcheck`.
+
+### T61. Copilot tính cỡ ống gió: bảng mở trong CAD cho bạn (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: bản sao có mạng ống gió nét đơn của một hệ và các miệng gió như ở T57; `HVACAIBRIDGE`, Start; Copilot (VS Code) nối với server `hvac-cad`.
+- Các bước và mong đợi:
+  1. Quét chọn các đường của một hệ. Nói với Copilot: "Vẽ ống gió cho hệ đang chọn, tính cỡ từ lưu lượng, preset supply." Copilot gọi `propose_ductline` với `size_mode="calculate"`; CAD hỏi đầu quạt/AHU: bấm.
+  2. **Không hiện dialog thiết lập** (dùng giá trị nhớ của lần trước cộng preset Copilot đưa; không lưu gì). Bảng của T57 mở ngay, không có số do Copilot đặt ở cỡ: các cột Size là tự động. Nếu Copilot truyền `terminals` (toạ độ + CMH) thì hàng tương ứng có nguồn "AI" và đúng số; `fill_cmh` điền các hàng trống. Nút Settings... trong bảng vẫn mở dialog thiết lập.
+  3. Để bảng mở vài phút (tool nằm ở `waiting_user_table`): Copilot không gọi lại; quá thời gian chờ thì nó báo `pending` và dùng `cad_result` sau khi bạn trả lời. Sửa lưu lượng / gõ cỡ tay, bấm Apply, xem preview, Yes: ống vẽ đúng như T57; Copilot báo các cỡ bạn đã áp dụng, số miệng gió đọc được, và toạ độ AI đưa mà không khớp miệng gió nào.
+  4. Lặp lại, lần này bấm Cancel ở bảng: Copilot nhận `cancelled`, không vẽ gì, không tự gọi lại. Rồi `size_mode` bỏ trống: hành vi y như trước (tag HVACNORM, không bảng).
+- Tự động: toàn bộ luồng trên dữ liệu tổng hợp (cả hai CAD); cần người: bảng thật, `pending` / `cad_result` khi chờ lâu, lời Copilot.
+
+### T62. Copilot tính cỡ ống nước: `propose_water_sizes` (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: như T59 (mạng nước lạnh nét đơn một chiều, đầu cuối có kW).
+- Các bước và mong đợi:
+  1. Quét chọn các đường của mạng. Nói: "Tính cỡ ống nước lạnh cấp cho mạng đang chọn." Copilot gọi `propose_water_sizes(pipe_type="CHWS")`; CAD hỏi đầu nhà máy (bấm), hoặc Copilot đưa toạ độ (`plant_end=[x, y]`, khi đó không hỏi).
+  2. Bảng của T59 mở cho bạn (không có dialog thiết lập). Sửa kW, gõ cỡ, bấm Apply: ống chuyển sang `EIA_1 CHWS DN<n>` đúng như T59, một lần `U` hoàn tác hết. Copilot báo `applied`, tổng kW, lưu lượng ở gốc, số đoạn theo DN và từng đoạn (kW, m3/h, DN, m/s, Pa/m, đoạn bạn gõ tay).
+  3. Bấm Cancel: `cancelled`, không đổi gì. Esc ở bước bấm đầu nhà máy: `esc`. Không chọn gì: Copilot bị từ chối `nothing_selected` và nhờ bạn chọn.
+  4. Thử `pipe_type` CWS với `cop` 4 và `delta_t` 6: số m3/h trong bảng đổi theo (T60). Giá trị Copilot đưa không được nhớ cho lần chạy `HVACWATERSIZE` sau.
+- Tự động: toàn bộ luồng trên dữ liệu tổng hợp (cả hai CAD); cần người: bảng thật, chuột, lời Copilot.
+
+### T63. `HVACDUCTCHECK` trên ống đã vẽ (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: ống vẽ bằng T57 (có xdata `HVACAI_FLOW`), cộng một đoạn ống `REC_` không có tag (ống của văn phòng khác).
+- Các bước và mong đợi:
+  1. `HVACDUCTCHECK`, quét chọn các block ống. Có ống không có tag: dòng lệnh hỏi lưu lượng cho các ống đó (gõ `2300`, `250 L/s`; Enter = không biết). Dòng lệnh in preset (theo layer của ống, không thì preset nhớ của chế độ tính), rồi mỗi ống một dòng: cỡ, dài (m), CMH, m/s, Pa/m, ok / warning / OVER (kèm lý do) / no flow, và dòng tổng.
+  2. Màu tạm trên bản vẽ: xanh = trong giới hạn, vàng = cảnh báo (vận tốc hoặc Pa/m từ 90 % giới hạn, tỷ lệ cạnh trên giới hạn), đỏ = vượt vận tốc hoặc R, xám = không có lưu lượng. Enter xoá màu. Bản vẽ không đổi (kiểm: `U` không có gì để hoàn tác, số đối tượng giữ nguyên).
+  3. Đổi cỡ một ống bằng `HVACDUCTALIGN` / grip thành nhỏ hơn rồi chạy lại: ống đó đỏ. Vai trò (giới hạn vận tốc chính / nhánh) chỉ suy từ lưu lượng (ống mang từ 50 % lưu lượng lớn nhất trong vùng chọn là chính, còn lại là nhánh; chưa phân biệt ống cuối).
+- Tự động: các con số và trạng thái ở `DuctSizingTests` (phép tính tay / tìm vét cạn độc lập); kịch bản `ductcheck` (lệnh chạy trên cả ống có tag lẫn không có tag, bản vẽ không đổi); cần người: màu tạm, chờ Enter, đọc dòng lệnh.

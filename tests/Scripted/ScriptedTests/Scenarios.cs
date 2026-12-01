@@ -412,6 +412,16 @@ namespace ScriptedTests
             // The AI bridge (HVACAIBRIDGE _Replay, docs/PHASE2_PLAN.md step 4) on the drawings of the commands it stands
             // for, with the same settings (the dialogs' defaults): the dumps must be identical to those of the commands.
             new Scenario { Name = "bridge_ductline", Build = BuildDuctLine },
+
+            // Phase E of docs/SIZING_REVIEW_PLAN.md: the same bridge for the sizing commands. propose_ductline size_mode=calculate opens the A2
+            // table in CAD for the user and propose_water_sizes the B2 table; the AI passes inputs only (the numbers the drawings already hold),
+            // so the dumps must be identical to those of ductline_sized and watersize.
+            new Scenario { Name = "bridge_ductline_sized", Build = BuildDuctLineSized },
+            new Scenario { Name = "bridge_watersize", Build = BuildWaterSize },
+
+            // HVACDUCTCHECK (phase E): the ducts HVACDUCTLINE draws in the calculate mode carry HVACAI_FLOW; one more duct block (REC_500x300, 2 m, no
+            // tag) far away has to be asked for its airflow. The command only reads: the entity count stays 26 and every duct keeps its tag.
+            new Scenario { Name = "ductcheck", Build = BuildDuctCheck },
             new Scenario { Name = "bridge_qto", Build = BuildQto },
 
             // HVACROOMS: a 10 x 6 m plan on A-WALL (single lines) split into two rooms and a shaft, with name texts.
@@ -579,6 +589,13 @@ namespace ScriptedTests
             b.Insert("Supply Hepa_610x610", ScenarioBuilder.EquipmentLayer, 3000, -3000);
             b.Insert("Fan 4500CMH", ScenarioBuilder.EquipmentLayer, 0, 0);
             b.Text(ScenarioBuilder.RoughLayer, 6000, 4300, 100, "1800 CMH");
+        }
+
+        private static void BuildDuctCheck(ScenarioBuilder b)
+        {
+            BuildDuctLineSized(b);
+            b.ImportBlocks("REC_500x300");
+            b.Insert("REC_500x300", ScenarioBuilder.EquipmentLayer, 20000, 20000, 0, 2000);
         }
 
         private static void BuildWaterSize(ScenarioBuilder b)

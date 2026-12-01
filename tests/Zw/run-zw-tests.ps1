@@ -416,6 +416,7 @@ if ($suites -contains 'bridge') {
         Set-BridgeSnapshotResult -Work $bWork
         $null = Invoke-BridgeRun -Retry -Label 'proposals' -Body $bodies.proposals -Answer (Get-BridgeAnswer 'proposals')
         Move-BridgeWorkbook -Work $bWork -To 'boq_replay.xml'
+        $null = Invoke-BridgeRun -Retry -Label 'sized' -Body $bodies.sized -Answer (Get-BridgeAnswer 'sized')
         $null = Invoke-BridgeRun -Retry -Label 'cancel' -Body $bodies.cancel -Answer (Get-BridgeAnswer 'cancel')
         Move-BridgeWorkbook -Work $bWork -To 'boq_after_cancel.xml'
 

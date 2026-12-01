@@ -126,7 +126,11 @@ namespace HvacAiCadAddin.Bridge
         public const string WaitingSaveDialog = "waiting_save_dialog";
         public const string RunningPython = "running_python";
 
-        private static readonly string[] All = { WaitingCadIdle, WaitingUserPick, WaitingYesNo, WaitingSaveDialog, RunningPython };
+        /// <summary>The sizing table (phase E: propose_ductline size_mode calculate, propose_water_sizes) is open in CAD for the user.</summary>
+        public const string WaitingUserTable = "waiting_user_table";
+
+        private static readonly string[] All =
+            { WaitingCadIdle, WaitingUserPick, WaitingYesNo, WaitingSaveDialog, RunningPython, WaitingUserTable };
 
         public static bool IsKnown(string stage)
         {
@@ -2098,6 +2102,12 @@ namespace HvacAiCadAddin.Bridge
         /// </summary>
         public const string ProposeLoadUnits = "propose_load_units";
 
+        /// <summary>
+        /// HVACWATERSIZE on the selected network lines (phase E of docs/SIZING_REVIEW_PLAN.md): the plant end is picked or given, the
+        /// B2 table opens in CAD for the user, who edits the loads and sizes and Applies there (the AI never decides a size).
+        /// </summary>
+        public const string ProposeWaterSizes = "propose_water_sizes";
+
         /// <summary>Test mode only (HVACAI_TEST=1): a command tool that asks Yes/No in HVACAIRUN and changes nothing.</summary>
         public const string TestConfirm = "test_confirm";
 
@@ -2197,6 +2207,59 @@ namespace HvacAiCadAddin.Bridge
 
         [DataMember(Name = "weld_tolerance", EmitDefaultValue = false)] public double? WeldTolerance;
         [DataMember(Name = "erase_lines", EmitDefaultValue = false)] public bool? EraseLines;
+
+        /// <summary>
+        /// Phase E: where the duct sizes come from. tags (default, unchanged: the HVACNORM tags, default_size for untagged lines),
+        /// fixed (default_size for every line) or calculate (the A2 sizing table opens in CAD for the user, who edits the airflows and
+        /// the sizes and Applies there; the AI never decides a size).
+        /// </summary>
+        [DataMember(Name = "size_mode", EmitDefaultValue = false)] public string SizeMode;
+
+        /// <summary>calculate only: supply, return, emergency or process (else the preset of the lines' HVACNORM system, else the last one).</summary>
+        [DataMember(Name = "preset", EmitDefaultValue = false)] public string Preset;
+
+        /// <summary>calculate only: CMH for every terminal with no reading (the table lets the user change it).</summary>
+        [DataMember(Name = "fill_cmh", EmitDefaultValue = false)] public double? FillCmh;
+
+        /// <summary>calculate only: the airflow of some terminals, each named by its position (nearest terminal within 500 mm).</summary>
+        [DataMember(Name = "terminals", EmitDefaultValue = false)] public BridgeTerminalArgs[] Terminals;
+    }
+
+    /// <summary>One terminal of a sizing proposal: its position (mm) and its airflow (CMH) or load (kW).</summary>
+    [DataContract]
+    public sealed class BridgeTerminalArgs
+    {
+        [DataMember(Name = "point", EmitDefaultValue = false)] public double[] Point;
+        [DataMember(Name = "cmh", EmitDefaultValue = false)] public double? Cmh;
+        [DataMember(Name = "kw", EmitDefaultValue = false)] public double? Kw;
+    }
+
+    /// <summary>propose_water_sizes (phase E): the settings of HVACWATERSIZE that the AI may pass; the user decides the sizes in the table.</summary>
+    [DataContract]
+    public sealed class BridgeWaterSizesArgs
+    {
+        public const string PlantEndPick = "pick";
+        public const string PlantEndPoint = "point";
+
+        /// <summary>CHWS, CHWR, CWS, CWR, HWS or HWR (the dialog's remembered type when left out).</summary>
+        [DataMember(Name = "pipe_type", EmitDefaultValue = false)] public string PipeType;
+
+        /// <summary>pick (default: the user picks the plant end in CAD) or point.</summary>
+        [DataMember(Name = "plant_end", EmitDefaultValue = false)] public string PlantEnd;
+
+        /// <summary>[x, y] in mm when plant_end is point.</summary>
+        [DataMember(Name = "plant_point", EmitDefaultValue = false)] public double[] PlantPoint;
+
+        /// <summary>The load of some terminals in kW, each named by its position (nearest terminal within 500 mm).</summary>
+        [DataMember(Name = "terminals", EmitDefaultValue = false)] public BridgeTerminalArgs[] Terminals;
+
+        /// <summary>kW for every terminal with no reading (the table lets the user change it).</summary>
+        [DataMember(Name = "fill_kw", EmitDefaultValue = false)] public double? FillKw;
+
+        [DataMember(Name = "delta_t", EmitDefaultValue = false)] public double? DeltaT;
+        [DataMember(Name = "cop", EmitDefaultValue = false)] public double? Cop;
+        [DataMember(Name = "diversity", EmitDefaultValue = false)] public double? Diversity;
+        [DataMember(Name = "min_dn", EmitDefaultValue = false)] public int? MinDn;
     }
 
     [DataContract]
@@ -2411,7 +2474,69 @@ namespace HvacAiCadAddin.Bridge
                 return "default_layer must be the name of a duct layer.";
             if (args.WeldTolerance.HasValue && !(args.WeldTolerance.Value >= 1 && args.WeldTolerance.Value <= 1000))
                 return "weld_tolerance must be between 1 and 1000 mm.";
+            if (args.SizeMode != null && Array.IndexOf(DuctSizeModes, args.SizeMode) < 0)
+                return "size_mode must be tags, fixed or calculate.";
+            if (args.Preset != null && Array.IndexOf(DuctPresets, args.Preset) < 0)
+                return "preset must be supply, return, emergency or process.";
+            bool calculate = args.SizeMode == "calculate";
+            if (!calculate && (args.Preset != null || args.FillCmh.HasValue || args.Terminals != null))
+                return "preset, fill_cmh and terminals are only for size_mode = calculate.";
+            if (args.FillCmh.HasValue && !(Finite(args.FillCmh.Value) && args.FillCmh.Value >= 0 && args.FillCmh.Value <= 1e7))
+                return "fill_cmh must be between 0 and 10000000 CMH.";
+            return CheckTerminals(args.Terminals, "cmh");
+        }
+
+        public static readonly string[] DuctSizeModes = { "tags", "fixed", "calculate" };
+        public static readonly string[] DuctPresets = { "supply", "return", "emergency", "process" };
+        public static readonly string[] WaterPipeTypes = { "CHWS", "CHWR", "CWS", "CWR", "HWS", "HWR" };
+
+        /// <summary>The terminals of a sizing proposal: a point [x, y] and the one value the tool takes (cmh or kw), not negative.</summary>
+        private static string CheckTerminals(BridgeTerminalArgs[] terminals, string value)
+        {
+            if (terminals == null)
+                return null;
+            if (terminals.Length > 500)
+                return "terminals holds at most 500 entries.";
+            for (int i = 0; i < terminals.Length; i++)
+            {
+                BridgeTerminalArgs terminal = terminals[i];
+                string at = "terminals[" + i.ToString(CultureInfo.InvariantCulture) + "]";
+                if (terminal == null || terminal.Point == null || terminal.Point.Length != 2 || !Finite(terminal.Point[0]) || !Finite(terminal.Point[1]))
+                    return at + " needs point = [x, y] (two finite numbers, mm).";
+                double? number = value == "cmh" ? terminal.Cmh : terminal.Kw;
+                if (!number.HasValue || !Finite(number.Value) || number.Value < 0 || number.Value > 1e7)
+                    return at + " needs " + value + " (a number, not negative).";
+                if (value == "cmh" ? terminal.Kw.HasValue : terminal.Cmh.HasValue)
+                    return at + " takes " + value + " only.";
+            }
+
             return null;
+        }
+
+        public static string CheckWaterSizes(BridgeWaterSizesArgs args)
+        {
+            if (args.PipeType != null && Array.IndexOf(WaterPipeTypes, args.PipeType.Trim().ToUpperInvariant()) < 0)
+                return "pipe_type must be one of " + string.Join(", ", WaterPipeTypes) + ".";
+            if (args.PlantEnd != null && args.PlantEnd != BridgeWaterSizesArgs.PlantEndPick && args.PlantEnd != BridgeWaterSizesArgs.PlantEndPoint)
+                return "plant_end must be pick or point.";
+            if (args.PlantEnd == BridgeWaterSizesArgs.PlantEndPoint)
+            {
+                if (args.PlantPoint == null || args.PlantPoint.Length != 2 || !Finite(args.PlantPoint[0]) || !Finite(args.PlantPoint[1]))
+                    return "plant_end = point needs plant_point = [x, y] (two finite numbers, mm).";
+            }
+            else if (args.PlantPoint != null)
+                return "plant_point is only for plant_end = point.";
+            if (args.FillKw.HasValue && !(Finite(args.FillKw.Value) && args.FillKw.Value >= 0 && args.FillKw.Value <= 1e6))
+                return "fill_kw must be between 0 and 1000000 kW.";
+            if (args.DeltaT.HasValue && !(Finite(args.DeltaT.Value) && args.DeltaT.Value >= 1 && args.DeltaT.Value <= 20))
+                return "delta_t must be between 1 and 20 K.";
+            if (args.Cop.HasValue && !(Finite(args.Cop.Value) && args.Cop.Value >= 1 && args.Cop.Value <= 15))
+                return "cop must be between 1 and 15.";
+            if (args.Diversity.HasValue && !(Finite(args.Diversity.Value) && args.Diversity.Value > 0 && args.Diversity.Value <= 1))
+                return "diversity must be above 0 and at most 1.";
+            if (args.MinDn.HasValue && (args.MinDn.Value < 15 || args.MinDn.Value > 600))
+                return "min_dn must be a pipe size between DN15 and DN600.";
+            return CheckTerminals(args.Terminals, "kw");
         }
 
         public static string CheckBoq(BridgeBoqArgs args)
@@ -2629,7 +2754,9 @@ namespace HvacAiCadAddin.Bridge
                 BridgeToolSpec.Create<BridgeRoutesArgs>(BridgeToolNames.ProposeRoutes, BridgeToolKind.Command, true,
                     args => BridgeProposalArgs.CheckRoutes(args) ?? (routes == null ? null : routes(args))),
                 BridgeToolSpec.Create<BridgeLoadUnitsArgs>(BridgeToolNames.ProposeLoadUnits, BridgeToolKind.Command, true,
-                    args => BridgeProposalArgs.CheckLoadUnits(args) ?? (units == null ? null : units(args.ToUnitsArgs())))
+                    args => BridgeProposalArgs.CheckLoadUnits(args) ?? (units == null ? null : units(args.ToUnitsArgs()))),
+                BridgeToolSpec.Create<BridgeWaterSizesArgs>(BridgeToolNames.ProposeWaterSizes, BridgeToolKind.Command, true,
+                    BridgeProposalArgs.CheckWaterSizes)
             };
             if (includeTestTools)
             {

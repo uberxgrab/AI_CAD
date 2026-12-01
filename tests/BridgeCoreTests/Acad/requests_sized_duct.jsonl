@@ -1,0 +1,5 @@
+# HVACAIBRIDGE _Replay with the three BRIDGE-DUCT single lines selected, HVACAI_TEST_ANSWER=yes (run-replay.ps1, run "sized", phase E).
+# size_mode calculate: the pick is the next script line, the airflow and size table opens in CAD (test mode accepts it), then the Yes/No; the AI gives
+# the preset, the airflow of the two line ends and one position that matches no terminal. The sizes are the table's.
+{"v":1,"type":"request","id":"z-duct","tool":"propose_ductline","privacy":"normal","args":{"size_mode":"calculate","preset":"return","terminals":[{"point":[-494000,-496000],"cmh":1800},{"point":[-497000,-503000],"cmh":1200},{"point":[-1,-1],"cmh":100}]}}
+{"v":1,"type":"request","id":"z-duct-bad","tool":"propose_ductline","privacy":"normal","args":{"preset":"supply"}}

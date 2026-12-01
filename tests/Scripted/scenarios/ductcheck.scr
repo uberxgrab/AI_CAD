@@ -1,0 +1,11 @@
+; HVACDUCTLINE in the calculate mode (as ductline_sized), then HVACDUCTCHECK on every duct block: the six drawn ducts carry HVACAI_FLOW, the
+; extra REC_500x300 far away asks for its airflow (typed: 2300 CMH). Test mode skips the "press Enter to clear the colours" wait.
+HVACDUCTLINE
+ALL
+
+0,0
+Yes
+HVACDUCTCHECK
+ALL
+
+2300 CMH

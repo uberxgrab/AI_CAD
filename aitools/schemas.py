@@ -185,6 +185,8 @@ class CadToolResult(TypedDict):
     answer: NotRequired[str]
     answer_meaning: NotRequired[str]
     message: NotRequired[str]
+    # phase E (propose_ductline size_mode=calculate, propose_water_sizes): the user decided the sizes in the CAD table
+    sizing_note: NotRequired[str]
 
 
 @with_config(_OPEN)

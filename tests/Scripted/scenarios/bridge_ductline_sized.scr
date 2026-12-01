@@ -1,0 +1,11 @@
+; propose_ductline size_mode=calculate through the AI bridge (HVACAIBRIDGE _Replay) on the drawing of "ductline_sized": the user selected the
+; lines first (pickfirst), picks the fan end, the airflow and size table opens in CAD (test mode accepts it: ductline_sized.settings) and the
+; user answers Yes. The dump must equal the ductline_sized dump.
+(setvar "PICKFIRST" 1)
+(sssetfirst nil (ssget "_X" '((410 . "Model"))))
+HVACAIBRIDGE
+_Replay
+%SCENARIOS%\bridge_ductline_sized.requests.jsonl
+bridge_ductline_sized.responses.jsonl
+0,0
+Yes

@@ -36,7 +36,8 @@ from pathlib import Path
 DRAWING = "bridge_work.dwg"
 CAD = "AutoCAD"          # "ZWCAD" with --cad ZWCAD (run-zw-tests.ps1 -Suite bridge)
 TOOLS = ["cad_drawing_info", "cad_selection", "cad_tagged", "cad_result", "apply_norm", "propose_ductline", "export_boq",
-         "apply_rooms", "apply_loads", "propose_units", "propose_routes", "propose_load_units", "test_review", "test_confirm"]
+         "apply_rooms", "apply_loads", "propose_units", "propose_routes", "propose_load_units", "propose_water_sizes",
+         "test_review", "test_confirm"]
 REPO = Path(__file__).resolve().parents[3]
 NORM_MAP = {"M-P-WS": "WS", "M-HVAC-CHWS": "CHWS"}
 
@@ -332,6 +333,56 @@ def check_proposals(c: Checker, work: Path) -> None:
     c.ok("x-routes written", ((rd.get("written") or {}).get("polylines") or 0) >= 1, rd.get("written"))
     c.ok("x-routes states the port assumption", "ASSUMPTIONS" in (rd.get("ports_note") or ""), rd.get("ports_note"))
     c.ok("x-routes next step names HVACREFRIG", any("HVACREFRIG" in n for n in rd.get("next_steps") or []), rd.get("next_steps"))
+
+
+def check_sized(c: Checker, work: Path) -> None:
+    """Phase E: propose_ductline size_mode=calculate and propose_water_sizes (run "sized"): the AI passes inputs, the user's tables decide."""
+    duct = by_id(read_jsonl(work / "responses_sized_duct.jsonl"))
+    if not c.ok("sized: duct responses written", len(duct) > 0, work / "responses_sized_duct.jsonl"):
+        return
+    bad = duct.get("z-duct-bad", [])
+    c.eq("z-duct-bad: preset without calculate is bad_args", "bad_args", final(bad).get("code"))
+    c.ok("z-duct-bad: refused before any prompt", not any(r.get("type") == "progress" for r in bad), bad)
+    z = duct.get("z-duct", [])
+    c.eq("z-duct stages: the pick, the table, the Yes/No", ["waiting_user_pick", "waiting_user_table", "waiting_yes_no"],
+         [r.get("stage") for r in z if r.get("type") == "progress"])
+    d = data(z)
+    c.eq("z-duct answer (HVACAI_TEST_ANSWER=yes)", "yes", d.get("answer"))
+    c.eq("z-duct root is the typed pick", [-500000, -500000], d.get("root"))
+    c.eq("z-duct size_mode", "calculate", (d.get("settings") or {}).get("size_mode"))
+    sizing = d.get("sizing") or {}
+    c.eq("z-duct preset is the AI's", "return", sizing.get("preset"))
+    c.eq("z-duct terminals", 2, sizing.get("terminals"))
+    c.eq("z-duct both ends have an airflow", 2, sizing.get("terminals_with_airflow"))
+    c.eq("z-duct the AI named three terminals", 3, sizing.get("terminals_named_by_ai"))
+    c.eq("z-duct the position that matches no terminal is listed", [[-1, -1]], sizing.get("unmatched_terminals"))
+    c.ok("z-duct the table's sizes are reported", len(sizing.get("sizes") or []) >= 1, sizing)
+    planned, written = d.get("planned") or {}, d.get("written") or {}
+    c.eq("z-duct no failed runs", 0, planned.get("runs_failed"))
+    c.ok("z-duct runs and ducts drawn", (written.get("runs") or 0) >= 2 and (written.get("ducts") or 0) >= 3, written)
+    c.eq("z-duct undo", "U once", d.get("undo"))
+
+    water = by_id(read_jsonl(work / "responses_sized_water.jsonl"))
+    if not c.ok("sized: water responses written", len(water) > 0, work / "responses_sized_water.jsonl"):
+        return
+    c.eq("z-water-bad: unknown pipe_type is bad_args", "bad_args", final(water.get("z-water-bad", [])).get("code"))
+    w = water.get("z-water", [])
+    c.eq("z-water replies: the table only (the plant end is given)", ["ack", "progress", "result"], [r.get("type") for r in w])
+    c.eq("z-water stage", ["waiting_user_table"], [r.get("stage") for r in w if r.get("type") == "progress"])
+    d = data(w)
+    c.eq("z-water answer", "applied", d.get("answer"))
+    c.eq("z-water root is the given point", [-520000, -540000], d.get("root"))
+    c.eq("z-water plant end", "point", d.get("plant_end_from"))
+    c.eq("z-water pipe type", "CHWS", d.get("pipe_type"))
+    c.eq("z-water two segments (trunk to the tap, trunk beyond) and the tap line: three", 3, d.get("segments"))
+    c.eq("z-water two terminals", 2, d.get("terminals"))
+    c.eq("z-water the position that matches no terminal is listed", [[1, 1]], d.get("unmatched_terminals"))
+    sizing = d.get("sizing") or {}
+    c.eq("z-water total load", 60, sizing.get("terminal_total_kw"))
+    # 40 kW = 6.87 m3/h (DN50: over DN40's 5.90, under DN50's 9.42), 20 kW = 3.44 m3/h (DN32: under 4.35), 60 kW = 10.31 m3/h (DN65: over DN50's 9.42).
+    dns = {row.get("kw"): row.get("dn") for row in sizing.get("segments") or []}
+    c.eq("z-water sizes of the table by load (kW -> DN)", {60: 65, 40: 50, 20: 32}, dns)
+    c.eq("z-water undo", "U once", d.get("undo"))
 
 
 def log_entries(home: Path) -> list[dict]:
@@ -1086,6 +1137,7 @@ def main() -> int:
     pid = check_replay_empty(c, args.work)
     check_replay_selected(c, args.work)
     check_proposals(c, args.work)
+    check_sized(c, args.work)
     check_log(c, args.work, pid)
     if not args.no_pipe:
         check_pipe(c, args.work)

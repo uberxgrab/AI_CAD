@@ -20,6 +20,7 @@ namespace BridgeCoreTests
             Check.Case("propose_units args", UnitsArgs);
             Check.Case("propose_routes args", RoutesArgs);
             Check.Case("propose_load_units args (phase D2)", LoadUnitsArgs);
+            Check.Case("sizing proposals (phase E)", SizingArgs);
             Check.Case("snapshot meta box and tool", SnapshotMeta);
         }
 
@@ -34,6 +35,82 @@ namespace BridgeCoreTests
         private static string Code(BridgeHub hub, string tool, string args)
         {
             return Answer(hub, tool, args).Split(':')[0];
+        }
+
+        // Phase E: propose_ductline size_mode / preset / fill_cmh / terminals and propose_water_sizes (shape checks; the sizes are the user's).
+        private static void SizingArgs()
+        {
+            BridgeHub hub = new BridgeHub(FakeTools.Hello, BridgeTools.CreateTable(false));
+            Func<string, string> duct = args => Code(hub, "propose_ductline", args);
+            Check.Equal("size_mode tags", "ack", duct("{\"size_mode\":\"tags\"}"));
+            Check.Equal("size_mode fixed with a size", "ack", duct("{\"size_mode\":\"fixed\",\"default_size\":\"400x300\"}"));
+            Check.Equal("size_mode unknown", "bad_args", duct("{\"size_mode\":\"auto\"}"));
+            Check.Equal("size_mode case matters", "bad_args", duct("{\"size_mode\":\"Calculate\"}"));
+            Check.Equal("calculate", "ack", duct("{\"size_mode\":\"calculate\"}"));
+            Check.Equal("calculate with every input", "ack", duct(
+                "{\"size_mode\":\"calculate\",\"preset\":\"return\",\"fill_cmh\":800,\"terminals\":[{\"point\":[3000,-3000],\"cmh\":1800},{\"point\":[6000,4000],\"cmh\":0}]}"));
+            Check.Equal("preset without calculate", "bad_args", duct("{\"preset\":\"supply\"}"));
+            Check.Equal("fill_cmh without calculate", "bad_args", duct("{\"size_mode\":\"fixed\",\"fill_cmh\":500}"));
+            Check.Equal("terminals without calculate", "bad_args", duct("{\"terminals\":[]}"));
+            Check.Equal("preset unknown", "bad_args", duct("{\"size_mode\":\"calculate\",\"preset\":\"gas\"}"));
+            Check.Equal("fill_cmh negative", "bad_args", duct("{\"size_mode\":\"calculate\",\"fill_cmh\":-1}"));
+            Check.Equal("fill_cmh too large", "bad_args", duct("{\"size_mode\":\"calculate\",\"fill_cmh\":100000000}"));
+            Check.Equal("terminal without a point", "bad_args", duct("{\"size_mode\":\"calculate\",\"terminals\":[{\"cmh\":5}]}"));
+            Check.Equal("terminal with one coordinate", "bad_args", duct("{\"size_mode\":\"calculate\",\"terminals\":[{\"point\":[1],\"cmh\":5}]}"));
+            Check.Equal("terminal without cmh", "bad_args", duct("{\"size_mode\":\"calculate\",\"terminals\":[{\"point\":[1,2]}]}"));
+            Check.Equal("terminal with negative cmh", "bad_args", duct("{\"size_mode\":\"calculate\",\"terminals\":[{\"point\":[1,2],\"cmh\":-5}]}"));
+            Check.Equal("terminal with kw for a duct", "bad_args", duct("{\"size_mode\":\"calculate\",\"terminals\":[{\"point\":[1,2],\"cmh\":5,\"kw\":2}]}"));
+            BridgeWork work;
+            BridgeDuctLineArgs last = null;
+            while ((work = hub.TakeNext()) != null)
+            {
+                BridgeDuctLineArgs got = work.ArgsAs<BridgeDuctLineArgs>();
+                if (got.Terminals != null && got.Terminals.Length == 2)
+                    last = got;
+                hub.Succeed(work, "{}");
+            }
+
+            Check.True("duct inputs kept", last != null && last.SizeMode == "calculate" && last.Preset == "return" && last.FillCmh == 800
+                && last.Terminals[0].Point[1] == -3000 && last.Terminals[0].Cmh == 1800 && last.Terminals[1].Cmh == 0);
+
+            Func<string, string> water = args => Code(hub, "propose_water_sizes", args);
+            Check.Equal("water, no args (pick, remembered settings)", "ack", water(null));
+            Check.Equal("water, pipe_type lower case", "ack", water("{\"pipe_type\":\"chwr\"}"));
+            Check.Equal("water, pipe_type unknown", "bad_args", water("{\"pipe_type\":\"steam\"}"));
+            Check.Equal("water, plant_end pick", "ack", water("{\"plant_end\":\"pick\"}"));
+            Check.Equal("water, plant_end point", "ack", water("{\"plant_end\":\"point\",\"plant_point\":[100,250.5]}"));
+            Check.Equal("water, plant_end point needs the point", "bad_args", water("{\"plant_end\":\"point\"}"));
+            Check.Equal("water, plant_end point with one coordinate", "bad_args", water("{\"plant_end\":\"point\",\"plant_point\":[1]}"));
+            Check.Equal("water, plant_point without point", "bad_args", water("{\"plant_point\":[1,2]}"));
+            Check.Equal("water, plant_point with pick", "bad_args", water("{\"plant_end\":\"pick\",\"plant_point\":[1,2]}"));
+            Check.Equal("water, plant_end unknown", "bad_args", water("{\"plant_end\":\"shaft\"}"));
+            Check.Equal("water, delta_t 0.5", "bad_args", water("{\"delta_t\":0.5}"));
+            Check.Equal("water, delta_t 21", "bad_args", water("{\"delta_t\":21}"));
+            Check.Equal("water, delta_t 7", "ack", water("{\"delta_t\":7}"));
+            Check.Equal("water, cop 0.5", "bad_args", water("{\"cop\":0.5}"));
+            Check.Equal("water, cop 16", "bad_args", water("{\"cop\":16}"));
+            Check.Equal("water, diversity 0", "bad_args", water("{\"diversity\":0}"));
+            Check.Equal("water, diversity 1.1", "bad_args", water("{\"diversity\":1.1}"));
+            Check.Equal("water, diversity 1", "ack", water("{\"diversity\":1}"));
+            Check.Equal("water, fill_kw negative", "bad_args", water("{\"fill_kw\":-2}"));
+            Check.Equal("water, min_dn 14", "bad_args", water("{\"min_dn\":14}"));
+            Check.Equal("water, min_dn 601", "bad_args", water("{\"min_dn\":601}"));
+            Check.Equal("water, min_dn 600", "ack", water("{\"min_dn\":600}"));
+            Check.Equal("water, terminals", "ack", water("{\"terminals\":[{\"point\":[4000,-4000],\"kw\":2.2}]}"));
+            Check.Equal("water, terminal without kw", "bad_args", water("{\"terminals\":[{\"point\":[4000,-4000]}]}"));
+            Check.Equal("water, terminal with cmh", "bad_args", water("{\"terminals\":[{\"point\":[4000,-4000],\"kw\":2,\"cmh\":5}]}"));
+            Check.Equal("water, terminal with a negative load", "bad_args", water("{\"terminals\":[{\"point\":[4000,-4000],\"kw\":-2}]}"));
+            BridgeWaterSizesArgs kept = null;
+            while ((work = hub.TakeNext()) != null)
+            {
+                BridgeWaterSizesArgs got = work.ArgsAs<BridgeWaterSizesArgs>();
+                if (got.Terminals != null)
+                    kept = got;
+                hub.Succeed(work, "{}");
+            }
+
+            Check.True("water inputs kept", kept != null && kept.Terminals[0].Kw == 2.2 && kept.Terminals[0].Point[0] == 4000);
+            Check.True("the new stage is known", BridgeStages.IsKnown(BridgeStages.WaitingUserTable) && BridgeStages.WaitingUserTable == "waiting_user_table");
         }
 
         private static void Table()
@@ -54,12 +131,15 @@ namespace BridgeCoreTests
             Check.True("propose_routes needs the pickfirst set", table.Single(t => t.Name == BridgeToolNames.ProposeRoutes).NeedsSelection);
             Check.False("no propose_rooms / propose_loads in the add-in (the Python tools send apply_*)",
                 table.Any(t => t.Name == "propose_rooms" || t.Name == "propose_loads"));
-            Check.Equal("twelve tools without test tools (propose_load_units, phase D2)", 12, table.Length);
+            Check.Equal("thirteen tools without test tools (propose_water_sizes, phase E)", 13, table.Length);
+            Check.True("propose_water_sizes is a command tool that needs the pickfirst set",
+                table.Single(t => t.Name == BridgeToolNames.ProposeWaterSizes).Kind == BridgeToolKind.Command
+                && table.Single(t => t.Name == BridgeToolNames.ProposeWaterSizes).NeedsSelection);
             Check.True("propose_load_units is a command tool that needs the pickfirst set",
                 table.Single(t => t.Name == BridgeToolNames.ProposeLoadUnits).Kind == BridgeToolKind.Command
                 && table.Single(t => t.Name == BridgeToolNames.ProposeLoadUnits).NeedsSelection);
             BridgeToolSpec[] withTest = BridgeTools.CreateTable(true);
-            Check.Equal("test mode adds test_review and test_confirm", 14, withTest.Length);
+            Check.Equal("test mode adds test_review and test_confirm", 15, withTest.Length);
             Check.True("test_review is a command tool that needs no selection",
                 withTest.Single(t => t.Name == BridgeToolNames.TestReview).Kind == BridgeToolKind.Command
                 && !withTest.Single(t => t.Name == BridgeToolNames.TestReview).NeedsSelection);

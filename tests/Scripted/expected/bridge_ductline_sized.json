@@ -1,0 +1,106 @@
+{
+ "scenario": "bridge_ductline_sized",
+ "about": "propose_ductline with size_mode=calculate through the AI bridge (HVACAIBRIDGE _Replay; docs/SIZING_REVIEW_PLAN.md phase E) on the ductline_sized drawing: the AI passes the preset (supply), the bulk airflow (500 CMH) and the airflow of two terminals by position (3000,-3000 = 1200 CMH, 6000,4000 = 1800 CMH: the numbers the drawing already holds) and one position that matches no terminal; the user picks the fan end (script line), the A2 airflow and size table opens in CAD (test mode accepts it with ductline_sized.settings) and the user answers Yes. The AI decides no size: the drawing must be identical to the one HVACDUCTLINE draws in the calculate mode (same_as ductline_sized: 25 entities, sizes 600x300 / 500x300 / 450x300 / 400x300 x2 / 250x200 worked out there), and the reply carries the stage waiting_user_table between the pick and the Yes/No, the sizes the table gave and the terminals the AI named but no terminal matched.",
+ "same_as": "ductline_sized",
+ "checks": [
+  {
+   "name": "25 entities, as ductline_sized",
+   "where": {},
+   "count": 25
+  }
+ ],
+ "reply_checks": [
+  {
+   "name": "the pick, then the table, then the Yes/No question",
+   "id": "sized",
+   "stages": [
+    "waiting_user_pick",
+    "waiting_user_table",
+    "waiting_yes_no"
+   ]
+  },
+  {
+   "name": "answer yes, the calculate mode and one undo step",
+   "id": "sized",
+   "data": {
+    "answer": "yes",
+    "root": [
+     0,
+     0
+    ],
+    "lines": 4,
+    "tagged_lines": 0,
+    "settings": {
+     "default_size": "300x300",
+     "default_layer": "EIA_1 SUPPLY AIR",
+     "weld_tolerance": 100,
+     "erase_lines": false,
+     "size_mode": "calculate"
+    },
+    "undo": "U once"
+   }
+  },
+  {
+   "name": "planned and written: 3 runs, 6 ducts, the elbow and the three transitions, two taps",
+   "id": "sized",
+   "data": {
+    "planned": {
+     "runs": 3,
+     "runs_failed": 0,
+     "ducts": 6,
+     "fittings": 4,
+     "tees": 2
+    },
+    "written": {
+     "runs": 3,
+     "ducts": 6,
+     "fittings": 4,
+     "taps": 2,
+     "lines_erased": 0,
+     "tags_cleared": 0
+    },
+    "failed_runs": []
+   }
+  },
+  {
+   "name": "the table's sizes, the preset, the three terminals read and the unmatched AI terminal",
+   "id": "sized",
+   "data": {
+    "sizing": {
+     "preset": "supply",
+     "terminals": 3,
+     "terminals_with_airflow": 3,
+     "terminals_named_by_ai": 3,
+     "unmatched_terminals": [
+      [
+       50000,
+       50000
+      ]
+     ],
+     "sizes": [
+      {
+       "size": "250x200",
+       "pieces": 1
+      },
+      {
+       "size": "400x300",
+       "pieces": 2
+      },
+      {
+       "size": "450x300",
+       "pieces": 1
+      },
+      {
+       "size": "500x300",
+       "pieces": 1
+      },
+      {
+       "size": "600x300",
+       "pieces": 1
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

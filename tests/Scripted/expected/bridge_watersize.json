@@ -1,0 +1,135 @@
+{
+ "scenario": "bridge_watersize",
+ "about": "propose_water_sizes through the AI bridge (HVACAIBRIDGE _Replay; docs/SIZING_REVIEW_PLAN.md phase E) on the watersize drawing: the user selected the single lines (pickfirst, LINE and LWPOLYLINE), the AI gives CHWS, the plant end as the point 0,0, the bulk load 30 kW and the load of two terminals by position (24000,5000 = 80 kW, 20000,-6000 = 30 kW: the numbers the drawing already holds) and one position that matches no terminal; the B2 table opens in CAD (test mode accepts it with watersize.settings) and its Apply moves the pipes onto the EIA_1 CHWS DN layers. Then HVACQTO on everything, as in watersize. The AI decides no size: the drawing and the workbook must equal watersize (same_as), and the reply carries the stage waiting_user_table, answer applied and the loads and sizes worked out in watersize: trunk 127.2 / 125 kW DN80 (21.85 / 21.48 m3/h, over DN65's 21.15), branches A 2.2 kW DN20, B 15 kW DN32, D 30 kW DN40, C 80 kW DN65, trunk 12..20 m 110 kW DN65.",
+ "same_as": "watersize",
+ "checks": [
+  {
+   "name": "16 entities, as watersize",
+   "where": {},
+   "count": 16
+  }
+ ],
+ "reply_checks": [
+  {
+   "name": "no pick (the plant end is given), the table only",
+   "id": "water",
+   "stages": [
+    "waiting_user_table"
+   ]
+  },
+  {
+   "name": "applied, CHWS, the root, the terminals the AI named and the unmatched one",
+   "id": "water",
+   "data": {
+    "answer": "applied",
+    "root": [
+     0,
+     0
+    ],
+    "plant_end_from": "point",
+    "pipe_type": "CHWS",
+    "segments": 7,
+    "terminals": 4,
+    "settings": {
+     "delta_t": 5,
+     "cop": 5,
+     "diversity": 1,
+     "min_dn": 20,
+     "fill_kw": 30
+    },
+    "terminals_named_by_ai": 3,
+    "unmatched_terminals": [
+     [
+      90000,
+      90000
+     ]
+    ],
+    "undo": "U once"
+   }
+  },
+  {
+   "name": "the loads and the sizes of the table",
+   "id": "water",
+   "data": {
+    "sizing": {
+     "terminal_total_kw": 127.2,
+     "root_flow_m3h": 21.85,
+     "by_dn": [
+      {
+       "dn": 20,
+       "segments": 1
+      },
+      {
+       "dn": 32,
+       "segments": 1
+      },
+      {
+       "dn": 40,
+       "segments": 1
+      },
+      {
+       "dn": 65,
+       "segments": 2
+      },
+      {
+       "dn": 80,
+       "segments": 2
+      }
+     ],
+     "segments": [
+      {
+       "segment": 1,
+       "kw": 127.2,
+       "flow_m3h": 21.85,
+       "dn": 80,
+       "typed_by_user": false
+      },
+      {
+       "segment": 2,
+       "kw": 125,
+       "flow_m3h": 21.48,
+       "dn": 80,
+       "typed_by_user": false
+      },
+      {
+       "segment": 3,
+       "kw": 2.2,
+       "flow_m3h": 0.38,
+       "dn": 20,
+       "typed_by_user": false
+      },
+      {
+       "segment": 4,
+       "kw": 110,
+       "flow_m3h": 18.9,
+       "dn": 65,
+       "typed_by_user": false
+      },
+      {
+       "segment": 5,
+       "kw": 15,
+       "flow_m3h": 2.58,
+       "dn": 32,
+       "typed_by_user": false
+      },
+      {
+       "segment": 6,
+       "kw": 30,
+       "flow_m3h": 5.15,
+       "dn": 40,
+       "typed_by_user": false
+      },
+      {
+       "segment": 7,
+       "kw": 80,
+       "flow_m3h": 13.74,
+       "dn": 65,
+       "typed_by_user": false
+      }
+     ],
+     "warnings": []
+    }
+   }
+  }
+ ]
+}

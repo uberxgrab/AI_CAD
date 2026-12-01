@@ -1,0 +1,4 @@
+# HVACAIBRIDGE _Replay with the two BRIDGE-WATER single lines selected (run "sized", phase E): the plant end is given as a point, the loads of the two
+# line ends by position, so the only wait is for the load and size table (test mode accepts it). The sizes are the table's.
+{"v":1,"type":"request","id":"z-water","tool":"propose_water_sizes","privacy":"normal","args":{"pipe_type":"chws","plant_end":"point","plant_point":[-520000,-540000],"terminals":[{"point":[-512000,-540000],"kw":40},{"point":[-516000,-544000],"kw":20},{"point":[1,1],"kw":5}]}}
+{"v":1,"type":"request","id":"z-water-bad","tool":"propose_water_sizes","privacy":"normal","args":{"pipe_type":"steam"}}

@@ -17,6 +17,10 @@
 #   the test work folder, where test mode puts it instead of the Save dialog); then (step 6) requests_units.jsonl with the
 #   BRIDGE-TEST room selected (propose_units places one cassette for its 3 kW load) and requests_routes.jsonl with that
 #   cassette selected (propose_routes: no shaft in the copy -> failed; target pick -> the next script line, a draft).
+# Run 2b (sized, HVACAI_TEST_ANSWER=yes; phase E of docs/SIZING_REVIEW_PLAN.md): requests_sized_duct.jsonl (propose_ductline size_mode=calculate
+#   with the preset and two terminal airflows by position: the pick, then the A2 airflow and size table, which test mode accepts, then Yes)
+#   and requests_sized_water.jsonl on a two-line BRIDGE-WATER network made in that run (propose_water_sizes with the plant end as a point and
+#   two loads by position: the B2 table, which test mode accepts, then Apply moves the pipes onto the EIA_1 CHWS DN layers).
 # Run 3 (cancel, HVACAI_TEST_ANSWER=cancel): export_boq as if the user cancelled the Save dialog: answer cancelled, no file.
 # Run 4 (pipe, unless -NoPipe, HVACAI_TEST_ANSWER=yes): "HVACAIBRIDGE _Serve" starts the real bridge (named pipe +
 #   session file) and runs its requests inside that command for up to 120 s, while bridge_acad_check.py connects as a
@@ -126,6 +130,11 @@ $env:HVACAI_TEST_ANSWER = Get-BridgeAnswer 'proposals'
 $ok = Invoke-Acc -Label 'proposals' -ScriptLines ($header + $bodies.proposals + $footer)
 if (-not $ok) { exit 2 }
 Move-BridgeWorkbook -Work $work -To 'boq_replay.xml'
+
+# ---- run 2b (phase E): propose_ductline size_mode=calculate and propose_water_sizes, the tables accepted by test mode
+$env:HVACAI_TEST_ANSWER = Get-BridgeAnswer 'sized'
+$ok = Invoke-Acc -Label 'sized' -ScriptLines ($header + $bodies.sized + $footer)
+if (-not $ok) { exit 2 }
 
 # ---- run 3: the Save dialog of export_boq cancelled
 $env:HVACAI_TEST_ANSWER = Get-BridgeAnswer 'cancel'

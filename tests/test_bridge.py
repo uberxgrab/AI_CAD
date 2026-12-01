@@ -471,6 +471,66 @@ class NormTests(Base):
         self.assertEqual(self.cad.requests, [])
 
 
+class SizingTests(Base):
+    """Phase E (docs/SIZING_REVIEW_PLAN.md): propose_ductline size_mode and propose_water_sizes pass inputs only, never a size."""
+
+    def setUp(self):
+        super().setUp()
+        self.cad = self.fake(cad="AutoCAD", drawing="M-4-12.dwg")
+        self.cad.handlers["propose_ductline"] = lambda a: (["waiting_user_pick", "waiting_user_table", "waiting_yes_no"], {"data": {
+            "answer": "yes", "sizing": {"preset": "supply", "terminals": 3}, "written": {"runs": 2, "ducts": 4}, "undo": "U once"}})
+        self.cad.handlers["propose_water_sizes"] = lambda a: (["waiting_user_pick", "waiting_user_table"], {"data": {
+            "answer": "applied", "sizing": {"by_dn": [{"dn": 50, "segments": 2}]}, "undo": "U once"}})
+
+    def test_ductline_without_size_mode_is_unchanged(self):
+        cad_tools.propose_ductline(default_size="400x300")
+        self.assertEqual(self.cad.requests[-1][1], {"default_size": "400x300"})
+
+    def test_ductline_calculate_passes_inputs_and_never_sizes(self):
+        out = cad_tools.propose_ductline(size_mode="calculate", preset="Return", fill_cmh=800,
+                                         terminals=[{"point": [3000, -3000], "cmh": 1800}])
+        self.assertEqual(self.cad.requests[-1][1], {"size_mode": "calculate", "preset": "return", "fill_cmh": 800.0,
+                                                    "terminals": [{"point": [3000.0, -3000.0], "cmh": 1800.0}]})
+        self.assertEqual(out["answer"], "yes")
+        self.assertIn("NGƯỜI DÙNG", out["sizing_note"])
+
+    def test_ductline_refusals(self):
+        for kwargs in ({"size_mode": "auto"}, {"preset": "supply"}, {"fill_cmh": 500}, {"terminals": []},
+                       {"size_mode": "calculate", "preset": "gas"}, {"size_mode": "calculate", "fill_cmh": -1},
+                       {"size_mode": "calculate", "terminals": [{"point": [1], "cmh": 5}]},
+                       {"size_mode": "calculate", "terminals": [{"point": [1, 2]}]},
+                       {"size_mode": "calculate", "terminals": [{"point": [1, 2], "cmh": -5}]}):
+            with self.assertRaises(cad_tools.CadToolError, msg=str(kwargs)):
+                cad_tools.propose_ductline(**kwargs)
+        self.assertEqual(self.cad.requests, [])
+
+    def test_water_sizes_pick_and_point(self):
+        out = cad_tools.propose_water_sizes(pipe_type="chws")
+        self.assertEqual(self.cad.requests[-1][1], {"pipe_type": "CHWS", "plant_end": "pick"})
+        self.assertEqual(out["answer"], "applied")
+        self.assertIn("applied", cad_tools.ANSWERS)
+        cad_tools.propose_water_sizes(pipe_type="Cwr", plant_end=[100, 250.5], fill_kw=12, delta_t=6, cop=4.5, diversity=0.8,
+                                      min_dn=25, terminals=[{"point": [4000, -4000], "kw": 2.2}])
+        self.assertEqual(self.cad.requests[-1][1], {
+            "pipe_type": "CWR", "plant_end": "point", "plant_point": [100.0, 250.5],
+            "terminals": [{"point": [4000.0, -4000.0], "kw": 2.2}], "fill_kw": 12.0, "delta_t": 6.0, "cop": 4.5,
+            "diversity": 0.8, "min_dn": 25})
+
+    def test_water_sizes_refusals(self):
+        for kwargs in ({"pipe_type": "steam"}, {"plant_end": "shaft"}, {"plant_end": [1]}, {"delta_t": 0.5}, {"cop": 20},
+                       {"diversity": 0}, {"diversity": 1.5}, {"fill_kw": -1}, {"min_dn": "big"},
+                       {"terminals": [{"point": [1, 2], "cmh": 5}]}):
+            with self.assertRaises(cad_tools.CadToolError, msg=str(kwargs)):
+                cad_tools.propose_water_sizes(**kwargs)
+        self.assertEqual(self.cad.requests, [])
+
+    def test_waiting_for_the_table_is_a_known_stage(self):
+        self.assertIn("waiting_user_table", cad_tools.STAGE_TEXT)
+        seen = []
+        cad_tools.propose_water_sizes(progress=lambda fraction, message: seen.append(message))
+        self.assertTrue(any("sizing table open in CAD" in (m or "") for m in seen), seen)
+
+
 class McpTests(Base):
     def test_cad_tools_in_process(self):
         import mcp_server

@@ -5,7 +5,7 @@
 
 # The request files every run needs, copied beside the work folder's drawing.
 $script:BridgeRequestFiles = @('requests_empty.jsonl', 'requests_selected.jsonl', 'requests_duct.jsonl', 'requests_boq.jsonl',
-    'requests_cancel.jsonl', 'requests_units.jsonl', 'requests_routes.jsonl')
+    'requests_cancel.jsonl', 'requests_units.jsonl', 'requests_routes.jsonl', 'requests_sized_duct.jsonl', 'requests_sized_water.jsonl')
 
 function Copy-BridgeRequestFiles {
     param([string]$From, [string]$Work)
@@ -40,6 +40,7 @@ function Get-BridgeSetupLines {
 $script:SelectTest = "(sssetfirst nil (ssget `"_X`" '((8 . `"BRIDGE-TEST`"))))"
 $script:SelectDuct = "(sssetfirst nil (ssget `"_X`" '((8 . `"BRIDGE-DUCT`"))))"
 $script:SelectBoq = '(sssetfirst nil (ssadd hvbq))'
+$script:SelectWater = "(sssetfirst nil (ssget `"_X`" '((8 . `"BRIDGE-WATER`"))))"
 $script:SelectPlaced = "(sssetfirst nil (ssget `"_X`" '((0 . `"INSERT`") (-3 (`"HVACAI_PLACED`")))))"
 $script:SelectServe = "(sssetfirst nil (ssget `"_X`" '((8 . `"BRIDGE-TEST,M-P-WS,M-HVAC-CHWS,BRIDGE-NOTE`"))))"
 
@@ -67,6 +68,17 @@ function Get-BridgeBodies {
     $r.cancel = @(
         $script:SelectBoq,
         'HVACAIBRIDGE', '_Replay', (Join-Path $Work 'requests_cancel.jsonl'), (Join-Path $Work 'responses_cancel.jsonl'))
+    # Phase E (sizing through the bridge, HVACAI_TEST_ANSWER=yes): the three BRIDGE-DUCT lines with propose_ductline size_mode calculate (the pick is the
+    # next script line, the A2 table is accepted by test mode, then Yes), and a two-line water network of its own (made here, so the other runs'
+    # drawing is unchanged) with propose_water_sizes (plant end given, the B2 table accepted by test mode).
+    $r.sized = @(
+        "(entmakex '((0 . `"LINE`") (8 . `"BRIDGE-WATER`") (10 -520000.0 -540000.0 0.0) (11 -512000.0 -540000.0 0.0)))",
+        "(entmakex '((0 . `"LINE`") (8 . `"BRIDGE-WATER`") (10 -516000.0 -540000.0 0.0) (11 -516000.0 -544000.0 0.0)))",
+        $script:SelectDuct,
+        'HVACAIBRIDGE', '_Replay', (Join-Path $Work 'requests_sized_duct.jsonl'), (Join-Path $Work 'responses_sized_duct.jsonl'),
+        '-500000,-500000',
+        $script:SelectWater,
+        'HVACAIBRIDGE', '_Replay', (Join-Path $Work 'requests_sized_water.jsonl'), (Join-Path $Work 'responses_sized_water.jsonl'))
     $r.serve = @($script:SelectServe, 'HVACAIBRIDGE', '_Serve', '120', 'HVACAIBRIDGE', '_Status', 'HVACAIBRIDGE', '_Stop')
     # Run 5 (phase C2, the room review): the same selection and the same served bridge, but with NO test answer, so a review
     # stays open until the client's test_review ends it (bridge_acad_check.py client --review).
@@ -80,7 +92,7 @@ function Get-BridgeBodies {
     return $r
 }
 
-$script:BridgeAnswers = @{ replay = 'no'; proposals = 'yes'; cancel = 'cancel'; serve = 'yes'; servereview = ''; serveloadunits = '' }
+$script:BridgeAnswers = @{ replay = 'no'; proposals = 'yes'; sized = 'yes'; cancel = 'cancel'; serve = 'yes'; servereview = ''; serveloadunits = '' }
 function Get-BridgeAnswer { param([string]$Run) return $script:BridgeAnswers[$Run] }
 
 # Run 1's snapshot gets a result file, so that run 2's apply_norm reaches the session check (another CAD process).

@@ -60,24 +60,10 @@ namespace HvacAiCadAddin.Commands
                     return;
             }
 
-            int skipped;
-            List<PipeSource> sources = PipeDrawingLibrary.ReadCurves(db, selection.Value.GetObjectIds(), null, out skipped);
-            if (sources.Count == 0)
-            {
-                editor.WriteMessage("\nNo LINEs or polylines were selected.");
+            Action<string> log = text => editor.WriteMessage("{0}", text);
+            List<PipeSource> sources;
+            if (!WaterSizeOperation.ReadSources(db, selection.Value.GetObjectIds(), log, out sources))
                 return;
-            }
-
-            if (skipped > 0)
-                editor.WriteMessage("\n{0} polyline(s) not in the XY plane were left out of the selection.", skipped);
-            foreach (PipeSource source in sources)
-            {
-                if (source.Locked)
-                {
-                    editor.WriteMessage("\nThe selection includes a curve on the locked layer {0}. Unlock it first.", source.Curve.Layer);
-                    return;
-                }
-            }
 
             // 2. The root: the plant end of the network.
             PromptPointResult rootResult = editor.GetPoint(new PromptPointOptions(
@@ -87,26 +73,9 @@ namespace HvacAiCadAddin.Commands
             Point3d root = rootResult.Value.TransformBy(editor.CurrentUserCoordinateSystem);
 
             // 3. The tree.
-            double weld = PipeSizeSettingsStore.Load().WeldTolerance;
-            PipeNetwork net = PipeNetwork.Build(sources.ConvertAll(s => s.Curve), weld);
-            int rootNode = WaterNetwork.NearestNode(net, new Vec2(root.X, root.Y));
-            if (rootNode < 0)
-            {
-                editor.WriteMessage("\nThe selection has no pipe segment long enough to use.");
+            WaterNetwork network;
+            if (!WaterSizeOperation.BuildNetwork(sources, new Vec2(root.X, root.Y), log, out network))
                 return;
-            }
-
-            WaterNetwork network = WaterNetwork.Build(net, rootNode);
-            Vec2 rootAt = net.Nodes[rootNode].Point;
-            editor.WriteMessage(
-                "\nRoot at {0}, {1} ({2} mm from the picked point). {3} segment(s), {4} terminal(s).",
-                Number(rootAt.X), Number(rootAt.Y), Number(rootAt.DistanceTo(new Vec2(root.X, root.Y))),
-                network.Segments.Count, network.Terminals.Count);
-            if (network.Segments.Count == 0)
-            {
-                editor.WriteMessage("\nThe root has no pipe: nothing to size.");
-                return;
-            }
 
             // 4. Settings and the table.
             WaterSizingOutcome outcome = WaterSizingSession.Run(editor, db, network, text => editor.WriteMessage(text));
@@ -130,11 +99,6 @@ namespace HvacAiCadAddin.Commands
             foreach (string warning in outcome.Sizing.Warnings)
                 editor.WriteMessage("\nWarning: " + warning);
         }
-
-        private static string Number(double value)
-        {
-            return value.ToString("0.###", CultureInfo.InvariantCulture);
-        }
     }
 
     // The steps of HVACWATERSIZE that need no prompt: the layers, the cuts and the labels. Apart from the layer imports, the
@@ -143,6 +107,63 @@ namespace HvacAiCadAddin.Commands
     {
         internal const string LabelApp = "HVACAI_WATERLABEL";
         internal const string LabelLayer = "EIA_1 PIPE ANNOTATIONS";
+
+        /// <summary>The LINEs and polylines of the selection as pipe sources; false (and why, in the log) when none can be used.</summary>
+        internal static bool ReadSources(Database db, IEnumerable<ObjectId> ids, Action<string> log, out List<PipeSource> sources)
+        {
+            int skipped;
+            sources = PipeDrawingLibrary.ReadCurves(db, ids, null, out skipped);
+            if (sources.Count == 0)
+            {
+                log("\nNo LINEs or polylines were selected.");
+                return false;
+            }
+
+            if (skipped > 0)
+                log(string.Format(CultureInfo.InvariantCulture, "\n{0} polyline(s) not in the XY plane were left out of the selection.", skipped));
+            foreach (PipeSource source in sources)
+            {
+                if (source.Locked)
+                {
+                    log(string.Format(CultureInfo.InvariantCulture,
+                        "\nThe selection includes a curve on the locked layer {0}. Unlock it first.", source.Curve.Layer));
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>Welds the network and grows its tree from the node nearest the picked plant end; false when there is nothing to size.</summary>
+        internal static bool BuildNetwork(List<PipeSource> sources, Vec2 root, Action<string> log, out WaterNetwork network)
+        {
+            network = null;
+            double weld = PipeSizeSettingsStore.Load().WeldTolerance;
+            PipeNetwork net = PipeNetwork.Build(sources.ConvertAll(s => s.Curve), weld);
+            int rootNode = WaterNetwork.NearestNode(net, root);
+            if (rootNode < 0)
+            {
+                log("\nThe selection has no pipe segment long enough to use.");
+                return false;
+            }
+
+            network = WaterNetwork.Build(net, rootNode);
+            Vec2 rootAt = net.Nodes[rootNode].Point;
+            log(string.Format(CultureInfo.InvariantCulture, "\nRoot at {0}, {1} ({2} mm from the picked point). {3} segment(s), {4} terminal(s).",
+                Number(rootAt.X), Number(rootAt.Y), Number(rootAt.DistanceTo(root)), network.Segments.Count, network.Terminals.Count));
+            if (network.Segments.Count == 0)
+            {
+                log("\nThe root has no pipe: nothing to size.");
+                return false;
+            }
+
+            return true;
+        }
+
+        private static string Number(double value)
+        {
+            return value.ToString("0.###", CultureInfo.InvariantCulture);
+        }
 
         internal static bool Write(
             Database db,

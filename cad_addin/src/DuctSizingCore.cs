@@ -801,4 +801,154 @@ namespace HvacAiCadAddin.Ducts
             return string.Join("; ", parts);
         }
     }
+
+    // ---- HVACDUCTCHECK (phase E): the numbers of ducts that are already drawn -------------------------------------------
+
+    public enum DuctCheckStatus
+    {
+        /// <summary>Within the limits of the preset.</summary>
+        Ok,
+        /// <summary>Within the limits but close to one (90 % of the velocity cap or of R), or the aspect ratio is over its warning limit.</summary>
+        Warning,
+        /// <summary>The velocity is over the cap of the role, or (presets with R) the friction is over R.</summary>
+        Over,
+        /// <summary>No airflow is known for this duct.</summary>
+        NoFlow
+    }
+
+    /// <summary>One drawn duct block as the check reads it.</summary>
+    public sealed class DuctCheckInput
+    {
+        public DuctSize Size;
+        /// <summary>Length in mm (the block's Distance3).</summary>
+        public double LengthMm;
+        /// <summary>m3/h (CMH) from HVACAI_FLOW or typed; null = unknown.</summary>
+        public double? FlowCmh;
+        public string Handle = "";
+    }
+
+    public sealed class DuctCheckRow
+    {
+        public DuctCheckInput Input;
+        public DuctSizeResult Result;
+        public FlowRole Role;
+        public DuctCheckStatus Status;
+        public string Note = "";
+    }
+
+    public static class DuctChecker
+    {
+        /// <summary>Velocity or friction at this share of its limit is a warning, not yet an error.</summary>
+        public const double NearLimit = 0.9;
+
+        /// <summary>
+        /// Evaluates every duct against the settings' preset. The role (velocity cap) comes from the airflow: a duct that carries at
+        /// least MainShare of the largest flow of the set is Main, the others are Branch (a duct end is not told from a branch).
+        /// </summary>
+        public static List<DuctCheckRow> Check(IList<DuctCheckInput> ducts, DuctSizingSettings settings)
+        {
+            double largest = 0;
+            foreach (DuctCheckInput duct in ducts)
+            {
+                if (duct.FlowCmh.HasValue && duct.FlowCmh.Value > largest)
+                    largest = duct.FlowCmh.Value;
+            }
+
+            List<DuctCheckRow> rows = new List<DuctCheckRow>();
+            foreach (DuctCheckInput duct in ducts)
+            {
+                DuctCheckRow row = new DuctCheckRow { Input = duct };
+                double flow = duct.FlowCmh.HasValue ? duct.FlowCmh.Value : 0;
+                row.Role = largest > 0 && flow >= settings.MainShare * largest - 1e-9 ? FlowRole.Main : FlowRole.Branch;
+                row.Result = DuctSizer.Evaluate(duct.Size, flow * settings.FlowUnitToM3s, row.Role, settings);
+                Classify(row, settings);
+                rows.Add(row);
+            }
+
+            return rows;
+        }
+
+        private static void Classify(DuctCheckRow row, DuctSizingSettings settings)
+        {
+            DuctSizeResult r = row.Result;
+            if (!row.Input.FlowCmh.HasValue || row.Input.FlowCmh.Value <= 0)
+            {
+                row.Status = DuctCheckStatus.NoFlow;
+                row.Note = "no airflow known";
+                return;
+            }
+
+            List<string> notes = new List<string>();
+            double cap = settings.MaxVelocityOf(row.Role);
+            DuctCheckStatus status = DuctCheckStatus.Ok;
+            if (r.Has(DuctSizeFlags.VelocityOver))
+            {
+                status = DuctCheckStatus.Over;
+                notes.Add(string.Format(CultureInfo.InvariantCulture, "velocity over the {0:0.#} m/s cap", cap));
+            }
+            else if (r.Velocity >= NearLimit * cap)
+            {
+                status = DuctCheckStatus.Warning;
+                notes.Add(string.Format(CultureInfo.InvariantCulture, "velocity near the {0:0.#} m/s cap", cap));
+            }
+
+            if (r.Has(DuctSizeFlags.FrictionOver))
+            {
+                status = DuctCheckStatus.Over;
+                notes.Add(string.Format(CultureInfo.InvariantCulture, "friction over R {0:0.##} Pa/m", settings.FrictionPaPerM));
+            }
+            else if (settings.UseFriction && r.PaPerM >= NearLimit * settings.FrictionPaPerM && status == DuctCheckStatus.Ok)
+            {
+                status = DuctCheckStatus.Warning;
+                notes.Add(string.Format(CultureInfo.InvariantCulture, "friction near R {0:0.##} Pa/m", settings.FrictionPaPerM));
+            }
+
+            if (r.Has(DuctSizeFlags.AspectOver))
+            {
+                if (status == DuctCheckStatus.Ok)
+                    status = DuctCheckStatus.Warning;
+                notes.Add(string.Format(CultureInfo.InvariantCulture, "aspect ratio {0:0.0} over {1:0.#}", r.Aspect, settings.AspectWarn));
+            }
+
+            row.Status = status;
+            row.Note = string.Join("; ", notes);
+        }
+
+        public static string StatusText(DuctCheckStatus status)
+        {
+            switch (status)
+            {
+                case DuctCheckStatus.Over: return "OVER";
+                case DuctCheckStatus.Warning: return "warning";
+                case DuctCheckStatus.NoFlow: return "no flow";
+                default: return "ok";
+            }
+        }
+
+        /// <summary>"600x300  3.0 m  3600 CMH  4.2 m/s  0.55 Pa/m  ok" (a note after it when there is one).</summary>
+        public static string Line(DuctCheckRow row)
+        {
+            string flow = row.Input.FlowCmh.HasValue
+                ? row.Input.FlowCmh.Value.ToString("0", CultureInfo.InvariantCulture) + " CMH"
+                : "- CMH";
+            string numbers = row.Status == DuctCheckStatus.NoFlow
+                ? "- m/s  - Pa/m"
+                : string.Format(CultureInfo.InvariantCulture, "{0:0.0} m/s  {1:0.00} Pa/m", row.Result.Velocity, row.Result.PaPerM);
+            return string.Format(CultureInfo.InvariantCulture, "{0}  {1:0.0} m  {2}  {3}  {4}{5}",
+                row.Input.Size.Label, row.Input.LengthMm / 1000.0, flow, numbers, StatusText(row.Status),
+                row.Note.Length > 0 ? " (" + row.Note + ")" : "");
+        }
+
+        public static int Count(IEnumerable<DuctCheckRow> rows, DuctCheckStatus status)
+        {
+            int n = 0;
+            foreach (DuctCheckRow row in rows)
+            {
+                if (row.Status == status)
+                    n++;
+            }
+
+            return n;
+        }
+    }
 }

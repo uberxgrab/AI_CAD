@@ -1,0 +1,3 @@
+# propose_water_sizes: CHWS, the plant end given as a point, the loads of two terminals by position (the numbers the drawing already holds: 80 kW text,
+# 30 kW = the bulk fill) so that the dump equals watersize; one position matches no terminal. The sizes are the table's.
+{"v":1,"type":"request","id":"water","tool":"propose_water_sizes","args":{"pipe_type":"CHWS","plant_end":"point","plant_point":[0,0],"fill_kw":30,"terminals":[{"point":[24000,5000],"kw":80},{"point":[20000,-6000],"kw":30},{"point":[90000,90000],"kw":7}]},"privacy":"normal"}

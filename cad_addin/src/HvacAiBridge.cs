@@ -1238,6 +1238,9 @@ namespace HvacAiCadAddin.Commands
                 case BridgeToolNames.ProposeLoadUnits:
                     BridgeHandlers.ProposeLoadUnits(hub, work, document, selection);
                     return;
+                case BridgeToolNames.ProposeWaterSizes:
+                    BridgeHandlers.ProposeWaterSizes(hub, work, document, selection);
+                    return;
             }
 
             if (work.Tool.Name == BridgeToolNames.TestReview && TestMode.Enabled)

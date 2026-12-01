@@ -27,6 +27,137 @@ namespace DuctCoreTests
             RoundSizes();
             FlowTrees();
             TreeSizing();
+            Check.Case("dc check evaluation (phase E)", DuctCheck);
+            Check.Case("dc terminal matching (phase E)", TerminalMatching);
+        }
+
+        // Phase E (HVACDUCTCHECK): the numbers worked out by hand / by an independent Darcy + Colebrook + Huebscher run
+        // (500x400 at 3600 CMH: 5.00 m/s, 0.609 Pa/m, as in A1); the statuses follow from the preset's caps.
+        private static DuctCheckInput Duct(DuctSize size, double? cmh, double lengthMm = 3000)
+        {
+            return new DuctCheckInput { Size = size, FlowCmh = cmh, LengthMm = lengthMm, Handle = "A1" };
+        }
+
+        private static void DuctCheck()
+        {
+            DuctSizingSettings supply = DuctSizingSettings.ForPreset(DuctPreset.Supply);   // 7 / 5 / 3 m/s, R 0.8 Pa/m
+            List<DuctCheckRow> rows = DuctChecker.Check(new List<DuctCheckInput>
+            {
+                Duct(DuctSize.Rect(500, 400), 3600),
+                Duct(DuctSize.Rect(400, 300), 3600),
+                Duct(DuctSize.Rect(400, 300), 1500),
+                Duct(DuctSize.Rect(300, 200), 1500),
+                Duct(DuctSize.Rect(500, 400), null),
+                Duct(DuctSize.Rect(500, 400), 0)
+            }, supply);
+            Check.Equal("rows", 6, rows.Count);
+
+            Check.Equal("3600 CMH is the largest: Main", FlowRole.Main, rows[0].Role);
+            Check.Near("500x400 v", 5.0, rows[0].Result.Velocity, 1e-6);
+            Check.Near("500x400 Pa/m", 0.6086, rows[0].Result.PaPerM, 0.6086 * 0.01);
+            Check.Equal("500x400 at 3600 CMH is ok", DuctCheckStatus.Ok, rows[0].Status);
+            Check.Equal("no note when ok", "", rows[0].Note);
+
+            Check.Near("400x300 v at 3600 CMH", 8.3333, rows[1].Result.Velocity, 1e-3);
+            Check.Equal("8.33 m/s is over the 7 m/s main cap", DuctCheckStatus.Over, rows[1].Status);
+            Check.Contains("note names the velocity", rows[1].Note, "velocity over the 7 m/s cap");
+            Check.Contains("friction is over R too (2.16 Pa/m)", rows[1].Note, "friction over R 0.8");
+
+            Check.Equal("1500 CMH is 41.7 % of the largest: Branch", FlowRole.Branch, rows[2].Role);
+            Check.Near("400x300 v at 1500 CMH", 3.4722, rows[2].Result.Velocity, 1e-3);
+            Check.Near("400x300 Pa/m at 1500 CMH", 0.426, rows[2].Result.PaPerM, 0.426 * 0.01);
+            Check.Equal("3.47 m/s and 0.43 Pa/m are ok", DuctCheckStatus.Ok, rows[2].Status);
+            Check.Near("300x200 v at 1500 CMH", 6.9444, rows[3].Result.Velocity, 1e-3);
+            Check.Equal("6.94 m/s is over the 5 m/s branch cap", DuctCheckStatus.Over, rows[3].Status);
+            Check.Contains("branch cap in the note", rows[3].Note, "velocity over the 5 m/s cap");
+
+            Check.Equal("no airflow known", DuctCheckStatus.NoFlow, rows[4].Status);
+            Check.Equal("zero airflow is no airflow", DuctCheckStatus.NoFlow, rows[5].Status);
+            Check.Contains("line of an unknown flow", DuctChecker.Line(rows[4]), "- CMH  - m/s  - Pa/m  no flow");
+
+            // A duct with exactly half of the largest flow is Main (>= MainShare).
+            List<DuctCheckRow> half = DuctChecker.Check(new List<DuctCheckInput>
+            {
+                Duct(DuctSize.Rect(500, 400), 4000), Duct(DuctSize.Rect(400, 300), 2000)
+            }, supply);
+            Check.Equal("half of the largest flow is Main", FlowRole.Main, half[1].Role);
+
+            // Friction: 500x400 at 4000 CMH is 5.56 m/s (under 90 % of 7) and 0.740 Pa/m (90 % of R is 0.72): warning;
+            // at 4300 CMH it is 0.847 Pa/m, over R 0.8: over.
+            DuctCheckRow near = DuctChecker.Check(new List<DuctCheckInput> { Duct(DuctSize.Rect(500, 400), 4000) }, supply)[0];
+            Check.Near("4000 CMH Pa/m", 0.7401, near.Result.PaPerM, 0.7401 * 0.01);
+            Check.Equal("0.74 Pa/m is near R", DuctCheckStatus.Warning, near.Status);
+            Check.Contains("friction note", near.Note, "friction near R 0.8");
+            DuctCheckRow over = DuctChecker.Check(new List<DuctCheckInput> { Duct(DuctSize.Rect(500, 400), 4300) }, supply)[0];
+            Check.Near("4300 CMH Pa/m", 0.8467, over.Result.PaPerM, 0.8467 * 0.01);
+            Check.Equal("0.85 Pa/m is over R", DuctCheckStatus.Over, over.Status);
+            Check.Equal("only the friction note (velocity 5.97 m/s is under the cap)", "friction over R 0.8 Pa/m", over.Note);
+
+            // Velocity-only presets: Emergency caps 20 / 15 / 15 m/s and no R. 13320 CMH in 500x400 is 18.5 m/s: near the 20 m/s cap.
+            DuctSizingSettings emergency = DuctSizingSettings.ForPreset(DuctPreset.Emergency);
+            DuctCheckRow velocityOnly = DuctChecker.Check(new List<DuctCheckInput> { Duct(DuctSize.Rect(500, 400), 13320) }, emergency)[0];
+            Check.Near("18.5 m/s", 18.5, velocityOnly.Result.Velocity, 1e-6);
+            Check.Equal("18.5 m/s is near the 20 m/s cap, its 7.2 Pa/m is not judged", DuctCheckStatus.Warning, velocityOnly.Status);
+            Check.Equal("velocity note only", "velocity near the 20 m/s cap", velocityOnly.Note);
+            Check.Equal("over 20 m/s", DuctCheckStatus.Over,
+                DuctChecker.Check(new List<DuctCheckInput> { Duct(DuctSize.Rect(500, 400), 14500) }, emergency)[0].Status);
+
+            // The aspect ratio only warns: 1000x150 (6.7) at 1000 CMH is slow (1.85 m/s, 0.19 Pa/m).
+            DuctCheckRow flat = DuctChecker.Check(new List<DuctCheckInput> { Duct(DuctSize.Rect(1000, 150), 1000) }, supply)[0];
+            Check.Equal("aspect ratio over 4 is a warning", DuctCheckStatus.Warning, flat.Status);
+            Check.Contains("aspect note", flat.Note, "aspect ratio 6.7 over 4");
+
+            // Round ducts: D400 at 3600 CMH is 7.96 m/s (over 7), D500 is 5.09 m/s and 0.541 Pa/m (ok).
+            List<DuctCheckRow> round = DuctChecker.Check(new List<DuctCheckInput>
+            {
+                Duct(DuctSize.Round(400), 3600), Duct(DuctSize.Round(500), 3600)
+            }, supply);
+            Check.Near("D400 v", 7.9577, round[0].Result.Velocity, 1e-3);
+            Check.Equal("D400 is over", DuctCheckStatus.Over, round[0].Status);
+            Check.Near("D500 v", 5.093, round[1].Result.Velocity, 1e-3);
+            Check.Near("D500 Pa/m", 0.5407, round[1].Result.PaPerM, 0.5407 * 0.01);
+            Check.Equal("D500 is ok", DuctCheckStatus.Ok, round[1].Status);
+
+            // The command line and the counts.
+            Check.Equal("line", "500x400  3.0 m  3600 CMH  5.0 m/s  0.61 Pa/m  ok", DuctChecker.Line(rows[0]));
+            Check.Equal("line with a note", "300x200  3.0 m  1500 CMH  6.9 m/s  2.37 Pa/m  OVER (velocity over the 5 m/s cap; friction over R 0.8 Pa/m)",
+                DuctChecker.Line(rows[3]));
+            Check.Equal("ok count", 2, DuctChecker.Count(rows, DuctCheckStatus.Ok));
+            Check.Equal("over count", 2, DuctChecker.Count(rows, DuctCheckStatus.Over));
+            Check.Equal("no flow count", 2, DuctChecker.Count(rows, DuctCheckStatus.NoFlow));
+            Check.Equal("warning count", 0, DuctChecker.Count(rows, DuctCheckStatus.Warning));
+            Check.Equal("status texts", "ok,warning,OVER,no flow", string.Join(",", new[]
+            {
+                DuctChecker.StatusText(DuctCheckStatus.Ok), DuctChecker.StatusText(DuctCheckStatus.Warning),
+                DuctChecker.StatusText(DuctCheckStatus.Over), DuctChecker.StatusText(DuctCheckStatus.NoFlow)
+            }));
+        }
+
+        // Phase E: the AI names terminals by position; the nearest terminal within the tolerance takes the value, one value per terminal.
+        private static void TerminalMatching()
+        {
+            List<double[]> terminals = new List<double[]>
+            {
+                new[] { 0.0, 0.0 }, new[] { 3000.0, -3000.0 }, new[] { 6000.0, 4000.0 }
+            };
+            List<double[]> given = new List<double[]>
+            {
+                new[] { 3100.0, -2950.0 },     // 111.8 mm from terminal 1
+                new[] { 6000.0, 4000.0 },      // exactly terminal 2
+                new[] { 90000.0, 0.0 },        // nowhere near a terminal
+                new[] { 3005.0, -3000.0 }      // 5 mm from terminal 1, which the first one takes only if it is farther
+            };
+            int[] result = TerminalMatch.Assign(terminals, given, 500);
+            Check.Equal("the closest pair wins terminal 1", 1, result[3]);
+            Check.Equal("the other point near terminal 1 is left over", -1, result[0]);
+            Check.Equal("an exact point", 2, result[1]);
+            Check.Equal("a point far from all", -1, result[2]);
+
+            int[] empty = TerminalMatch.Assign(terminals, new List<double[]>(), 500);
+            Check.Equal("nothing given", 0, empty.Length);
+            Check.Equal("no terminals", -1, TerminalMatch.Assign(new List<double[]>(), given, 500)[0]);
+            Check.Equal("tolerance is a limit", -1, TerminalMatch.Assign(terminals, new List<double[]> { new[] { 3000.0, -2400.0 } }, 500)[0]);
+            Check.Equal("exactly on the tolerance counts", 1, TerminalMatch.Assign(terminals, new List<double[]> { new[] { 3000.0, -2500.0 } }, 500)[0]);
         }
 
         private static double Rel(double expected, double actual)

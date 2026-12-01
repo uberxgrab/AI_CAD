@@ -1,0 +1,53 @@
+{
+ "scenario": "ductcheck",
+ "about": "HVACDUCTCHECK (phase E, docs/SIZING_REVIEW_PLAN.md) after HVACDUCTLINE in the calculate mode (ductline_sized drawing, settings ductline_sized.settings): the command is read-only, so the drawing keeps its 25 entities plus the extra untagged REC_500x300 duct block at 20000,20000 (26), and the six drawn ducts keep their HVACAI_FLOW tag. The numbers it prints are checked in DuctCoreTests (DuctChecker); here the command must run on blocks of both kinds, ask the airflow of the untagged duct (typed 2300 CMH) and write nothing.",
+ "checks": [
+  {
+   "name": "26 entities: nothing was added or removed by the check",
+   "where": {},
+   "count": 26
+  },
+  {
+   "name": "six ducts on EIA_1 SUPPLY AIR still tagged with HVACAI_FLOW",
+   "where": {
+    "type": "INSERT",
+    "layer": "EIA_1 SUPPLY AIR",
+    "xdata": {
+     "HVACAI_FLOW": [
+      3500,
+      0.8,
+      5.4
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "no duct block lost its tag",
+   "where": {
+    "type": "INSERT",
+    "layer": "EIA_1 SUPPLY AIR",
+    "xdata_without": [
+     "HVACAI_FLOW"
+    ]
+   },
+   "count": 0
+  },
+  {
+   "name": "the extra duct block is untouched and still untagged",
+   "where": {
+    "block": "REC_500x300",
+    "layer": "EIA_1 MECHANICAL EQUIPMENT",
+    "pos": [
+     20000,
+     20000,
+     0
+    ],
+    "xdata_without": [
+     "HVACAI_FLOW"
+    ]
+   },
+   "count": 1
+  }
+ ]
+}

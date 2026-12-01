@@ -20,6 +20,24 @@ namespace HvacAiCadAddin.Commands
         public WaterSizeOptions Options;
     }
 
+    /// <summary>
+    /// What the AI bridge passes to the table (phase E): the options the user would have in the settings dialog, with the AI's fields over
+    /// them (never saved), and the load of some terminals by position. The settings dialog is not shown (the table has a Settings button);
+    /// the sizes are never the AI's: the user edits the table and applies it.
+    /// </summary>
+    internal sealed class WaterSizingAi
+    {
+        public WaterSizeOptions Options;
+        /// <summary>Terminal positions (x, y) and their load in kW.</summary>
+        public List<double[]> TerminalPoints = new List<double[]>();
+        public List<double> TerminalKw = new List<double>();
+        /// <summary>The terminals the AI named that no terminal of the network matched (set by the session).</summary>
+        public List<double[]> Unmatched = new List<double[]>();
+
+        /// <summary>A terminal is matched to the point within this distance (mm).</summary>
+        public const double MatchTolerance = 500;
+    }
+
     /// <summary>One terminal row of the table.</summary>
     internal sealed class WaterTerminalRow
     {
@@ -367,15 +385,28 @@ namespace HvacAiCadAddin.Commands
         /// <summary>
         /// Settings dialog, then the table. Returns null when the user cancels either.
         /// </summary>
-        internal static WaterSizingOutcome Run(Editor editor, Database db, WaterNetwork network, Action<string> log)
+        internal static WaterSizingOutcome Run(Editor editor, Database db, WaterNetwork network, Action<string> log, WaterSizingAi ai = null)
         {
-            WaterSizeOptions options = AskSettings(WaterSizeStore.Load());
+            WaterSizeOptions options = ai != null ? ai.Options : AskSettings(WaterSizeStore.Load());
             if (options == null)
                 return null;
 
             WaterSizingSettings settings = options.ToSettings();
             TerminalReading[] readings = TerminalReader.ReadWater(db, network.TerminalPoints);
             List<WaterTerminalRow> rows = new List<WaterTerminalRow>();
+            int[] given = new int[0];
+            if (ai != null && ai.TerminalPoints.Count > 0)
+            {
+                given = TerminalMatch.Assign(
+                    network.TerminalPoints.Select(t => new[] { t.X, t.Y }).ToList(), ai.TerminalPoints, WaterSizingAi.MatchTolerance);
+                ai.Unmatched.Clear();
+                for (int g = 0; g < given.Length; g++)
+                {
+                    if (given[g] < 0)
+                        ai.Unmatched.Add(ai.TerminalPoints[g]);
+                }
+            }
+
             for (int i = 0; i < network.Terminals.Count; i++)
             {
                 TerminalReading reading = readings[i];
@@ -386,6 +417,13 @@ namespace HvacAiCadAddin.Commands
                 };
                 if (reading.Water != null)
                     row.Kw = WaterNetworkSizing.KwOfReading(reading.Water, settings);
+                int named = Array.IndexOf(given, i);
+                if (named >= 0)
+                {
+                    row.Kw = ai.TerminalKw[named];
+                    row.Source = "AI";
+                }
+
                 rows.Add(row);
             }
 

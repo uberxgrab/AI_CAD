@@ -21,6 +21,29 @@ namespace HvacAiCadAddin.Commands
         public DuctSizingOptions Options;
     }
 
+    /// <summary>
+    /// What the AI bridge passes to the calculate mode (phase E): the settings the user would have in the dialog, with the AI's fields over
+    /// them (never saved), and the airflow of some terminals by position. The settings dialog is not shown (the table has a Settings button);
+    /// the sizes are never the AI's: the user edits the table and applies it.
+    /// </summary>
+    internal sealed class DuctSizingAi
+    {
+        public DuctPreset? Preset;
+        public double? FillCmh;
+        /// <summary>Terminal positions (x, y) and their airflow in CMH.</summary>
+        public List<double[]> TerminalPoints = new List<double[]>();
+        public List<double> TerminalCmh = new List<double>();
+        /// <summary>Set by the session: the terminals the AI named that no terminal of the network matched.</summary>
+        public List<double[]> Unmatched = new List<double[]>();
+        /// <summary>Set by the session: the preset the table ended with, the terminals of the network and how many had an airflow.</summary>
+        public DuctPreset? UsedPreset;
+        public int Terminals;
+        public int WithFlow;
+
+        /// <summary>A terminal is matched to the point within this distance (mm).</summary>
+        public const double MatchTolerance = 500;
+    }
+
     /// <summary>One terminal row of the table.</summary>
     internal sealed class DuctTerminalRow
     {
@@ -371,16 +394,36 @@ namespace HvacAiCadAddin.Commands
         /// codes of the selected lines; they pick the preset (else the last one used).
         /// </summary>
         internal static DuctSizingOutcome Run(Editor editor, Database db, DuctLineNetwork network, IEnumerable<string> systems,
-            Action<string> log)
+            Action<string> log, DuctSizingAi ai = null)
         {
             DuctSizingOptions last = DuctSizingStore.Load();
             DuctPreset? fromTags = DuctSizingSettings.PresetForSystems(systems);
             string note = fromTags.HasValue
                 ? "The preset follows the HVACNORM system code of the selected lines."
                 : "The selected lines name no known system: the last preset is used.";
-            DuctSizingChoice choice = AskSettings(last, fromTags ?? last.Preset, note);
-            if (choice == null)
-                return null;
+            DuctSizingChoice choice;
+            if (ai == null)
+            {
+                choice = AskSettings(last, fromTags ?? last.Preset, note);
+                if (choice == null)
+                    return null;
+            }
+            else
+            {
+                // The AI bridge: the remembered settings with the AI's fields over them, no settings dialog (never saved).
+                DuctPreset preset = ai.Preset ?? fromTags ?? last.Preset;
+                if (ai.FillCmh.HasValue)
+                    last.FillCmh = ai.FillCmh;
+                string error;
+                if (!last.IsValid(out error))
+                {
+                    log("\n" + error);
+                    return null;
+                }
+
+                last.Preset = preset;
+                choice = new DuctSizingChoice { Settings = last.ToSettings(preset), Options = last };
+            }
 
             // Terminals and the fan.
             List<Vec2> points = network.Terminals.Select(t => t.Point).ToList();
@@ -388,6 +431,19 @@ namespace HvacAiCadAddin.Commands
             TerminalReading[] readings = TerminalReader.ReadAirflow(db, points);
             TerminalReading fan = readings[readings.Length - 1];
             List<DuctTerminalRow> rows = new List<DuctTerminalRow>();
+            int[] given = new int[0];
+            if (ai != null && ai.TerminalPoints.Count > 0)
+            {
+                given = TerminalMatch.Assign(
+                    network.Terminals.Select(t => new[] { t.Point.X, t.Point.Y }).ToList(), ai.TerminalPoints, DuctSizingAi.MatchTolerance);
+                ai.Unmatched.Clear();
+                for (int g = 0; g < given.Length; g++)
+                {
+                    if (given[g] < 0)
+                        ai.Unmatched.Add(ai.TerminalPoints[g]);
+                }
+            }
+
             for (int i = 0; i < network.Terminals.Count; i++)
             {
                 TerminalReading reading = readings[i];
@@ -397,6 +453,13 @@ namespace HvacAiCadAddin.Commands
                     Source = reading.Source,
                     Cmh = reading.Cmh
                 };
+                int named = Array.IndexOf(given, i);
+                if (named >= 0)
+                {
+                    row.Cmh = ai.TerminalCmh[named];
+                    row.Source = "AI";
+                }
+
                 if (!row.Cmh.HasValue && choice.Options.FillCmh.HasValue)
                 {
                     row.Cmh = choice.Options.FillCmh;
@@ -407,6 +470,11 @@ namespace HvacAiCadAddin.Commands
             }
 
             int found = rows.Count(r => r.Cmh.HasValue);
+            if (ai != null)
+            {
+                ai.Terminals = rows.Count;
+                ai.WithFlow = found;
+            }
             log(string.Format(CultureInfo.InvariantCulture, "\n{0} terminals, {1} with an airflow reading{2}.", rows.Count, found,
                 fan.Cmh.HasValue ? "; the fan end reads " + fan.Cmh.Value.ToString("0", CultureInfo.InvariantCulture) + " CMH" : ""));
 
@@ -452,6 +520,8 @@ namespace HvacAiCadAddin.Commands
 
             if (finalSizing == null || !finalSizing.CanApply)
                 return null;
+            if (ai != null)
+                ai.UsedPreset = choice.Settings.Preset;
             return new DuctSizingOutcome { Sizing = finalSizing, Settings = choice.Settings, Options = choice.Options };
         }
 

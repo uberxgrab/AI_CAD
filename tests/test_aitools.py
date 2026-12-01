@@ -282,7 +282,7 @@ class McpEndToEndTests(Base):
                                  "render_region", "find_rooms", "cooling_load", "mep_map", "get_privacy_mode",
                                  "cad_sessions", "cad_drawing_info", "cad_selection", "cad_tagged", "cad_result",
                                  "propose_norm", "propose_ductline", "export_boq", "propose_rooms", "propose_loads",
-                                 "propose_units", "propose_load_units", "propose_routes"})
+                                 "propose_units", "propose_load_units", "propose_routes", "propose_water_sizes"})
         # the CAD bridge over stdio: no session in the (empty) bridge home -> the model is told to start HVACAIBRIDGE
         self.assertEqual(sessions.structured_content["count"], 0)
         self.assertTrue(no_cad.is_error)
@@ -324,9 +324,9 @@ class McpEndToEndTests(Base):
 
         tools, prompts, prompt, bare_prompt, with_token, no_token, conv, privacy_mode, listed = asyncio.run(go())
 
-        self.assertEqual(len(tools), 22)
+        self.assertEqual(len(tools), 23)
         proposals = {"propose_norm", "propose_ductline", "export_boq", "propose_rooms", "propose_loads", "propose_units",
-                     "propose_load_units", "propose_routes"}
+                     "propose_load_units", "propose_routes", "propose_water_sizes"}
         for name, t in tools.items():
             a = t.annotations
             self.assertIsNotNone(a, name)
