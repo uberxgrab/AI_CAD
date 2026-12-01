@@ -896,3 +896,33 @@ Tự động đã có (01/12, máy Admin): lõi (`BridgeCoreTests`: tham số, b
   5. Chưa chọn gì rồi bảo Copilot gọi: bị từ chối `nothing_selected`, Copilot nhờ bạn chọn các phòng; chọn các đối tượng không phải đường bao phòng: `nothing_to_do` kèm lời nhắc chạy `propose_rooms` (và Commit) trước.
 - Tự động: các điểm 1-2, 4-5 và `E` / `U` của bước 3 (từ chối, `abandoned`, che tên, `nothing_selected`); cần người: Copilot có làm theo lời dặn không, đóng bản vẽ và `Discard` trong CAD thật, nút [x].
 
+## Phần 10. `HVACDUCTLINE` tính cỡ từ lưu lượng, giai đoạn A2 của `docs/SIZING_REVIEW_PLAN.md` (01/12)
+
+Chế độ mới của `HVACDUCTLINE`: ô "Duct sizes from" = "Calculate from the airflow of the terminals...". Hai bước dialog (thiết lập, rồi bảng) trước preview Yes/No như cũ. Số liệu mặc định (7 / 5 / 3 m/s, 0,8 hoặc
+0,65 Pa/m, bước 50 mm) là con số tạm để kỹ sư duyệt. Tự động đã có (01/12, máy Admin): lõi (`DuctNetworkSizingTests`), kịch bản `ductline_sized` trên AutoCAD 2023 và ZWCAD 2026 (dialog tự nhận mặc định), hai kịch bản cũ không đổi.
+
+### T57. Tính cỡ từ lưu lượng trên đường nét đơn thật (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: bản sao một bản vẽ có mạng ống gió nét đơn của một hệ (chạy `HVACNORM` trước thì preset tự chọn theo mã hệ SA / RA / SE / PE ...), có các miệng gió (block `Supply Hepa_*`, `FCU-n kW` ... hoặc chữ `500 CMH` gần đầu lá) và, nếu có, block quạt / AHU ở đầu gốc.
+- Các bước và mong đợi:
+  1. `HVACDUCTLINE`, chọn các đường của một hệ, bấm đầu quạt. Dialog 1: chọn "Calculate from the airflow...", OK. Dialog 2 (thiết lập): preset đúng với mã hệ (không có mã: preset lần trước); đổi preset thì các trần v và R đổi theo, sửa được; thử chiều cao tối đa 300.
+  2. Bảng: mỗi lá là một hàng T1.. với nguồn (block / text / trống) và lưu lượng CMH; dòng đầu ghi số đọc ở quạt và % lệch (cảnh báo khi quá 10 %). Chỗ trống: gõ `250 L/s` hoặc `800` vào ô Flow, hoặc gõ số vào ô cạnh nút Fill rồi bấm Fill. Chọn một hàng: đoạn / miệng gió đó sáng trắng trên bản vẽ.
+  3. Cột đoạn: S1 sát quạt; Role main / branch / end; Flow cộng dồn khớp tổng miệng gió; Size không nhỏ đi về phía quạt; v và Pa/m trong trần; cảnh báo (tỷ lệ cạnh, chạm chiều cao tối đa) hiện ở Warning nhưng không ngăn. Gõ `500x400` hoặc `D300` vào ô Size của một đoạn: có dấu ✎, v và Pa/m tính lại, vượt trần thì có cảnh báo; xoá ô: về cỡ tự động. Settings... mở lại dialog 2 và tính lại.
+  4. Apply, preview xanh / cyan / đỏ, Yes: ống vẽ đúng cỡ trong bảng (tê, co, chuyển cỡ do code `HVACDUCT`); một lần `U` hoàn tác hết. Bảng Cancel (hoặc No ở preview): không vẽ gì.
+  5. Chạy lại với "Tag every duct with HVACAI_FLOW" và "Label each segment": `LIST` một block ống thấy xdata `HVACAI_FLOW` (m3/h, Pa/m, m/s), nhãn `WxH / n CMH` nằm cạnh ống trên `EIA_1 Airflow+velocity`, đọc được, không ngược chữ. `HVACQTO` chọn các ống vẽ ra: đếm theo cỡ như mọi ống `REC_`.
+  6. Chế độ cũ không đổi: "HVACNORM size tags" cho kết quả như trước A2; "One fixed size" vẽ mọi đường bằng cỡ trong dialog bất kể tag.
+- Tự động: toàn bộ luồng trên dữ liệu tổng hợp (cả hai CAD, `ductline_sized`); cần người: bảng và dialog thật, chuột, preview làm sáng, nhãn trên bản vẽ thật, mạng thật nhiều nhánh.
+
+### T58. Bảng cỡ ống gió: quạt lệch, miệng gió không có số, hạn chế chiều cao, preset khác (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước và mong đợi:
+  1. Quạt có số CMH lệch quá 10 % so với tổng miệng gió: dòng đầu bảng và ô Warnings báo lệch %; bật "Scale the terminals to the fan's flow" ở dialog thiết lập: lưu lượng gốc bằng số của quạt.
+  2. Để một lá không có số, bấm Apply khi chưa nhập: cho phép (nếu có ít nhất một lưu lượng), đoạn đó 150x150 và cờ "no airflow data"; nhập số rồi Recalculate: cỡ đổi.
+  3. Đặt chiều cao tối đa 250 (trần giả thấp): không cỡ nào cao hơn 250; tỷ lệ cạnh > 4 chỉ cảnh báo. Đặt "Round ducts": cỡ theo dãy 63...1250, block `Round D..`.
+  4. Preset "Emergency" (SE) hoặc "Process" (PE): cỡ chỉ theo trần vận tốc (20/15 hoặc 10 m/s), cột Pa/m vẫn hiện để kiểm; cỡ nhỏ hơn nhiều so với preset cấp.
+  5. Ô số sai ở dialog thiết lập (chữ, số âm) báo lỗi đỏ, không đóng dialog.
+- Tự động: tính toán các điểm 1-4 trong `DuctNetworkSizingTests` và `DuctSizingTests`; cần người: dialog / bảng thật và cảm giác dùng.

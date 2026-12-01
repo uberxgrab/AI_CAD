@@ -400,6 +400,10 @@ namespace ScriptedTests
             // HVACDUCTLINE: three single lines of one (untagged) system: a trunk with a bend and a side branch.
             new Scenario { Name = "ductline", Build = BuildDuctLine },
 
+            // HVACDUCTLINE in the calculate-from-airflow mode (phase A2 of docs/SIZING_REVIEW_PLAN.md): the terminals carry their airflow
+            // (a template block, a text, nothing = the bulk fill of ductline_sized.settings); test mode accepts the dialogs and the table.
+            new Scenario { Name = "ductline_sized", Build = BuildDuctLineSized },
+
             // The AI bridge (HVACAIBRIDGE _Replay, docs/PHASE2_PLAN.md step 4) on the drawings of the commands it stands
             // for, with the same settings (the dialogs' defaults): the dumps must be identical to those of the commands.
             new Scenario { Name = "bridge_ductline", Build = BuildDuctLine },
@@ -552,6 +556,24 @@ namespace ScriptedTests
             b.Line(ScenarioBuilder.RoughLayer, 0, 0, 6000, 0);
             b.Line(ScenarioBuilder.RoughLayer, 6000, 0, 6000, 4000);
             b.Line(ScenarioBuilder.RoughLayer, 3000, 0, 3000, -3000);
+        }
+
+        // A trunk 0,0 -> 6000,0 -> 6000,4000 with a branch down from 3000,0 and a branch east from 6000,2000. The branch end at
+        // 3000,-3000 has the template block Supply Hepa_610x610 (1200CMH in its definition), the trunk end 6000,4000 the text
+        // "1800 CMH", the east end 8000,2000 nothing (the settings file fills it with 500 CMH), and the fan end the block
+        // Fan 4500CMH (read for the deviation only).
+        private static void BuildDuctLineSized(ScenarioBuilder b)
+        {
+            b.PlainLayer(ScenarioBuilder.RoughLayer);
+            b.ImportBlocks("Supply Hepa_610x610", "Fan 4500CMH");
+            b.ImportLayers(ScenarioBuilder.EquipmentLayer);
+            b.Line(ScenarioBuilder.RoughLayer, 0, 0, 6000, 0);
+            b.Line(ScenarioBuilder.RoughLayer, 6000, 0, 6000, 4000);
+            b.Line(ScenarioBuilder.RoughLayer, 3000, 0, 3000, -3000);
+            b.Line(ScenarioBuilder.RoughLayer, 6000, 2000, 8000, 2000);
+            b.Insert("Supply Hepa_610x610", ScenarioBuilder.EquipmentLayer, 3000, -3000);
+            b.Insert("Fan 4500CMH", ScenarioBuilder.EquipmentLayer, 0, 0);
+            b.Text(ScenarioBuilder.RoughLayer, 6000, 4300, 100, "1800 CMH");
         }
 
         private const string PowerSupplyLayer = "EIA_5 SUPPLY WIRE";

@@ -38,6 +38,7 @@ namespace DuctCoreTests
                     SettingsTests.Run();
                     DuctLineTests.Run();
                     DuctSizingTests.Run();
+                    DuctNetworkSizingTests.Run();
 
                     Console.WriteLine("-- {0}: {1} passed, {2} failed", culture,
                         Check.Passed - passedBefore, Check.Failed - failedBefore);

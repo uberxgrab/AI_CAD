@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace HvacAiCadAddin.Sizing
 {
@@ -7,6 +9,141 @@ namespace HvacAiCadAddin.Sizing
     // a tree grown from a root (fan / AHU, plant) over undirected edges, flow demands at nodes (terminals),
     // flow accumulated toward the root, and a role per segment. Flows are in any one unit the caller picks.
     // The "segment" of a node is the edge between it and its parent; the root has none.
+
+    public enum FlowReadingKind
+    {
+        /// <summary>A volume flow (CMH, m3/h, L/s, LPM); Value is in m3/h.</summary>
+        Volume,
+        /// <summary>A thermal capacity; Value is in kW.</summary>
+        Kw
+    }
+
+    /// <summary>One number with a flow unit found in a text.</summary>
+    public sealed class FlowReading
+    {
+        public FlowReadingKind Kind;
+        /// <summary>m3/h for Volume, kW for Kw.</summary>
+        public double Value;
+        /// <summary>The unit as written, upper case: CMH, M3/H, L/S, LPM, KW.</summary>
+        public string Unit;
+        /// <summary>True for an air unit (CMH, m3/h, L/s); LPM is a water unit.</summary>
+        public bool IsAir;
+    }
+
+    /// <summary>
+    /// Reads flows out of the text of a block name, a block's text, a label or typed input (shared by the duct
+    /// sizing and the planned water sizing): "1200CMH", "540M3/H", "4500 m3/h", "250 L/s", "6.32 LPM", "15 kw".
+    /// A number without a unit is not a reading. A comma followed by exactly three digits is a thousands
+    /// separator ("1,200 CMH"), any other comma is a decimal point; a dot is always a decimal point.
+    /// </summary>
+    public static class FlowText
+    {
+        private static readonly Regex Reading = new Regex(
+            @"(?<![\d.,])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)\s*(cmh|m3/hr|m3/h|m³/h|m3h|l/sec|l/s|lps|lpm|l/min|kw)(?![a-z0-9])",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        /// <summary>Drops MTEXT format codes (font and height changes, paragraph breaks) and braces.</summary>
+        public static string Clean(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return "";
+            string clean = Regex.Replace(text, @"\\[fFcCHhQqWwTtAa][^;]*;", " ");
+            clean = clean.Replace("\\P", " ").Replace("\\p", " ").Replace("\\~", " ").Replace("%%U", "").Replace("%%u", "");
+            clean = clean.Replace("{", " ").Replace("}", " ");
+            return clean;
+        }
+
+        /// <summary>Every reading in the text, in order.</summary>
+        public static List<FlowReading> FindAll(string text)
+        {
+            List<FlowReading> found = new List<FlowReading>();
+            foreach (Match match in Reading.Matches(Clean(text)))
+            {
+                double number;
+                if (!TryNumber(match.Groups[1].Value, out number))
+                    continue;
+                string unit = match.Groups[2].Value.ToUpperInvariant().Replace("³", "3");
+                FlowReading reading = new FlowReading { Unit = unit };
+                switch (unit)
+                {
+                    case "CMH":
+                    case "M3/H":
+                    case "M3/HR":
+                    case "M3H":
+                        reading.Kind = FlowReadingKind.Volume;
+                        reading.Value = number;
+                        reading.IsAir = true;
+                        break;
+                    case "L/S":
+                    case "L/SEC":
+                    case "LPS":
+                        reading.Kind = FlowReadingKind.Volume;
+                        reading.Value = number * 3.6;
+                        reading.IsAir = true;
+                        break;
+                    case "LPM":
+                    case "L/MIN":
+                        reading.Kind = FlowReadingKind.Volume;
+                        reading.Value = number * 0.06;
+                        reading.IsAir = false;
+                        break;
+                    default:
+                        reading.Kind = FlowReadingKind.Kw;
+                        reading.Value = number;
+                        break;
+                }
+
+                found.Add(reading);
+            }
+
+            return found;
+        }
+
+        /// <summary>The first airflow (CMH, m3/h, L/s) in the text, in m3/h.</summary>
+        public static bool TryAirflow(string text, out double cmh)
+        {
+            foreach (FlowReading reading in FindAll(text))
+            {
+                if (reading.Kind == FlowReadingKind.Volume && reading.IsAir)
+                {
+                    cmh = reading.Value;
+                    return true;
+                }
+            }
+
+            cmh = 0;
+            return false;
+        }
+
+        /// <summary>
+        /// Typed airflow: "800" (CMH when no unit is given), "800 CMH", "250 L/s", "1,200". A negative or non-numeric
+        /// input is refused.
+        /// </summary>
+        public static bool TryTypedAirflow(string text, out double cmh)
+        {
+            cmh = 0;
+            string trimmed = (text ?? "").Trim();
+            if (trimmed.Length == 0)
+                return false;
+            if (TryAirflow(trimmed, out cmh))
+                return true;
+            double number;
+            if (!TryNumber(trimmed, out number) || number < 0)
+                return false;
+            cmh = number;
+            return true;
+        }
+
+        private static bool TryNumber(string text, out double value)
+        {
+            string t = text.Trim();
+            if (Regex.IsMatch(t, @"^\d{1,3}(,\d{3})+(\.\d+)?$"))
+                t = t.Replace(",", "");
+            else
+                t = t.Replace(',', '.');
+            return double.TryParse(t, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out value);
+        }
+    }
 
     public enum FlowRole
     {

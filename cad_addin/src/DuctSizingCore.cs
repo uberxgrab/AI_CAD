@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using HvacAiCadAddin.Sizing;
 
 namespace HvacAiCadAddin.Ducts
@@ -142,6 +143,27 @@ namespace HvacAiCadAddin.Ducts
                 default:
                     return null;
             }
+        }
+
+        /// <summary>The preset most of the system codes point to (a tie goes to the first of Supply, Return, Emergency, Process); null when none maps.</summary>
+        public static DuctPreset? PresetForSystems(IEnumerable<string> systems)
+        {
+            int[] votes = new int[4];
+            foreach (string system in systems)
+            {
+                DuctPreset? preset = PresetForSystem(system);
+                if (preset.HasValue)
+                    votes[(int)preset.Value]++;
+            }
+
+            int best = -1;
+            for (int i = 0; i < votes.Length; i++)
+            {
+                if (votes[i] > 0 && (best < 0 || votes[i] > votes[best]))
+                    best = i;
+            }
+
+            return best < 0 ? (DuctPreset?)null : (DuctPreset)best;
         }
 
         public double MaxVelocityOf(FlowRole role)
@@ -402,6 +424,30 @@ namespace HvacAiCadAddin.Ducts
                 r.Flags |= DuctSizeFlags.AspectOver;
         }
 
+        /// <summary>
+        /// The numbers of a size the user chose by hand: velocity, pressure drop and the flags (against the caps
+        /// of the role). Nothing is picked here.
+        /// </summary>
+        public static DuctSizeResult Evaluate(DuctSize size, double flowM3s, FlowRole role, DuctSizingSettings s)
+        {
+            if (!size.IsRound)
+                return Describe(flowM3s, size.Width, size.Height, role, s);
+            double dm = size.Width / 1000.0;
+            DuctSizeResult r = new DuctSizeResult
+            {
+                IsRound = true,
+                Width = size.Width,
+                Height = size.Width,
+                FlowM3s = flowM3s,
+                Role = role,
+                EquivalentDiameter = size.Width,
+                Velocity = FluidMath.CircleVelocity(flowM3s, dm),
+                PaPerM = FluidMath.PressureGradient(flowM3s, dm, s.Fluid)
+            };
+            Flag(r, s);
+            return r;
+        }
+
         /// <summary>Size of one round segment: the smallest EN 1506 diameter that meets the caps and is at least floorM2.</summary>
         public static DuctSizeResult SizeRound(double flowM3s, FlowRole role, DuctSizingSettings s, double floorM2)
         {
@@ -439,6 +485,320 @@ namespace HvacAiCadAddin.Ducts
             if (!fits)
                 r.Flags |= DuctSizeFlags.NoFit;
             return r;
+        }
+    }
+
+    /// <summary>
+    /// What HVACDUCTLINE remembers of the "calculate from airflow" mode (HVACDUCTSIZE.settings): the limits and
+    /// the output choices. The velocity caps and R are not remembered: they come from the system preset of each run.
+    /// </summary>
+    public sealed class DuctSizingOptions
+    {
+        /// <summary>The preset used when the selection's HVACNORM tags name no known system.</summary>
+        public DuctPreset Preset = DuctPreset.Supply;
+        public double? MaxHeight;
+        public double? MaxWidth;
+        public double MinSize = 150;
+        public double AspectWarn = 4;
+        public bool KeepHeight = true;
+        public bool Round;
+        /// <summary>Write HVACAI_FLOW xdata (CMH, Pa/m, m/s) on every duct block drawn.</summary>
+        public bool WriteFlowTag = true;
+        /// <summary>Write a label "500x400 / 3600 CMH" on EIA_1 Airflow+velocity for each segment.</summary>
+        public bool WriteLabels;
+        public double LabelHeight = 150;
+        /// <summary>Scale the terminal flows so that they add up to the flow read at the fan (off by default).</summary>
+        public bool ScaleToFan;
+        /// <summary>
+        /// Flow (CMH) given to every terminal with no reading, or null. Not remembered between runs: it is the
+        /// "fill empty terminals" value typed in the settings dialog (and the way a test supplies typed flows).
+        /// </summary>
+        public double? FillCmh;
+
+        public bool IsValid(out string error)
+        {
+            error = null;
+            if (!(MinSize >= 50 && MinSize <= 2000))
+                error = "The smallest size must be between 50 and 2000 mm.";
+            else if (MaxHeight.HasValue && !(MaxHeight.Value >= MinSize && MaxHeight.Value <= 5000))
+                error = "The maximum height must be at least the smallest size.";
+            else if (MaxWidth.HasValue && !(MaxWidth.Value >= MinSize && MaxWidth.Value <= 10000))
+                error = "The maximum width must be at least the smallest size.";
+            else if (!(AspectWarn >= 1 && AspectWarn <= 20))
+                error = "The aspect ratio limit must be between 1 and 20.";
+            else if (!(LabelHeight >= 10 && LabelHeight <= 2000))
+                error = "The label height must be between 10 and 2000 mm.";
+            else if (FillCmh.HasValue && !(FillCmh.Value >= 0 && FillCmh.Value <= 1e7))
+                error = "The flow for empty terminals must be a number of CMH.";
+            return error == null;
+        }
+
+        /// <summary>The sizing settings: the preset's velocity caps and R, then these limits.</summary>
+        public DuctSizingSettings ToSettings(DuctPreset preset)
+        {
+            DuctSizingSettings settings = DuctSizingSettings.ForPreset(preset);
+            settings.MaxHeight = MaxHeight;
+            settings.MaxWidth = MaxWidth;
+            settings.MinSize = MinSize;
+            settings.AspectWarn = AspectWarn;
+            settings.KeepHeight = KeepHeight;
+            settings.Round = Round;
+            return settings;
+        }
+
+        private static string Number(double? value)
+        {
+            return value.HasValue ? value.Value.ToString("R", CultureInfo.InvariantCulture) : "";
+        }
+
+        public string Serialize()
+        {
+            return "preset=" + Preset.ToString().ToLowerInvariant()
+                + "\nmaxheight=" + Number(MaxHeight)
+                + "\nmaxwidth=" + Number(MaxWidth)
+                + "\nminsize=" + Number(MinSize)
+                + "\naspect=" + Number(AspectWarn)
+                + "\nkeepheight=" + (KeepHeight ? "1" : "0")
+                + "\nround=" + (Round ? "1" : "0")
+                + "\nflowtag=" + (WriteFlowTag ? "1" : "0")
+                + "\nlabels=" + (WriteLabels ? "1" : "0")
+                + "\nlabelheight=" + Number(LabelHeight)
+                + "\nscalefan=" + (ScaleToFan ? "1" : "0") + "\n";
+        }
+
+        /// <summary>Never throws: unknown keys and bad values keep the defaults. "fill" is read but never written.</summary>
+        public static DuctSizingOptions Deserialize(string text)
+        {
+            DuctSizingOptions options = new DuctSizingOptions();
+            foreach (string raw in (text ?? "").Split('\n'))
+            {
+                string line = raw.TrimEnd('\r');
+                int equals = line.IndexOf('=');
+                if (equals <= 0)
+                    continue;
+                string key = line.Substring(0, equals).Trim();
+                string value = line.Substring(equals + 1).Trim();
+                double number;
+                bool isNumber = double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out number);
+                switch (key)
+                {
+                    case "preset":
+                        DuctPreset preset;
+                        if (Enum.TryParse(value, true, out preset) && Enum.IsDefined(typeof(DuctPreset), preset))
+                            options.Preset = preset;
+                        break;
+                    case "maxheight":
+                        options.MaxHeight = isNumber && number > 0 ? (double?)number : null;
+                        break;
+                    case "maxwidth":
+                        options.MaxWidth = isNumber && number > 0 ? (double?)number : null;
+                        break;
+                    case "minsize":
+                        if (isNumber && number >= 50 && number <= 2000)
+                            options.MinSize = number;
+                        break;
+                    case "aspect":
+                        if (isNumber && number >= 1 && number <= 20)
+                            options.AspectWarn = number;
+                        break;
+                    case "keepheight":
+                        options.KeepHeight = value == "1";
+                        break;
+                    case "round":
+                        options.Round = value == "1";
+                        break;
+                    case "flowtag":
+                        options.WriteFlowTag = value == "1";
+                        break;
+                    case "labels":
+                        options.WriteLabels = value == "1";
+                        break;
+                    case "labelheight":
+                        if (isNumber && number >= 10 && number <= 2000)
+                            options.LabelHeight = number;
+                        break;
+                    case "scalefan":
+                        options.ScaleToFan = value == "1";
+                        break;
+                    case "fill":
+                        if (isNumber && number >= 0)
+                            options.FillCmh = number;
+                        break;
+                }
+            }
+
+            return options;
+        }
+    }
+
+    /// <summary>One segment of a network sized from the airflow.</summary>
+    public sealed class DuctSegmentSizing
+    {
+        /// <summary>Index in DuctLineNetwork.Segments.</summary>
+        public int Segment;
+        public FlowRole Role;
+        /// <summary>Flow carried (CMH), after the optional scaling to the fan.</summary>
+        public double FlowCmh;
+        /// <summary>The calculated size.</summary>
+        public DuctSizeResult Auto;
+        /// <summary>The size in use (the calculated one, or the hand size evaluated).</summary>
+        public DuctSizeResult Used;
+        public DuctSize Size;
+        public bool Manual;
+        /// <summary>Warnings of the size in use, empty when there are none.</summary>
+        public string Warning = "";
+    }
+
+    /// <summary>
+    /// The calculate-from-airflow mode without AutoCAD: the flows of the terminals of a DuctLineNetwork go through the
+    /// FlowTree and DuctSizer, hand sizes are evaluated, and the result is mapped back to the network's segments
+    /// (ApplyTo sets Edge.Size, which Layout then draws).
+    /// </summary>
+    public sealed class DuctNetworkSizing
+    {
+        public readonly List<DuctSegmentSizing> Segments = new List<DuctSegmentSizing>();
+        public readonly List<string> Warnings = new List<string>();
+        /// <summary>The terminals' flows added up (CMH, before scaling).</summary>
+        public double TerminalTotalCmh;
+        public double? FanCmh;
+        /// <summary>(terminals - fan) / fan in percent, when the fan flow is known.</summary>
+        public double? DeviationPercent;
+        public double ScaleFactor = 1;
+        /// <summary>Terminals without a flow.</summary>
+        public int MissingTerminals;
+        public bool CanApply;
+
+        /// <summary>The empty terminals set to one value (the "fill empty" button); the others are kept.</summary>
+        public static double?[] BulkFill(IList<double?> flows, double cmh)
+        {
+            double?[] result = new double?[flows.Count];
+            for (int i = 0; i < result.Length; i++)
+                result[i] = flows[i].HasValue ? flows[i] : (double?)cmh;
+            return result;
+        }
+
+        /// <summary>
+        /// Sizes the network. terminalCmh is parallel to network.Terminals (null = no reading yet); manual maps a
+        /// segment index to a size the user typed; fanCmh is the flow read at the root, when there is one.
+        /// </summary>
+        public static DuctNetworkSizing Compute(DuctLineNetwork network, IList<double?> terminalCmh,
+            DuctSizingSettings settings, IDictionary<int, DuctSize> manual, double? fanCmh, bool scaleToFan)
+        {
+            DuctNetworkSizing result = new DuctNetworkSizing();
+            List<KeyValuePair<int, int>> edges = new List<KeyValuePair<int, int>>();
+            foreach (DuctLineSegment segment in network.Segments)
+                edges.Add(new KeyValuePair<int, int>(segment.FromNode, segment.ToNode));
+            FlowTree tree = FlowTree.Build(network.NodeCount, edges, network.RootNode);
+
+            foreach (double? value in terminalCmh)
+            {
+                if (value.HasValue)
+                    result.TerminalTotalCmh += value.Value;
+            }
+
+            result.FanCmh = fanCmh;
+            if (fanCmh.HasValue && fanCmh.Value > 0 && result.TerminalTotalCmh > 0)
+            {
+                result.DeviationPercent = (result.TerminalTotalCmh - fanCmh.Value) / fanCmh.Value * 100.0;
+                if (scaleToFan)
+                    result.ScaleFactor = fanCmh.Value / result.TerminalTotalCmh;
+                if (Math.Abs(result.DeviationPercent.Value) > 10)
+                {
+                    result.Warnings.Add(string.Format(CultureInfo.InvariantCulture,
+                        "The terminals add up to {0:0} CMH, {1:+0;-0}% against the fan's {2:0} CMH.",
+                        result.TerminalTotalCmh, result.DeviationPercent.Value, fanCmh.Value));
+                }
+            }
+
+            for (int i = 0; i < network.Terminals.Count; i++)
+            {
+                double? value = i < terminalCmh.Count ? terminalCmh[i] : null;
+                if (value.HasValue)
+                    tree.SetDemand(network.Terminals[i].Node, value.Value * result.ScaleFactor);
+                else
+                    result.MissingTerminals++;
+            }
+
+            if (result.MissingTerminals > 0)
+            {
+                result.Warnings.Add(result.MissingTerminals.ToString(CultureInfo.InvariantCulture)
+                    + " terminals have no airflow yet (their ducts get the smallest size).");
+            }
+
+            tree.Accumulate(settings.MainShare);
+            DuctSizeResult[] auto = DuctSizer.SizeTree(tree, settings);
+            foreach (DuctLineSegment segment in network.Segments)
+            {
+                FlowNode node = tree[segment.ToNode];
+                DuctSizeResult chosen = auto[segment.ToNode];
+                DuctSegmentSizing row = new DuctSegmentSizing
+                {
+                    Segment = segment.Index,
+                    Role = node.Role,
+                    FlowCmh = node.Flow,
+                    Auto = chosen,
+                    Used = chosen,
+                    Size = chosen.IsRound ? DuctSize.Round(chosen.Width) : DuctSize.Rect(chosen.Width, chosen.Height)
+                };
+                DuctSize own;
+                if (manual != null && manual.TryGetValue(segment.Index, out own) && own != null)
+                {
+                    row.Manual = true;
+                    row.Size = own;
+                    row.Used = DuctSizer.Evaluate(own, node.Flow * settings.FlowUnitToM3s, node.Role, settings);
+                }
+
+                row.Warning = WarningText(row.Used, settings);
+                if (node.Flow > 0)
+                    result.CanApply = true;
+                result.Segments.Add(row);
+            }
+
+            return result;
+        }
+
+        /// <summary>Sets the size and flow data of every segment of the network (Layout draws them).</summary>
+        public void ApplyTo(DuctLineNetwork network)
+        {
+            foreach (DuctSegmentSizing row in Segments)
+            {
+                network.SetSize(row.Segment, row.Size, new DuctFlowData
+                {
+                    CmH = row.FlowCmh,
+                    PaPerM = row.Used.PaPerM,
+                    Velocity = row.Used.Velocity
+                });
+            }
+        }
+
+        private static string WarningText(DuctSizeResult used, DuctSizingSettings settings)
+        {
+            List<string> parts = new List<string>();
+            if (used.Has(DuctSizeFlags.NoFlow))
+                parts.Add("no airflow data");
+            if (used.Has(DuctSizeFlags.NoFit))
+                parts.Add("no size within the limits meets the target");
+            if (used.Has(DuctSizeFlags.VelocityOver))
+            {
+                parts.Add(string.Format(CultureInfo.InvariantCulture, "v {0:0.0} m/s is over the {1:0.#} m/s cap",
+                    used.Velocity, settings.MaxVelocityOf(used.Role)));
+            }
+
+            if (used.Has(DuctSizeFlags.FrictionOver))
+            {
+                parts.Add(string.Format(CultureInfo.InvariantCulture, "{0:0.00} Pa/m is over {1:0.##}",
+                    used.PaPerM, settings.FrictionPaPerM));
+            }
+
+            if (used.Has(DuctSizeFlags.AspectOver))
+            {
+                parts.Add(string.Format(CultureInfo.InvariantCulture, "aspect ratio {0:0.0} is over {1:0.#} (warning only)",
+                    used.Aspect, settings.AspectWarn));
+            }
+
+            if (used.Has(DuctSizeFlags.HeightAtLimit))
+                parts.Add("at the maximum height");
+            return string.Join("; ", parts);
         }
     }
 }

@@ -59,6 +59,8 @@ namespace HvacAiCadAddin.Ducts
     {
         public readonly List<Vec2> Points = new List<Vec2>();
         public readonly List<DuctSize> Sizes = new List<DuctSize>();
+        /// <summary>The calculated flow of each segment, parallel to Sizes (null when not calculated).</summary>
+        public readonly List<DuctFlowData> Flows = new List<DuctFlowData>();
         public readonly HashSet<int> Curves = new HashSet<int>();
         public string Group;
         public double Elevation;
@@ -92,13 +94,118 @@ namespace HvacAiCadAddin.Ducts
         public int UntaggedCurves;
     }
 
+    /// <summary>The calculated flow of a duct segment (the HVACAI_FLOW tag and the label): CMH, Pa/m, m/s.</summary>
+    public sealed class DuctFlowData
+    {
+        public double CmH;
+        public double PaPerM;
+        public double Velocity;
+    }
+
+    /// <summary>One tree segment of a network: the duct between a node and its parent (toward the root).</summary>
+    public sealed class DuctLineSegment
+    {
+        public int Index;
+        /// <summary>The node toward the root.</summary>
+        public int FromNode;
+        /// <summary>The node away from the root.</summary>
+        public int ToNode;
+        public Vec2 Start;
+        public Vec2 End;
+        public double Length;
+        public string Group = "";
+        public int Curve;
+        /// <summary>The HVACNORM size of the curve; null when untagged.</summary>
+        public DuctSize TaggedSize;
+    }
+
+    /// <summary>A leaf of the tree: where a diffuser, grille or other terminal is expected.</summary>
+    public sealed class DuctLineTerminal
+    {
+        public int Node;
+        public Vec2 Point;
+        /// <summary>Index in DuctLineNetwork.Segments of the segment that ends here.</summary>
+        public int Segment;
+    }
+
+    /// <summary>
+    /// The welded network and its tree (DuctLinePlanner.BuildNetwork), before the runs are laid out. The calculate
+    /// mode sizes its segments from the flow that reaches each terminal and sets them with SetSize.
+    /// </summary>
+    public sealed class DuctLineNetwork
+    {
+        private readonly List<DuctLinePlanner.Edge> segmentEdges = new List<DuctLinePlanner.Edge>();
+        private readonly List<DuctLineSegment> segments = new List<DuctLineSegment>();
+        private readonly List<DuctLineTerminal> terminals = new List<DuctLineTerminal>();
+
+        internal DuctLineNetwork(DuctLinePlan failed)
+        {
+            Base = failed;
+        }
+
+        internal DuctLineNetwork(DuctLinePlan plan, List<Vec2> nodes, Dictionary<int, List<DuctLinePlanner.Edge>> children,
+            Dictionary<int, DuctLinePlanner.Edge> parentEdge, List<int> order, int root)
+        {
+            Base = plan;
+            Nodes = nodes;
+            Children = children;
+            ParentEdge = parentEdge;
+            RootNode = root;
+            foreach (int node in order)
+            {
+                DuctLinePlanner.Edge edge = parentEdge[node];
+                int from = edge.Other(node);
+                DuctLineSegment segment = new DuctLineSegment
+                {
+                    Index = segments.Count,
+                    FromNode = from,
+                    ToNode = node,
+                    Start = nodes[from],
+                    End = nodes[node],
+                    Length = nodes[from].DistanceTo(nodes[node]),
+                    Group = edge.Group,
+                    Curve = edge.Curve,
+                    TaggedSize = edge.Size
+                };
+                segments.Add(segment);
+                segmentEdges.Add(edge);
+                if (!children.ContainsKey(node) || children[node].Count == 0)
+                    terminals.Add(new DuctLineTerminal { Node = node, Point = nodes[node], Segment = segment.Index });
+            }
+        }
+
+        /// <summary>The plan that BuildNetwork filled (reports, root, counts) or its error.</summary>
+        public DuctLinePlan Base { get; private set; }
+        public bool Ok { get { return Base.Error == null && Nodes != null; } }
+        public string Error { get { return Base.Error; } }
+        internal List<Vec2> Nodes { get; private set; }
+        internal Dictionary<int, List<DuctLinePlanner.Edge>> Children { get; private set; }
+        internal Dictionary<int, DuctLinePlanner.Edge> ParentEdge { get; private set; }
+        public int RootNode { get; private set; }
+        public int NodeCount { get { return Nodes == null ? 0 : Nodes.Count; } }
+        public Vec2 RootPoint { get { return Nodes[RootNode]; } }
+        /// <summary>The tree segments, parents before children.</summary>
+        public IList<DuctLineSegment> Segments { get { return segments; } }
+        /// <summary>The leaves of the tree.</summary>
+        public IList<DuctLineTerminal> Terminals { get { return terminals; } }
+
+        /// <summary>Sets the size (and flow data) of a segment; Layout then draws it with this size.</summary>
+        public void SetSize(int segment, DuctSize size, DuctFlowData flow)
+        {
+            segmentEdges[segment].Size = size;
+            segmentEdges[segment].Flow = flow;
+        }
+    }
+
     public static class DuctLinePlanner
     {
-        private sealed class Edge
+        internal sealed class Edge
         {
             public int A;
             public int B;
             public DuctSize Size;
+            /// <summary>The calculated flow of the segment (calculate mode), else null.</summary>
+            public DuctFlowData Flow;
             public int Curve;
             public string Group;
             public double Elevation;
@@ -183,6 +290,15 @@ namespace HvacAiCadAddin.Ducts
 
         public static DuctLinePlan Plan(IList<DuctLineCurve> curves, Vec2 rootPick, DuctLineSettings settings)
         {
+            return Layout(BuildNetwork(curves, rootPick, settings), settings);
+        }
+
+        /// <summary>
+        /// Steps 1-3: the welded and split network and its tree from the root. The sizes of the segments can then
+        /// be set (SetSize: the calculate-from-airflow mode) before Layout turns the tree into runs.
+        /// </summary>
+        public static DuctLineNetwork BuildNetwork(IList<DuctLineCurve> curves, Vec2 rootPick, DuctLineSettings settings)
+        {
             DuctLinePlan plan = new DuctLinePlan();
             List<Seg> segs = new List<Seg>();
             int bends = 0, hops = 0;
@@ -204,7 +320,7 @@ namespace HvacAiCadAddin.Ducts
             if (segs.Count == 0)
             {
                 plan.Error = "No line segments were selected.";
-                return plan;
+                return new DuctLineNetwork(plan);
             }
 
             if (hops > 0)
@@ -294,7 +410,7 @@ namespace HvacAiCadAddin.Ducts
             if (root < 0 || best > settings.RootTolerance)
             {
                 plan.Error = "Pick the start point near the fan / AHU end of a selected line.";
-                return plan;
+                return new DuctLineNetwork(plan);
             }
 
             plan.Root = nodes[root];
@@ -308,6 +424,7 @@ namespace HvacAiCadAddin.Ducts
             Dictionary<int, Edge> parentEdge = new Dictionary<int, Edge>();
             Dictionary<int, List<Edge>> children = new Dictionary<int, List<Edge>>();
             HashSet<int> seen = new HashSet<int> { root };
+            List<int> order = new List<int>();
             Queue<int> queue = new Queue<int>();
             queue.Enqueue(root);
             HashSet<Edge> used = new HashSet<Edge>();
@@ -330,6 +447,7 @@ namespace HvacAiCadAddin.Ducts
                     }
 
                     seen.Add(m);
+                    order.Add(m);
                     parentEdge[m] = e;
                     children[n].Add(e);
                     queue.Enqueue(m);
@@ -344,6 +462,31 @@ namespace HvacAiCadAddin.Ducts
                 foreach (Edge e in edges.Where(x => !used.Contains(x) && x.A != x.B).Take(5))
                     plan.ReportPoints.Add((nodes[e.A] + nodes[e.B]) * 0.5);
             }
+
+            return new DuctLineNetwork(plan, nodes, children, parentEdge, order, root);
+        }
+
+        /// <summary>
+        /// Steps 4-5: the runs of a network, with the sizes of its segments (SetSize, else the HVACNORM tag, else the
+        /// default size), each solved with the RouteSolver. BuildNetwork followed by Layout is Plan.
+        /// </summary>
+        public static DuctLinePlan Layout(DuctLineNetwork network, DuctLineSettings settings)
+        {
+            if (!network.Ok)
+                return network.Base;
+            DuctLinePlan plan = new DuctLinePlan
+            {
+                Root = network.Base.Root,
+                Segments = network.Base.Segments,
+                Tees = network.Base.Tees,
+                UntaggedCurves = network.Base.UntaggedCurves
+            };
+            plan.Reports.AddRange(network.Base.Reports);
+            plan.ReportPoints.AddRange(network.Base.ReportPoints);
+            List<Vec2> nodes = network.Nodes;
+            Dictionary<int, List<Edge>> children = network.Children;
+            Dictionary<int, Edge> parentEdge = network.ParentEdge;
+            int root = network.RootNode;
 
             // Runs.
             double straightCos = Math.Cos(settings.StraightAngleDegrees * Math.PI / 180);
@@ -369,6 +512,7 @@ namespace HvacAiCadAddin.Ducts
                     DuctSize size = edge.Size ?? settings.DefaultSize;
                     run.Points.Add(nodes[to]);
                     run.Sizes.Add(size);
+                    run.Flows.Add(edge.Flow);
                     run.Curves.Add(edge.Curve);
                     Vec2 dir = (nodes[to] - nodes[from]).Normalized();
 
@@ -501,6 +645,17 @@ namespace HvacAiCadAddin.Ducts
         }
     }
 
+    /// <summary>Where HVACDUCTLINE takes the duct sizes from.</summary>
+    public enum DuctLineSizeMode
+    {
+        /// <summary>The HVACNORM size tags; lines without one use the dialog size.</summary>
+        Tags,
+        /// <summary>The dialog size for every line (tags ignored).</summary>
+        Fixed,
+        /// <summary>Calculated from the airflow of the terminals (DuctSizingSettings, phase A2).</summary>
+        Calculate
+    }
+
     /// <summary>HVACDUCTLINE values remembered between runs (%APPDATA%\HvacAiCadAddin\HVACDUCTLINE.settings).</summary>
     public sealed class DuctLineOptions
     {
@@ -510,6 +665,8 @@ namespace HvacAiCadAddin.Ducts
         public string Layer = "";
         public double WeldTolerance = 100;
         public bool EraseLines;
+        /// <summary>Where the sizes come from: the HVACNORM tags (default), one fixed size, or the airflow.</summary>
+        public DuctLineSizeMode SizeMode = DuctLineSizeMode.Tags;
 
         public bool TryGetSize(out DuctSize size)
         {
@@ -531,7 +688,8 @@ namespace HvacAiCadAddin.Ducts
         {
             return "size=" + OneLine(SizeText) + "\nlayer=" + OneLine(Layer)
                 + "\nweld=" + WeldTolerance.ToString("R", CultureInfo.InvariantCulture)
-                + "\nerase=" + (EraseLines ? "1" : "0") + "\n";
+                + "\nerase=" + (EraseLines ? "1" : "0")
+                + "\nmode=" + SizeMode.ToString().ToLowerInvariant() + "\n";
         }
 
         private static string OneLine(string value)
@@ -569,6 +727,11 @@ namespace HvacAiCadAddin.Ducts
                         break;
                     case "erase":
                         options.EraseLines = value == "1";
+                        break;
+                    case "mode":
+                        DuctLineSizeMode mode;
+                        if (Enum.TryParse(value, true, out mode) && Enum.IsDefined(typeof(DuctLineSizeMode), mode))
+                            options.SizeMode = mode;
                         break;
                 }
             }

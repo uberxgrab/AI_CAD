@@ -87,8 +87,22 @@ namespace HvacAiCadAddin.Commands
 
             DuctLineSettings settings = DuctLineOperation.Settings(options2);
 
-            // 3. Plan.
-            DuctLinePlan plan = DuctLineOperation.Plan(curves, new Vec2(rootWcs.X, rootWcs.Y), settings, log);
+            // 3. Plan (sizes from the tags, one fixed size, or calculated from the airflow with the table).
+            DuctLinePlan plan;
+            DuctLineWriteExtras extras = null;
+            if (options2.SizeMode == DuctLineSizeMode.Calculate)
+            {
+                plan = DuctLineOperation.PlanCalculated(editor, db, curves, new Vec2(rootWcs.X, rootWcs.Y), settings, log, out extras);
+                if (plan == null)
+                    return;
+            }
+            else
+            {
+                if (options2.SizeMode == DuctLineSizeMode.Fixed)
+                    DuctLineOperation.IgnoreTags(curves);
+                plan = DuctLineOperation.Plan(curves, new Vec2(rootWcs.X, rootWcs.Y), settings, log);
+            }
+
             if (!plan.Ok)
                 return;
 
@@ -100,7 +114,7 @@ namespace HvacAiCadAddin.Commands
             }
 
             // 5. Write.
-            DuctLineOperation.Write(db, plan, options2, templatePath, catalog, settings.Fittings, curveIds, log);
+            DuctLineOperation.Write(db, plan, options2, templatePath, catalog, settings.Fittings, curveIds, log, extras);
         }
     }
 
@@ -197,7 +211,11 @@ namespace HvacAiCadAddin.Commands
         /// <summary>Plans the network from the root point. Reports, and the error when the plan is not Ok, are logged.</summary>
         internal static DuctLinePlan Plan(List<DuctLineCurve> curves, Vec2 root, DuctLineSettings settings, Action<string> log)
         {
-            DuctLinePlan plan = DuctLinePlanner.Plan(curves, root, settings);
+            return Report(DuctLinePlanner.Plan(curves, root, settings), settings, log, true);
+        }
+
+        private static DuctLinePlan Report(DuctLinePlan plan, DuctLineSettings settings, Action<string> log, bool sizesFromTags)
+        {
             foreach (string report in plan.Reports.Distinct().Take(15))
                 log("\n  " + report);
             if (!plan.Ok)
@@ -206,8 +224,49 @@ namespace HvacAiCadAddin.Commands
                 return plan;
             }
 
-            if (plan.UntaggedCurves > 0)
+            if (sizesFromTags && plan.UntaggedCurves > 0)
                 log(string.Format("\n{0} lines have no size tag and use {1}.", plan.UntaggedCurves, settings.DefaultSize.Label));
+            return plan;
+        }
+
+        /// <summary>Fixed size mode: the HVACNORM size tags are ignored, every line gets the dialog size.</summary>
+        internal static void IgnoreTags(List<DuctLineCurve> curves)
+        {
+            foreach (DuctLineCurve curve in curves)
+                curve.Size = null;
+        }
+
+        /// <summary>
+        /// Calculate mode (phase A2): builds the network, lets the user check the terminals' airflow and the sizes in the
+        /// table, sets the sizes on the network and lays the runs out. Null when the user cancels or the network fails.
+        /// </summary>
+        internal static DuctLinePlan PlanCalculated(Editor editor, Database db, List<DuctLineCurve> curves, Vec2 root,
+            DuctLineSettings settings, Action<string> log, out DuctLineWriteExtras extras)
+        {
+            extras = null;
+            DuctLineNetwork network = DuctLinePlanner.BuildNetwork(curves, root, settings);
+            if (!network.Ok)
+            {
+                Report(network.Base, settings, log, false);
+                return null;
+            }
+
+            DuctSizingOutcome outcome = DuctSizingSession.Run(editor, db, network,
+                curves.Where(c => c.System.Length > 0).Select(c => c.System), log);
+            if (outcome == null)
+            {
+                log("\nNothing was drawn.");
+                return null;
+            }
+
+            outcome.Sizing.ApplyTo(network);
+            DuctLinePlan plan = Report(DuctLinePlanner.Layout(network, settings), settings, log, false);
+            extras = new DuctLineWriteExtras
+            {
+                FlowTag = outcome.Options.WriteFlowTag,
+                Labels = outcome.Options.WriteLabels,
+                LabelHeight = outcome.Options.LabelHeight
+            };
             return plan;
         }
 
@@ -258,7 +317,8 @@ namespace HvacAiCadAddin.Commands
         /// cloned from the template; the single lines erased or kept without their size tag.
         /// </summary>
         internal static DuctLineWriteSummary Write(Database db, DuctLinePlan plan, DuctLineOptions options, string templatePath,
-            TemplateCatalog catalog, FittingSettings fittings, Dictionary<int, ObjectId> curveIds, Action<string> log)
+            TemplateCatalog catalog, FittingSettings fittings, Dictionary<int, ObjectId> curveIds, Action<string> log,
+            DuctLineWriteExtras extras = null)
         {
             Func<DuctLineRun, string> layerOf = run =>
                 DuctLinePlanner.LayerForSystem(run.Group) ?? options.Layer;
@@ -269,7 +329,7 @@ namespace HvacAiCadAddin.Commands
             try
             {
                 DuctLineWriteSummary written = DuctLineWriter.Write(db, plan, layerOf, template,
-                    catalog == null ? null : catalog.Sizes, fittings, curveIds, options.EraseLines);
+                    catalog == null ? null : catalog.Sizes, fittings, curveIds, options.EraseLines, extras);
                 foreach (string note in written.Notes.Distinct().Take(10))
                     log("\n  " + note);
                 foreach (string problem in written.Errors.Distinct())

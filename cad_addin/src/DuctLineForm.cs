@@ -65,6 +65,14 @@ namespace HvacAiCadAddin.Commands
     /// </summary>
     public sealed class DuctLineForm : Form
     {
+        private static readonly string[] ModeNames =
+        {
+            "HVACNORM size tags (lines without a tag: the size below)",
+            "One fixed size for every line (the size below)",
+            "Calculate from the airflow of the terminals..."
+        };
+
+        private readonly ComboBox modeBox = new ComboBox { Width = 380, DropDownStyle = ComboBoxStyle.DropDownList };
         private readonly TextBox sizeBox = new TextBox { Width = 160 };
         private readonly ComboBox layerBox = new ComboBox { Width = 320, DropDownStyle = ComboBoxStyle.DropDownList };
         private readonly TextBox weldBox = new TextBox { Width = 160 };
@@ -91,6 +99,7 @@ namespace HvacAiCadAddin.Commands
             Label info = new Label { Text = summary, AutoSize = true, MaximumSize = new Size(560, 0), ForeColor = Color.DimGray };
             table.Controls.Add(info);
             table.SetColumnSpan(info, 2);
+            AddRow(table, "Duct sizes from", modeBox);
             AddRow(table, "Size of lines without a size tag", sizeBox);
             AddRow(table, "Layer of runs with no known system", layerBox);
             AddRow(table, "Join ends closer than (mm)", weldBox);
@@ -128,6 +137,9 @@ namespace HvacAiCadAddin.Commands
                 index = layerBox.Items.IndexOf("EIA_1 SUPPLY AIR");
             if (layerBox.Items.Count > 0)
                 layerBox.SelectedIndex = Math.Max(0, index);
+            foreach (string name in ModeNames)
+                modeBox.Items.Add(name);
+            modeBox.SelectedIndex = (int)last.SizeMode;
             sizeBox.Text = last.SizeText;
             weldBox.Text = last.WeldTolerance.ToString("0.###", CultureInfo.InvariantCulture);
             eraseBox.Checked = last.EraseLines;
@@ -153,7 +165,8 @@ namespace HvacAiCadAddin.Commands
                 SizeText = sizeBox.Text.Trim(),
                 Layer = layerBox.SelectedItem as string ?? "",
                 WeldTolerance = weld,
-                EraseLines = eraseBox.Checked
+                EraseLines = eraseBox.Checked,
+                SizeMode = (DuctLineSizeMode)Math.Max(0, modeBox.SelectedIndex)
             };
             string error;
             if (!options.IsValid(out error))

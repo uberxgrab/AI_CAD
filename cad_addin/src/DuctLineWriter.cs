@@ -19,6 +19,18 @@ namespace HvacAiCadAddin.Ducts
         public readonly List<string> Errors = new List<string>();
     }
 
+    /// <summary>What the calculate-from-airflow mode writes besides the ducts (phase A2).</summary>
+    internal sealed class DuctLineWriteExtras
+    {
+        /// <summary>HVACAI_FLOW xdata [1040 m3/h][1040 Pa/m][1040 m/s] on each duct block drawn.</summary>
+        public bool FlowTag;
+        /// <summary>A label "500x400 / 3600 CMH" on LabelLayer for each segment.</summary>
+        public bool Labels;
+        public double LabelHeight = 150;
+        public const string LabelLayer = "EIA_1 Airflow+velocity";
+        public const string FlowApp = "HVACAI_FLOW";
+    }
+
     // Reads a selected single line into the AutoCAD-free form: vertices with bulges, its HVACNORM size
     // tag (system and size), layer and elevation.
     internal static class DuctLineReader
@@ -110,7 +122,8 @@ namespace HvacAiCadAddin.Ducts
             IList<DuctSize> templateSizes,
             FittingSettings fittings,
             IDictionary<int, ObjectId> curveIds,
-            bool eraseLines)
+            bool eraseLines,
+            DuctLineWriteExtras extras = null)
         {
             DuctLineWriteSummary summary = new DuctLineWriteSummary();
             Dictionary<string, ObjectId> blocks = new Dictionary<string, ObjectId>(StringComparer.Ordinal);
@@ -153,9 +166,20 @@ namespace HvacAiCadAddin.Ducts
                     skippedCurves.UnionWith(run.Curves);
             }
 
+            bool labels = false;
+            if (extras != null && extras.Labels)
+            {
+                string labelError;
+                labels = DuctBlockLibrary.EnsureLayer(db, DuctLineWriteExtras.LabelLayer, template, out labelError);
+                if (!labels)
+                    summary.Errors.Add(labelError);
+            }
+
             using (Transaction transaction = db.TransactionManager.StartTransaction())
             {
                 BlockTableRecord space = (BlockTableRecord)transaction.GetObject(db.CurrentSpaceId, OpenMode.ForWrite);
+                if (extras != null && extras.FlowTag)
+                    EnsureApp(transaction, db, DuctLineWriteExtras.FlowApp);
                 foreach (KeyValuePair<DuctLineRun, string> pair in layers)
                 {
                     DuctLineRun run = pair.Key;
@@ -173,10 +197,16 @@ namespace HvacAiCadAddin.Ducts
                     {
                         if (straight.Length <= 1e-6)
                             continue;
-                        DuctBlockLibrary.InsertDuct(transaction, space, blocks[straight.Size.BlockName], straight.Start,
-                            run.Elevation, straight.Direction, layer, straight.Length);
+                        ObjectId duct = DuctBlockLibrary.InsertDuct(transaction, space, blocks[straight.Size.BlockName],
+                            straight.Start, run.Elevation, straight.Direction, layer, straight.Length);
                         summary.Ducts++;
+                        DuctFlowData flow = straight.Segment < run.Flows.Count ? run.Flows[straight.Segment] : null;
+                        if (extras != null && extras.FlowTag && flow != null)
+                            TagFlow(transaction, duct, flow);
                     }
+
+                    if (labels)
+                        AddLabels(transaction, space, run, extras);
 
                     foreach (RouteFitting fitting in run.Result.Fittings)
                     {
@@ -221,6 +251,61 @@ namespace HvacAiCadAddin.Ducts
             }
 
             return summary;
+        }
+
+        private static void EnsureApp(Transaction transaction, Database db, string name)
+        {
+            RegAppTable table = (RegAppTable)transaction.GetObject(db.RegAppTableId, OpenMode.ForRead);
+            if (table.Has(name))
+                return;
+            table.UpgradeOpen();
+            RegAppTableRecord record = new RegAppTableRecord { Name = name };
+            table.Add(record);
+            transaction.AddNewlyCreatedDBObject(record, true);
+        }
+
+        // HVACAI_FLOW: [1040 m3/h][1040 Pa/m][1040 m/s] on the duct block, for a later check command to read.
+        private static void TagFlow(Transaction transaction, ObjectId duct, DuctFlowData flow)
+        {
+            Entity entity = (Entity)transaction.GetObject(duct, OpenMode.ForWrite);
+            using (ResultBuffer data = new ResultBuffer(
+                new TypedValue((int)DxfCode.ExtendedDataRegAppName, DuctLineWriteExtras.FlowApp),
+                new TypedValue((int)DxfCode.ExtendedDataReal, flow.CmH),
+                new TypedValue((int)DxfCode.ExtendedDataReal, flow.PaPerM),
+                new TypedValue((int)DxfCode.ExtendedDataReal, flow.Velocity)))
+            {
+                entity.XData = data;
+            }
+        }
+
+        // One label "500x400 / 3600 CMH" per run segment, beside the duct, along it (never upside down).
+        private static void AddLabels(Transaction transaction, BlockTableRecord space, DuctLineRun run, DuctLineWriteExtras extras)
+        {
+            for (int k = 0; k < run.Sizes.Count && k < run.Flows.Count; k++)
+            {
+                DuctFlowData flow = run.Flows[k];
+                if (flow == null)
+                    continue;
+                Vec2 a = run.Points[k];
+                Vec2 b = run.Points[k + 1];
+                Vec2 axis = (b - a).Normalized();
+                if (axis.X < -1e-9 || (Math.Abs(axis.X) <= 1e-9 && axis.Y < 0))
+                    axis = axis * -1.0;
+                Vec2 side = new Vec2(-axis.Y, axis.X);
+                Vec2 at = (a + b) * 0.5 + side * (run.Sizes[k].Width / 2.0 + extras.LabelHeight);
+                MText label = new MText
+                {
+                    Location = new Autodesk.AutoCAD.Geometry.Point3d(at.X, at.Y, run.Elevation),
+                    TextHeight = extras.LabelHeight,
+                    Attachment = AttachmentPoint.MiddleCenter,
+                    Rotation = axis.Angle,
+                    Contents = run.Sizes[k].Label + " / "
+                        + flow.CmH.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " CMH",
+                    Layer = DuctLineWriteExtras.LabelLayer
+                };
+                space.AppendEntity(label);
+                transaction.AddNewlyCreatedDBObject(label, true);
+            }
         }
     }
 }

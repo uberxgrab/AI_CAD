@@ -1,0 +1,7 @@
+; HVACDUCTLINE, calculate from airflow: select the single lines (the filter leaves the block and the text out), pick the fan end,
+; accept the dialogs and the table (test mode, settings from ductline_sized.settings) and the preview.
+HVACDUCTLINE
+ALL
+
+0,0
+Yes
