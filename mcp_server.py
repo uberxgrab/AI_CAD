@@ -53,7 +53,7 @@ A DWG name is converted from a copy automatically (can take minutes). These tool
 to a drawing. The cooling-load table holds placeholder W/m2 values.
 
 The drawing OPEN in AutoCAD / ZWCAD (cad_* tools, propose_norm, propose_ductline, export_boq,
-propose_rooms, propose_loads, propose_units, propose_routes):
+propose_rooms, propose_loads, propose_units, propose_load_units, propose_routes):
 they need the add-in loaded and the bridge started by the user (command HVACAIBRIDGE, Start).
 cad_sessions lists the CAD sessions; with two or more, ASK the user which one and pass
 session=<pid> (never pick one yourself). The tools work on the objects the user selected in CAD
@@ -64,7 +64,8 @@ user's choice, not an error: do not call again by yourself. propose_rooms is dif
 (review=true) it opens a REVIEW window in CAD with the rooms as drafts and returns status
 review_open at once; the user edits and presses Commit / Cancel in CAD, which can take a long
 time: do not call the next step, ask the user, then read the end with cad_result(review_id)
-(review_open = still reviewing, committed, cancelled, abandoned). review=false keeps the Yes/No. propose_ductline asks the user to
+(review_open = still reviewing, committed, cancelled, abandoned). review=false keeps the Yes/No. propose_load_units works the same
+way for loads and indoor units (one review window; no Yes/No path). propose_ductline asks the user to
 pick the fan / AHU end in CAD. export_boq opens the CAD Save dialog every time (the user picks
 folder and name). propose_norm needs a saved project map (map_name) or returns status
 needs_map with a proposal to confirm with the user. Rooms -> loads -> units -> routes on a selected
@@ -324,10 +325,10 @@ def cad_tagged(kind: str, region: list[float] | None = None, limit: int | None =
 def cad_result(id: str, session: int | None = None, privacy_mode: str | None = None) -> CadResultResult:
     """The final result of an earlier cad tool call that returned status pending (the user had not answered the
     Yes/No question or the Save dialog in CAD yet): state queued | running (still waiting) | done (with the result)
-    | unknown. For a propose_rooms review (status review_open, id = its review_id) the state is review_open (the
-    user is still checking the drafts in CAD: ask them, do not poll) | committed (rooms written; counts in
-    `written`) | cancelled (drafts erased) | abandoned (the drafts were erased / undone or the drawing was closed
-    without Commit or Cancel; `reason`)."""
+    | unknown. For a propose_rooms or propose_load_units review (status review_open, id = its review_id) the state is
+    review_open (the user is still checking the drafts in CAD: ask them, do not poll) | committed (rooms, or loads
+    and units, written; counts in `written`) | cancelled (drafts erased) | abandoned (the drafts were erased / undone
+    or the drawing was closed without Commit or Cancel; `reason`)."""
     return cad_tools.cad_result(id, session, privacy_mode)
 
 
@@ -439,6 +440,29 @@ def propose_units(max_kw: float | None = None, max_units: int | None = None, cle
 
 
 @cad_tool(read_only=False)
+def propose_load_units(safety_factor: float | None = None, max_kw: float | None = None, max_units: int | None = None,
+                       clearance: float | None = None, tolerance_pct: float | None = None, review: bool = True,
+                       session: int | None = None, privacy_mode: str | None = None,
+                       ctx: Context | None = None) -> CadToolResult:
+    """HVACLOADUNITS on the room outlines (HVAC-ROOM, from propose_rooms / HVACROOMS) the user selected in CAD: ONE
+    review window for the loads AND the indoor units. heat_load runs in the add-in (room type from the name, load = area
+    x W/m2 x safety factor; the W/m2 table holds PLACEHOLDER values: always say so), the Daikin cassettes are chosen and
+    placed as DRAFTS (real FCU-CAS-n kW blocks, tag HVACAI_UNITDRAFT) and the window opens in CAD; this call returns
+    status review_open AT ONCE with review_id, totals and one row per room (type, W/m2, kW, model, units, flags).
+    The user then checks and edits in CAD (room type, W/m2, model and number of units, moves units, skips rooms,
+    safety factor) and presses Commit (HVACAI_LOAD data, kW lines on the labels, the CSV and HVACAI_PLACED units,
+    exactly what propose_loads + propose_units write; one undo group) or Cancel (draft units erased, nothing written).
+    That can take minutes or hours: do NOT call propose_routes or another step, tell the user you wait for their review,
+    ask when they are done, then call cad_result(id=review_id): state review_open (still reviewing) | committed
+    (written: rooms, units, total_kw, csv_file) | cancelled | abandoned (drafts erased / undone, the drawing closed).
+    A second review is refused while one is open in the drawing. safety_factor 0.5-3, max_kw, max_units, clearance,
+    tolerance_pct as in propose_loads / propose_units (not passed = the dialogs' remembered values; nothing is saved).
+    review=false is refused: propose_loads then propose_units stay as the Yes/No flow."""
+    return cad_tools.propose_load_units(safety_factor, max_kw, max_units, clearance, tolerance_pct, review, session,
+                                        privacy_mode, _progress(ctx))
+
+
+@cad_tool(read_only=False)
 def propose_routes(kinds: list[str] | None = None, target: str | list[float] = "pick", mode: str | None = None,
                    port_mode: str | None = None, min_stub: float | None = None,
                    drain_target: str | list[float] | None = None, power_target: str | list[float] | None = None,
@@ -519,13 +543,20 @@ Làm việc trên bản vẽ ĐANG MỞ trong CAD (cầu nối AI):
       propose_loads (type_overrides / w_per_m2 / safety_factor nếu người dùng muốn). Luôn nói rõ W/m2 là
       GIÁ TRỊ TẠM (placeholder). CAD in bảng tải, người dùng bấm Yes/No.
    c. Vẫn chọn các phòng: propose_units (max_kw, max_units, clearance). CAD hiện preview dàn lạnh.
+   b+c (gộp, nên dùng khi người dùng muốn xem và sửa tải cùng dàn lạnh): propose_load_units(safety_factor=...,
+      max_kw=..., max_units=...). CAD ghi tải và dàn lạnh thành BẢN NHÁP và mở MỘT CỬA SỔ duyệt; tool trả ngay
+      status = review_open kèm review_id và từng dòng phòng (loại, W/m2, kW, model, số dàn). Luôn nói rõ W/m2 là
+      GIÁ TRỊ TẠM. Người dùng đổi loại phòng, W/m2, model, số dàn, dời dàn, bỏ qua phòng rồi bấm Commit hoặc Cancel
+      TRONG CAD: KHÔNG gọi propose_routes hay bước kế, hỏi khi nào xong rồi gọi cad_result(id=review_id) như ở bước a
+      (committed = đã ghi tải + dàn, mới sang bước d). Không có đường Yes/No cho tool này (review=false bị từ chối):
+      muốn Yes/No thì dùng propose_loads rồi propose_units.
    d. Người dùng chọn các block dàn lạnh: propose_routes(target="pick") -> báo người dùng BẤM ĐIỂM ĐÍCH
       (ống đứng / dàn nóng) trong CAD, hoặc gõ Shaft; target="shaft" dùng hộp kỹ thuật gần nhất; hoặc
       [x, y]. Nói rõ vị trí cổng ống của cassette là GIẢ ĐỊNH. Sau đó người dùng chạy HVACREFRIG /
       HVACDRAIN / HVACPOWERWIRE trên các tuyến nháp (next_steps).
 7. answer = no / esc là quyết định của người dùng: không gọi lại, hỏi họ muốn sửa gì. status =
    pending: người dùng chưa trả lời trong CAD; gọi cad_result(id) sau (cả review_id của
-   propose_rooms). cad_tagged đọc lại các đối
+   propose_rooms và propose_load_units). cad_tagged đọc lại các đối
    tượng đã gắn tag (norm_tags, rooms, loads, units, drafts ...).
 
 Trả lời người dùng bằng tiếng Việt, ngắn gọn, nêu số liệu kèm đơn vị."""

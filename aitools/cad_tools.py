@@ -5,6 +5,8 @@ Proposals (preview + Yes/No in CAD, one undo group each): propose_norm, propose_
 dialog every time; the drawing is not changed). Step 6: propose_rooms (arch_rooms.py here on the snapshot, then
 apply_rooms in CAD), propose_loads (heat_load.py here, then apply_loads; the W/m2 table is a PLACEHOLDER),
 propose_units and propose_routes (in the add-in; the route target is picked in CAD, the nearest shaft or a point).
+Phase D2 of docs/SIZING_REVIEW_PLAN.md: propose_load_units (HVACLOADUNITS: loads and indoor units as drafts in ONE review window;
+review_open at once, the end is read with cad_result, as for propose_rooms).
 
 Rules (decisions of 29/11): the selection is only the one the user made in CAD before asking (pickfirst); an empty
 one is refused (nothing_selected) and the AI must ask the user to select and call again. Two CAD sessions: the AI
@@ -55,6 +57,29 @@ REVIEW_MEANINGS = {
                  "hoặc bản vẽ đã đóng; nếu bản nháp còn thì HVACREVIEW mở lại cửa sổ). Không có phòng nào được ghi. Hỏi người "
                  "dùng muốn làm gì; đừng tự gọi lại.",
 }
+# propose_load_units (phase D2): the same four review states, worded for the loads and units review.
+LOAD_UNITS_MEANINGS = {
+    "review_open": "Cửa sổ duyệt TẢI VÀ DÀN LẠNH đang mở trong CAD: tải (kW) và dàn lạnh là BẢN NHÁP (dàn nháp là block thật, tag "
+                   "HVACAI_UNITDRAFT) và CHƯA được ghi. Người dùng đang kiểm tra (loại phòng, W/m2 - là GIÁ TRỊ TẠM -, model và số "
+                   "dàn, dời dàn, bỏ qua phòng) rồi bấm Commit hoặc Cancel trong CAD. ĐỪNG gọi bước kế (propose_routes, ...) và đừng "
+                   "gọi lại propose_load_units / propose_loads / propose_units: nói với người dùng rằng bạn chờ họ duyệt xong, hỏi "
+                   "khi nào xong, rồi gọi cad_result(id=review_id) để biết kết quả (committed / cancelled / abandoned); review_open = "
+                   "vẫn đang duyệt. Không tự gọi cad_result liên tục. (The loads and units review is open in CAD: the user is "
+                   "checking the drafts; do not call the next step, ask them, then read the end with cad_result.)",
+    "committed": "Người dùng đã bấm Commit: tải đã được ghi (HVACAI_LOAD, dòng kW trên nhãn phòng, file CSV) và dàn lạnh đã được đặt "
+                 "(HVACAI_PLACED) - một nhóm Undo: gõ U một lần hoàn tác phần ghi và bản nháp hiện lại. Nhắc lại W/m2 là GIÁ TRỊ TẠM. "
+                 "Bây giờ mới có thể sang bước kế (người dùng chọn các block dàn lạnh rồi propose_routes).",
+    "cancelled": "Người dùng đã bấm Cancel: dàn nháp đã bị xoá, không có tải hay dàn nào được ghi. Đừng tự gọi lại; hỏi người dùng "
+                 "muốn sửa gì (loại phòng, W/m2, model dàn).",
+    "abandoned": "Cuộc duyệt kết thúc mà người dùng không bấm Commit hay Cancel (dàn nháp bị xoá hoặc hoàn tác bằng E / U, bản vẽ đã "
+                 "đóng, hoặc người dùng chạy lại HVACLOADUNITS và bỏ bản nháp; nếu bản nháp còn thì HVACLOADUNITS mở lại cửa sổ). Không "
+                 "có tải hay dàn nào được ghi. Hỏi người dùng muốn làm gì; đừng tự gọi lại.",
+}
+LOAD_UNITS_TOOL = "propose_load_units"
+
+
+def _review_meanings(tool: str | None, kind: str | None) -> dict:
+    return LOAD_UNITS_MEANINGS if tool == LOAD_UNITS_TOOL or kind == "load_units" else REVIEW_MEANINGS
 
 
 class CadToolError(Exception):
@@ -186,7 +211,7 @@ def _filter_by_tool(tool: str | None, data: dict, mode: str) -> dict:
         return _filter_tagged(data, mode)
     if tool == "export_boq":
         return _filter_boq(data, mode)
-    if tool in ("apply_rooms", "apply_loads", "propose_units", "propose_routes"):
+    if tool in ("apply_rooms", "apply_loads", "propose_units", "propose_routes", LOAD_UNITS_TOOL):
         return _filter_items(data, mode)
     if isinstance(data, dict) and "path" in data:
         return _filter_boq(data, mode)
@@ -255,18 +280,21 @@ def cad_result(request_id: str, session: int | None = None, mode: str | None = N
         raise _explain(exc, sess.get("cad") or "CAD") from None
     out = {"session": sess["pid"], "cad": sess.get("cad"), "id": request_id, "state": state.get("state"), "privacy": mode}
     if state.get("state") in REVIEW_MEANINGS:
-        # A request that opened a review window (propose_rooms): done, but the review is what the user is still doing.
+        # A request that opened a review window (propose_rooms, propose_load_units): done, but the review is what the user is
+        # still doing. The review's tool (or the kind the add-in reported) says which wording the model gets.
         review_state = state["state"]
         final = state.get("final") or {}
+        meanings = _review_meanings(known[1] if known else None,
+                                    (state.get("review") or {}).get("kind") or (final.get("data") or {}).get("kind"))
         out["status"] = review_state
         out["answer"] = review_state
-        out["answer_meaning"] = REVIEW_MEANINGS[review_state]
+        out["answer_meaning"] = meanings[review_state]
         out["review_id"] = request_id
         if review_state == "review_open":
             out.update(_filter_items(final.get("data") or {}, mode))
             out["status"] = "review_open"
             out["answer"] = "review_open"
-            out["answer_meaning"] = REVIEW_MEANINGS["review_open"]
+            out["answer_meaning"] = meanings["review_open"]
         else:
             out.update(state.get("review") or {})
         return out
@@ -683,6 +711,42 @@ def propose_units(max_kw: float | None = None, max_units: int | None = None, cle
     if max_units is not None:
         args["max_units"] = int(max_units)
     return _done(sess, mode, _call(sess, "propose_units", args, mode, progress), "propose_units")
+
+
+def propose_load_units(safety_factor: float | None = None, max_kw: float | None = None, max_units: int | None = None,
+                       clearance: float | None = None, tolerance_pct: float | None = None, review: bool = True,
+                       session: int | None = None, mode: str | None = None, progress=None) -> dict:
+    """HVACLOADUNITS on the room outlines the user selected (HVAC-ROOM from propose_rooms / HVACROOMS): heat_load runs in the
+    add-in (room type from the name, area x W/m2 x safety factor; the W/m2 table is a PLACEHOLDER), the cassettes are chosen
+    and placed as DRAFTS, ONE review window opens in CAD (type, W/m2, kW, model, units per room; the user edits, moves units,
+    skips rooms) and this call returns status review_open AT ONCE with review_id and the rows. The user ends it with Commit
+    (loads + units written as HVACLOAD + HVACPLACEUNITS write them, one undo group) or Cancel (drafts erased) in CAD: read
+    the end with cad_result(review_id) (review_open | committed | cancelled | abandoned). review=false is not offered (no
+    Yes/No path for this tool): propose_loads then propose_units are the Yes/No flow and stay unchanged."""
+    if not isinstance(review, bool):
+        raise CadToolError("review must be true or false.")
+    if not review:
+        raise CadToolError("propose_load_units always opens the review window (there is no Yes/No path for it). For the Yes/No "
+                           "flow call propose_loads and then propose_units, which are unchanged.")
+    mode = privacy.effective_mode(mode)
+    sess = _session(session)
+    safety_factor = _range("safety_factor", safety_factor, 0.5, 3)
+    args: dict = {}
+    if safety_factor is not None:
+        args["safety_factor"] = safety_factor
+    for key, value in (("max_kw", max_kw), ("clearance", clearance), ("tolerance_pct", tolerance_pct)):
+        if value is not None:
+            args[key] = float(value)
+    if max_units is not None:
+        args["max_units"] = int(max_units)
+    out = _done(sess, mode, _call(sess, LOAD_UNITS_TOOL, args, mode, progress), LOAD_UNITS_TOOL)
+    if out.get("answer") == "review_open":
+        # The request is finished, the review is not: the status says so and the meaning tells the model to wait.
+        out["status"] = "review_open"
+        out["review_id"] = out.get("review_id") or out["id"]
+        out["answer_meaning"] = LOAD_UNITS_MEANINGS["review_open"]
+        out["table_note"] = PLACEHOLDER_NOTE
+    return out
 
 
 def _target_args(name: str, value, out: dict) -> None:

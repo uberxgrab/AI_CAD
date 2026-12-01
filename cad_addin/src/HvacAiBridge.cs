@@ -877,9 +877,12 @@ namespace HvacAiCadAddin.Commands
         // this does the same on the dispatcher's tick, so the end (abandoned) is recorded even if no window exists.
         private static void PollReview(Document document)
         {
-            if (document == null || !ReviewApp.Instance.Watching || !IsIdle(document))
+            if (document == null || !(ReviewApp.Instance.Watching || LoadUnitsApp.Instance.Watching) || !IsIdle(document))
                 return;
-            ReviewApp.Instance.PollWatched();
+            if (ReviewApp.Instance.Watching)
+                ReviewApp.Instance.PollWatched();
+            if (LoadUnitsApp.Instance.Watching)
+                LoadUnitsApp.Instance.PollWatched();
         }
 
         private static bool IsIdle(Document document)
@@ -1231,6 +1234,9 @@ namespace HvacAiCadAddin.Commands
                     return;
                 case BridgeToolNames.ProposeRoutes:
                     BridgeHandlers.ProposeRoutes(hub, work, document, selection);
+                    return;
+                case BridgeToolNames.ProposeLoadUnits:
+                    BridgeHandlers.ProposeLoadUnits(hub, work, document, selection);
                     return;
             }
 

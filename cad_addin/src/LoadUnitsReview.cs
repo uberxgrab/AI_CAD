@@ -489,6 +489,8 @@ namespace HvacAiCadAddin.Review
             internal int Units;
             internal int ErasedEarlier;
             internal double TotalKw;
+            internal int Skipped;
+            internal string Csv;
             internal string Message;
         }
 
@@ -551,11 +553,13 @@ namespace HvacAiCadAddin.Review
                 string csv;
                 result.Rooms = LoadOperation.Write(db, _document.Editor, refs, loads, folder, log, out labels, out csv);
                 result.TotalKw = loads.TotalKw;
+                result.Csv = Path.GetFileName(csv);
             }
 
             int erasedEarlier;
             result.Units = UnitPlacementWriter.CommitDrafts(db, db.CurrentSpaceId, UnitsOf(keep), UnitsOf(drop), roomIds, out erasedEarlier);
             result.ErasedEarlier = erasedEarlier;
+            result.Skipped = Model.Rows.Count - committed.Count;
             ClearRoomTags(Model.Rows);
             result.Ok = true;
             result.Message = string.Format(CultureInfo.CurrentCulture,
@@ -837,10 +841,16 @@ namespace HvacAiCadAddin.Review
         /// <summary>Opens the window on the review of the drawing, then the test driver (test mode only).</summary>
         internal static void OpenReview(Document document, LoadUnitsEnvironment environment, Action<string> log)
         {
+            OpenWindow(document, environment, log);
+            LoadUnitsTestDriver.Run(document, log);
+        }
+
+        /// <summary>Attaches the drawing and shows the window (the AI bridge's propose_load_units opens it before it answers, then runs the test driver).</summary>
+        internal static void OpenWindow(Document document, LoadUnitsEnvironment environment, Action<string> log)
+        {
             LoadUnitsApp app = LoadUnitsApp.Instance;
             app.Attach(document, environment);
             log("\n" + app.Open());
-            LoadUnitsTestDriver.Run(document, log);
         }
     }
 
@@ -860,6 +870,10 @@ namespace HvacAiCadAddin.Review
         private Document _hookedDocument;
         private LoadUnitsEnvironment _environment;
 
+        // The requests of the AI bridge that opened a review (propose_load_units, phase D2) and wait to hear how it ends, one per drawing.
+        // One-shot, as ReviewApp: the first end (Commit, Cancel, the drafts gone, the drawing closed, HVACLOADUNITS Discard) is reported.
+        private readonly Dictionary<Document, Action<ReviewEnd>> _watches = new Dictionary<Document, Action<ReviewEnd>>();
+
         internal static LoadUnitsApp Instance { get { return _instance ?? (_instance = new LoadUnitsApp()); } }
 
         internal LoadUnitsSession Session;
@@ -868,6 +882,39 @@ namespace HvacAiCadAddin.Review
         internal readonly List<string> Log = new List<string>();
 
         internal string HostKind { get { return _host == null ? "none" : _host.Kind; } }
+
+        /// <summary>Asks to be told how the review of this drawing ends (the AI bridge: review_open -> committed / cancelled / abandoned).</summary>
+        internal void Watch(Document document, Action<ReviewEnd> onEnd)
+        {
+            NotifyEnd(document, new ReviewEnd { State = ReviewEnd.Abandoned, Reason = "a newer review was opened in the same drawing" });
+            _watches[document] = onEnd;
+        }
+
+        internal bool Watching { get { return _watches.Count > 0; } }
+
+        /// <summary>Tells the watcher of the drawing how its review ended, once. A failing watcher never breaks the command that ended the review.</summary>
+        internal void NotifyEnd(Document document, ReviewEnd end)
+        {
+            Action<ReviewEnd> watch;
+            if (document == null || !_watches.TryGetValue(document, out watch))
+                return;
+            _watches.Remove(document);
+            try
+            {
+                watch(end);
+            }
+            catch (System.Exception ex)
+            {
+                Log.Add("review end not reported: " + ex.Message);
+            }
+        }
+
+        /// <summary>Reloads a dirty session now (the bridge dispatcher calls it, so a review whose drafts were erased ends even when no timer runs).</summary>
+        internal void PollWatched(bool force = false)
+        {
+            if (Session != null && _watches.ContainsKey(Session.Document))
+                RefreshIfDirty(force);
+        }
 
         internal bool WindowVisible { get { return _host != null && _host.Visible; } }
 
@@ -887,6 +934,8 @@ namespace HvacAiCadAddin.Review
             RoomsReviewSession.NoWindow = ReviewHost.Mode() == "none";
             Session = new LoadUnitsSession(document, _environment);
             _hadRows = Session.Model.Rows.Count > 0;
+            if (!_hadRows)
+                NotifyEnd(document, new ReviewEnd { State = ReviewEnd.Abandoned, Reason = "the drafts were gone when the drawing was activated again" });
             HookCommands(document);
             if (Palette != null)
                 Fill();
@@ -1011,6 +1060,8 @@ namespace HvacAiCadAddin.Review
             Ended++;
             _hadRows = false;
             if (Session != null)
+                NotifyEnd(Session.Document, new ReviewEnd { State = ReviewEnd.Abandoned, Reason = "the drafts are gone: erased or undone in the drawing, or every row deleted" });
+            if (Session != null)
             {
                 Session.Dispose();
                 Session = null;
@@ -1043,6 +1094,8 @@ namespace HvacAiCadAddin.Review
 
         private void OnDocumentToBeDestroyed(object sender, DocumentCollectionEventArgs e)
         {
+            if (_watches.ContainsKey(e.Document))
+                NotifyEnd(e.Document, new ReviewEnd { State = ReviewEnd.Abandoned, Reason = "the drawing was closed; the drafts stay in the file (HVACLOADUNITS continues the review)" });
             if (Session != null && Session.Document == e.Document)
             {
                 UnhookCommands();
@@ -1186,6 +1239,11 @@ namespace HvacAiCadAddin.Review
                     return;
                 }
 
+                NotifyEnd(document, new ReviewEnd
+                {
+                    State = ReviewEnd.Committed, Written = result.Rooms, Units = result.Units, Replaced = result.ErasedEarlier,
+                    TotalKw = result.TotalKw, Skipped = result.Skipped, Csv = result.Csv
+                });
                 EndReview();
             });
         }
@@ -1201,6 +1259,7 @@ namespace HvacAiCadAddin.Review
                     return;
                 int erased = session.Cancel();
                 document.Editor.WriteMessage("\nHVACLOADUNITS review cancelled: " + erased + " draft units erased, nothing was written.");
+                NotifyEnd(document, new ReviewEnd { State = ReviewEnd.Cancelled, Erased = erased });
                 EndReview();
             });
         }
@@ -1335,6 +1394,21 @@ namespace HvacAiCadAddin.Review
             finally
             {
                 ReviewActions.Inline = false;
+            }
+        }
+
+        /// <summary>The AI bridge's test tool test_review (kind load_units): presses Commit or Cancel now (inside the running command).</summary>
+        internal static void EndNow(LoadUnitsApp app, bool commit)
+        {
+            bool before = ReviewActions.Inline;
+            ReviewActions.Inline = true;
+            try
+            {
+                End(app, commit);
+            }
+            finally
+            {
+                ReviewActions.Inline = before;
             }
         }
 

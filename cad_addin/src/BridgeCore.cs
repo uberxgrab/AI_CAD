@@ -2091,6 +2091,13 @@ namespace HvacAiCadAddin.Bridge
         /// <summary>HVACROUTEDRAFT on the selected unit blocks: target picked / shaft / point, preview + Yes/No (step 6).</summary>
         public const string ProposeRoutes = "propose_routes";
 
+        /// <summary>
+        /// HVACLOADUNITS on the selected room outlines (phase D2 of docs/SIZING_REVIEW_PLAN.md): heat_load.py runs in the add-in, the
+        /// loads and the indoor units are written as DRAFTS, the review window opens and the request answers review_open at once;
+        /// the end (committed / cancelled / abandoned) is read with cad_result, as for propose_rooms.
+        /// </summary>
+        public const string ProposeLoadUnits = "propose_load_units";
+
         /// <summary>Test mode only (HVACAI_TEST=1): a command tool that asks Yes/No in HVACAIRUN and changes nothing.</summary>
         public const string TestConfirm = "test_confirm";
 
@@ -2134,6 +2141,14 @@ namespace HvacAiCadAddin.Bridge
     public sealed class BridgeTestReviewArgs
     {
         [DataMember(Name = "action", EmitDefaultValue = false)] public string Action;
+
+        /// <summary>Which review: rooms (default, HVACROOMS) or load_units (HVACLOADUNITS, phase D2).</summary>
+        [DataMember(Name = "kind", EmitDefaultValue = false)] public string Kind;
+
+        public bool IsLoadUnits
+        {
+            get { return Kind == "load_units"; }
+        }
     }
 
     [DataContract]
@@ -2299,6 +2314,29 @@ namespace HvacAiCadAddin.Bridge
         [DataMember(Name = "tolerance_pct", EmitDefaultValue = false)] public double? TolerancePct;
     }
 
+    /// <summary>
+    /// propose_load_units (phase D2): the review of loads and indoor units. Every field is optional and keeps the value the
+    /// HVACLOAD / HVACPLACEUNITS dialogs remember when left out; nothing is saved. There is no "review" field in the add-in: this
+    /// tool always opens the window (the Python tool refuses review=false and points to propose_loads + propose_units).
+    /// </summary>
+    [DataContract]
+    public sealed class BridgeLoadUnitsArgs
+    {
+        /// <summary>Safety factor of the loads (0.5-3; the HVACLOAD dialog's remembered value when left out).</summary>
+        [DataMember(Name = "safety_factor", EmitDefaultValue = false)] public double? SafetyFactor;
+
+        /// <summary>As the HVACPLACEUNITS fields of <see cref="BridgeUnitsArgs"/>.</summary>
+        [DataMember(Name = "max_kw", EmitDefaultValue = false)] public double? MaxKw;
+        [DataMember(Name = "max_units", EmitDefaultValue = false)] public int? MaxUnits;
+        [DataMember(Name = "clearance", EmitDefaultValue = false)] public double? Clearance;
+        [DataMember(Name = "tolerance_pct", EmitDefaultValue = false)] public double? TolerancePct;
+
+        public BridgeUnitsArgs ToUnitsArgs()
+        {
+            return new BridgeUnitsArgs { MaxKw = MaxKw, MaxUnits = MaxUnits, Clearance = Clearance, TolerancePct = TolerancePct };
+        }
+    }
+
     [DataContract]
     public sealed class BridgeRoutesArgs
     {
@@ -2452,6 +2490,13 @@ namespace HvacAiCadAddin.Bridge
             return null;
         }
 
+        public static string CheckLoadUnits(BridgeLoadUnitsArgs args)
+        {
+            if (args.SafetyFactor.HasValue && !(Finite(args.SafetyFactor.Value) && args.SafetyFactor.Value >= 0.5 && args.SafetyFactor.Value <= 3))
+                return "safety_factor must be between 0.5 and 3.";
+            return CheckUnits(args.ToUnitsArgs());
+        }
+
         public static readonly string[] RouteKinds = { "refrig", "drain", "power" };
         public static readonly string[] RouteModes = { "corridor", "best", "trunk", "mst" };
         public static readonly string[] PortModes = { "port", "insertion" };
@@ -2555,7 +2600,7 @@ namespace HvacAiCadAddin.Bridge
         /// apply_norm works on its snapshot (taken from the selection), so it does not need the pickfirst set again.
         /// Step 6 adds apply_rooms and apply_loads (snapshot tools, sent by the Python tools propose_rooms and
         /// propose_loads after arch_rooms.py / heat_load.py ran in the MCP server) and propose_units / propose_routes
-        /// (on the pickfirst set).
+        /// (on the pickfirst set). Phase D2 adds propose_load_units (the loads and units review, on the pickfirst set).
         /// </summary>
         public static BridgeToolSpec[] CreateTable(bool includeTestTools, BridgeArgChecks checks = null)
         {
@@ -2582,13 +2627,16 @@ namespace HvacAiCadAddin.Bridge
                 BridgeToolSpec.Create<BridgeUnitsArgs>(BridgeToolNames.ProposeUnits, BridgeToolKind.Command, true,
                     args => BridgeProposalArgs.CheckUnits(args) ?? (units == null ? null : units(args))),
                 BridgeToolSpec.Create<BridgeRoutesArgs>(BridgeToolNames.ProposeRoutes, BridgeToolKind.Command, true,
-                    args => BridgeProposalArgs.CheckRoutes(args) ?? (routes == null ? null : routes(args)))
+                    args => BridgeProposalArgs.CheckRoutes(args) ?? (routes == null ? null : routes(args))),
+                BridgeToolSpec.Create<BridgeLoadUnitsArgs>(BridgeToolNames.ProposeLoadUnits, BridgeToolKind.Command, true,
+                    args => BridgeProposalArgs.CheckLoadUnits(args) ?? (units == null ? null : units(args.ToUnitsArgs())))
             };
             if (includeTestTools)
             {
                 table.Add(BridgeToolSpec.Create<BridgeTestReviewArgs>(BridgeToolNames.TestReview, BridgeToolKind.Command, false,
-                    args => args.Action == "commit" || args.Action == "cancel" || args.Action == "erase"
-                        ? null : "test_review needs action: commit, cancel or erase."));
+                    args => (args.Action == "commit" || args.Action == "cancel" || args.Action == "erase")
+                        ? (args.Kind == null || args.Kind == "rooms" || args.Kind == "load_units" ? null : "test_review kind must be rooms or load_units.")
+                        : "test_review needs action: commit, cancel or erase."));
                 table.Add(BridgeToolSpec.Create<BridgeNoArgs>(BridgeToolNames.TestConfirm, BridgeToolKind.Command, true));
             }
             return table.ToArray();

@@ -75,6 +75,12 @@ namespace HvacAiCadAddin.Commands
 
                 int erased = LoadUnitsSession.Discard(document, draftRooms, draftUnits);
                 log(string.Format(CultureInfo.InvariantCulture, "\nHVACLOADUNITS: {0} draft units discarded.", erased));
+                // A review that the AI bridge opened (propose_load_units) ends here as abandoned: it never reaches Commit or Cancel.
+                LoadUnitsApp.Instance.NotifyEnd(document, new ReviewEnd
+                {
+                    State = ReviewEnd.Abandoned,
+                    Reason = "the user ran HVACLOADUNITS again and discarded the drafts"
+                });
             }
             else if (draftUnits.Count > 0)
             {

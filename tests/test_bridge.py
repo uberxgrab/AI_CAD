@@ -683,6 +683,94 @@ class Step6Tests(Base):
         self.assertIn("still open", str(cm.exception))
         self.assertIn("HVAC-ROOM-DRAFT", str(cm.exception))
 
+    # ---- phase D2: propose_load_units (the loads and units review through the bridge)
+
+    def load_units_handler(self, seen=None):
+        def run(args):
+            if seen is not None:
+                seen.append(args)
+            return [], {"review_open": True, "data": {
+                "answer": "review_open", "kind": "load_units", "rooms": 2, "cooled": 2, "drafts": 3, "total_kw": 10.304,
+                "safety_factor": 1.1, "flagged_rows": 0, "table_is_placeholder": True, "layer": "EIA_1 MECHANICAL EQUIPMENT",
+                "window": "palette", "message": "The loads and units review is open in CAD.",
+                "items": [{"id": "R2", "type": "bedroom", "cooled": True, "area_m2": 36.0, "w_per_m2": 150.0, "load_kw": 5.94,
+                           "units": 1, "model": "FCU-CAS-7.1 kW", "name": "PHONG NGU ACME"}]}}
+        return run
+
+    def test_load_units_review_is_returned_at_once(self):
+        seen = []
+        self.cad.handlers["propose_load_units"] = self.load_units_handler(seen)
+        out = cad_tools.propose_load_units(safety_factor=1.2, max_kw=14, max_units=4, clearance=500, tolerance_pct=5, mode="redact")
+        self.assertEqual(seen, [{"safety_factor": 1.2, "max_kw": 14.0, "clearance": 500.0, "tolerance_pct": 5.0, "max_units": 4}])
+        self.assertEqual((out["status"], out["answer"]), ("review_open", "review_open"))
+        self.assertEqual(out["review_id"], out["id"])
+        self.assertEqual((out["drafts"], out["rooms"], out["total_kw"]), (3, 2, 10.304))
+        meaning = out["answer_meaning"]
+        self.assertIn("ĐỪNG gọi bước kế", meaning)
+        self.assertIn("propose_routes", meaning)
+        self.assertIn("GIÁ TRỊ TẠM", meaning)                                  # the W/m2 table is a placeholder: said again
+        self.assertIn("cad_result", meaning)
+        self.assertIn("placeholder", out["table_note"].lower())
+        self.assertEqual(out["items"][0]["name"], "[text]")                       # redact: names masked as in propose_units
+        self.assertNotIn("ACME", json.dumps(out, ensure_ascii=False))
+        self.assertEqual(self.tools(), ["propose_load_units"])                    # no snapshot, no Python step here: the add-in runs heat_load
+
+    def test_load_units_sends_only_what_was_passed_and_checks_the_ranges(self):
+        seen = []
+        self.cad.handlers["propose_load_units"] = self.load_units_handler(seen)
+        cad_tools.propose_load_units()
+        self.assertEqual(seen, [{}])                                              # every setting is the dialogs' remembered one
+        for bad in ({"safety_factor": 0.4}, {"safety_factor": 3.5}, {"safety_factor": "x"}, {"review": "yes"}):
+            with self.assertRaises(cad_tools.CadToolError, msg=str(bad)):
+                cad_tools.propose_load_units(**bad)
+        self.assertEqual(len(seen), 1)                                            # none of them reached CAD
+
+    def test_load_units_review_false_is_refused_and_points_to_the_yes_no_flow(self):
+        self.cad.handlers["propose_load_units"] = self.load_units_handler()
+        with self.assertRaises(cad_tools.CadToolError) as cm:
+            cad_tools.propose_load_units(review=False)
+        self.assertIn("propose_loads", str(cm.exception))
+        self.assertIn("propose_units", str(cm.exception))
+        self.assertEqual(self.tools(), [])
+
+    def test_load_units_refused_while_another_review_is_open_or_nothing_selected(self):
+        self.cad.handlers["propose_load_units"] = lambda a: ([], {"error": (
+            "failed", "A loads and units review is still open in this drawing (2 rooms with 3 draft units). Nothing was written.")})
+        with self.assertRaises(cad_tools.CadToolError) as cm:
+            cad_tools.propose_load_units()
+        self.assertIn("still open", str(cm.exception))
+        self.cad.handlers["propose_load_units"] = lambda a: ([], {"error": ("nothing_selected", "Nothing is selected.")})
+        with self.assertRaises(cad_tools.CadToolError) as cm:
+            cad_tools.propose_load_units()
+        self.assertIn("Chưa có đối tượng nào được chọn", str(cm.exception))
+
+    def test_cad_result_follows_the_load_units_review_to_its_end(self):
+        self.cad.handlers["propose_load_units"] = self.load_units_handler()
+        rid = cad_tools.propose_load_units()["id"]
+        still = cad_tools.cad_result(rid)
+        self.assertEqual((still["state"], still["status"], still["answer"]), ("review_open", "review_open", "review_open"))
+        self.assertIn("TẢI VÀ DÀN LẠNH", still["answer_meaning"])                 # the loads and units wording, not the rooms one
+        self.assertEqual(still["items"][0]["name"], "PHONG NGU ACME")
+        self.assertIsNone(cad_tools.cad_result(rid, mode="numbers_only")["items"][0].get("name"))
+        written = {"rooms": 2, "units": 3, "replaced_earlier": 0, "total_kw": 10.304, "skipped_rooms": 0, "csv_file": "a_HVACLOAD.csv"}
+        self.cad.end_review(rid, "committed", {"kind": "load_units", "written": written, "undo": "U once"})
+        done = cad_tools.cad_result(rid)
+        self.assertEqual((done["state"], done["status"], done["answer"]), ("committed", "committed", "committed"))
+        self.assertEqual(done["written"], written)
+        self.assertIn("HVACAI_PLACED", done["answer_meaning"])
+        self.assertIn("propose_routes", done["answer_meaning"])
+        self.assertNotIn("items", done)
+        for state, data, needle in (("cancelled", {"kind": "load_units", "drafts_erased": 3}, "dàn nháp đã bị xoá"),
+                                    ("abandoned", {"kind": "load_units", "reason": "the drawing was closed"}, "HVACLOADUNITS")):
+            self.cad.handlers["propose_load_units"] = self.load_units_handler()
+            other = cad_tools.propose_load_units()["id"]
+            self.cad.end_review(other, state, data)
+            out = cad_tools.cad_result(other)
+            self.assertEqual((out["state"], out["status"], out["answer"]), (state, state, state))
+            self.assertIn(needle, out["answer_meaning"])
+            for key, value in data.items():
+                self.assertEqual(out[key], value)
+
     def test_cad_result_follows_the_review_to_its_end(self):
         build_plan(self.snap / "selection.dxf")
         self.defaults()

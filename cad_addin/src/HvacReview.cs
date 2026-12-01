@@ -167,6 +167,15 @@ namespace HvacAiCadAddin.Review
         internal int Left;
         internal int Erased;
 
+        /// <summary>
+        /// Committed review of loads and units (phase D2): Written = rooms whose load was written, Units = indoor units placed,
+        /// Replaced = units of an earlier run replaced, TotalKw, Skipped = rooms the user skipped, Csv = the file name of the CSV.
+        /// </summary>
+        internal int Units;
+        internal int Skipped;
+        internal double TotalKw;
+        internal string Csv;
+
         /// <summary>Abandoned: why (the drafts were erased or undone, every row deleted, the drawing was closed, HVACROOMS discarded them).</summary>
         internal string Reason;
     }

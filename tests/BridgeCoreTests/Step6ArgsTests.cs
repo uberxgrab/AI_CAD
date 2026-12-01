@@ -19,6 +19,7 @@ namespace BridgeCoreTests
             Check.Case("apply_loads args", ApplyLoadsArgs);
             Check.Case("propose_units args", UnitsArgs);
             Check.Case("propose_routes args", RoutesArgs);
+            Check.Case("propose_load_units args (phase D2)", LoadUnitsArgs);
             Check.Case("snapshot meta box and tool", SnapshotMeta);
         }
 
@@ -53,9 +54,12 @@ namespace BridgeCoreTests
             Check.True("propose_routes needs the pickfirst set", table.Single(t => t.Name == BridgeToolNames.ProposeRoutes).NeedsSelection);
             Check.False("no propose_rooms / propose_loads in the add-in (the Python tools send apply_*)",
                 table.Any(t => t.Name == "propose_rooms" || t.Name == "propose_loads"));
-            Check.Equal("eleven tools without test tools", 11, table.Length);
+            Check.Equal("twelve tools without test tools (propose_load_units, phase D2)", 12, table.Length);
+            Check.True("propose_load_units is a command tool that needs the pickfirst set",
+                table.Single(t => t.Name == BridgeToolNames.ProposeLoadUnits).Kind == BridgeToolKind.Command
+                && table.Single(t => t.Name == BridgeToolNames.ProposeLoadUnits).NeedsSelection);
             BridgeToolSpec[] withTest = BridgeTools.CreateTable(true);
-            Check.Equal("test mode adds test_review and test_confirm", 13, withTest.Length);
+            Check.Equal("test mode adds test_review and test_confirm", 14, withTest.Length);
             Check.True("test_review is a command tool that needs no selection",
                 withTest.Single(t => t.Name == BridgeToolNames.TestReview).Kind == BridgeToolKind.Command
                 && !withTest.Single(t => t.Name == BridgeToolNames.TestReview).NeedsSelection);
@@ -64,6 +68,10 @@ namespace BridgeCoreTests
             Check.Equal("test_review commit", "ack", Answer(testHub, "test_review", "{\"action\":\"commit\"}"));
             Check.Equal("test_review cancel", "ack", Answer(testHub, "test_review", "{\"action\":\"cancel\"}"));
             Check.Equal("test_review erase", "ack", Answer(testHub, "test_review", "{\"action\":\"erase\"}"));
+            Check.Equal("test_review of the loads and units review (phase D2)", "ack",
+                Answer(testHub, "test_review", "{\"action\":\"commit\",\"kind\":\"load_units\"}"));
+            Check.Equal("test_review kind rooms", "ack", Answer(testHub, "test_review", "{\"action\":\"cancel\",\"kind\":\"rooms\"}"));
+            Check.Equal("test_review unknown kind", "bad_args", Code(testHub, "test_review", "{\"action\":\"cancel\",\"kind\":\"routes\"}"));
             Check.Equal("test_review without action", "bad_args", Code(testHub, "test_review", null));
             Check.Equal("test_review unknown action", "bad_args", Code(testHub, "test_review", "{\"action\":\"save\"}"));
             Check.Equal("production hub has no test_review", "unknown_tool", Code(hubWithout(table), "test_review", "{\"action\":\"commit\"}"));
@@ -143,6 +151,38 @@ namespace BridgeCoreTests
             Check.Equal("full", "ack", Answer(hub, "propose_units", "{\"max_kw\":14,\"max_units\":4,\"clearance\":500,\"tolerance_pct\":5}"));
             BridgeUnitsArgs a = BridgeJson.FromJson<BridgeUnitsArgs>("{\"max_kw\":14}");
             Check.True("fields left out stay unset", !a.MaxUnits.HasValue && !a.Clearance.HasValue && !a.TolerancePct.HasValue);
+        }
+
+        private static void LoadUnitsArgs()
+        {
+            int deepCalls = 0;
+            BridgeArgChecks checks = new BridgeArgChecks
+            {
+                Units = a => { deepCalls++; return a.MaxKw == 1.0 ? "max_kw must be at least 2.8 kW" : null; }
+            };
+            BridgeHub hub = new BridgeHub(FakeTools.Hello, BridgeTools.CreateTable(false, checks));
+            Check.Equal("no args: every setting is the remembered one", "ack", Answer(hub, "propose_load_units", null));
+            Check.Equal("empty args", "ack", Answer(hub, "propose_load_units", "{}"));
+            Check.Equal("safety 0.4", "bad_args", Code(hub, "propose_load_units", "{\"safety_factor\":0.4}"));
+            Check.Equal("safety 3.1", "bad_args", Code(hub, "propose_load_units", "{\"safety_factor\":3.1}"));
+            Check.Contains("safety message", Answer(hub, "propose_load_units", "{\"safety_factor\":9}"), "safety_factor must be between 0.5 and 3");
+            Check.Equal("safety 0.5 and 3 are fine", "ack", Answer(hub, "propose_load_units", "{\"safety_factor\":0.5}"));
+            Check.Equal("safety 3", "ack", Answer(hub, "propose_load_units", "{\"safety_factor\":3}"));
+            Check.Equal("max_kw 0 (the propose_units shape check)", "bad_args", Code(hub, "propose_load_units", "{\"max_kw\":0}"));
+            Check.Equal("max_units 51", "bad_args", Code(hub, "propose_load_units", "{\"max_units\":51}"));
+            Check.Equal("clearance -1", "bad_args", Code(hub, "propose_load_units", "{\"clearance\":-1}"));
+            Check.Equal("tolerance 51", "bad_args", Code(hub, "propose_load_units", "{\"tolerance_pct\":51}"));
+            int before = deepCalls;
+            Check.Equal("the add-in's deep unit check refuses", "bad_args: max_kw must be at least 2.8 kW",
+                Answer(hub, "propose_load_units", "{\"max_kw\":1.0}"));
+            Check.Equal("the deep check ran once more", before + 1, deepCalls);
+            Check.Equal("full", "ack", Answer(hub, "propose_load_units",
+                "{\"safety_factor\":1.2,\"max_kw\":14,\"max_units\":4,\"clearance\":500,\"tolerance_pct\":5}"));
+            Check.Equal("an unknown field is ignored as everywhere", "ack", Answer(hub, "propose_load_units", "{\"review\":true}"));
+            BridgeLoadUnitsArgs left = BridgeJson.FromJson<BridgeLoadUnitsArgs>("{\"max_kw\":14}");
+            Check.True("fields left out stay unset", !left.SafetyFactor.HasValue && !left.MaxUnits.HasValue && !left.Clearance.HasValue && !left.TolerancePct.HasValue);
+            BridgeUnitsArgs u = BridgeJson.FromJson<BridgeLoadUnitsArgs>("{\"max_kw\":14,\"clearance\":500,\"safety_factor\":2}").ToUnitsArgs();
+            Check.True("ToUnitsArgs carries the unit fields", u.MaxKw == 14 && u.Clearance == 500 && !u.MaxUnits.HasValue);
         }
 
         private static void RoutesArgs()

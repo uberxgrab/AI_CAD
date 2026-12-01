@@ -814,6 +814,174 @@ namespace HvacAiCadAddin.Commands
             hub.EndReview(id, tool, end.State, json.EndObject().ToString(), new BridgeOutcome { Answer = end.State, Counts = counts });
         }
 
+        // ---- propose_load_units (phase D2 of docs/SIZING_REVIEW_PLAN.md) -----------------------------------------
+
+        /// <summary>
+        /// HVACLOADUNITS on the selected room outlines, through the review window as propose_rooms does since C2: heat_load.py runs in
+        /// the add-in (as the command does), the loads and units are written as DRAFTS (this command's one undo group), the window
+        /// opens and the request ends AT ONCE with answer review_open (the queue is free while the user reviews). Commit / Cancel /
+        /// the drafts gone / the drawing closed / HVACLOADUNITS Discard are recorded when they happen (ReportLoadUnitsEnd) and read
+        /// with cad_result. Settings: the remembered ones of HVACLOAD / HVACPLACEUNITS with the AI's fields over them, never saved.
+        /// A review of loads and units that is still open in the drawing refuses a second one.
+        /// </summary>
+        internal static void ProposeLoadUnits(BridgeHub hub, BridgeWork work, Document document, BridgeSelection selection)
+        {
+            BridgeLoadUnitsArgs args = work.ArgsAs<BridgeLoadUnitsArgs>();
+            Database db = document.Database;
+            Messages log = new Messages(document.Editor);
+            string problem = null;
+            LoadUnitsEnvironment environment = LoadUnitsEnvironment.Resolve(text =>
+            {
+                problem = (problem ?? "") + text;
+                log.Add(text);
+            });
+            if (environment == null)
+                throw new BridgeException(BridgeErrorCodes.Failed, "HVACLOADUNITS cannot start:" + (problem ?? " python.exe or heat_load.py was not found.").Trim() +
+                    " Nothing was written.");
+            if (args.SafetyFactor.HasValue)
+                environment.Load.SafetyFactor = args.SafetyFactor.Value;
+            string error;
+            UnitSettings unitSettings = UnitSettingsFor(environment.Units ?? new UnitSettings(), args.ToUnitsArgs(), out error);
+            if (unitSettings == null)
+                throw new BridgeException(BridgeErrorCodes.BadArgs, error);
+            environment.Units = unitSettings;
+
+            List<ObjectId> draftRooms;
+            List<ObjectId> draftUnits;
+            LoadUnitsSession.FindDrafts(document, out draftRooms, out draftUnits);
+            if (draftRooms.Count > 0)
+                throw new BridgeException(BridgeErrorCodes.Failed, string.Format(CultureInfo.InvariantCulture,
+                    "A loads and units review is still open in this drawing ({0} rooms with {1} draft units). Nothing was written. Ask the " +
+                    "user to Commit or Cancel it in the review window (HVACLOADUNITS reopens the window), then call again.",
+                    draftRooms.Count, draftUnits.Count));
+            if (draftUnits.Count > 0)
+                LoadUnitsSession.Discard(document, new List<ObjectId>(), draftUnits);
+
+            List<LoadRoomRef> rooms = LoadOperation.ReadRooms(db, Live(selection));
+            if (rooms.Count == 0)
+            {
+                string data = new BridgeJsonWriter().BeginObject()
+                    .Prop("answer", "nothing_to_do")
+                    .Prop("message", string.Format(CultureInfo.InvariantCulture,
+                        "None of the {0} selected objects is a room outline ({1} with {2} data). Run propose_rooms first (and Commit), " +
+                        "or ask the user to select the rooms. Nothing was written.", selection.Ids.Length, UnitSettings.RoomLayer, UnitSettings.RoomApp))
+                    .Prop("selected", (long)selection.Ids.Length)
+                    .EndObject().ToString();
+                hub.Succeed(work, data, Outcome("nothing_to_do", new Dictionary<string, double> { { "rooms", 0 } }));
+                return;
+            }
+
+            log.Add("\nAI bridge, propose_load_units:");
+            int drafts = LoadUnitsOperation.Begin(document, rooms, environment, log.Add);
+            if (drafts < 0)
+                throw new BridgeException(BridgeErrorCodes.Failed, "heat_load.py failed on the selected rooms. Nothing was written (see the command line).");
+
+            string windowError = null;
+            try
+            {
+                LoadUnitsOperation.OpenWindow(document, environment, log.Add);
+            }
+            catch (System.Exception ex)
+            {
+                windowError = ex.Message;
+                log.Add("\nHVACLOADUNITS: the review window could not be opened (" + ex.Message + "); the drafts stay in the drawing, " +
+                    "HVACLOADUNITS continues the review.");
+            }
+
+            LoadUnitsApp app = LoadUnitsApp.Instance;
+            LoadUnitsModel model = app.Session == null ? null : app.Session.Model;
+            string id = work.Id;
+            string tool = work.Tool.Name;
+            app.Watch(document, end => ReportLoadUnitsEnd(hub, id, tool, end));
+
+            bool keepText = BridgeReadJson.KeepsText(work.Privacy);
+            int flagged = model == null ? 0 : model.Rows.Count(r => model.FlagsOf(r).Count > 0);
+            BridgeJsonWriter json = new BridgeJsonWriter().BeginObject()
+                .Prop("answer", BridgeReviewStates.Open)
+                .Prop("review_id", id)
+                .Prop("kind", "load_units")
+                .Prop("rooms", (long)(model == null ? rooms.Count : model.Rows.Count))
+                .Prop("cooled", (long)(model == null ? 0 : model.Rows.Count(r => r.Cooled)))
+                .Prop("drafts", (long)drafts)
+                .Prop("total_kw", model == null ? 0.0 : Math.Round(model.TotalKw, 3))
+                .Prop("safety_factor", environment.Load.SafetyFactor)
+                .Prop("flagged_rows", (long)flagged)
+                .Prop("table_is_placeholder", model == null || model.Placeholder)
+                .Prop("layer", UnitSettings.UnitLayer)
+                .Prop("window", app.HostKind);
+            if (windowError != null)
+                json.Prop("window_error", windowError);
+            json.Prop("message", "The loads and units review is open in CAD: the user checks the room types, W/m2, the unit models and numbers " +
+                "(and may move units), then presses Commit or Cancel there. Nothing is written as loads or placed units until Commit; the W/m2 " +
+                "values are PLACEHOLDERS. Do not call propose_routes or another step; ask the user, then read the end with cad_result(" + id + ").");
+            json.Name("settings").BeginObject()
+                .Prop("max_units", (long)environment.Units.MaxUnitsPerRoom)
+                .Prop("clearance", environment.Units.Clearance)
+                .Prop("tolerance_pct", Math.Round(environment.Units.Tolerance * 100.0, 3))
+                .EndObject()
+                .Name("items").BeginArray();
+            if (model != null)
+            {
+                foreach (LoadUnitsRow row in model.Rows.Take(MaxRows))
+                {
+                    json.BeginObject().Prop("id", row.Id).Prop("type", row.Type).Prop("cooled", row.Cooled)
+                        .Prop("area_m2", Math.Round(row.AreaM2, 2)).Prop("w_per_m2", row.WPerM2).Prop("load_kw", Math.Round(row.LoadKw, 3))
+                        .Prop("units", (long)row.Units.Count);
+                    if (row.Choice != null)
+                        json.Prop("model", row.Choice.Model.BlockName);
+                    string flags = model.FlagTextOf(row);
+                    if (flags.Length > 0)
+                        json.Prop("flags", flags);
+                    if (keepText && !string.IsNullOrWhiteSpace(row.Name))
+                        json.Prop("name", row.Name);
+                    json.EndObject();
+                }
+            }
+
+            json.EndArray();
+            log.Write(json);
+            Dictionary<string, double> counts = new Dictionary<string, double>
+            {
+                { "rooms", model == null ? rooms.Count : model.Rows.Count }, { "drafts", drafts }
+            };
+            hub.SucceedReview(work, json.EndObject().ToString(), Outcome(BridgeReviewStates.Open, counts));
+            LoadUnitsTestDriver.Run(document, log.Add);
+        }
+
+        /// <summary>The late end of a loads and units review that a request opened: what cad_result reads and the request log gets (event review_end).</summary>
+        internal static void ReportLoadUnitsEnd(BridgeHub hub, string id, string tool, ReviewEnd end)
+        {
+            BridgeJsonWriter json = new BridgeJsonWriter().BeginObject().Prop("kind", "load_units");
+            Dictionary<string, double> counts = new Dictionary<string, double>();
+            switch (end.State)
+            {
+                case ReviewEnd.Committed:
+                    json.Name("written").BeginObject()
+                        .Prop("rooms", (long)end.Written)
+                        .Prop("units", (long)end.Units)
+                        .Prop("replaced_earlier", (long)end.Replaced)
+                        .Prop("total_kw", Math.Round(end.TotalKw, 3))
+                        .Prop("skipped_rooms", (long)end.Skipped)
+                        .Prop("unit_layer", UnitSettings.UnitLayer);
+                    if (!string.IsNullOrEmpty(end.Csv))
+                        json.Prop("csv_file", end.Csv);
+                    json.EndObject().Prop("undo", Undo);
+                    counts["rooms"] = end.Written;
+                    counts["units"] = end.Units;
+                    counts["replaced"] = end.Replaced;
+                    break;
+                case ReviewEnd.Cancelled:
+                    json.Prop("drafts_erased", (long)end.Erased);
+                    counts["drafts_erased"] = end.Erased;
+                    break;
+                default:
+                    json.Prop("reason", end.Reason ?? "the review ended without Commit or Cancel");
+                    break;
+            }
+
+            hub.EndReview(id, tool, end.State, json.EndObject().ToString(), new BridgeOutcome { Answer = end.State, Counts = counts });
+        }
+
         // ---- test_review (test mode) ---------------------------------------------------------------------------
 
         /// <summary>
@@ -822,7 +990,14 @@ namespace HvacAiCadAddin.Commands
         /// </summary>
         internal static void TestReview(BridgeHub hub, BridgeWork work, Document document)
         {
-            string action = work.ArgsAs<BridgeTestReviewArgs>().Action;
+            BridgeTestReviewArgs testArgs = work.ArgsAs<BridgeTestReviewArgs>();
+            string action = testArgs.Action;
+            if (testArgs.IsLoadUnits)
+            {
+                TestLoadUnitsReview(hub, work, document, action);
+                return;
+            }
+
             ReviewApp app = ReviewApp.Instance;
             int erased = 0;
             if (action == "erase")
@@ -835,6 +1010,30 @@ namespace HvacAiCadAddin.Commands
                 if (app.Session == null)
                     throw new BridgeException(BridgeErrorCodes.Failed, "No room review is open in this drawing.");
                 ReviewTestDriver.EndNow(app, action == "commit");
+            }
+
+            hub.Succeed(work, new BridgeJsonWriter().BeginObject().Prop("action", action).Prop("erased", (long)erased).EndObject().ToString(),
+                Outcome(action, new Dictionary<string, double> { { "erased", erased } }));
+        }
+
+        /// <summary>test_review with kind load_units: Commit / Cancel pressed through the window's controls, or the drafts erased (E / U).</summary>
+        private static void TestLoadUnitsReview(BridgeHub hub, BridgeWork work, Document document, string action)
+        {
+            LoadUnitsApp app = LoadUnitsApp.Instance;
+            int erased = 0;
+            if (action == "erase")
+            {
+                List<ObjectId> draftRooms;
+                List<ObjectId> draftUnits;
+                LoadUnitsSession.FindDrafts(document, out draftRooms, out draftUnits);
+                erased = LoadUnitsSession.Discard(document, draftRooms, draftUnits);
+                app.PollWatched(true);
+            }
+            else
+            {
+                if (app.Session == null)
+                    throw new BridgeException(BridgeErrorCodes.Failed, "No loads and units review is open in this drawing.");
+                LoadUnitsTestDriver.EndNow(app, action == "commit");
             }
 
             hub.Succeed(work, new BridgeJsonWriter().BeginObject().Prop("action", action).Prop("erased", (long)erased).EndObject().ToString(),
