@@ -1,0 +1,5 @@
+{"ops": [
+  {"op": "move_unit", "id": "R2", "index": 1, "x": 2500, "y": 3475},
+  {"op": "set_wm2", "id": "R2", "value": 600},
+  {"op": "commit"}
+]}

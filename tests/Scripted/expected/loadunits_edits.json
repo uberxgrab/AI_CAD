@@ -1,0 +1,16 @@
+{
+ "scenario": "loadunits_edits",
+ "about": "HVACLOADUNITS with the operations of loadunits_edits.review.json on the rooms of 'load' (no loads yet). Baseline units: R2 bedroom 7.1 kW (63), R3 office 4.5 kW (40). (1) safety factor 1.2: R3 22.04 x 180 x 1.2 = 4.76 kW > 4.5 x 1.03, so 5.6 kW (50). (2) R3 type meeting (250 W/m2): 22.04 x 250 x 1.2 = 6.612 kW -> 7.1 kW (63; 7.313 covers it). (3) R2 200 W/m2: 36 x 200 x 1.2 = 8.64 kW -> 9.0 kW (80). (4) the user moves R2's unit to 2000,3000 (MOVE). (5) R2 300 W/m2: 36 x 300 x 1.2 = 12.96 kW -> one 14 kW (125; 11.2 x 1.03 = 11.54 is short): the model is swapped where the unit stands (a moved unit keeps its place, the number does not change). (6) R3 pinned to 2 x 7.1 kW (63): the number changes and nothing was moved, so R3's unit is placed again as two units. (7) R1 (the shaft) is skipped: nothing is written for it. Then commit: HVACAI_LOAD written with the final types and W/m2 (heat_load.py run once more with the overrides, one safety factor 1.2), the draft units retagged HVACAI_PLACED where they stand. [run-derived]: the positions of the two R3 units.",
+ "checks": [
+  {"name": "R2: bedroom, 300 W/m2 override, 12.96 kW, safety 1.2", "where": {"type": "LWPOLYLINE", "xdata": {"HVACAI_LOAD": ["bedroom", 300, 12.96, 1.2], "HVACAI_ROOM": ["R2", "room", "PHONG NGU", 36]}}, "count": 1},
+  {"name": "R3: meeting 250 W/m2, 6.61 kW (the dump keeps two decimals)", "where": {"type": "LWPOLYLINE", "xdata": {"HVACAI_LOAD": ["meeting", 250, 6.61, 1.2], "HVACAI_ROOM": ["R3", "room", "VAN PHONG", 22.04]}}, "count": 1},
+  {"name": "R1: skipped, no load written", "where": {"type": "LWPOLYLINE", "color": "6", "xdata_without": ["HVACAI_LOAD"]}, "count": 1},
+  {"name": "R2: one 14 kW cassette where the user left it", "where": {"type": "INSERT", "block": "FCU-CAS-14 kW", "pos": [2000, 3000, 0], "rot": 0, "xdata": {"HVACAI_PLACED": ["R2", 125, 14, 1, 1]}}, "count": 1},
+  {"name": "R3: two 7.1 kW cassettes", "where": {"type": "INSERT", "block": "FCU-CAS-7.1 kW", "layer": "EIA_1 MECHANICAL EQUIPMENT"}, "count": 2},
+  {"name": "R3 first of two", "where": {"type": "INSERT", "xdata": {"HVACAI_PLACED": ["R3", 63, 7.1, 1, 2]}}, "count": 1},
+  {"name": "R3 second of two", "where": {"type": "INSERT", "xdata": {"HVACAI_PLACED": ["R3", 63, 7.1, 2, 2]}}, "count": 1},
+  {"name": "no draft tag is left", "where": {"xdata_without": ["HVACAI_LOADDRAFT", "HVACAI_UNITDRAFT"]}, "count": 9},
+  {"name": "R2's label has its kW line", "where": {"type": "MTEXT", "text": "re:^PHONG NGU\\\\P36\\.0 m.\\\\P13\\.0 kW$"}, "count": 1},
+  {"name": "3 outlines, 3 labels, 3 units", "where": {}, "count": 9}
+ ]
+}

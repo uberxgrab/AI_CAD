@@ -432,6 +432,16 @@ namespace ScriptedTests
             // HVACPLACEUNITS: the same rooms with HVACAI_LOAD loads (5.94 kW, and 20 kW that is split into two units).
             new Scenario { Name = "units", Build = b => BuildTaggedRooms(b, true) },
 
+            // HVACLOADUNITS (phase D1 of docs/SIZING_REVIEW_PLAN.md): the rooms of "load" (no loads yet). load_then_units runs HVACLOAD and
+            // HVACPLACEUNITS with their defaults; loadunits (the review answered yes, no edit) must dump the same. The others edit the
+            // review (loadunits_*.review.json) and commit, keep a moved unit, cancel, or leave drafts in the drawing.
+            new Scenario { Name = "load_then_units", Build = b => BuildTaggedRooms(b, false) },
+            new Scenario { Name = "loadunits", Build = b => BuildTaggedRooms(b, false) },
+            new Scenario { Name = "loadunits_edits", Build = b => BuildTaggedRooms(b, false) },
+            new Scenario { Name = "loadunits_keep", Build = b => BuildTaggedRooms(b, false) },
+            new Scenario { Name = "loadunits_cancel", Build = b => BuildTaggedRooms(b, false) },
+            new Scenario { Name = "loadunits_drafts", Build = b => BuildTaggedRooms(b, false) },
+
             // HVACROUTEDRAFT: the loaded rooms with one cassette in each room; the target is the shaft.
             new Scenario { Name = "routedraft", Build = BuildRouteDraft },
 

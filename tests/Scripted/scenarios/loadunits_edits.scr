@@ -1,0 +1,4 @@
+; HVACLOADUNITS with the operations of loadunits_edits.review.json (safety factor, type, W/m2, a moved unit, model and number, skip), then commit.
+HVACLOADUNITS
+ALL
+

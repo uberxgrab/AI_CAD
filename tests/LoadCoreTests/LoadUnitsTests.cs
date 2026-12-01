@@ -1,0 +1,598 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Runtime.Serialization;
+using System.Runtime.Serialization.Json;
+using System.Text;
+using HvacAiCadAddin.Load;
+using HvacAiCadAddin.Units;
+using PipeCoreTests;
+
+#pragma warning disable 649 // fields set by the JSON serializer
+
+namespace LoadCoreTests
+{
+    [DataContract]
+    internal sealed class ClassifyCase
+    {
+        [DataMember(Name = "name")] public string Name;
+        [DataMember(Name = "kind")] public string Kind;
+        [DataMember(Name = "type")] public string Type;
+    }
+
+    [DataContract]
+    internal sealed class ClassifyVectors
+    {
+        [DataMember(Name = "cases")] public ClassifyCase[] Cases;
+    }
+
+    // HVACLOADUNITS core (phase D1 of docs/SIZING_REVIEW_PLAN.md): LoadCore.Classify against the vector Python is also checked
+    // against, the per-room formula with a W/m2 override, the review model (rows, units, edits, actions, warnings) and the tags.
+    // Expectations come from the plan (section 3.D) and the Daikin tables of UnitPlacementCore, worked out by hand in the comments.
+    internal static class LoadUnitsTests
+    {
+        private static string Here([CallerFilePath] string here = "")
+        {
+            return Path.GetDirectoryName(here);
+        }
+
+        private static LoadTable Table()
+        {
+            string path = Path.GetFullPath(Path.Combine(Here(), "..", "..", LoadCore.TableName));
+            return LoadCore.ParseTable(File.ReadAllText(path));
+        }
+
+        public static void Run()
+        {
+            Check.Case("classify vectors (parity with heat_load.classify)", ClassifyVector);
+            Check.Case("classify details", ClassifyDetails);
+            Check.Case("room load and W/m2 override", RoomLoad);
+            Check.Case("room tag round trip", RoomTag);
+            Check.Case("unit tag read", UnitTag);
+            Check.Case("script parse", ScriptParse);
+            Check.Case("model: rows, loads, choices, summary", ModelRows);
+            Check.Case("model: unit actions", Actions);
+            Check.Case("edit: type", EditType);
+            Check.Case("edit: W/m2", EditWm2);
+            Check.Case("edit: model and number", EditModel);
+            Check.Case("edit: skip, reset, move, safety", EditOthers);
+            Check.Case("edit: refused", EditRefused);
+            Check.Case("warnings", Warnings);
+            Check.Case("moved units", MovedUnits);
+        }
+
+        // ---- LoadCore.Classify
+
+        private static void ClassifyVector()
+        {
+            LoadTable table = Table();
+            string json = File.ReadAllText(Path.Combine(Here(), "classify_vectors.json"), Encoding.UTF8);
+            ClassifyVectors vectors;
+            using (MemoryStream stream = new MemoryStream(Encoding.UTF8.GetBytes(json.TrimStart('﻿'))))
+                vectors = (ClassifyVectors)new DataContractJsonSerializer(typeof(ClassifyVectors)).ReadObject(stream);
+            Check.True("the vector has cases", vectors.Cases != null && vectors.Cases.Length >= 50, vectors.Cases == null ? "null" : vectors.Cases.Length.ToString());
+            foreach (ClassifyCase item in vectors.Cases)
+                Check.Equal("classify '" + item.Name + "' (" + item.Kind + ")", item.Type, LoadCore.Classify(item.Name, item.Kind, table));
+        }
+
+        private static void ClassifyDetails()
+        {
+            LoadTable table = Table();
+            Check.Equal("null name is other", "other", LoadCore.Classify(null, "room", table));
+            Check.Equal("empty name is other", "other", LoadCore.Classify("  ", "room", table));
+            Check.Equal("a shaft is a shaft whatever its name", "shaft", LoadCore.Classify("Văn phòng", "shaft", table));
+            Check.Equal("no table is other", "other", LoadCore.Classify("Văn phòng", "room", null));
+            Check.Equal("whole words only: 'ngu' is not inside 'ngung'", "other", LoadCore.Classify("Ngung", "room", table));
+            Check.Equal("accents and case are ignored", "office", LoadCore.Classify("VĂN  PHÒNG", "room", table));
+            Check.Equal("a room name with accents", "dining", LoadCore.Classify("Phòng ăn", "room", table));
+            Check.Equal("Normalize", "mat bang", LoadCore.Normalize("MẶT  BẰNG"));
+            Check.Equal("Normalize d with stroke", "dong", LoadCore.Normalize("Đồng"));
+            LoadTable noShaft = Table();
+            noShaft.Types.Remove("shaft");
+            Check.Equal("a table without a shaft type gives other", "other", LoadCore.Classify("HKT", "shaft", noShaft));
+        }
+
+        // ---- LoadCore.RoomLoad
+
+        private static void RoomLoad()
+        {
+            LoadTable table = Table();
+            bool cooled;
+            double w;
+            // 20 m2 office, 180 W/m2, safety 1.1: 3.96 kW.
+            Check.Near("office 20 m2", 3.96, LoadCore.RoomLoad(table, "office", "room", 20, null, 1.1, out cooled, out w));
+            Check.True("cooled", cooled);
+            Check.Near("table W/m2", 180, w);
+            Check.Near("override 200 W/m2: 4.4 kW", 4.4, LoadCore.RoomLoad(table, "office", "room", 20, 200, 1.1, out cooled, out w));
+            Check.Near("override is the W/m2 used", 200, w);
+            Check.Near("override 0 is a number: 0 kW", 0, LoadCore.RoomLoad(table, "office", "room", 20, 0, 1.1, out cooled, out w));
+            Check.Near("a negative override is ignored", 3.96, LoadCore.RoomLoad(table, "office", "room", 20, -5, 1.1, out cooled, out w));
+            Check.Near("NaN override is ignored", 3.96, LoadCore.RoomLoad(table, "office", "room", 20, double.NaN, 1.1, out cooled, out w));
+            Check.Near("a type that is not cooled has no load", 0, LoadCore.RoomLoad(table, "wc", "room", 20, 200, 1.1, out cooled, out w));
+            Check.False("and is not cooled", cooled);
+            Check.Near("its W/m2 is 0", 0, w);
+            Check.Near("a shaft is never cooled", 0, LoadCore.RoomLoad(table, "office", "shaft", 2, null, 1.1, out cooled, out w));
+            Check.False("shaft not cooled", cooled);
+            Check.Near("an unknown type uses 'other' (180)", 3.96, LoadCore.RoomLoad(table, "nonsense", "room", 20, null, 1.1, out cooled, out w));
+            // The samples of heat_load.py's own run (LoadTests): bedroom 20 m2 3.3 kW, hotel 25 m2 4.675 kW.
+            Check.Near("bedroom sample", 3.3, LoadCore.RoomLoad(table, "bedroom", "room", 20, null, 1.1, out cooled, out w));
+            Check.Near("hotel sample", 4.675, LoadCore.RoomLoad(table, "hotel", "room", 25, null, 1.1, out cooled, out w));
+            Check.Near("no table: cooled at 180 W/m2", 3.96, LoadCore.RoomLoad(null, "office", "room", 20, null, 1.1, out cooled, out w));
+        }
+
+        // ---- the tags
+
+        private static void RoomTag()
+        {
+            LoadUnitsRow row = new LoadUnitsRow { Type = "meeting", TypeByUser = true, WOverride = 210.5, Skipped = true, PinIndex = 63, PinCount = 2 };
+            object[] values = LoadUnitsTags.RoomValues(row, 1.25);
+            List<object> list = new List<object> { LoadUnitsTags.RoomDraftApp };
+            list.AddRange(values);
+            LoadUnitsRow back = new LoadUnitsRow();
+            double safety;
+            Check.True("read", LoadUnitsTags.ReadRoom(list, back, out safety));
+            Check.Equal("type", "meeting", back.Type);
+            Check.True("type by the user", back.TypeByUser);
+            Check.Near("override", 210.5, back.WOverride.Value);
+            Check.True("skipped", back.Skipped);
+            Check.Equal("pinned index", 63, back.PinIndex);
+            Check.Equal("pinned count", 2, back.PinCount);
+            Check.Near("safety", 1.25, safety);
+
+            LoadUnitsRow plain = new LoadUnitsRow { Type = "office" };
+            list = new List<object> { LoadUnitsTags.RoomDraftApp };
+            list.AddRange(LoadUnitsTags.RoomValues(plain, 1.1));
+            back = new LoadUnitsRow();
+            Check.True("read the plain one", LoadUnitsTags.ReadRoom(list, back, out safety));
+            Check.True("no override", !back.WOverride.HasValue);
+            Check.False("not by the user", back.TypeByUser);
+            Check.False("not skipped", back.Skipped);
+            Check.Equal("auto model", 0, back.PinIndex + back.PinCount);
+            Check.False("a short tag is refused", LoadUnitsTags.ReadRoom(new List<object> { "x", "office" }, new LoadUnitsRow(), out safety));
+            Check.False("a null tag is refused", LoadUnitsTags.ReadRoom(null, new LoadUnitsRow(), out safety));
+        }
+
+        private static void UnitTag()
+        {
+            // [app][room id][index int][kW][n][of][x][y][rotation][room handle]
+            List<object> values = new List<object> { LoadUnitsTags.UnitDraftApp, "R2", 100, 11.2, (short)1, (short)2, 1000.5, 2000.25, 0.5, "2A3" };
+            LoadUnitsUnit unit = LoadUnitsTags.ReadUnit(values);
+            Check.True("read", unit != null);
+            Check.Equal("room id", "R2", unit.RoomId);
+            Check.Equal("index", 100, unit.Index);
+            Check.Near("kW", 11.2, unit.Kw);
+            Check.Equal("number", 1, unit.Number);
+            Check.Equal("of", 2, unit.Of);
+            Check.Near("original x", 1000.5, unit.OrigX);
+            Check.Near("original y", 2000.25, unit.OrigY);
+            Check.Near("original rotation", 0.5, unit.OrigRotation);
+            Check.Equal("room handle", "2A3", unit.RoomKey);
+            Check.True("too short", LoadUnitsTags.ReadUnit(new List<object> { "x", "R2" }) == null);
+            values[6] = "text";
+            Check.True("a text where a number should be", LoadUnitsTags.ReadUnit(values) == null);
+        }
+
+        private static void ScriptParse()
+        {
+            LoadUnitsScript script = LoadUnitsScript.Parse(
+                "{\"ops\": [{\"op\":\"set_type\",\"id\":\"R3\",\"type\":\"meeting\"},{\"op\":\"set_wm2\",\"id\":\"R2\",\"value\":200},"
+                + "{\"op\":\"move_unit\",\"id\":\"R2\",\"index\":1,\"x\":2000,\"y\":3475},{\"op\":\"set_model\",\"id\":\"R3\",\"index\":50,\"count\":2},{\"op\":\"commit\"}]}");
+            Check.Equal("five ops", 5, script.Ops.Length);
+            Check.Equal("type", "meeting", script.Ops[0].Type);
+            Check.Near("value", 200, script.Ops[1].Value.Value);
+            Check.Near("x", 2000, script.Ops[2].X);
+            Check.Equal("index", 1, script.Ops[2].Index);
+            Check.Equal("count", 2, script.Ops[3].Count);
+            Check.True("commit ends", script.Ops[4].IsEnd && !script.Ops[0].IsEnd);
+            Check.True("op names are not case sensitive", new LoadUnitsOp { Op = "COMMIT" }.IsOp("commit"));
+            bool failed = false;
+            try { LoadUnitsScript.Parse(""); } catch (FormatException) { failed = true; }
+            Check.True("an empty script is refused", failed);
+            failed = false;
+            try { LoadUnitsScript.Parse("{\"x\": 1}"); } catch (FormatException) { failed = true; }
+            Check.True("a script without ops is refused", failed);
+            failed = false;
+            try { LoadUnitsScript.Parse("not json"); } catch (FormatException) { failed = true; }
+            Check.True("not JSON is refused", failed);
+        }
+
+        // ---- the model
+
+        private static double[][] Box(double x, double y, double w, double h)
+        {
+            return new[] { new[] { x, y }, new[] { x + w, y }, new[] { x + w, y + h }, new[] { x, y + h } };
+        }
+
+        private static LoadUnitsRow Row(LoadTable table, string key, string id, string name, double area, string kind = "room")
+        {
+            return new LoadUnitsRow
+            {
+                Key = key, Id = id, Name = name, Kind = kind, AreaM2 = area, Polygon = Box(0, 0, 1000, 1000),
+                Type = LoadCore.Classify(name, kind, table)
+            };
+        }
+
+        private static LoadUnitsUnit Unit(string roomKey, string roomId, int index, double kw, int number, int of, double x = 100, double y = 100)
+        {
+            return new LoadUnitsUnit
+            {
+                Key = "U" + roomKey + number, RoomKey = roomKey, RoomId = roomId, Index = index, Kw = kw, Number = number, Of = of,
+                X = x, Y = y, OrigX = x, OrigY = y
+            };
+        }
+
+        /// <summary>
+        /// R1 "Văn phòng 1" 42.1 m2 office: 42.1 x 180 x 1.1 / 1000 = 8.3358 kW; 7.1 x 1.03 = 7.313 is short, 9.0 x 1.03 = 9.27 covers it: one 9.0 kW (80).
+        /// R2 "Sảnh" 188 m2 lobby 150 W/m2: 31.02 kW; above 16 x 1.03 = 16.48, so 2 units of 15.51 kW, 16 kW each (140).
+        /// R3 "WC" 12 m2: not cooled. R4 a 2 m2 shaft.
+        /// </summary>
+        private static LoadUnitsModel Sample(LoadTable table, bool withUnits)
+        {
+            LoadUnitsModel model = new LoadUnitsModel { Table = table, Safety = 1.1 };
+            List<LoadUnitsRow> rows = new List<LoadUnitsRow>
+            {
+                Row(table, "h4", "R4", "", 2, "shaft"),
+                Row(table, "h3", "R3", "WC", 12),
+                Row(table, "h2", "R2", "Sảnh", 188),
+                Row(table, "h1", "R1", "Văn phòng 1", 42.1)
+            };
+            List<LoadUnitsUnit> units = new List<LoadUnitsUnit>();
+            if (withUnits)
+            {
+                units.Add(Unit("h1", "R1", 80, 9.0, 1, 1, 500, 500));
+                units.Add(Unit("h2", "R2", 140, 16, 1, 2, 300, 300));
+                units.Add(Unit("h2", "R2", 140, 16, 2, 2, 1300, 300));
+            }
+
+            model.Sync(rows, units);
+            return model;
+        }
+
+        private static void ModelRows()
+        {
+            LoadTable table = Table();
+            LoadUnitsModel model = Sample(table, false);
+            Check.Equal("rows are sorted by id", "R1 R2 R3 R4", string.Join(" ", model.Rows.Select(r => r.Id).ToArray()));
+            LoadUnitsRow r1 = model.Find("R1");
+            Check.Equal("R1 type", "office", r1.Type);
+            Check.Near("R1 W/m2", 180, r1.WPerM2);
+            Check.Near("R1 kW", 8.3358, r1.LoadKw);
+            Check.Equal("R1 one unit", 1, r1.Choice.Units);
+            Check.Equal("R1 model 80", 80, r1.Choice.Model.Index);
+            Check.Equal("R1 units text", "9.0 kW", LoadUnitsModel.UnitsText(r1));
+            LoadUnitsRow r2 = model.Find("R2");
+            Check.Equal("R2 type", "lobby", r2.Type);
+            Check.Near("R2 kW", 31.02, r2.LoadKw);
+            Check.Equal("R2 two units", 2, r2.Choice.Units);
+            Check.Equal("R2 model 140", 140, r2.Choice.Model.Index);
+            Check.Equal("R2 units text", "2 x 16.0 kW", LoadUnitsModel.UnitsText(r2));
+            Check.False("R2 is not undersized", r2.Choice.Undersized);
+            LoadUnitsRow r3 = model.Find("R3");
+            Check.Equal("WC type", "wc", r3.Type);
+            Check.False("WC not cooled", r3.Cooled);
+            Check.True("WC has no choice", r3.Choice == null);
+            Check.Equal("WC units text", "-", LoadUnitsModel.UnitsText(r3));
+            Check.Equal("the shaft type", "shaft", model.Find("R4").Type);
+            Check.True("the shaft has no choice", model.Find("R4").Choice == null);
+            Check.Near("total kW", 8.3358 + 31.02, model.TotalKw);
+            Check.Equal("summary", "4 rooms, 39.4 kW, 0 units", model.Summary());
+            Check.True("the table is a placeholder", model.Placeholder);
+            Check.True("find by handle", model.Find("h2") == r2);
+            Check.True("find is not case sensitive", model.Find("r2") == r2);
+            Check.True("find nothing", model.Find("R9") == null && model.Find(null) == null);
+            Check.True("types in table order", model.TypeKeys()[0] == "wc" && model.TypeKeys().Contains("meeting"));
+
+            model = Sample(table, true);
+            Check.Equal("units go to their rooms", "1 2 0 0", string.Join(" ", model.Rows.Select(r => r.Units.Count.ToString()).ToArray()));
+            Check.Equal("summary with units", "4 rooms, 39.4 kW, 3 units", model.Summary());
+            LoadUnitsModel orphan = Sample(table, false);
+            orphan.Sync(orphan.Rows.ToList(), new List<LoadUnitsUnit> { Unit("zz", "R9", 40, 4.5, 1, 1) });
+            Check.Equal("a unit of a room that is not reviewed is an orphan", 1, orphan.Orphans.Count);
+            Check.Equal("and in no row", 0, orphan.UnitCount);
+        }
+
+        private static void Actions()
+        {
+            LoadTable table = Table();
+            LoadUnitsModel model = Sample(table, true);
+            Check.Equal("R1 matches", UnitAction.None, LoadUnitsModel.ActionFor(model.Find("R1")));
+            Check.Equal("R2 matches", UnitAction.None, LoadUnitsModel.ActionFor(model.Find("R2")));
+            Check.Equal("no unit wanted, none there", UnitAction.None, LoadUnitsModel.ActionFor(model.Find("R3")));
+
+            LoadUnitsRow r1 = model.Find("R1");
+            r1.Units[0].Index = 63;
+            Check.Equal("another model: swap where they stand", UnitAction.Swap, LoadUnitsModel.ActionFor(r1));
+
+            LoadUnitsRow r2 = model.Find("R2");
+            r2.Units.RemoveAt(1);
+            Check.Equal("another number, none moved: place them again", UnitAction.Replace, LoadUnitsModel.ActionFor(r2));
+            r2.Units[0].X += 500;
+            Check.Equal("another number, one moved: keep them", UnitAction.Keep, LoadUnitsModel.ActionFor(r2));
+            r2.Units.Clear();
+            Check.Equal("units wanted, none there: place", UnitAction.Replace, LoadUnitsModel.ActionFor(r2));
+
+            LoadUnitsRow r3 = model.Find("R3");
+            r3.Units.Add(Unit("h3", "R3", 40, 4.5, 1, 1));
+            Check.Equal("no unit wanted, one there: erase", UnitAction.Erase, LoadUnitsModel.ActionFor(r3));
+            r1.Skipped = true;
+            model.Compute(r1);
+            Check.True("skipped: no choice", r1.Choice == null);
+            Check.Equal("skipped with a unit: erase", UnitAction.Erase, LoadUnitsModel.ActionFor(r1));
+        }
+
+        private static LoadUnitsEdit PlanOk(LoadUnitsModel model, LoadUnitsOp op)
+        {
+            string error;
+            LoadUnitsEdit edit = model.Plan(op, out error);
+            Check.True("planned " + op.Op + " " + op.Id + (error == null ? "" : " (" + error + ")"), edit != null);
+            return edit;
+        }
+
+        private static void EditType()
+        {
+            LoadTable table = Table();
+            LoadUnitsModel model = Sample(table, true);
+            LoadUnitsEdit edit = PlanOk(model, new LoadUnitsOp { Op = "set_type", Id = "R1", Type = "meeting" });
+            // 42.1 x 250 x 1.1 / 1000 = 11.5775 kW; 11.2 x 1.03 = 11.536 is short, 14 covers it (index 125).
+            Check.Equal("type", "meeting", edit.Row.Type);
+            Check.True("by the user", edit.Row.TypeByUser);
+            Check.Near("new W/m2", 250, edit.Row.WPerM2);
+            Check.Near("new kW", 11.5775, edit.Row.LoadKw);
+            Check.Equal("new model", 125, edit.Row.Choice.Model.Index);
+            Check.Equal("the model swaps the unit where it stands", UnitAction.Swap, LoadUnitsModel.ActionFor(edit.Row));
+            Check.Equal("the model's own row is untouched", "office", model.Find("R1").Type);
+            Check.Equal("the edit names the row", "R1", edit.RowId);
+            Check.Equal("by handle", "h1", edit.RowKey);
+
+            edit = PlanOk(model, new LoadUnitsOp { Op = "set_type", Id = "R1", Type = "auto" });
+            Check.Equal("auto: the type by the name", "office", edit.Row.Type);
+            Check.False("auto: not by the user", edit.Row.TypeByUser);
+
+            edit = PlanOk(model, new LoadUnitsOp { Op = "set_type", Id = "R1", Type = "wc" });
+            Check.False("a type that is not cooled", edit.Row.Cooled);
+            Check.True("has no choice", edit.Row.Choice == null);
+            Check.Equal("its unit is erased", UnitAction.Erase, LoadUnitsModel.ActionFor(edit.Row));
+
+            edit = PlanOk(model, new LoadUnitsOp { Op = "set_type", Id = "R3", Type = "office" });
+            // 12 x 180 x 1.1 / 1000 = 2.376 kW: one 2.8 kW (index 25), the first row without a unit.
+            Check.Near("WC made an office", 2.376, edit.Row.LoadKw);
+            Check.Equal("model 25", 25, edit.Row.Choice.Model.Index);
+            Check.Equal("units are placed", UnitAction.Replace, LoadUnitsModel.ActionFor(edit.Row));
+
+            // A W/m2 the user typed stays when the type changes.
+            LoadUnitsModel again = Sample(table, true);
+            again.Find("R1").WOverride = 100;
+            again.Compute(again.Find("R1"));
+            edit = PlanOk(again, new LoadUnitsOp { Op = "set_type", Id = "R1", Type = "meeting" });
+            Check.Near("the override outlives the type", 100, edit.Row.WPerM2);
+        }
+
+        private static void EditWm2()
+        {
+            LoadTable table = Table();
+            LoadUnitsModel model = Sample(table, true);
+            LoadUnitsEdit edit = PlanOk(model, new LoadUnitsOp { Op = "set_wm2", Id = "R1", Value = 200 });
+            // 42.1 x 200 x 1.1 / 1000 = 9.262 kW; 9.0 x 1.03 = 9.27 still covers it: the same model, nothing to do.
+            Check.Near("override", 200, edit.Row.WOverride.Value);
+            Check.Near("kW", 9.262, edit.Row.LoadKw);
+            Check.Equal("same model", 80, edit.Row.Choice.Model.Index);
+            Check.Equal("nothing to do", UnitAction.None, LoadUnitsModel.ActionFor(edit.Row));
+
+            edit = PlanOk(model, new LoadUnitsOp { Op = "set_wm2", Id = "R1", Value = 300 });
+            // 42.1 x 300 x 1.1 / 1000 = 13.893 kW: 14 (125) covers it with the tolerance.
+            Check.Equal("a larger model", 125, edit.Row.Choice.Model.Index);
+            Check.Equal("swap", UnitAction.Swap, LoadUnitsModel.ActionFor(edit.Row));
+
+            edit = PlanOk(model, new LoadUnitsOp { Op = "set_wm2", Id = "R1", Value = 500 });
+            // 42.1 x 500 x 1.1 / 1000 = 23.155 kW: two units of 11.58 -> 14 kW each (125); the number changes.
+            Check.Equal("two units", 2, edit.Row.Choice.Units);
+            Check.Equal("not moved: place again", UnitAction.Replace, LoadUnitsModel.ActionFor(edit.Row));
+
+            edit = PlanOk(model, new LoadUnitsOp { Op = "set_wm2", Id = "R1" });
+            Check.True("no value gives the table's again", !edit.Row.WOverride.HasValue);
+            Check.Near("the table's W/m2", 180, edit.Row.WPerM2);
+
+            edit = PlanOk(model, new LoadUnitsOp { Op = "set_wm2", Id = "R1", Value = -1 });
+            Check.True("a negative value gives the table's again", !edit.Row.WOverride.HasValue);
+
+            edit = PlanOk(model, new LoadUnitsOp { Op = "set_wm2", Id = "R1", Value = 0 });
+            Check.Near("0 W/m2 is a value: 0 kW", 0, edit.Row.LoadKw);
+            Check.True("no unit for 0 kW", edit.Row.Choice == null);
+            Check.Equal("the unit is erased", UnitAction.Erase, LoadUnitsModel.ActionFor(edit.Row));
+
+            // A unit the user moved: another number keeps them.
+            model.Find("R2").Units[0].X += 800;
+            edit = PlanOk(model, new LoadUnitsOp { Op = "set_wm2", Id = "R2", Value = 60 });
+            // 188 x 60 x 1.1 / 1000 = 12.408 kW: one 14 kW (125) instead of two: a moved unit exists, so they stay.
+            Check.Equal("one unit wanted", 1, edit.Row.Choice.Units);
+            Check.Equal("two there, one moved: keep", UnitAction.Keep, LoadUnitsModel.ActionFor(edit.Row));
+        }
+
+        private static void EditModel()
+        {
+            LoadTable table = Table();
+            LoadUnitsModel model = Sample(table, true);
+            // R1 8.3358 kW with a pinned 7.1 kW (63): 7.313 is short, two units (14.6) cover it.
+            LoadUnitsEdit edit = PlanOk(model, new LoadUnitsOp { Op = "set_model", Id = "R1", Index = 63, Count = 0 });
+            Check.Equal("pinned index", 63, edit.Row.PinIndex);
+            Check.Equal("model 63", 63, edit.Row.Choice.Model.Index);
+            Check.Equal("as many units as the model needs", 2, edit.Row.Choice.Units);
+            Check.False("not undersized", edit.Row.Choice.Undersized);
+            Check.True("pinned", edit.Row.Pinned);
+            Check.Equal("the number changes: place again", UnitAction.Replace, LoadUnitsModel.ActionFor(edit.Row));
+
+            edit = PlanOk(model, new LoadUnitsOp { Op = "set_model", Id = "R1", Index = 63, Count = 1 });
+            Check.Equal("one pinned unit", 1, edit.Row.Choice.Units);
+            Check.True("undersized: 7.1 x 1.03 < 8.3358", edit.Row.Choice.Undersized);
+            Check.Equal("swap", UnitAction.Swap, LoadUnitsModel.ActionFor(edit.Row));
+            Check.Contains("and says so", model.FlagTextOf(edit.Row), LoadUnitsModel.FlagUndersized);
+
+            edit = PlanOk(model, new LoadUnitsOp { Op = "set_model", Id = "R1", Index = 0, Count = 3 });
+            Check.Equal("only the number pinned: three units", 3, edit.Row.Choice.Units);
+            Check.Equal("the model chosen for 2.78 kW each: 2.8 (25)", 25, edit.Row.Choice.Model.Index);
+            Check.True("pinned by the number", edit.Row.Pinned);
+
+            edit = PlanOk(model, new LoadUnitsOp { Op = "set_model", Id = "R1", Index = 140, Count = 0 });
+            Check.Equal("a larger pinned model, one unit", 1, edit.Row.Choice.Units);
+            Check.Equal("model 140", 140, edit.Row.Choice.Model.Index);
+            Check.False("not undersized", edit.Row.Choice.Undersized);
+
+            LoadUnitsRow pinned = model.Find("R1").CloneValues();
+            pinned.PinIndex = 63;
+            pinned.PinCount = 1;
+            model.Compute(pinned);
+            Check.True("pinned row computed", pinned.Choice != null && pinned.Choice.Model.Index == 63);
+            // The pin survives an edit of another value.
+            LoadUnitsModel again = Sample(table, true);
+            again.Find("R1").PinIndex = 63;
+            again.Find("R1").PinCount = 1;
+            again.Compute(again.Find("R1"));
+            edit = PlanOk(again, new LoadUnitsOp { Op = "set_wm2", Id = "R1", Value = 200 });
+            Check.Equal("pin kept: model", 63, edit.Row.Choice.Model.Index);
+            Check.Equal("pin kept: number", 1, edit.Row.Choice.Units);
+
+            edit = PlanOk(again, new LoadUnitsOp { Op = "auto_model", Id = "R1" });
+            Check.True("auto model clears the pin", !edit.Row.Pinned);
+            Check.Equal("the program's choice again", 80, edit.Row.Choice.Model.Index);
+        }
+
+        private static void EditOthers()
+        {
+            LoadTable table = Table();
+            LoadUnitsModel model = Sample(table, true);
+            LoadUnitsEdit edit = PlanOk(model, new LoadUnitsOp { Op = "skip", Id = "R1" });
+            Check.True("skipped", edit.Row.Skipped);
+            Check.True("no choice", edit.Row.Choice == null);
+            Check.Equal("its unit is erased", UnitAction.Erase, LoadUnitsModel.ActionFor(edit.Row));
+            Check.Near("a skipped room is not in the total", 31.02, SkippedTotal(model, edit.Row));
+            model.Find("R1").Skipped = true;
+            model.Compute(model.Find("R1"));
+            edit = PlanOk(model, new LoadUnitsOp { Op = "skip", Id = "R1" });
+            Check.False("skip again includes the room", edit.Row.Skipped);
+            Check.Equal("with its model", 80, edit.Row.Choice.Model.Index);
+            Check.Near("skipped rooms do not count", 31.02, model.TotalKw);
+            Check.Equal("summary says so", "4 rooms (1 skipped), 31.0 kW, 3 units", model.Summary());
+            model.Find("R1").Skipped = false;
+            model.Compute(model.Find("R1"));
+
+            edit = PlanOk(model, new LoadUnitsOp { Op = "reset_units", Id = "R2" });
+            Check.Equal("reset", LoadUnitsEditKind.ResetUnits, edit.Kind);
+            Check.Equal("reset names the row", "h2", edit.RowKey);
+
+            edit = PlanOk(model, new LoadUnitsOp { Op = "move_unit", Id = "R2", Index = 2, X = 5, Y = 6 });
+            Check.Equal("move", LoadUnitsEditKind.MoveUnit, edit.Kind);
+            Check.Equal("unit number", 2, edit.Unit);
+            Check.Near("x", 5, edit.X);
+            Check.Near("y", 6, edit.Y);
+
+            edit = PlanOk(model, new LoadUnitsOp { Op = "set_safety", Value = 1.3 });
+            Check.Equal("safety", LoadUnitsEditKind.Safety, edit.Kind);
+            Check.Near("factor", 1.3, edit.Safety);
+            // 42.1 x 180 x 1.3 / 1000 = 9.8514: 11.2 (100) now; 188 x 150 x 1.3 / 1000 = 36.66 -> 3 units of 12.22 -> 14 (125).
+            List<KeyValuePair<LoadUnitsRow, UnitAction>> actions = model.SafetyActions(1.3);
+            Check.Equal("an action per row", 4, actions.Count);
+            Check.Near("the model's factor is kept", 1.1, model.Safety);
+            Check.Equal("R1 now 11.2 kW", 100, actions[0].Key.Choice.Model.Index);
+            Check.Equal("R1 swapped", UnitAction.Swap, actions[0].Value);
+            Check.Equal("R2 now three units", 3, actions[1].Key.Choice.Units);
+            Check.Equal("R2 placed again", UnitAction.Replace, actions[1].Value);
+            Check.Equal("R3 nothing", UnitAction.None, actions[2].Value);
+            Check.Near("the factor is in the new kW", 9.8514, actions[0].Key.LoadKw);
+        }
+
+        private static double SkippedTotal(LoadUnitsModel model, LoadUnitsRow skipped)
+        {
+            double total = 0;
+            foreach (LoadUnitsRow row in model.Rows)
+            {
+                if (!string.Equals(row.Key, skipped.Key, StringComparison.Ordinal) && !row.Skipped)
+                    total += row.LoadKw;
+            }
+
+            return total;
+        }
+
+        private static void EditRefused()
+        {
+            LoadTable table = Table();
+            LoadUnitsModel model = Sample(table, true);
+            string error;
+            Check.True("no op", model.Plan(null, out error) == null && error != null);
+            Check.True("an op without a name", model.Plan(new LoadUnitsOp(), out error) == null);
+            Check.True("an unknown op", model.Plan(new LoadUnitsOp { Op = "explode", Id = "R1" }, out error) == null);
+            Check.Contains("says unknown", error, "unknown operation");
+            Check.True("no such row", model.Plan(new LoadUnitsOp { Op = "skip", Id = "R9" }, out error) == null);
+            Check.Contains("names the row", error, "R9");
+            Check.True("an unknown type", model.Plan(new LoadUnitsOp { Op = "set_type", Id = "R1", Type = "spaceship" }, out error) == null);
+            Check.Contains("names the type", error, "spaceship");
+            Check.True("W/m2 above 5000", model.Plan(new LoadUnitsOp { Op = "set_wm2", Id = "R1", Value = 5001 }, out error) == null);
+            Check.True("W/m2 on a room that is not cooled", model.Plan(new LoadUnitsOp { Op = "set_wm2", Id = "R3", Value = 100 }, out error) == null);
+            Check.Contains("asks to change the type", error, "change the type first");
+            Check.True("W/m2 NaN", model.Plan(new LoadUnitsOp { Op = "set_wm2", Id = "R1", Value = double.NaN }, out error) == null);
+            Check.True("a model that does not exist", model.Plan(new LoadUnitsOp { Op = "set_model", Id = "R1", Index = 7 }, out error) == null);
+            Check.True("a negative number of units", model.Plan(new LoadUnitsOp { Op = "set_model", Id = "R1", Index = 63, Count = -1 }, out error) == null);
+            Check.True("51 units", model.Plan(new LoadUnitsOp { Op = "set_model", Id = "R1", Index = 63, Count = 51 }, out error) == null);
+            Check.True("a model for a room with no load", model.Plan(new LoadUnitsOp { Op = "set_model", Id = "R3", Index = 63, Count = 1 }, out error) == null);
+            Check.True("move a unit that does not exist", model.Plan(new LoadUnitsOp { Op = "move_unit", Id = "R1", Index = 2 }, out error) == null);
+            Check.True("safety 0.4", model.Plan(new LoadUnitsOp { Op = "set_safety", Value = 0.4 }, out error) == null);
+            Check.True("safety 3.1", model.Plan(new LoadUnitsOp { Op = "set_safety", Value = 3.1 }, out error) == null);
+            Check.True("safety without a value", model.Plan(new LoadUnitsOp { Op = "set_safety" }, out error) == null);
+            Check.Equal("nothing changed", "office", model.Find("R1").Type);
+        }
+
+        private static void Warnings()
+        {
+            LoadTable table = Table();
+            LoadUnitsModel model = Sample(table, true);
+            Check.Equal("a row that matches has no warning", "", model.FlagTextOf(model.Find("R1")));
+            Check.Equal("nor a WC", "", model.FlagTextOf(model.Find("R3")));
+            LoadUnitsRow r1 = model.Find("R1");
+            r1.Units[0].Index = 63;
+            Check.Equal("units differ", LoadUnitsModel.FlagUnitsDiffer, model.FlagTextOf(r1));
+            r1.Skipped = true;
+            model.Compute(r1);
+            Check.Equal("skipped, with a unit still there", LoadUnitsModel.FlagSkipped + "; " + LoadUnitsModel.FlagUnitsDiffer, model.FlagTextOf(r1));
+            r1.Units.Clear();
+            Check.Equal("skipped", LoadUnitsModel.FlagSkipped, model.FlagTextOf(r1));
+
+            // A cooled room with no load: no unit.
+            LoadUnitsRow empty = Row(table, "h9", "R9", "Văn phòng", 0);
+            LoadUnitsModel one = new LoadUnitsModel { Table = table, Safety = 1.1 };
+            one.Sync(new List<LoadUnitsRow> { empty }, new List<LoadUnitsUnit>());
+            Check.Equal("cooled, no load", LoadUnitsModel.FlagNoUnits, one.FlagTextOf(one.Find("R9")));
+
+            // Undersized: 5 W x 1000 m2 = far above 6 x 16 kW.
+            LoadUnitsRow huge = Row(table, "h8", "R8", "Hội trường", 1000);
+            LoadUnitsModel big = new LoadUnitsModel { Table = table, Safety = 1.1 };
+            big.Sync(new List<LoadUnitsRow> { huge }, new List<LoadUnitsUnit>());
+            Check.True("the biggest hall is undersized with six units", big.Find("R8").Choice.Undersized);
+            Check.Equal("six units", 6, big.Find("R8").Choice.Units);
+            Check.Contains("and it is flagged", big.FlagTextOf(big.Find("R8")), LoadUnitsModel.FlagUndersized);
+            Check.True("the flags are Vietnamese", LoadUnitsModel.FlagUndersized.Contains("dàn") && LoadUnitsModel.FlagSkipped.Contains("bỏ qua"));
+        }
+
+        private static void MovedUnits()
+        {
+            LoadUnitsUnit unit = Unit("h1", "R1", 80, 9, 1, 1, 100, 100);
+            Check.False("not moved", unit.Moved);
+            unit.X += 0.5;
+            Check.False("half a millimetre is not a move", unit.Moved);
+            unit.X += 1;
+            Check.True("1.5 mm is", unit.Moved);
+            unit.X = 100;
+            unit.Rotation = 0.01;
+            Check.True("a turn of 0.01 rad is", unit.Moved);
+            unit.Rotation = 2 * Math.PI + 1e-6;
+            Check.False("a full turn is not (angles wrap)", unit.Moved);
+            LoadTable table = Table();
+            LoadUnitsModel model = Sample(table, true);
+            Check.Equal("none moved", 0, model.MovedCount);
+            model.Find("R2").Units[1].Y += 1000;
+            Check.Equal("one moved", 1, model.MovedCount);
+            Check.Equal("the row counts it", 1, model.Find("R2").MovedUnits);
+            Check.Contains("the line for the window", model.MovedText(), "moved by hand: 1");
+        }
+    }
+}

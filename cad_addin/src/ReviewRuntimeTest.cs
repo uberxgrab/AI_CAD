@@ -9,7 +9,10 @@ using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.EditorInput;
 using Autodesk.AutoCAD.Geometry;
 using AcApp = Autodesk.AutoCAD.ApplicationServices.Application;
+using HvacAiCadAddin.Commands;
+using HvacAiCadAddin.Load;
 using HvacAiCadAddin.Rooms;
+using HvacAiCadAddin.Units;
 
 namespace HvacAiCadAddin.Review
 {
@@ -472,9 +475,223 @@ namespace HvacAiCadAddin.Review
                 Info("R8 skipped: accoreconsole has one drawing");
             }
 
+            // ---- phase D1: the window of HVACLOADUNITS (loads and units), after everything above
+            foreach (bool step in D1Steps(doc, window))
+                yield return step;
+
             if (window)
                 app.Host.Hide();
             Info("log of the window code: " + string.Join(" | ", app.Log));
+            Info("log of the loads and units window code: " + string.Join(" | ", LoadUnitsApp.Instance.Log));
+        }
+
+        // The W/m2 table of the D1 steps: written here so that the run needs no heat_load_table.json (the add-in is copied away from the repo).
+        private const string D1Table =
+            "{\"version\":1,\"note\":\"PLACEHOLDER table of the runtime test\",\"safety_factor\":1.1,\"types\":{"
+            + "\"wc\":{\"w_per_m2\":0,\"cooled\":false,\"label_vi\":\"WC\",\"keywords\":[\"wc\"]},"
+            + "\"shaft\":{\"w_per_m2\":0,\"cooled\":false,\"label_vi\":\"HKT\",\"keywords\":[\"shaft\"]},"
+            + "\"office\":{\"w_per_m2\":180,\"cooled\":true,\"label_vi\":\"Van phong\",\"keywords\":[\"office\"]},"
+            + "\"meeting\":{\"w_per_m2\":250,\"cooled\":true,\"label_vi\":\"Hop\",\"keywords\":[\"meeting\"]},"
+            + "\"other\":{\"w_per_m2\":180,\"cooled\":true,\"label_vi\":\"Khac\",\"keywords\":[]}}}";
+
+        private static int CountTagged(Document document, string app)
+        {
+            int n = 0;
+            using (document.LockDocument())
+            using (Transaction transaction = document.TransactionManager.StartOpenCloseTransaction())
+            {
+                BlockTable table = (BlockTable)transaction.GetObject(document.Database.BlockTableId, OpenMode.ForRead);
+                BlockTableRecord model = (BlockTableRecord)transaction.GetObject(table[BlockTableRecord.ModelSpace], OpenMode.ForRead);
+                foreach (ObjectId id in model)
+                {
+                    Entity entity = transaction.GetObject(id, OpenMode.ForRead) as Entity;
+                    if (entity == null || entity.IsErased)
+                        continue;
+                    using (ResultBuffer buffer = entity.GetXDataForApplication(app))
+                    {
+                        if (buffer != null)
+                            n++;
+                    }
+                }
+
+                transaction.Commit();
+            }
+
+            return n;
+        }
+
+        // Phase D1 (docs/SIZING_REVIEW_PLAN.md, section 3.D): two rooms written as HVACROOMS writes them (an office and a WC), their draft
+        // units placed by the code HVACLOADUNITS uses (no Python here), then the window code: rows and summary, a room and its units lit
+        // by pointing or selecting, zoom, an edit of W/m2 run by the hidden command (the cell in a window, the session without one) that
+        // swaps the unit, U, and Cancel. The headless script runs HVACREVIEWDO / U for the three waits below (run-acad-spike.ps1).
+        private static IEnumerable<bool> D1Steps(Document doc, bool window)
+        {
+            Info("D1 begins at call " + _calls);
+            Database db = doc.Database;
+            LoadUnitsApp app = LoadUnitsApp.Instance;
+            double[][] office = { new[] { 40000.0, 0 }, new[] { 46000.0, 0 }, new[] { 46000.0, 5000 }, new[] { 40000.0, 5000 } };
+            double[][] wc = { new[] { 47000.0, 0 }, new[] { 50000.0, 0 }, new[] { 50000.0, 2000 }, new[] { 47000.0, 2000 } };
+            using (doc.LockDocument())
+            {
+                int written, erased;
+                RoomsWriter.Write(db, SymbolUtilityServices.GetBlockModelSpaceId(db),
+                    new List<RoomItem> { Room("R1", "room", "Office", office, null), Room("R2", "room", "WC", wc, null) },
+                    new RoomsSettings { TextHeight = 250 }, null, null, out written, out erased);
+            }
+
+            LoadUnitsEnvironment environment = new LoadUnitsEnvironment
+            {
+                Table = LoadCore.ParseTable(D1Table), Load = new LoadSettings(), Units = new UnitSettings()
+            };
+            List<ObjectId> ids = new List<ObjectId>();
+            using (doc.LockDocument())
+            using (Transaction transaction = doc.TransactionManager.StartOpenCloseTransaction())
+            {
+                BlockTable table = (BlockTable)transaction.GetObject(db.BlockTableId, OpenMode.ForRead);
+                BlockTableRecord model = (BlockTableRecord)transaction.GetObject(table[BlockTableRecord.ModelSpace], OpenMode.ForRead);
+                foreach (ObjectId id in model)
+                {
+                    Polyline polyline = transaction.GetObject(id, OpenMode.ForRead) as Polyline;
+                    if (polyline != null && !polyline.IsErased && polyline.Layer == RoomsSettings.RoomLayer && polyline.GetPoint2dAt(0).X > 39000)
+                        ids.Add(id);
+                }
+
+                transaction.Commit();
+            }
+
+            List<LoadRoomRef> rooms = LoadOperation.ReadRooms(doc.Database, ids);
+            rooms.Sort((a, b) => string.Compare(a.Id, b.Id, StringComparison.Ordinal));
+            Check("D1 fixture: two rooms with HVACROOMS data", rooms.Count == 2, rooms.Count.ToString());
+            int units;
+            using (doc.LockDocument())
+                units = LoadUnitsOperation.WriteDrafts(doc, rooms, new[] { "office", "wc" }, environment, text => Info("D1 writer :: " + text.Replace("\n", " ")));
+            // 30 m2 x 180 W/m2 x 1.1 = 5.94 kW: one 7.1 kW cassette (index 63). The WC is not cooled.
+            Check("D1 one draft unit placed (office 5.94 kW), none for the WC", units == 1, units.ToString());
+            Check("D1 the drafts are tagged: two rooms with HVACAI_LOADDRAFT, one unit with HVACAI_UNITDRAFT",
+                CountTagged(doc, LoadUnitsTags.RoomDraftApp) == 2 && CountTagged(doc, LoadUnitsTags.UnitDraftApp) == 1,
+                CountTagged(doc, LoadUnitsTags.RoomDraftApp) + " rooms, " + CountTagged(doc, LoadUnitsTags.UnitDraftApp) + " units");
+
+            app.Attach(doc, environment);
+            LoadUnitsSession session = app.Session;
+            Check("D1 the session reads two rows and one unit back from the drawing", session != null && session.Model.Rows.Count == 2 && session.Model.UnitCount == 1,
+                session == null ? "no session" : session.Model.Rows.Count + " rows, " + session.Model.UnitCount + " units");
+            LoadUnitsRow r1 = session.Model.Find("R1");
+            string summary = "2 rooms, 5.9 kW, 1 units";
+            Check("D1 R1: office 180 W/m2, 5.94 kW, one unit of 7.1 kW", r1 != null && r1.Type == "office" && Math.Abs(r1.LoadKw - 5.94) < 1e-6
+                && r1.Units.Count == 1 && r1.Units[0].Index == 63 && !r1.Units[0].Moved, r1 == null ? "none" : r1.Type + " " + r1.LoadKw + " " + r1.Units.Count);
+            Check("D1 summary", session.Model.Summary() == summary, session.Model.Summary());
+            Check("D1 the table is a placeholder and the window says so", session.Model.Placeholder && session.PlaceholderNote().Contains("PLACEHOLDER"));
+            string r1Key = r1.Key;
+
+            if (window)
+            {
+                string text = app.Open();
+                Check("D1 window created (" + app.HostKind + ")", app.Palette != null && app.HostKind != "none", text);
+                Check("D1 palette control has a window handle", app.Palette.IsHandleCreated);
+                Check("D1 list shows the two rows", app.Palette.RowCount == 2, app.Palette.RowCount.ToString());
+                Check("D1 summary line", app.Palette.SummaryText == summary, app.Palette.SummaryText);
+                Check("D1 the PLACEHOLDER note is shown", app.Palette.NoteText.Contains("PLACEHOLDER"), app.Palette.NoteText);
+                Check("D1 R1 row: type office, 5.94 kW, model Auto, units 7.1 kW",
+                    app.Palette.CellText("R1", LoadUnitsPalette.TypeColumn) == "office" && app.Palette.CellText("R1", LoadUnitsPalette.KwColumn) == "5.94"
+                    && app.Palette.CellText("R1", LoadUnitsPalette.UnitsColumn) == "7.1 kW" && app.Palette.CellText("R1", LoadUnitsPalette.ModelColumn) == LoadUnitsPalette.Auto,
+                    app.Palette.CellText("R1", LoadUnitsPalette.TypeColumn) + " " + app.Palette.CellText("R1", LoadUnitsPalette.KwColumn) + " "
+                    + app.Palette.CellText("R1", LoadUnitsPalette.UnitsColumn));
+                Check("D1 the WC row has no unit and its W/m2 shows a dash", app.Palette.CellText("R2", LoadUnitsPalette.UnitsColumn) == "-"
+                    && app.Palette.CellText("R2", LoadUnitsPalette.WColumn) == "-", app.Palette.CellText("R2", LoadUnitsPalette.WColumn));
+                Check("D1 the palette control has a real size", app.Palette.Width > 50 && app.Palette.Height > 50, app.Palette.Width + "x" + app.Palette.Height);
+            }
+
+            // pointing at or selecting a row lights the room AND its units
+            Check("D1 precondition: nothing lit", session.HighlightCount == 0, session.HighlightCount.ToString());
+            if (window)
+            {
+                app.Palette.SimulateHover(0);
+                Check("D1 (event chain) hovering the row lights the room outline and the body of its unit (2 transients)", session.Hovered == r1Key && session.HighlightCount == 2,
+                    session.Hovered + " " + session.HighlightCount);
+            }
+            else
+            {
+                app.Hover(r1Key);
+                Check("D1 hovering a row lights the room outline and the body of its unit (2 transients)", session.Hovered == r1Key && session.HighlightCount == 2, session.HighlightCount.ToString());
+            }
+
+            app.Hover(null);
+            Check("D1 leaving the list with no selection clears the highlight", session.HighlightCount == 0, session.HighlightCount.ToString());
+            app.Hover(session.Model.Find("R2").Key);
+            Check("D1 a room without a unit lights only its outline", session.HighlightCount == 1, session.HighlightCount.ToString());
+            app.Hover(null);
+            app.Select(r1Key);
+            Check("D1 selecting a row lights it", session.Selected == r1Key && session.HighlightCount == 2, session.HighlightCount.ToString());
+            if (window)
+            {
+                int implied = ImpliedCount(doc.Editor);
+                Check("D1 selecting a row made the room and its unit the pickfirst set (grips)", implied == 2, "count " + implied);
+            }
+
+            string zoomError = "ok";
+            try { app.Zoom(r1Key); } catch (System.Exception ex) { zoomError = ex.GetType().Name + ": " + ex.Message; }
+            Check("D1 zoom to the room does not fail", zoomError == "ok", zoomError);
+            if (window)
+            {
+                ViewTableRecord view = GetView(doc.Editor);
+                Check("D1 the view is centred on the office (43000, 2500)", Math.Abs(view.CenterPoint.X - 43000) < 600 && Math.Abs(view.CenterPoint.Y - 2500) < 600,
+                    view.CenterPoint.X + "," + view.CenterPoint.Y);
+            }
+
+            // an edit of W/m2 is a write: the hidden command (one undo group). 30 x 300 x 1.1 = 9.9 kW: 11.2 kW (index 100), swapped where it stands.
+            int ran0 = ReviewActions.Ran;
+            if (window)
+            {
+                app.Palette.SimulateSelect(0);
+                app.Palette.SimulateEdit(0, LoadUnitsPalette.WColumn, "300");
+            }
+            else
+                app.SetWm2(r1Key, 300);
+            for (int i = 0; i < 24 && ReviewActions.Ran == ran0; i++)
+                yield return true;
+            Check("D1 the edit ran in the hidden command HVACREVIEWDO", ReviewActions.Ran == ran0 + 1, "ran " + (ReviewActions.Ran - ran0));
+            Check("D1 CMDACTIVE was > 0 inside the command", ReviewActions.CmdActiveInside > 0, ReviewActions.CmdActiveInside.ToString());
+            session = app.Session;
+            for (int i = 0; i < 24 && !D1UnitIs(app, 100); i++)
+                yield return true;
+
+            r1 = session.Model.Find("R1");
+            Check("D1 the room's load is 9.9 kW at 300 W/m2 and its unit is the 11.2 kW cassette (index 100), swapped in place",
+                Math.Abs(r1.LoadKw - 9.9) < 1e-6 && r1.WOverride == 300 && r1.Units.Count == 1 && r1.Units[0].Index == 100 && !r1.Units[0].Moved,
+                r1.LoadKw + " " + r1.WOverride + " " + r1.Units.Count + " " + (r1.Units.Count > 0 ? r1.Units[0].Index.ToString() : ""));
+            Check("D1 the summary follows (9.9 kW)", session.Model.Summary() == "2 rooms, 9.9 kW, 1 units", session.Model.Summary());
+            if (window)
+                Check("D1 the list shows 300 and 11.2 kW", app.Palette.CellText("R1", LoadUnitsPalette.WColumn) == "300" && app.Palette.CellText("R1", LoadUnitsPalette.UnitsColumn) == "11.2 kW",
+                    app.Palette.CellText("R1", LoadUnitsPalette.WColumn) + " " + app.Palette.CellText("R1", LoadUnitsPalette.UnitsColumn));
+
+            RequestUndo(doc);
+            for (int i = 0; i < 24 && !D1UnitIs(app, 63); i++)
+                yield return true;
+
+            r1 = session.Model.Find("R1");
+            Check("D1 one U undid the whole edit (tag and unit): 180 W/m2 and the 7.1 kW cassette again",
+                r1 != null && r1.WOverride == null && r1.Units.Count == 1 && r1.Units[0].Index == 63, r1 == null ? "no row" : r1.WOverride + " " + r1.Units.Count);
+
+            // Cancel erases the draft units and the draft tags and writes nothing
+            int ran1 = ReviewActions.Ran;
+            int ended0 = app.Ended;
+            if (window) app.Palette.Press(app.Palette.CancelButton); else app.Cancel();
+            for (int i = 0; i < 24 && ReviewActions.Ran == ran1; i++)
+                yield return true;
+            Check("D1 Cancel ran in the hidden command", ReviewActions.Ran == ran1 + 1, "ran " + (ReviewActions.Ran - ran1));
+            Check("D1 Cancel: no draft unit and no draft tag is left, nothing is written as a load",
+                CountTagged(doc, LoadUnitsTags.UnitDraftApp) == 0 && CountTagged(doc, LoadUnitsTags.RoomDraftApp) == 0 && CountTagged(doc, LoadSettings.XDataApp) == 0,
+                CountTagged(doc, LoadUnitsTags.UnitDraftApp) + " units, " + CountTagged(doc, LoadUnitsTags.RoomDraftApp) + " rooms, " + CountTagged(doc, LoadSettings.XDataApp) + " loads");
+            Check("D1 Cancel ended the review (session dropped, window hidden)", app.Session == null && app.Ended > ended0 && (!window || !app.WindowVisible),
+                "ended " + (app.Ended - ended0));
+        }
+
+        // The list is refreshed from the drawing first (database events only mark it dirty), then R1 has one unit of that Daikin index.
+        private static bool D1UnitIs(LoadUnitsApp app, int index)
+        {
+            app.RefreshIfDirty(_headless);
+            LoadUnitsRow row = app.Session == null ? null : app.Session.Model.Find("R1");
+            return row != null && row.Units.Count == 1 && row.Units[0].Index == index;
         }
 
         // Phase C3 (docs/SIZING_REVIEW_PLAN.md): a review written with its context (as HVACROOMS does): two rooms, a shaft found by its

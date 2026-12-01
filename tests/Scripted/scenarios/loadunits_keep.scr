@@ -1,0 +1,4 @@
+; HVACLOADUNITS: a unit is moved by hand, then a W/m2 that needs two units: the moved unit stays (Keep), the commit writes it as it stands.
+HVACLOADUNITS
+ALL
+

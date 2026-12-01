@@ -1,0 +1,14 @@
+{
+ "scenario": "loadunits_drafts",
+ "about": "HVACLOADUNITS three times (loadunits_drafts.scr). Run 1: the drafts are written (a cassette in R2 and in R3, each room tagged HVACAI_LOADDRAFT) and the script op sets R3's type to meeting; the script has no commit or cancel, so the review stays open and the drafts stay in the drawing. Run 2: the drafts are found, the answer Discard erases the draft units and tags and the rooms are selected again: two draft units, not four. Run 3: Continue reopens the review of those drafts and ends without a write. R3 meeting 250 W/m2: 22.04 x 250 x 1.1 = 6.061 kW -> 7.1 kW (63); R2 bedroom 5.94 kW -> 7.1 kW (63). Nothing is written as HVACAI_LOAD or HVACAI_PLACED.",
+ "checks": [
+  {"name": "two draft units, not four", "where": {"type": "INSERT", "layer": "EIA_1 MECHANICAL EQUIPMENT"}, "count": 2},
+  {"name": "R2 draft unit", "where": {"type": "INSERT", "block": "FCU-CAS-7.1 kW", "xdata": {"HVACAI_UNITDRAFT": ["R2", 63, 7.1, 1, 1, 3000, 3475, 0, "<handle>"]}}, "count": 1},
+  {"name": "R3 draft unit, swapped to the meeting load's model", "where": {"type": "INSERT", "block": "FCU-CAS-7.1 kW", "xdata": {"HVACAI_UNITDRAFT": ["R3", 63, 7.1, 1, 1, 8000, 3150, 0, "<handle>"]}}, "count": 1},
+  {"name": "R3 draft tag: meeting, set by the user, safety 1.1", "where": {"type": "LWPOLYLINE", "xdata": {"HVACAI_LOADDRAFT": ["meeting", -1, 1.1, 1, 0, 0], "HVACAI_ROOM": ["R3", "room", "VAN PHONG", 22.04]}}, "count": 1},
+  {"name": "R2 draft tag: bedroom by the name", "where": {"type": "LWPOLYLINE", "xdata": {"HVACAI_LOADDRAFT": ["bedroom", -1, 1.1, 0, 0, 0]}}, "count": 1},
+  {"name": "no load is written", "where": {"xdata": {"HVACAI_LOAD": ["bedroom", 150, 5.94, 1.1]}}, "count": 0},
+  {"name": "no unit is committed", "where": {"type": "INSERT", "xdata": {"HVACAI_PLACED": ["R2", 63, 7.1, 1, 1]}}, "count": 0},
+  {"name": "three outlines, three labels and two units", "where": {}, "count": 8}
+ ]
+}

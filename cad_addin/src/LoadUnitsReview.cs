@@ -694,13 +694,25 @@ namespace HvacAiCadAddin.Review
         /// </summary>
         internal static int Begin(Document document, List<LoadRoomRef> rooms, LoadUnitsEnvironment environment, Action<string> log)
         {
-            Database db = document.Database;
             string folder = LoadOperation.NewWorkFolder();
             LoadResult first = LoadOperation.RunPython(log, environment.Python, environment.Script, folder, "request1.json", "load1.json",
                 environment.TablePath, environment.Load.SafetyFactor, rooms, null);
             if (first == null)
                 return -1;
 
+            string[] types = new string[rooms.Count];
+            for (int i = 0; i < rooms.Count; i++)
+                types[i] = first.Rooms[i].RoomType;
+            return WriteDrafts(document, rooms, types, environment, log);
+        }
+
+        /// <summary>
+        /// The part of <see cref="Begin"/> that needs no Python: the rooms get the HVACAI_LOADDRAFT tag with the type heat_load.py chose
+        /// (<paramref name="types"/>, one per room) and their units are placed as drafts. Returns the number of draft units.
+        /// </summary>
+        internal static int WriteDrafts(Document document, List<LoadRoomRef> rooms, string[] types, LoadUnitsEnvironment environment, Action<string> log)
+        {
+            Database db = document.Database;
             LoadUnitsModel model = new LoadUnitsModel { Table = environment.Table, Settings = environment.Units, Safety = environment.Load.SafetyFactor };
             List<LoadUnitsRow> rows = new List<LoadUnitsRow>();
             using (Transaction transaction = db.TransactionManager.StartOpenCloseTransaction())
@@ -716,7 +728,7 @@ namespace HvacAiCadAddin.Review
                         Kind = rooms[i].Kind == "shaft" ? "shaft" : "room",
                         AreaM2 = rooms[i].AreaM2,
                         Polygon = UnitOperation.ToPolygon(polyline),
-                        Type = first.Rooms[i].RoomType
+                        Type = types[i]
                     };
                     string mine = LoadCore.Classify(row.Name, row.Kind, environment.Table);
                     if (mine != row.Type)
@@ -857,6 +869,8 @@ namespace HvacAiCadAddin.Review
 
         internal string HostKind { get { return _host == null ? "none" : _host.Kind; } }
 
+        internal bool WindowVisible { get { return _host != null && _host.Visible; } }
+
         /// <summary>Makes the drawing the one the window shows (a new session when it is another drawing or the environment changed).</summary>
         internal void Attach(Document document, LoadUnitsEnvironment environment)
         {
@@ -959,11 +973,11 @@ namespace HvacAiCadAddin.Review
             }
         }
 
-        internal bool RefreshIfDirty()
+        internal bool RefreshIfDirty(bool force = false)
         {
             try
             {
-                if (Session == null || !Session.Dirty || RoomsReviewSession.CmdActive() != 0)
+                if (Session == null || !Session.Dirty || (!force && RoomsReviewSession.CmdActive() != 0))
                     return false;
                 Session.Reload();
                 AfterReload();

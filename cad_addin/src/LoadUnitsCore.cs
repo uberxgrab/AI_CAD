@@ -389,8 +389,9 @@ namespace HvacAiCadAddin.Load
         }
 
         /// <summary>
-        /// The units for a load: UnitSelector.Choose (what HVACPLACEUNITS's dialog chooses), with the pinned number of units; a pinned
-        /// model replaces the chosen one (undersized when the units together are smaller than the load, with the tolerance).
+        /// The units for a load: UnitSelector.Choose (what HVACPLACEUNITS's dialog chooses), with the pinned number of units. A pinned
+        /// model replaces the chosen one; without a pinned number the units are as many as that model needs (at most the settings'
+        /// most units per room). Undersized when the units together are smaller than the load, with the tolerance.
         /// </summary>
         public UnitChoice ChoiceFor(double loadKw, bool cooled, int pinIndex, int pinCount)
         {
@@ -403,8 +404,19 @@ namespace HvacAiCadAddin.Load
             UnitModel pinned = ModelOf(pinIndex);
             if (pinned == null)
                 return choice;
+            double slack = 1 + Settings.Tolerance;
+            int units = pinCount;
+            if (units <= 0)
+            {
+                units = 1;
+                while (pinned.Kw * units * slack < loadKw && units < Settings.MaxUnitsPerRoom)
+                    units++;
+            }
+
             choice.Model = pinned;
-            choice.Undersized = pinned.Kw * choice.Units * (1 + Settings.Tolerance) < loadKw;
+            choice.Units = units;
+            choice.PerUnitKw = loadKw / units;
+            choice.Undersized = pinned.Kw * units * slack < loadKw;
             return choice;
         }
 
@@ -460,10 +472,10 @@ namespace HvacAiCadAddin.Load
             return have > 0 && row.MovedUnits > 0 ? UnitAction.Keep : UnitAction.Replace;
         }
 
-        public const string FlagUndersized = "units smaller than the load";
-        public const string FlagUnitsDiffer = "units differ from the choice: Reset units";
-        public const string FlagSkipped = "skipped: nothing is written for it";
-        public const string FlagNoUnits = "cooled, but no unit (load 0)";
+        public const string FlagUndersized = "dàn nhỏ hơn tải";
+        public const string FlagUnitsDiffer = "dàn khác với lựa chọn: bấm Reset units";
+        public const string FlagSkipped = "bỏ qua: không ghi gì cho phòng này";
+        public const string FlagNoUnits = "có làm lạnh nhưng không có dàn (tải 0)";
 
         /// <summary>The warnings of a row (the window's last column; a row with one is coloured).</summary>
         public List<string> FlagsOf(LoadUnitsRow row)

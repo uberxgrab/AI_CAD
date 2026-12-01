@@ -1,0 +1,11 @@
+{
+ "scenario": "loadunits_keep",
+ "about": "HVACLOADUNITS: R2's unit (7.1 kW, 63) is moved to 2500,3475, then R2 gets 600 W/m2: 36 x 600 x 1.1 = 23.76 kW would need two 14 kW units, but a unit the user moved is never replaced without asking: it stays (the row warns that the units differ from the choice and that Reset units places them again), so the commit writes the load 23.76 kW and keeps the one unit where it stands, with its own model (63, 7.1 kW). R3 unchanged: office 4.3639 kW, one 4.5 kW cassette.",
+ "checks": [
+  {"name": "R2: 600 W/m2, 23.76 kW", "where": {"type": "LWPOLYLINE", "xdata": {"HVACAI_LOAD": ["bedroom", 600, 23.76, 1.1], "HVACAI_ROOM": ["R2", "room", "PHONG NGU", 36]}}, "count": 1},
+  {"name": "R2: the moved unit stays, still 7.1 kW (63)", "where": {"type": "INSERT", "block": "FCU-CAS-7.1 kW", "pos": [2500, 3475, 0], "xdata": {"HVACAI_PLACED": ["R2", 63, 7.1, 1, 1]}}, "count": 1},
+  {"name": "R3 as the baseline: 4.5 kW cassette", "where": {"type": "INSERT", "block": "FCU-CAS-4.5 kW", "xdata": {"HVACAI_PLACED": ["R3", 40, 4.5, 1, 1]}}, "count": 1},
+  {"name": "no draft tag is left", "where": {"xdata_without": ["HVACAI_LOADDRAFT", "HVACAI_UNITDRAFT"]}, "count": 8},
+  {"name": "3 outlines, 3 labels, 2 units", "where": {}, "count": 8}
+ ]
+}

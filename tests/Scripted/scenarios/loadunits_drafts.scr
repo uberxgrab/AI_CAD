@@ -1,0 +1,11 @@
+; HVACLOADUNITS three times. Run 1: drafts, an edit, the script ends without commit or cancel (the review stays open, the drafts stay).
+; Run 2: the drafts are found, Discard erases them and the rooms are selected again (two units, not four). Run 3: Continue reopens the review.
+HVACLOADUNITS
+ALL
+
+HVACLOADUNITS
+Discard
+ALL
+
+HVACLOADUNITS
+Continue

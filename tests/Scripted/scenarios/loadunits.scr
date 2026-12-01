@@ -1,0 +1,6 @@
+; HVACLOADUNITS (phase D1 of docs/SIZING_REVIEW_PLAN.md): select every room outline, heat_load.py runs, the units are placed as drafts, the
+; review window is answered with yes (loadunits.env: HVACAI_TEST_ANSWER) = Commit at once with no edit. The dump must equal the one
+; of load_then_units (HVACLOAD + HVACPLACEUNITS with the same defaults).
+HVACLOADUNITS
+ALL
+

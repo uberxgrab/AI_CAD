@@ -1,0 +1,7 @@
+; The baseline of loadunits: HVACLOAD (every room, the dialog defaults) and then HVACPLACEUNITS (every room, the dialog defaults, Yes).
+; This is what the review of HVACLOADUNITS must write when nothing is edited.
+HVACLOAD
+ALL
+
+HVACPLACEUNITS
+Yes

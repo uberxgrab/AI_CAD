@@ -55,12 +55,14 @@ $env:HVACAI_TEST_WORK = $Work
 # (the undo of that write) between the calls, in the order the steps wait for them: switch room/shaft, delete, rename, Commit,
 # Cancel (five pairs). Then phase C3: add from a polyline (HVACREVIEWDO), add around a point with -BOUNDARY (HVACREVIEWDO; accoreconsole
 # has no BOUNDARY command, so only the refusal is checked and no U follows), Commit (HVACREVIEWDO), U of the Commit. Calls after the
-# last step do nothing.
+# last step do nothing. Phase D1 follows (see below).
 $lines = @('SECURELOAD', '0', 'NETLOAD', "`"$addin`"")
 $lines += 'HVACREVIEWTEST'
 for ($i = 0; $i -lt 5; $i++) { $lines += @('HVACREVIEWDO', 'HVACREVIEWTEST', '_.U', 'HVACREVIEWTEST') }
 $lines += @('HVACREVIEWDO', 'HVACREVIEWTEST', 'HVACREVIEWDO', 'HVACREVIEWTEST', 'HVACREVIEWDO', 'HVACREVIEWTEST', '_.U', 'HVACREVIEWTEST')
-for ($i = 0; $i -lt 6; $i++) { $lines += 'HVACREVIEWTEST' }
+# Phase D1 (HVACLOADUNITS window): the fixture and the lit rows run in the call that ends C3; then the W/m2 edit (HVACREVIEWDO), its U, and Cancel (HVACREVIEWDO).
+$lines += @('HVACREVIEWDO', 'HVACREVIEWTEST', '_.U', 'HVACREVIEWTEST', 'HVACREVIEWDO', 'HVACREVIEWTEST')
+for ($i = 0; $i -lt 3; $i++) { $lines += 'HVACREVIEWTEST' }
 $lines += @('SECURELOAD', '1', '_.QUIT', '_Y')
 $scr = Join-Path $Work 'run.scr'
 Set-Content -Encoding ASCII -Path $scr -Value $lines

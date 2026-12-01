@@ -9,6 +9,7 @@
      element by element, strings exactly, or as a regular expression when they start with "re:". A check needs
      at least one match unless it gives count, min or max. Other check kinds: {"name", "xml": {"row": [cells...]}}
      for a workbook dump <scenario>.<cad>.xml (see check_xml).
+     `where` also accepts "xdata_without": [app names]: the entity must carry none of those applications.
 (ii) with two or more CADs, the dumps of the same scenario are compared entity by entity (tolerance 0.01 mm) and
      every difference is reported.
 (iii) "same_as": "<other scenario>" in the expectations: the dump (and the workbook, when there is one) must be
@@ -46,6 +47,11 @@ def equal(expected, actual, tol):
 
 def matches(entity, where, tol):
     for key, expected in where.items():
+        if key == "xdata_without":
+            # a list of application names the entity must NOT carry (the drafts of the review windows)
+            if any(app in (entity.get("xdata") or {}) for app in expected):
+                return False
+            continue
         if expected is None:
             if key in entity:
                 return False

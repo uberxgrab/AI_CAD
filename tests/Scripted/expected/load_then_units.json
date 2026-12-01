@@ -1,0 +1,13 @@
+{
+ "scenario": "load_then_units",
+ "about": "Baseline of HVACLOADUNITS (phase D1 of docs/SIZING_REVIEW_PLAN.md): the three rooms of 'load' (no loads yet), HVACLOAD (all rooms, dialog defaults: types by name, the PLACEHOLDER W/m2 of heat_load_table.json, safety 1.1) and then HVACPLACEUNITS (all rooms with a load, dialog defaults, Yes). R2 PHONG NGU = bedroom 150 W/m2, 36 x 150 x 1.1 = 5.94 kW: one 7.1 kW cassette (index 63; 5.6 x 1.03 = 5.77 < 5.94). R3 VAN PHONG = office 180 W/m2, 22.04 x 180 x 1.1 = 4.3639 kW: one 4.5 kW cassette (index 40; 3.6 x 1.03 = 3.71 < 4.36 <= 4.5 x 1.03 = 4.64). The shaft is not cooled. [run-derived]: the positions.",
+ "checks": [
+  {"name": "bedroom load 5.94 kW", "where": {"type": "LWPOLYLINE", "xdata": {"HVACAI_LOAD": ["bedroom", 150, 5.94, 1.1], "HVACAI_ROOM": ["R2", "room", "PHONG NGU", 36]}}, "count": 1},
+  {"name": "office load 4.3639 kW", "where": {"type": "LWPOLYLINE", "xdata": {"HVACAI_LOAD": ["office", 180, 4.36, 1.1], "HVACAI_ROOM": ["R3", "room", "VAN PHONG", 22.04]}}, "count": 1},
+  {"name": "shaft not cooled", "where": {"type": "LWPOLYLINE", "color": "6", "xdata": {"HVACAI_LOAD": ["shaft", 0, 0, 1.1]}}, "count": 1},
+  {"name": "R2: one 7.1 kW cassette", "where": {"type": "INSERT", "block": "FCU-CAS-7.1 kW", "layer": "EIA_1 MECHANICAL EQUIPMENT", "xdata": {"HVACAI_PLACED": ["R2", 63, 7.1, 1, 1]}}, "count": 1},
+  {"name": "R3: one 4.5 kW cassette", "where": {"type": "INSERT", "block": "FCU-CAS-4.5 kW", "layer": "EIA_1 MECHANICAL EQUIPMENT", "xdata": {"HVACAI_PLACED": ["R3", 40, 4.5, 1, 1]}}, "count": 1},
+  {"name": "[run-derived] R2 cassette at the pole of the room", "where": {"type": "INSERT", "block": "FCU-CAS-7.1 kW", "pos": [3000, 3475, 0], "rot": 0}, "count": 1},
+  {"name": "3 outlines, 3 labels, 2 units", "where": {}, "count": 8}
+ ]
+}

@@ -27,6 +27,7 @@ namespace LoadCoreTests
                     int failedBefore = Check.Failed;
 
                     LoadTests.Run();
+                    LoadUnitsTests.Run();
 
                     Console.WriteLine("-- {0}: {1} passed, {2} failed", culture,
                         Check.Passed - passedBefore, Check.Failed - failedBefore);

@@ -1,0 +1,10 @@
+{"ops": [
+  {"op": "set_safety", "value": 1.2},
+  {"op": "set_type", "id": "R3", "type": "meeting"},
+  {"op": "set_wm2", "id": "R2", "value": 200},
+  {"op": "move_unit", "id": "R2", "index": 1, "x": 2000, "y": 3000},
+  {"op": "set_wm2", "id": "R2", "value": 300},
+  {"op": "set_model", "id": "R3", "index": 63, "count": 2},
+  {"op": "skip", "id": "R1"},
+  {"op": "commit"}
+]}

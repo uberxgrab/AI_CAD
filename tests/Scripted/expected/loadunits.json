@@ -1,0 +1,13 @@
+{
+ "scenario": "loadunits",
+ "about": "HVACLOADUNITS (phase D1, docs/SIZING_REVIEW_PLAN.md section 3.D) on the rooms of 'load': select every room, heat_load.py, the units placed as drafts (real FCU-CAS-n kW blocks tagged HVACAI_UNITDRAFT), the review answered yes (loadunits.env, HVACAI_TEST_ANSWER) = Commit at once with no edit. The plan requires the same result as HVACLOAD followed by HVACPLACEUNITS with their defaults, so the dump must equal 'load_then_units' (same_as): HVACAI_LOAD on every outline, the kW line on the labels of cooled rooms, the draft units retagged HVACAI_PLACED where they stand, no draft tag left (HVACAI_LOADDRAFT removed from the outlines).",
+ "same_as": "load_then_units",
+ "checks": [
+  {"name": "eight entities, as load_then_units", "where": {}, "count": 8},
+  {"name": "no outline keeps its draft tag", "where": {"type": "LWPOLYLINE", "xdata_without": ["HVACAI_LOADDRAFT", "HVACAI_UNITDRAFT"]}, "count": 3},
+  {"name": "no unit keeps its draft tag", "where": {"type": "INSERT", "xdata_without": ["HVACAI_LOADDRAFT", "HVACAI_UNITDRAFT"]}, "count": 2},
+  {"name": "R2 unit committed as HVACAI_PLACED", "where": {"type": "INSERT", "block": "FCU-CAS-7.1 kW", "xdata": {"HVACAI_PLACED": ["R2", 63, 7.1, 1, 1]}}, "count": 1},
+  {"name": "R3 unit committed as HVACAI_PLACED", "where": {"type": "INSERT", "block": "FCU-CAS-4.5 kW", "xdata": {"HVACAI_PLACED": ["R3", 40, 4.5, 1, 1]}}, "count": 1},
+  {"name": "bedroom label with its kW line", "where": {"type": "MTEXT", "text": "re:^PHONG NGU\\\\P36\\.0 m.\\\\P5\\.9 kW$"}, "count": 1}
+ ]
+}
