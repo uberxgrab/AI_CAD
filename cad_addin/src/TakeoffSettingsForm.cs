@@ -119,11 +119,26 @@ namespace HvacAiCadAddin.Commands
             ConfigureShaftGrid(last.ShaftPipes);
             GroupBox shaftGroup = new GroupBox
             {
-                Text = "Ống đi trong trục kỹ thuật (cộng thêm vào BOQ; chọn dòng và nhấn Delete để xóa)",
+                Text = "Ống đi trong trục kỹ thuật (cộng thêm vào BOQ; chọn dòng rồi nhấn Delete hoặc \"Xóa dòng\")",
                 Dock = DockStyle.Fill,
                 Padding = new Padding(6)
             };
+            Button deleteRowsButton = new Button { Text = "Xóa dòng", AutoSize = true };
+            deleteRowsButton.Click += OnDeleteShaftRowsClick;
+            Button noShaftButton = new Button { Text = "Không có ống đứng", AutoSize = true };
+            noShaftButton.Click += OnClearShaftRowsClick;
+            FlowLayoutPanel shaftButtons = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Bottom,
+                Height = 34,
+                Padding = new Padding(0, 3, 0, 0),
+                WrapContents = false
+            };
+            shaftButtons.Controls.Add(deleteRowsButton);
+            shaftButtons.Controls.Add(noShaftButton);
+            // Fill first, then Bottom: the control added last is docked first.
             shaftGroup.Controls.Add(shaftGrid);
+            shaftGroup.Controls.Add(shaftButtons);
 
             errorLabel.Dock = DockStyle.Bottom;
             errorLabel.Height = 40;
@@ -202,7 +217,16 @@ namespace HvacAiCadAddin.Commands
             shaftGrid.AllowUserToAddRows = true;
             shaftGrid.AllowUserToDeleteRows = true;
             shaftGrid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
-            shaftGrid.EditMode = DataGridViewEditMode.EditOnEnter;
+            shaftGrid.MultiSelect = true;
+            // EditOnEnter put every clicked cell in edit mode, so Delete only erased a character and rows could
+            // never be removed. Now a click selects the row (Delete removes it), typing or F2 edits a text cell,
+            // a double-click edits it too, and one click on "Loại ống" opens its list.
+            shaftGrid.EditMode = DataGridViewEditMode.EditOnKeystrokeOrF2;
+            shaftGrid.RowHeadersVisible = true;
+            shaftGrid.RowHeadersWidth = 24;
+            shaftGrid.RowHeadersWidthSizeMode = DataGridViewRowHeadersWidthSizeMode.DisableResizing;
+            shaftGrid.CellClick += OnShaftCellClick;
+            shaftGrid.CellDoubleClick += OnShaftCellDoubleClick;
 
             DataGridViewComboBoxColumn kind = new DataGridViewComboBoxColumn
             {
@@ -226,6 +250,55 @@ namespace HvacAiCadAddin.Commands
                     TakeoffClassifier.FormatNumber(shaft.HeightMeters),
                     shaft.Count.ToString(CultureInfo.InvariantCulture));
             }
+        }
+
+        private void OnShaftCellClick(object sender, DataGridViewCellEventArgs e)
+        {
+            if (e.RowIndex < 0 || e.ColumnIndex != 0 || shaftGrid.IsCurrentCellInEditMode)
+                return;
+            if (shaftGrid.BeginEdit(true))
+            {
+                ComboBox combo = shaftGrid.EditingControl as ComboBox;
+                if (combo != null)
+                    combo.DroppedDown = true;
+            }
+        }
+
+        private void OnShaftCellDoubleClick(object sender, DataGridViewCellEventArgs e)
+        {
+            if (e.RowIndex >= 0 && e.ColumnIndex > 0 && !shaftGrid.IsCurrentCellInEditMode)
+                shaftGrid.BeginEdit(true);
+        }
+
+        /// <summary>Ends (or abandons) a cell edit, so rows can be removed.</summary>
+        private void LeaveShaftEdit()
+        {
+            if (shaftGrid.IsCurrentCellInEditMode && !shaftGrid.EndEdit())
+                shaftGrid.CancelEdit();
+        }
+
+        private void OnDeleteShaftRowsClick(object sender, EventArgs e)
+        {
+            LeaveShaftEdit();
+            List<DataGridViewRow> rows = shaftGrid.SelectedRows.Cast<DataGridViewRow>().ToList();
+            if (rows.Count == 0 && shaftGrid.CurrentRow != null)
+                rows.Add(shaftGrid.CurrentRow);
+            foreach (DataGridViewRow row in rows)
+            {
+                if (!row.IsNewRow && row.Index >= 0)
+                    shaftGrid.Rows.Remove(row);
+            }
+            errorLabel.Text = "";
+            shaftGrid.Focus();
+        }
+
+        private void OnClearShaftRowsClick(object sender, EventArgs e)
+        {
+            if (shaftGrid.IsCurrentCellInEditMode)
+                shaftGrid.CancelEdit();
+            shaftGrid.CurrentCell = null;
+            shaftGrid.Rows.Clear();
+            errorLabel.Text = "";
         }
 
         private static List<string[]> ReadRows(DataGridView grid)

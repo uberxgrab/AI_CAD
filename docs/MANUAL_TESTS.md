@@ -283,6 +283,22 @@ diện). Chưa có tự động: dialog của `HVACNORM` (map), preview, bấm �
 - Mong đợi: lần hai dialog nhớ giá trị lần đầu; tool cầu nối **không** đổi giá trị nhớ (quyết định 29/11, câu 5).
 - Tự động: TestMode bỏ qua file thiết lập, nên phần nhớ giá trị chỉ thử tay được.
 
+### T64. `HVACQTO`: xóa dòng ống đứng trong trục kỹ thuật (sửa 01/12; AutoCAD và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: dialog `HVACQTO` còn nhớ vài dòng ống đứng cũ (dòng `shaft=` trong
+  `%APPDATA%\HvacAiCadAddin\HVACQTO.settings`); nếu chưa có, thêm 3 dòng rồi OK một lần.
+- Các bước và mong đợi:
+  1. `HVACQTO`, bấm một ô chữ (Kích thước / Chiều cao) hoặc ô đầu dòng bên trái: cả dòng được chọn, không vào sửa ô;
+     nhấn Delete: dòng mất. Gõ chữ hoặc F2 / bấm đúp vẫn sửa ô; bấm một lần vào "Loại ống" mở danh sách.
+  2. Chọn một dòng (hoặc Shift chọn nhiều dòng), bấm "Xóa dòng": các dòng đó mất; dòng trống cuối (dòng thêm mới) không bị xóa.
+  3. Bấm "Không có ống đứng": bảng trống. OK, lưu workbook.
+  4. Chạy lại `HVACQTO`: bảng ống đứng trống (file thiết lập không còn dòng `shaft=`). Workbook không có dòng ống trục
+     kỹ thuật nào; các dòng khác như trước.
+- Tự động: `HvacQtoCoreTests` (19 311; lõi không đổi). Cần người: dialog, bàn phím, chuột. ZWCAD: build lại
+  trên máy Admin.
+
 ### T15. Phase 1 trong Copilot (`mep_map`, các tool DXF, prompt `hvac_assistant`)
 - [ ] Đạt
 - Ghi chú:

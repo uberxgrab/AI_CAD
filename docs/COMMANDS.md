@@ -151,7 +151,11 @@ Columns: command, source files, behaviour and test status.
   by the duct commands) are skipped and only counted.
 - A settings dialog before the takeoff asks for the contingency factor (default
   1.0), the thickness bands, and shaft risers (duct, steel, or condensate pipe,
-  with size, height, and runs). It remembers the last values.
+  with size, height, and runs). It remembers the last values. Shaft rows are removed by
+  selecting the row (click a text cell or the row header) and pressing Delete, by "Xóa dòng",
+  or all at once by "Không có ống đứng"; an empty table is saved with no `shaft=` lines, so
+  the next run starts empty (fix 01/12: the grid used to edit on click, so Delete never
+  removed a row; manual test T64).
 - Quantities are Excel formulas (`l1+l2+...`, `2*(W+H)*L`) multiplied by the
   factor cell `F6` on `DIEU HOA THONG GIO`. See `AGENTS.md` for details.
 - Drawing units are assumed to be millimetres. Output is in metres and square
