@@ -370,8 +370,7 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 3. **`run-e2e-real.ps1` bắt buộc `-Drawings` kể cả khi chỉ chạy `-Run rooms_chain`** (lỗi nhỏ đã biết, chưa sửa): run đó không
    dùng bản vẽ thầu, nên tạm đưa một thư mục chứa hai bản sao `MEP_DWT_3.dwg` tên `M-1-07 ...dwg` / `M-4-12 ...dwg` (chúng chỉ
    được DXFOUT).
-4. **Cảnh báo của cửa sổ duyệt phòng đang bằng tiếng Anh** ("name missing", "shaft without an X mark: check it", "overlaps
-   room ..."). Agent đã đề nghị chuyển sang tiếng Việt; người dùng **chưa quyết**.
+4. ~~Cảnh báo của cửa sổ duyệt phòng bằng tiếng Anh~~ **Người dùng đồng ý dịch sang tiếng Việt (01/12); đã dịch** (`ReviewCore.cs`, test sửa theo).
 
 #### Trạng thái chung
 
@@ -394,12 +393,8 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
   6. E: để sau.
 
   Mỗi giai đoạn giao cho một agent, làm lần lượt, theo đúng mục 6–8 của kế hoạch.
+- **Người dùng đã trả lời 01/12** (Q20 của kế hoạch): mã `SE` = thông gió sự cố và `PE` = khí thải dây chuyền là **đúng**; đồng ý dịch cảnh báo cửa sổ duyệt sang tiếng Việt; chấp nhận các ngưỡng cảnh báo hiện tại và các lựa chọn mở của C1-C3 như đề xuất.
 - **Chờ người dùng xác nhận:**
-  - Giả định mã `SE` = thông gió sự cố, `PE` = khí thải dây chuyền (Q17).
-  - Các ngưỡng cảnh báo của cửa sổ duyệt (mục "HVACROOMS review window" trong `AGENTS.md`): lệch nhãn `DT.` > 15 %, ≥ 150 m², < 2 m², hộp KT > 6 m² (giả định).
-  - Các lựa chọn còn mở của C1, C2 và C3 (mục 10 của kế hoạch, cuối mỗi phần; C3: (a), (b) đã chốt bằng Q18/Q19, còn (c) vùng tính lại là hộp chữ nhật quanh vùng chọn cũ, (d) chỗ bít chỉ gồm ô mở giữa hai đầu tường), ví dụ: từ chối duyệt thứ hai bằng mã `failed`, `window_error` khi không mở được cửa sổ, duyệt mới cùng bản vẽ làm duyệt cũ thành `abandoned`.
-  - Có chuyển cảnh báo của cửa sổ duyệt sang tiếng Việt không (agent đã đề nghị, chưa quyết).
-  - D1: tiếp tục từ phần dở hay soát lại trước (mục "Việc agent chưa làm xong").
   - PaletteSet hay form làm mặc định trên AutoCAD: tuỳ kết quả T41 (R1); R2, R9 quyết định chi tiết giao diện.
 - **Trên máy `PC`** (không có ZWCAD):
   - Số mới nhất (AutoCAD 2021, 30/11 khuya, `c17ac49`): core 93 888, Python 115, scripted 245/245 (33 kịch bản), `run-acad-spike.ps1` 51/51, `run-replay.ps1` 285/285, `run-e2e-real.ps1 -Run rooms_chain` 40/40 (mục 2). Hai script scripted / spike mặc định AutoCAD 2023: thêm `-Acc "C:\Program Files\Autodesk\AutoCAD 2021\accoreconsole.exe"`; `run-e2e-real.ps1` cần `-Drawings` (mục "Việc agent chưa làm xong", ý 3).
@@ -448,8 +443,8 @@ Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_P
       (`5c701e2`) đã hoàn tác ở `42b18b7`.
     - **Khởi động lại Claude Code** (cho `hvac-cad` trong `.mcp.json`) để server MCP nối lại và thấy đủ 21 tool.
     - ~~Chuẩn bị máy `Admin` cho bước 7~~ **Xong 30/11.**
-11. **Kế hoạch `docs/SIZING_REVIEW_PLAN.md`:** ~~duyệt~~ **Đã duyệt 30/11** (mục 5). Còn xác nhận: giả định
-    mã `SE` / `PE` (Q17), ngưỡng cờ của cửa sổ duyệt, các lựa chọn mở của C1/C2/C3, ngôn ngữ của cảnh báo (mục 4.0).
+11. **Kế hoạch `docs/SIZING_REVIEW_PLAN.md`:** ~~duyệt~~ **Đã duyệt 30/11** (mục 5). Mã `SE` / `PE`
+    (Q17), ngưỡng cờ, các lựa chọn mở của C1/C2/C3 và ngôn ngữ cảnh báo: người dùng đã chốt 01/12 (Q20).
     Q18/Q19 (bổ sung C3) đã chốt 30/11 (mục 5).
 
 ### 4.2 Việc kỹ thuật
@@ -600,7 +595,7 @@ Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_P
 - Ống nước (Q5, Q6, Q8): lệnh mới `HVACWATERSIZE`; ΔT lạnh 5 K, giải nhiệt 5 K (32/37 °C), COP 5,0. **Theo
   ASHRAE**: ≤ DN50 chỉ giới hạn v ≤ 1,2 m/s; > DN50 ≤ 400 Pa/m và v ≤ 3 m/s; nhỏ nhất DN20, Schedule 40.
 - Q17 (người dùng thêm): thông gió sự cố, ống chính tối đa 20 m/s, nhánh 15 m/s; hút khí thải dây chuyền 10 m/s.
-  Là preset vận tốc chọn cho từng mạng. Ánh xạ `SE` → sự cố, `PE` → dây chuyền là **giả định, chờ xác nhận**.
+  Là preset vận tốc chọn cho từng mạng. Ánh xạ `SE` → sự cố, `PE` → dây chuyền: **người dùng xác nhận 01/12** (Q20).
 - Cửa sổ duyệt (Q9–Q15): PaletteSet, form không modal dự phòng; layer nháp `HVAC-ROOM-DRAFT`; `HVACROOMS` mặc
   định duyệt bằng palette, "Quick" là tuỳ chọn; tải + dàn lạnh chung một palette, lệnh mới `HVACLOADUNITS`; cầu
   nối mặc định `review_open`, `review: false` giữ Yes/No. Thứ tự: P0 → C1 → C2 → D1, rồi A và B (A1 song song được).
@@ -611,7 +606,7 @@ Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_P
     mọi đường bao tìm lại ít nhất 100 mm); không được thì giữ dòng + cờ "name not carried". Dòng đổi loại, đổi hình vẫn được giữ.
   - Q19: cờ "overlaps room <id>" ở **cả hai** dòng chồng nhau trên 0,5 m² và trên 2 % dòng nhỏ hơn.
   - ZWCAD chưa chạy (T48).
-- Chưa quyết: cảnh báo của cửa sổ duyệt (đang bằng tiếng Anh) có chuyển sang tiếng Việt không.
+- 01/12: cảnh báo của cửa sổ duyệt chuyển sang tiếng Việt (đã đồng ý, đã làm).
 
 **AutoCAD và ZWCAD (28/11)**
 - **Từ 28/11, mọi kế hoạch xây dựng hay sửa lệnh phải khả thi cho cả AutoCAD và ZWCAD
