@@ -102,6 +102,7 @@ The add-in registers these commands in `cad_addin/src/`:
 | `HVACSTRETCH` | Mixed native/dynamic stretch from one selection; the main current feature (design decisions below). Works in AutoCAD and (by hand) ZWCAD. |
 | `HVACQTO` | Selection to a SpreadsheetML quotation workbook with formulas and a contingency factor; classification rules in `docs/COMMANDS.md`. |
 | `HVACDUCTLINE` | Draws a single-line duct network of another office as `REC_`/`Round D` blocks and fittings. Sizes from `HVACNORM` tags, one fixed size, or (phase A2, 01/12) calculated from the airflow of the terminals with a settings dialog and an edit table (detail in `docs/COMMANDS.md`). Headless-verified on both CADs; dialogs/pick need in-CAD tests (T57-T58). |
+| `HVACWATERSIZE` | (phase B2, 01/12) Sizes a drawn single-line chilled / condenser / hot water network: select its lines, pick the plant end, settings dialog, edit table of terminal loads (kW, LPM) and segment sizes, Apply moves the pipes onto `EIA_1 <type> DN<n>` layers cutting only where the size changes (detail in `docs/COMMANDS.md`). Headless-verified on both CADs (`watersize`); dialogs/pick need in-CAD tests (T59-T60). |
 | `HVACNORM` | Normalises pipes and single-line ducts of another office's drawing (layers, size tags). Writer verified headless; dialog needs in-CAD tests. |
 | `HVACCOUNT` | Totals `Line`/`Polyline` lengths on layers starting with `!` and containing `x`. |
 | `HVACDUCT` | Draws duct runs as dynamic blocks with generated elbows/transitions/taps (polylines tagged `HVACAI_FITTING`). Partly tested in AutoCAD. |
@@ -140,7 +141,7 @@ osnap and dialogs have no automated tests: test them manually. Counts and histor
 2. Manual tests (`docs/MANUAL_TESTS.md`): the user runs them later in one batch; do not ask for a manual test after each step.
 3. AI Phase 2 steps 1-7 are done. Sizing and review plan (`docs/SIZING_REVIEW_PLAN.md`): P0, C1-C3, D1, D2 done (D2 01/12: `propose_load_units`, the loads and units review through the bridge, `review_open` /
    `cad_result` as `propose_rooms`; see its section 10); A1 done 01/12 (AutoCAD-free cores `FluidMathCore.cs`, `FlowTreeCore.cs`, `DuctSizingCore.cs`, checked in
-   `tests/DuctCoreTests/DuctSizingTests.cs`; no command change); A2 done 01/12 (`HVACDUCTLINE` calculate-from-airflow mode, scenario `ductline_sized`, T57-T58); B1 done 01/12 (AutoCAD-free `WaterSizingCore.cs`, checked in `tests/PipeCoreTests/WaterSizingTests.cs`; no command yet); next B2 (E later), one phase at a time.
+   `tests/DuctCoreTests/DuctSizingTests.cs`; no command change); A2 done 01/12 (`HVACDUCTLINE` calculate-from-airflow mode, scenario `ductline_sized`, T57-T58); B1 done 01/12 (AutoCAD-free `WaterSizingCore.cs`, checked in `tests/PipeCoreTests/WaterSizingTests.cs`); B2 done 01/12 (`HVACWATERSIZE`, scenario `watersize`, T59-T60), the milestone full run passed: phases A-D are all done, only E (bridge tools for A/B, later) is left.
 4. Define a common MEP object/quantity schema before expanding takeoff. Replace the placeholder W/m² values when the user sends
    their table. Establish labelled drawing-error examples before adding AI prediction.
 

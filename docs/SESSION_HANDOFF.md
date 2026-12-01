@@ -313,7 +313,8 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 
 **Trạng thái máy `Admin` (cập nhật cuối 01/12, sau D1):** `main` đi trước `origin/main` một số commit chưa push (D1 và các quyết định 01/12); thư mục làm việc sạch. ZWCAD 2026 có ở `D:\ZWCAD`.
 Ổ C còn khoảng 5,8 GB (98 %): khi chạy test đặt `TEMP`/`TMP` sang `D:\hvac_tmp` (đã có đầu ra test cũ, xoá được nếu người dùng
-đồng ý). Việc đề nghị làm tiếp: D2 (cầu nối cho D), rồi A1/A2, B1/B2. (Đã xong 01/12: `.dwl` ra khỏi git, D1, T48 và `-Suite all`.)
+đồng ý). Việc đề nghị làm tiếp: D2 (cầu nối cho D), rồi A1/A2, B1/B2. **Cập nhật 01/12 (cuối): D2, A1, A2, B1, B2 đều xong** (B2 = `HVACWATERSIZE`, kịch bản `watersize`; mục 10 của kế hoạch). Mốc cuối B đã chạy đủ một lần: core 99 078 qua (10 dự án), Python 125 OK, AutoCAD 2023 scripted 717 qua / 0 lỗi / 27 KNOWN (kèm so dump ZWCAD), ZWCAD `-Suite all` 1 588 qua / 0 lỗi. **Việc kế: E (cầu nối cho A/B) để sau, chỉ khi người dùng muốn; còn lại là các lần thử tay (`docs/MANUAL_TESTS.md`, mới có T57-T60 cho tính cỡ gió và nước). Lưu ý: `run-acad-scripted.ps1` trước đây xoá `HVACAI_TEST_SETTINGS` sau mỗi kịch bản có file `.env` đặt biến đó (`ductline_sized` của A2), làm các kịch bản dùng Python phía sau (load, rooms...) hỏng khi chạy cả bộ; đã sửa (khôi phục giá trị cũ). Bản `bin\Zw\Debug
+et48\` (khoá autoload ZWCAD) chưa build lại sau B2, vì ZWCAD của người dùng đang chạy giữ khoá DLL: build lại khi đóng ZWCAD.** (Đã xong 01/12: `.dwl` ra khỏi git, D1, T48 và `-Suite all`.)
 
 #### Việc agent chưa làm xong
 

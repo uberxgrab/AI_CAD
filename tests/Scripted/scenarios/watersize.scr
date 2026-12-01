@@ -1,0 +1,9 @@
+; HVACWATERSIZE: select the single lines (the filter leaves the blocks and the text out), pick the plant end, accept the settings
+; dialog and the table (test mode, settings from watersize.settings); then HVACQTO on everything counts the steel rows.
+HVACWATERSIZE
+ALL
+
+0,0
+HVACQTO
+ALL
+

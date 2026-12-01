@@ -101,6 +101,7 @@ policy; read this file when you work on tests, on ZWCAD, or when a suite result 
     Phase D1 (01/12): `load_then_units` (`HVACLOAD` + `HVACPLACEUNITS` with their defaults, the baseline), `loadunits` (`HVACLOADUNITS`, answered yes, `same_as
     load_then_units`), `loadunits_edits` (`loadunits_edits.review.json`: safety factor, type, W/m2, a moved unit, pinned model and number, skip, commit), `loadunits_keep`
     (a moved unit stays when the number of units changes), `loadunits_cancel`, `loadunits_drafts` (Discard / Continue). `compare.py` `where` also takes `"xdata_without": [apps]`.
+    Phase B2 (01/12): `watersize` (`HVACWATERSIZE` on a rough CHWS network, then `HVACQTO` on everything; `watersize.env` + `watersize.settings\HVACWATERSIZE.settings` with `labels=1`, `fill=30`; expectations worked out by hand from the plan's table of largest flows; text label positions are not asserted). Its AutoCAD-free parts are `tests/PipeCoreTests/WaterNetworkTests.cs` (text parsing, tree of segments, sizes, cuts per layer, options).
   - `tests/ReviewSpike/`: `run-acad-spike.ps1`, the accoreconsole half of the runtime checks of the room review window (phase P0 spike,
     carried over to the real session in phase C1 of `docs/SIZING_REVIEW_PLAN.md`): `HVACREVIEWTEST` with `HVACAI_REVIEW_HOST=none`
     (no window; the script runs the hidden `HVACREVIEWDO` and `U` between the calls: switch room/shaft, delete, rename, Commit, Cancel,

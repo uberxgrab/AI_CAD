@@ -395,7 +395,67 @@ namespace HvacAiCadAddin.Pipes
                         }
                         else
                         {
-                            SplitCurve(transaction, db, curve, plan, layerName, summary, pending);
+                            SplitCurve(
+                                transaction, db, curve, plan.CutPoints,
+                                p => plan.IsRunAt(p) ? layerName : null, summary, pending);
+                        }
+                    }
+
+                    transaction.Commit();
+                }
+
+                return true;
+            }
+            catch (System.Exception ex)
+            {
+                foreach (DBObject unused in pending)
+                {
+                    try
+                    {
+                        unused.Dispose();
+                    }
+                    catch (System.Exception)
+                    {
+                    }
+                }
+
+                summary = new ApplySummary();
+                error = "Could not change the pipe layers: " + ex.Message;
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Like ApplyRun for several layers at once (water sizing: one layer per size). Each curve is cut once, at every
+        /// point any group asks for, and each piece takes the layer of the group that holds it; a piece no group holds
+        /// is left as it is. One transaction: on any failure nothing is changed.
+        /// </summary>
+        internal static bool ApplyLayers(
+            Database db,
+            IList<PipeSource> sources,
+            IList<MultiLayerSplit> splits,
+            out ApplySummary summary,
+            out string error)
+        {
+            summary = new ApplySummary();
+            error = null;
+            List<DBObject> pending = new List<DBObject>();
+            try
+            {
+                using (Transaction transaction = db.TransactionManager.StartTransaction())
+                {
+                    foreach (MultiLayerSplit split in splits)
+                    {
+                        Curve curve = (Curve)transaction.GetObject(sources[split.CurveIndex].Id, OpenMode.ForWrite);
+                        if (split.WholeLayer != null)
+                        {
+                            AssignRun(db, curve, split.WholeLayer);
+                            summary.Curves++;
+                            summary.RunPieces++;
+                        }
+                        else
+                        {
+                            SplitCurve(transaction, db, curve, split.CutPoints, split.LayerAt, summary, pending);
                         }
                     }
 
@@ -444,18 +504,19 @@ namespace HvacAiCadAddin.Pipes
             return curve.GetDistanceAtParameter(curve.EndParam) - curve.GetDistanceAtParameter(curve.StartParam);
         }
 
+        // Cuts a curve at the points; a piece takes the layer layerAt gives for its middle (null: it is left as it is).
         private static void SplitCurve(
             Transaction transaction,
             Database db,
             Curve curve,
-            CurveSplitPlan plan,
-            string layerName,
+            IList<Vec2> cutPoints,
+            Func<Vec2, string> layerAt,
             ApplySummary summary,
             List<DBObject> pending)
         {
             double z = Elevation(curve);
             List<double> raw = new List<double>();
-            foreach (Vec2 cut in plan.CutPoints)
+            foreach (Vec2 cut in cutPoints)
             {
                 // GetParameterAtPoint throws unless the point is on the curve, so snap it first.
                 Point3d snapped = curve.GetClosestPointTo(new Point3d(cut.X, cut.Y, z), false);
@@ -486,9 +547,10 @@ namespace HvacAiCadAddin.Pipes
                 // Every cut fell on an end: the curve is not divided, so it is all run or none of it.
                 double mid = (start + end) / 2;
                 Point3d middle = curve.GetPointAtParameter(mid);
-                if (plan.IsRunAt(new Vec2(middle.X, middle.Y)))
+                string whole = layerAt(new Vec2(middle.X, middle.Y));
+                if (whole != null)
                 {
-                    AssignRun(db, curve, layerName);
+                    AssignRun(db, curve, whole);
                     summary.Curves++;
                     summary.RunPieces++;
                 }
@@ -504,7 +566,7 @@ namespace HvacAiCadAddin.Pipes
             double total = 0;
             int longest = 0;
             double longestLength = -1;
-            bool[] inRun = new bool[pieces.Count];
+            string[] pieceLayer = new string[pieces.Count];
             for (int i = 0; i < pieces.Count; i++)
             {
                 Curve piece = (Curve)pieces[i];
@@ -517,7 +579,7 @@ namespace HvacAiCadAddin.Pipes
                 }
 
                 Point3d middle = piece.GetPointAtParameter((piece.StartParam + piece.EndParam) / 2);
-                inRun[i] = plan.IsRunAt(new Vec2(middle.X, middle.Y));
+                pieceLayer[i] = layerAt(new Vec2(middle.X, middle.Y));
             }
 
             if (Math.Abs(total - originalLength) > 1e-6 * Math.Max(1.0, originalLength))
@@ -539,9 +601,9 @@ namespace HvacAiCadAddin.Pipes
                 Curve piece = (Curve)pieces[i];
                 if (reused && i == longest)
                 {
-                    if (inRun[i])
+                    if (pieceLayer[i] != null)
                     {
-                        AssignRun(db, curve, layerName);
+                        AssignRun(db, curve, pieceLayer[i]);
                         summary.RunPieces++;
                     }
 
@@ -550,9 +612,9 @@ namespace HvacAiCadAddin.Pipes
                     continue;
                 }
 
-                if (inRun[i])
+                if (pieceLayer[i] != null)
                 {
-                    AssignRun(db, piece, layerName);
+                    AssignRun(db, piece, pieceLayer[i]);
                     summary.RunPieces++;
                 }
 

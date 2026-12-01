@@ -44,6 +44,7 @@
     <Compile Include="..\..\cad_addin\src\FluidMathCore.cs" Link="FluidMathCore.cs" />
     <Compile Include="..\..\cad_addin\src\FlowTreeCore.cs" Link="FlowTreeCore.cs" />
     <Compile Include="..\..\cad_addin\src\WaterSizingCore.cs" Link="WaterSizingCore.cs" />
+    <Compile Include="..\..\cad_addin\src\WaterNetworkCore.cs" Link="WaterNetworkCore.cs" />
   </ItemGroup>
 
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />

@@ -1,0 +1,289 @@
+{
+ "scenario": "watersize",
+ "about": "HVACWATERSIZE (phase B2, docs/SIZING_REVIEW_PLAN.md 3.B): a rough chilled water network on ROUGH, root picked at 0,0: trunk (0,0)-(20000,0) with taps at x 4000 (down 4 m to a Water-FCU 2.2 KW block) and x 12000 (down 3 m to an AHU-01 block that holds '15 kw'), a fork at x 20000: up 5 m and east 4 m (a polyline with a corner, a text '60 kW' near its end) and down 6 m (no reading, bulk fill 30 kW from HVACWATERSIZE.settings), delta T 5 K (0.1718 m3/h per kW), ASHRAE limits (largest flows DN20 1.468, DN25 2.419, DN32 4.180, DN40 5.676, DN50 9.387, DN65 16.78, DN80 29.99 m3/h). Loads: A 2.2, B 15, D 30, C 60 kW; trunk 90 / 105 / 107.2 kW. Sizes worked out by hand from that table: A DN20 (0.378 m3/h, smallest size), B DN32 (2.577), D DN40 (5.154), C DN65 (10.31), trunk 12..20 m DN65 (15.46), 4..12 m DN80 (18.04), S1 DN80 (18.42); the trunk is cut only at x 12000 where the size changes (not at the DN80 tap at 4000). Labels 'DNn / x.x m3/h' (text positions are not asserted: they depend on the text metrics). HVACQTO then counts steel rows from the layers: DN20 4 m, DN32 3 m, DN40 6 m, DN65 8 + 9 = 17 m, DN80 12 m.",
+ "checks": [
+  {
+   "name": "16 entities: 6 pipes, 7 labels, 2 blocks and the text",
+   "where": {},
+   "count": 16
+  },
+  {
+   "name": "nothing of the network stays on ROUGH",
+   "where": {
+    "type": "LINE",
+    "layer": "ROUGH"
+   },
+   "count": 0
+  },
+  {
+   "name": "the two blocks and the text are untouched",
+   "where": {
+    "layer": "ROUGH",
+    "type": "TEXT",
+    "text": "60 kW"
+   },
+   "count": 1
+  },
+  {
+   "name": "Water-FCU block untouched",
+   "where": {
+    "type": "INSERT",
+    "block": "Water-FCU 2.2 KW",
+    "pos": [
+     4000,
+     -4000,
+     0
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "AHU block untouched",
+   "where": {
+    "type": "INSERT",
+    "block": "AHU-01",
+    "pos": [
+     12000,
+     -3000,
+     0
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "trunk 0..12000 (107.2 kW and 105 kW, 18.4 and 18.0 m3/h over DN65's 16.78): DN80, one piece (cut only where the size changes)",
+   "where": {
+    "type": "LINE",
+    "layer": "EIA_1 CHWS DN80",
+    "line": [
+     0,
+     0,
+     12000,
+     0
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "trunk 12000..20000 (90 kW, 15.5 m3/h): DN65",
+   "where": {
+    "type": "LINE",
+    "layer": "EIA_1 CHWS DN65",
+    "line": [
+     12000,
+     0,
+     20000,
+     0
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "branch A (2.2 kW from the block name, 0.38 m3/h): the smallest size DN20",
+   "where": {
+    "type": "LINE",
+    "layer": "EIA_1 CHWS DN20",
+    "line": [
+     4000,
+     -4000,
+     4000,
+     0
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "branch B (15 kw from the AHU block text, 2.58 m3/h, over DN25's 2.419): DN32",
+   "where": {
+    "type": "LINE",
+    "layer": "EIA_1 CHWS DN32",
+    "line": [
+     12000,
+     -3000,
+     12000,
+     0
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "branch D (30 kW bulk fill, 5.15 m3/h, over DN32's 4.180): DN40",
+   "where": {
+    "type": "LINE",
+    "layer": "EIA_1 CHWS DN40",
+    "line": [
+     20000,
+     -6000,
+     20000,
+     0
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "branch C (60 kW from the text, 10.3 m3/h, over DN50's 9.387): DN65, the corner stays one polyline",
+   "where": {
+    "type": "LWPOLYLINE",
+    "layer": "EIA_1 CHWS DN65",
+    "vertices": [
+     [
+      20000,
+      0,
+      0
+     ],
+     [
+      20000,
+      5000,
+      0
+     ],
+     [
+      24000,
+      5000,
+      0
+     ]
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "five size layers carry the six pipes",
+   "where": {
+    "layer": "re:^EIA_1 CHWS DN\\d+$"
+   },
+   "count": 6
+  },
+  {
+   "name": "seven labels on EIA_1 PIPE ANNOTATIONS",
+   "where": {
+    "type": "TEXT",
+    "layer": "EIA_1 PIPE ANNOTATIONS"
+   },
+   "count": 7
+  },
+  {
+   "name": "label S1",
+   "where": {
+    "type": "TEXT",
+    "layer": "EIA_1 PIPE ANNOTATIONS",
+    "text": "DN80 / 18.4 m3/h"
+   },
+   "count": 1
+  },
+  {
+   "name": "label trunk 4000..12000",
+   "where": {
+    "type": "TEXT",
+    "layer": "EIA_1 PIPE ANNOTATIONS",
+    "text": "DN80 / 18.0 m3/h"
+   },
+   "count": 1
+  },
+  {
+   "name": "label trunk 12000..20000",
+   "where": {
+    "type": "TEXT",
+    "layer": "EIA_1 PIPE ANNOTATIONS",
+    "text": "DN65 / 15.5 m3/h"
+   },
+   "count": 1
+  },
+  {
+   "name": "label C",
+   "where": {
+    "type": "TEXT",
+    "layer": "EIA_1 PIPE ANNOTATIONS",
+    "text": "DN65 / 10.3 m3/h"
+   },
+   "count": 1
+  },
+  {
+   "name": "label A",
+   "where": {
+    "type": "TEXT",
+    "layer": "EIA_1 PIPE ANNOTATIONS",
+    "text": "DN20 / 0.4 m3/h"
+   },
+   "count": 1
+  },
+  {
+   "name": "label B",
+   "where": {
+    "type": "TEXT",
+    "layer": "EIA_1 PIPE ANNOTATIONS",
+    "text": "DN32 / 2.6 m3/h"
+   },
+   "count": 1
+  },
+  {
+   "name": "label D",
+   "where": {
+    "type": "TEXT",
+    "layer": "EIA_1 PIPE ANNOTATIONS",
+    "text": "DN40 / 5.2 m3/h"
+   },
+   "count": 1
+  }
+ ],
+ "xml_checks": [
+  {
+   "name": "steel DN20: 4 m",
+   "sheet": "DIEU HOA THONG GIO",
+   "row": [
+    null,
+    "re:^Ống thép hàn mạ kẽm DN20",
+    null,
+    null,
+    "m",
+    4
+   ]
+  },
+  {
+   "name": "steel DN32: 3 m",
+   "sheet": "DIEU HOA THONG GIO",
+   "row": [
+    null,
+    "re:^Ống thép hàn mạ kẽm DN32",
+    null,
+    null,
+    "m",
+    3
+   ]
+  },
+  {
+   "name": "steel DN40: 6 m",
+   "sheet": "DIEU HOA THONG GIO",
+   "row": [
+    null,
+    "re:^Ống thép hàn mạ kẽm DN40",
+    null,
+    null,
+    "m",
+    6
+   ]
+  },
+  {
+   "name": "steel DN65: 17 m",
+   "sheet": "DIEU HOA THONG GIO",
+   "row": [
+    null,
+    "re:^Ống thép hàn mạ kẽm DN65",
+    null,
+    null,
+    "m",
+    17
+   ]
+  },
+  {
+   "name": "steel DN80: 12 m",
+   "sheet": "DIEU HOA THONG GIO",
+   "row": [
+    null,
+    "re:^Ống thép hàn mạ kẽm DN80",
+    null,
+    null,
+    "m",
+    12
+   ]
+  }
+ ]
+}

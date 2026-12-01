@@ -875,4 +875,55 @@ namespace HvacAiCadAddin.Pipes
                 curve.SegmentStart(segment), curve.SegmentEnd(segment), curve.SegmentBulge(segment), f);
         }
     }
+
+    /// <summary>
+    /// The cuts of one curve when several groups of edges go to different layers (water sizing: one layer per size).
+    /// The plans of the groups (PipeRunFinder.PlanSplits, one call per group) are merged: the curve is cut at every
+    /// point any group asks for, and a piece takes the layer of the group that holds it, or none (it keeps its layer).
+    /// </summary>
+    public sealed class MultiLayerSplit
+    {
+        private readonly List<KeyValuePair<string, CurveSplitPlan>> parts = new List<KeyValuePair<string, CurveSplitPlan>>();
+
+        public int CurveIndex;
+        public readonly List<Vec2> CutPoints = new List<Vec2>();
+        /// <summary>The layer when one group holds every segment of the curve (no cut, move it whole); else null.</summary>
+        public string WholeLayer;
+
+        /// <summary>The layer of the group whose edges hold the point (on this curve), or null.</summary>
+        public string LayerAt(Vec2 point)
+        {
+            foreach (KeyValuePair<string, CurveSplitPlan> part in parts)
+            {
+                if (part.Value.IsRunAt(point))
+                    return part.Key;
+            }
+
+            return null;
+        }
+
+        public static List<MultiLayerSplit> Merge(IEnumerable<KeyValuePair<string, IList<CurveSplitPlan>>> groups)
+        {
+            SortedDictionary<int, MultiLayerSplit> byCurve = new SortedDictionary<int, MultiLayerSplit>();
+            foreach (KeyValuePair<string, IList<CurveSplitPlan>> group in groups)
+            {
+                foreach (CurveSplitPlan plan in group.Value)
+                {
+                    MultiLayerSplit split;
+                    if (!byCurve.TryGetValue(plan.CurveIndex, out split))
+                    {
+                        split = new MultiLayerSplit { CurveIndex = plan.CurveIndex };
+                        byCurve[plan.CurveIndex] = split;
+                    }
+
+                    split.parts.Add(new KeyValuePair<string, CurveSplitPlan>(group.Key, plan));
+                    split.CutPoints.AddRange(plan.CutPoints);
+                    if (plan.WholeCurve)
+                        split.WholeLayer = group.Key;
+                }
+            }
+
+            return new List<MultiLayerSplit>(byCurve.Values);
+        }
+    }
 }

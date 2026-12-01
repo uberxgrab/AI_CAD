@@ -134,6 +134,59 @@ namespace HvacAiCadAddin.Sizing
             return true;
         }
 
+        /// <summary>
+        /// The first water reading in the text (water sizing): a thermal capacity (kW), else a water volume (LPM, L/min).
+        /// A volume in m3/h or L/s is an air unit here (the FCU block that says 390 m3/h means its fan), so it is not read.
+        /// </summary>
+        public static bool TryWater(string text, out FlowReading reading)
+        {
+            List<FlowReading> all = FindAll(text);
+            foreach (FlowReading item in all)
+            {
+                if (item.Kind == FlowReadingKind.Kw)
+                {
+                    reading = item;
+                    return true;
+                }
+            }
+
+            foreach (FlowReading item in all)
+            {
+                if (item.Kind == FlowReadingKind.Volume && !item.IsAir)
+                {
+                    reading = item;
+                    return true;
+                }
+            }
+
+            reading = null;
+            return false;
+        }
+
+        /// <summary>
+        /// Typed water demand: "2.2" (kW when no unit is given), "2.2 kW", "6.3 LPM", "1.5 m3/h" (water when typed). A
+        /// negative or non-numeric input is refused.
+        /// </summary>
+        public static bool TryTypedWater(string text, out FlowReading reading)
+        {
+            reading = null;
+            string trimmed = (text ?? "").Trim();
+            if (trimmed.Length == 0 || trimmed.StartsWith("-", StringComparison.Ordinal))
+                return false;
+            List<FlowReading> all = FindAll(trimmed);
+            if (all.Count > 0)
+            {
+                reading = all[0];
+                return true;
+            }
+
+            double number;
+            if (!TryNumber(trimmed, out number) || number < 0)
+                return false;
+            reading = new FlowReading { Kind = FlowReadingKind.Kw, Value = number, Unit = "KW" };
+            return true;
+        }
+
         private static bool TryNumber(string text, out double value)
         {
             string t = text.Trim();

@@ -120,9 +120,12 @@ foreach ($name in $names) {
     $script = New-ScenarioScript -Pre ($header + @('HVACTESTINFO', 'HVACTESTTRACE', 'HVACTESTSAFE', '_.ZOOM', '_E')) -Body $body -Footer $footer -TailPath $tail
     $client = Start-ScenarioClient -Repo $repo -ScenarioDir $scenarioDir -Name $name -Work $Work -TimeoutSec $TimeoutSec
     $scenarioEnv = Get-ScenarioEnv -ScenarioDir $scenarioDir -Name $name
+    # A scenario's own variables override the runner's defaults (HVACAI_TEST_SETTINGS) for that run only: put the old value back.
+    $savedEnv = @{}
+    foreach ($key in $scenarioEnv.Keys) { $savedEnv[$key] = [Environment]::GetEnvironmentVariable($key) }
     foreach ($key in $scenarioEnv.Keys) { Set-Item -Path "Env:$key" -Value $scenarioEnv[$key] }
     $ok = Invoke-Acc -Label $name -Drawing $dwg -ScriptLines $script.Lines
-    foreach ($key in $scenarioEnv.Keys) { Remove-Item "Env:$key" -ErrorAction SilentlyContinue }
+    foreach ($key in $scenarioEnv.Keys) { [Environment]::SetEnvironmentVariable($key, $savedEnv[$key]) }
     Stop-ScenarioClient $client
     if (-not (Test-Path (Join-Path $dumpDir "$name.acad.json"))) { $notFinished += $name }
 }

@@ -926,3 +926,29 @@ Chế độ mới của `HVACDUCTLINE`: ô "Duct sizes from" = "Calculate from t
   4. Preset "Emergency" (SE) hoặc "Process" (PE): cỡ chỉ theo trần vận tốc (20/15 hoặc 10 m/s), cột Pa/m vẫn hiện để kiểm; cỡ nhỏ hơn nhiều so với preset cấp.
   5. Ô số sai ở dialog thiết lập (chữ, số âm) báo lỗi đỏ, không đóng dialog.
 - Tự động: tính toán các điểm 1-4 trong `DuctNetworkSizingTests` và `DuctSizingTests`; cần người: dialog / bảng thật và cảm giác dùng.
+
+### T59. `HVACWATERSIZE` trên mạng ống nước lạnh nét đơn thật (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: bản sao một bản vẽ có mạng ống nước lạnh nét đơn **một chiều** (cấp hoặc hồi) từ nhà máy / bơm tới các FCU / AHU; đầu cuối có block `Water-FCU n KW`, `AHU-nn` (chữ `15 kw` trong block) hoặc chữ `15 kW` / `6.3 LPM` gần đầu ống.
+- Các bước và mong đợi:
+  1. `HVACWATERSIZE`, chọn các đường của một mạng (hoặc chọn trước rồi gõ lệnh), bấm đầu nhà máy. Dòng lệnh báo gốc, số đoạn, số đầu cuối. Dialog thiết lập: loại ống (CHWS/CHWR...), ΔT 5 K, giới hạn mặc định; OK.
+  2. Bảng: mỗi lá là một hàng T1.. với nguồn (block / text / trống) và kW; chỗ trống: gõ `15`, `6.3 LPM` hoặc dùng ô Fill. Mỗi đoạn S1.. (S1 sát nhà máy): kW cộng dồn khớp tổng đầu cuối, m3/h = kW x 0,1718, Size không nhỏ đi về phía nhà máy, v và Pa/m trong giới hạn (≤ DN50: v ≤ 1,2; > DN50: 400 Pa/m và 3 m/s), ghi chú "smallest size DN20" ở nhánh nhỏ. Chọn một hàng: đoạn / đầu cuối đó sáng trắng trên bản vẽ. Kiểm vài đoạn bằng bảng lưu lượng tối đa mỗi cỡ (mục 3.B của kế hoạch).
+  3. Gõ `50` hoặc `DN50` vào ô Size một đoạn: dấu ✎, các đoạn phía nhà máy không nhỏ hơn; xoá ô: về tự động. Settings... đổi ΔT 6 K: số m3/h giảm theo. Mạng có vòng hoặc phần rời: dòng cảnh báo, các ống đó không đổi layer.
+  4. Apply: các ống lên `EIA_1 CHWS DN<n>` (hoặc loại đã chọn), cắt đúng chỗ đổi cỡ (không cắt ở tee nếu hai bên cùng cỡ), hình học không đổi; một lần `U` hoàn tác hết. Cancel ở bảng: không đổi gì.
+  5. Bật nhãn ở dialog thiết lập: `DN80 / 18.4 m3/h` nằm cạnh mỗi đoạn trên `EIA_1 PIPE ANNOTATIONS`, đọc được, không ngược chữ; chạy lại: nhãn cũ được thay, không nhân đôi.
+  6. Chạy lại cho mạng hồi (đổi loại sang CHWR) với cùng kW: cùng cỡ. `HVACQTO` chọn các ống: dòng "Ống thép hàn mạ kẽm DN<n>" đúng chiều dài từng cỡ.
+- Tự động: toàn bộ luồng trên dữ liệu tổng hợp (cả hai CAD, kịch bản `watersize`) và tính toán ở `WaterNetworkTests` / `WaterSizingTests`; cần người: dialog và bảng thật, chuột, làm sáng, nhãn trên bản vẽ thật, mạng thật nhiều nhánh.
+
+### T60. `HVACWATERSIZE`: nước giải nhiệt, đầu cuối không có số, đoạn không nối (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước và mong đợi:
+  1. Loại CWS hoặc CWR: lưu lượng = kW x (1 + 1/COP) x 0,1718 m3/h (COP 5: lớn hơn 20 %); layer `EIA_1 CWS DN<n>` / `CWR` được tạo (không có trong template), tuyến và màu theo bảng CHW.
+  2. Để một lá không có số rồi Apply: cho phép (nếu có ít nhất một kW), đoạn đó DN20 và ghi chú "no load at this terminal"; Warnings nêu tên T<n>. Không có kW nào: nút Apply xám.
+  3. Chọn kèm một đoạn ống rời không nối tới gốc: không đổi layer, có dòng "not connected to the root".
+  4. Số sai ở dialog thiết lập (chữ, ΔT 0, DN nhỏ nhất không có trong bảng) báo lỗi đỏ, không đóng dialog. Đóng bảng bằng Cancel rồi mở lại: giá trị dialog được nhớ (không nhớ kW điền hàng loạt).
+  5. Mạng lớn hơn DN300: đoạn đó DN300 với ghi chú "above DN300" (bảng DN dừng ở DN300; thêm DN350-DN600 cần ID Schedule 40 do người dùng duyệt).
+- Tự động: các điểm 1-4 ở mức tính toán và tuỳ chọn trong `WaterNetworkTests`; cần người: dialog và bảng thật.

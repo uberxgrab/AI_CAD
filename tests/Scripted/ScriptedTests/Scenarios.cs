@@ -404,6 +404,11 @@ namespace ScriptedTests
             // (a template block, a text, nothing = the bulk fill of ductline_sized.settings); test mode accepts the dialogs and the table.
             new Scenario { Name = "ductline_sized", Build = BuildDuctLineSized },
 
+            // HVACWATERSIZE (phase B2 of docs/SIZING_REVIEW_PLAN.md): a rough chilled water network (trunk, two taps, a fork, one
+            // branch with a corner) with terminals read from a Water-FCU block (2.2 kW in its name), an AHU block (15 kw in its text),
+            // a text "60 kW" and nothing (bulk fill 30 kW). The pipes go on EIA_1 CHWS DN<n> layers; then HVACQTO counts the steel rows.
+            new Scenario { Name = "watersize", Build = BuildWaterSize },
+
             // The AI bridge (HVACAIBRIDGE _Replay, docs/PHASE2_PLAN.md step 4) on the drawings of the commands it stands
             // for, with the same settings (the dialogs' defaults): the dumps must be identical to those of the commands.
             new Scenario { Name = "bridge_ductline", Build = BuildDuctLine },
@@ -574,6 +579,21 @@ namespace ScriptedTests
             b.Insert("Supply Hepa_610x610", ScenarioBuilder.EquipmentLayer, 3000, -3000);
             b.Insert("Fan 4500CMH", ScenarioBuilder.EquipmentLayer, 0, 0);
             b.Text(ScenarioBuilder.RoughLayer, 6000, 4300, 100, "1800 CMH");
+        }
+
+        private static void BuildWaterSize(ScenarioBuilder b)
+        {
+            b.PlainLayer(ScenarioBuilder.RoughLayer);
+            b.ImportBlocks("Water-FCU 2.2 KW", "AHU-01");
+            b.ImportLayers(ScenarioBuilder.EquipmentLayer);
+            b.Line(ScenarioBuilder.RoughLayer, 0, 0, 20000, 0);
+            b.Line(ScenarioBuilder.RoughLayer, 4000, 0, 4000, -4000);
+            b.Line(ScenarioBuilder.RoughLayer, 12000, 0, 12000, -3000);
+            b.Poly(ScenarioBuilder.RoughLayer, 20000, 0, 20000, 5000, 24000, 5000);
+            b.Line(ScenarioBuilder.RoughLayer, 20000, 0, 20000, -6000);
+            b.Insert("Water-FCU 2.2 KW", ScenarioBuilder.EquipmentLayer, 4000, -4000);
+            b.Insert("AHU-01", ScenarioBuilder.EquipmentLayer, 12000, -3000);
+            b.Text(ScenarioBuilder.RoughLayer, 24000, 5300, 100, "60 kW");
         }
 
         private const string PowerSupplyLayer = "EIA_5 SUPPLY WIRE";
