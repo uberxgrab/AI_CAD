@@ -1,13 +1,13 @@
 # Bàn giao các session Claude Code: hvac_ai (AI_CAD)
 
-Cập nhật lúc 01/12/2026 sáng (máy `Admin`, sau khi kéo về). Phần dở của **D1** mà máy `PC` để lại đã được người dùng commit
-nguyên trạng ở `ceb3c68` ("gg", đã push; `origin/main` = `ceb3c68`). Commit đó **chưa build, chưa test**; nó cũng lỡ kèm hai file
-khoá của AutoCAD `CAD/C1-DHTG-…-2026.06.19.dwl` và `.dwl2` (nên `git rm --cached` và thêm `*.dwl*` vào `.gitignore`, mục 4.0).
-Bản trước (01/12, máy `PC`, `5c929a4`): giai đoạn **C3** của
-`docs/SIZING_REVIEW_PLAN.md` và phần bổ sung theo quyết định Q18/Q19 đã xong (đến `c17ac49`; AutoCAD 2021; phần ZWCAD chờ máy
-`Admin`, T48); agent làm D1 hết hạn mức usage và dừng giữa chừng.
-Phase 2 đã xong cả 7 bước, chỉ còn thử tay. **Việc kỹ thuật tiếp theo: làm xong D1 từ `ceb3c68`** (soát, viết điểm vào lệnh,
-build hai bản, test; mục 4.0, 4.2.1), rồi **T48** (phần ZWCAD của C3) trên máy này.
+Cập nhật lúc 01/12/2026 chiều (máy `Admin`). **Kế hoạch `docs/SIZING_REVIEW_PLAN.md` đã làm xong toàn bộ:** P0, C1–C3 (30/11),
+D1, D2, A1, A2, B1, B2 và E (01/12). Lệnh mới hôm nay: `HVACLOADUNITS`, `HVACWATERSIZE`, `HVACDUCTCHECK`; `HVACDUCTLINE` có chế độ
+tính cỡ theo lưu lượng; MCP có 23 tool (`propose_load_units`, `propose_water_sizes`, `propose_ductline` có `size_mode`). Bảng ống
+thép của tính cỡ nước nay là bảng của người dùng (`D:\Tài liệu\Bảng tính\1.Độ dày ống thép.xlsx`, sheet "Thép hàn": ID = đường
+kính ngoài cột C − 2 × độ dày cột D, DN15–DN600; người dùng chọn cột D, `4c7f3f1`). `CLAUDE.md` đã rút gọn (102 → 28 KB; chi tiết ở
+`docs/COMMANDS.md`, `docs/TESTING.md`) và có "Usage and test policy" (chỉ chạy bộ test liên quan; chạy đủ hai CAD ở mốc).
+Commit cuối `2a3db49` (16 commit chưa push lúc viết). **Không còn việc kỹ thuật nào trong kế hoạch**; việc còn lại: người dùng
+push, build lại bản ZWCAD sau khi đóng ZWCAD, và thử tay T1–T63 (`docs/MANUAL_TESTS.md`). Mục 4.0 có chi tiết.
 Các bản trước: 30/11 tối (`6fb88cf`, sau khi kéo về các việc của máy `Admin`: P0, C1, C2, Phase 2 bước 7), 30/11 sáng (máy `PC`,
 Phase 2 bước 1–6, `694d96c`).
 File này tóm tắt các session Claude Code của dự án, để có thể
@@ -229,11 +229,11 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
   | C2 | Cầu nối: `propose_rooms` `review` (mặc định true) → `review_open` + `review_id`; kết thúc muộn `committed` / `cancelled` / `abandoned` đọc bằng `cad_result`; tool thử `test_review` | Xong 30/11 | `7804096`, `f673fc1`, `807ac91`, `88e96ea` |
   | C3 | `bridges` từ Python (vẽ nét đứt đỏ, ô "Show closed openings"), cờ "hộp KT không có X", "Recompute from walls" (giữ dòng người dùng thêm/sửa), "Add room..." bằng `-BOUNDARY` (R10) hoặc polyline kín; ngữ cảnh duyệt trong xrecord `HVACAI_ROOMREVIEW` | Xong 30/11 tối trên máy `PC` (AutoCAD 2021: core 93 660, Python 115, scripted 228/32 kịch bản, spike 51, replay 285, `rooms_chain` 40/40). accoreconsole không có lệnh BOUNDARY. ZWCAD chưa chạy (T48) | `63f5640`, `25b49d7`, `4082f6c`, `55e0b89` |
   | C3 bổ sung | Q18: "Recompute from walls" mang id + tên của dòng **chỉ đổi tên** sang đúng một phòng tìm lại chứa điểm trong của nó (không được thì giữ dòng + cờ "name not carried"); Q19: cờ "overlaps room" ở cả hai dòng chồng nhau > 0,5 m² và > 2 % dòng nhỏ; kịch bản `rooms_review_carry` | Xong 30/11 khuya trên máy `PC` (AutoCAD 2021: core 93 888, Python 115, scripted 245/245 với 33 kịch bản, spike 51, replay 285). Không thêm file `.cs`, không `#if ZWCAD`. ZWCAD chưa chạy (T48) | `a0b7160`, `b1b7e09`, `c17ac49` |
-  | D1 | `LoadCore.Classify` + `w_per_m2_override`, lệnh `HVACLOADUNITS` (một palette cho tải + dàn lạnh, dàn lạnh nháp) | **Đang dở**: agent dừng vì hết hạn mức usage; phần dở chưa build, chưa test, chưa commit (mục 4.0) | |
-  | D2 | Tool cầu nối `propose_load_units` (`review_open`) | Chưa (sau D1) | |
-  | A1, A2 | Tính cỡ ống gió trong `HVACDUCTLINE` (`FluidMathCore`, `FlowTreeCore`, `DuctSizingCore`, `TerminalReader`) | Chưa (A1 làm song song được) | |
-  | B1, B2 | `HVACWATERSIZE` (ống nước lạnh / giải nhiệt) | Chưa | |
-  | E | Tính cỡ cho AI, gợi ý cỡ trong `HVACDUCT` / `HVACDUCTCHECK` | Để sau | |
+  | D1 | `LoadCore.Classify` + `w_per_m2_override`, lệnh `HVACLOADUNITS` | **Xong 01/12** (`573b31f`) | T52–T54 |
+  | D2 | Tool cầu nối `propose_load_units` (`review_open`) | **Xong 01/12** (`ed498fc`–`9c9cfab`, mốc: ZWCAD 1 543/0) | T55–T56 |
+  | A1, A2 | Tính cỡ ống gió trong `HVACDUCTLINE` (`FluidMathCore`, `FlowTreeCore`, `DuctSizingCore`, `TerminalReader`) | **Xong 01/12** (`d8e5572`, `05f3853`) | T57–T58 |
+  | B1, B2 | `HVACWATERSIZE` (ống nước lạnh / giải nhiệt / nóng) | **Xong 01/12** (`960fc20`, `bd9551d`, mốc: ZWCAD 1 588/0; bảng ống của người dùng `4c7f3f1`) | T59–T60 |
+  | E | Cầu nối tính cỡ (`propose_ductline size_mode`, `propose_water_sizes`), lệnh chỉ đọc `HVACDUCTCHECK`; **không** gợi ý cỡ trong `HVACDUCT` (Q7) | **Xong 01/12** (`2a3db49`; bridge ZWCAD 428/0) | T61–T63 |
 - `main.py --cad-status` (29/11, `9ae637b`): `cad_addin/python_bridge.py` nay tìm DLL managed ở
   `bin\x64\Debug\net48`, `bin\Debug\net48` và `bin\Zw\Debug\net48`, báo giờ sửa của từng file;
   bỏ trường `objectarx_sdk`. Chỉ đọc file, không nạp hay mở CAD.
@@ -309,7 +309,12 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 
 ## 4. Việc đang dở
 
-### 4.0 Tiếp tục từ đâu (01/12 sáng, máy `Admin`; viết trên máy `PC`, cập nhật trên máy `Admin`)
+### 4.0 Tiếp tục từ đâu (01/12 chiều, máy `Admin`)
+
+**Cập nhật cuối 01/12 chiều:** kế hoạch tính cỡ và duyệt đã xong hết (D1, D2, A1, A2, B1, B2, E; xem đầu file và bảng giai đoạn ở mục 2).
+Việc còn lại cho người dùng: push; đóng ZWCAD rồi `dotnet build cad_addin\HvacAiCadAddin.Zw.csproj -p:Configuration=Debug -p:Platform=x64`
+(DLL tự nạp của ZWCAD chưa có `HVACWATERSIZE` / `HVACDUCTCHECK`); thử tay T1–T63. Lựa chọn còn mở của từng giai đoạn: mục 10 của kế hoạch.
+Phần dưới là ghi chép buổi sáng, giữ để tra cứu.
 
 **Trạng thái máy `Admin` (cập nhật cuối 01/12, sau D1):** `main` đi trước `origin/main` một số commit chưa push (D1 và các quyết định 01/12); thư mục làm việc sạch. ZWCAD 2026 có ở `D:\ZWCAD`.
 Ổ C còn khoảng 5,8 GB (98 %): khi chạy test đặt `TEMP`/`TMP` sang `D:\hvac_tmp` (đã có đầu ra test cũ, xoá được nếu người dùng
