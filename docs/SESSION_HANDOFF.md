@@ -1,11 +1,13 @@
 # Bàn giao các session Claude Code: hvac_ai (AI_CAD)
 
-Cập nhật lúc 01/12/2026 (máy `PC`). Từ bản trước (`6fb88cf`, 30/11 tối): giai đoạn **C3** của
-`docs/SIZING_REVIEW_PLAN.md` và phần bổ sung theo quyết định Q18/Q19 đã xong, đã commit và người dùng đã push (đến `c17ac49`;
-AutoCAD 2021; phần ZWCAD chờ máy `Admin`, T48). **Giai đoạn D1 đang dở:** agent làm D1 hết hạn mức usage và dừng giữa chừng,
-để lại thay đổi **chưa build, chưa test, chưa commit** trong thư mục làm việc (mục 4.0).
-Phase 2 đã xong cả 7 bước, chỉ còn thử tay. **Việc kỹ thuật tiếp theo: làm xong D1 từ phần dở** (tiếp tục hoặc soát lại phần
-đó, rồi build và chạy test; mục 4.0, 4.2.1).
+Cập nhật lúc 01/12/2026 sáng (máy `Admin`, sau khi kéo về). Phần dở của **D1** mà máy `PC` để lại đã được người dùng commit
+nguyên trạng ở `ceb3c68` ("gg", đã push; `origin/main` = `ceb3c68`). Commit đó **chưa build, chưa test**; nó cũng lỡ kèm hai file
+khoá của AutoCAD `CAD/C1-DHTG-…-2026.06.19.dwl` và `.dwl2` (nên `git rm --cached` và thêm `*.dwl*` vào `.gitignore`, mục 4.0).
+Bản trước (01/12, máy `PC`, `5c929a4`): giai đoạn **C3** của
+`docs/SIZING_REVIEW_PLAN.md` và phần bổ sung theo quyết định Q18/Q19 đã xong (đến `c17ac49`; AutoCAD 2021; phần ZWCAD chờ máy
+`Admin`, T48); agent làm D1 hết hạn mức usage và dừng giữa chừng.
+Phase 2 đã xong cả 7 bước, chỉ còn thử tay. **Việc kỹ thuật tiếp theo: làm xong D1 từ `ceb3c68`** (soát, viết điểm vào lệnh,
+build hai bản, test; mục 4.0, 4.2.1), rồi **T48** (phần ZWCAD của C3) trên máy này.
 Các bản trước: 30/11 tối (`6fb88cf`, sau khi kéo về các việc của máy `Admin`: P0, C1, C2, Phase 2 bước 7), 30/11 sáng (máy `PC`,
 Phase 2 bước 1–6, `694d96c`).
 File này tóm tắt các session Claude Code của dự án, để có thể
@@ -307,14 +309,22 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 
 ## 4. Việc đang dở
 
-### 4.0 Tiếp tục từ đâu (01/12, máy `PC`)
+### 4.0 Tiếp tục từ đâu (01/12 sáng, máy `Admin`; viết trên máy `PC`, cập nhật trên máy `Admin`)
+
+**Trạng thái máy `Admin` lúc cập nhật:** `main` = `origin/main` = `ceb3c68`, thư mục làm việc sạch. ZWCAD 2026 có ở `D:\ZWCAD`.
+Ổ C còn khoảng 5,8 GB (98 %): khi chạy test đặt `TEMP`/`TMP` sang `D:\hvac_tmp` (đã có đầu ra test cũ, xoá được nếu người dùng
+đồng ý). Thứ tự đề nghị trên máy này: (1) bỏ hai file `.dwl`/`.dwl2` khỏi git, (2) làm xong D1 (dưới đây), (3) T48 và
+`run-zw-tests.ps1 -Suite all` (gồm cả D1 nếu đã có suite), (4) D2.
 
 #### Việc agent chưa làm xong
 
-1. **Giai đoạn D1 của `docs/SIZING_REVIEW_PLAN.md` (`HVACLOADUNITS`): ĐANG DỞ.** Agent làm D1 hết hạn mức usage và dừng
-   giữa chừng (tối 30/11, file sửa lần cuối khoảng 21:09; ghi chú cuối của nó: "Now the session/app/driver file"). Phần dở
-   **chưa build, chưa chạy test nào, chưa commit**; có thể còn chưa biên dịch được. Đánh giá dưới đây chỉ dựa trên đọc
-   `git diff` và hai file mới (01/12, không build, không sửa gì).
+1. **Giai đoạn D1 của `docs/SIZING_REVIEW_PLAN.md` (`HVACLOADUNITS`): ĐANG DỞ, đã commit nguyên trạng ở `ceb3c68` ("gg").**
+   Agent làm D1 hết hạn mức usage và dừng
+   giữa chừng (tối 30/11, file sửa lần cuối khoảng 21:09; ghi chú cuối của nó: "Now the session/app/driver file"). Sáng 01/12
+   người dùng commit và push phần dở đó (`ceb3c68`, 15 file: các file liệt kê dưới đây cộng hai file khoá `.dwl`/`.dwl2` lỡ
+   kèm theo). Nó **chưa build, chưa chạy test nào**; có thể còn chưa biên dịch được. Đánh giá dưới đây chỉ dựa trên đọc
+   `git diff` và hai file mới (01/12, không build, không sửa gì). Agent tiếp theo bắt đầu từ `ceb3c68`, sửa cho build được
+   rồi làm phần thiếu; commit theo từng phần như thường lệ.
    - **Kế hoạch yêu cầu** (mục 3.D và bảng giai đoạn mục 6 của kế hoạch): lệnh mới `HVACLOADUNITS` (`HVACLOAD` và
      `HVACPLACEUNITS` giữ nguyên); chọn phòng, `heat_load.py` chạy như `HVACLOAD`, `UnitOperation.DefaultPlans` chọn model,
      `UnitPlacementWriter` đặt dàn lạnh **nháp** (block thật `FCU-CAS-n kW` trên layer thật, tag `HVACAI_UNITDRAFT`); một
@@ -350,8 +360,11 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
      - Build hai bản (AutoCAD 2021 trên máy `PC`, ZWCAD trên máy `Admin`) và chạy lại mọi suite (lõi, Python, scripted, spike,
        replay).
      - Tài liệu: mục 10 của kế hoạch, `CLAUDE.md`, `AGENTS.md`, `docs/MANUAL_TESTS.md` (mục thử tay mới cho D1).
-   - **Việc tiếp:** giao một agent đọc phần dở, tiếp tục (hoặc soát lại rồi tiếp tục) theo mục 3.D, build và chạy test, rồi
-     commit theo từng phần. Không stash, không xoá các file này trước khi người dùng quyết định.
+   - **Việc tiếp:** giao một agent đọc phần dở (từ `ceb3c68`), tiếp tục (hoặc soát lại rồi tiếp tục) theo mục 3.D, build hai
+     bản và chạy test (trên máy `Admin` có cả ZWCAD), rồi commit theo từng phần.
+   - **Hai file khoá lỡ commit ở `ceb3c68`:** `CAD/C1-DHTG-空调系统-2026.06.19.dwl` và `.dwl2` (file khoá AutoCAD tạo khi bản vẽ
+     đang mở). Đề nghị: `git rm --cached` hai file đó và thêm `*.dwl` / `*.dwl2` vào `.gitignore` (một commit nhỏ, chờ người dùng
+     đồng ý). Bản vẽ `CAD/C1-DHTG-…-2026.06.19.dwg` thì chỉ đọc như mọi bản vẽ trong `CAD/`.
 2. **T48: phần ZWCAD của C3 và phần bổ sung** (máy `Admin`): build ZWCAD, suite `palette` (có kiểm `-BOUNDARY` thật), kịch bản
    `rooms_review_walls` và `rooms_review_carry`, so dump hai CAD (`-ZwDump`), `-Suite all`.
 3. **`run-e2e-real.ps1` bắt buộc `-Drawings` kể cả khi chỉ chạy `-Run rooms_chain`** (lỗi nhỏ đã biết, chưa sửa): run đó không
@@ -362,7 +375,8 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 
 #### Trạng thái chung
 
-- **Đã xong, đã commit và đã push** (`origin/main` = `c17ac49`):
+- **Đã xong, đã commit và đã push** (`origin/main` = `ceb3c68`; phần đã xong và test đủ dừng ở `c17ac49`, sau đó là bàn giao
+  `5c929a4` và D1 dở `ceb3c68`):
   - Phase 2 bước 7 (ZWCAD): commit `6bf2f81` đến `dcb9220`.
   - Kế hoạch `docs/SIZING_REVIEW_PLAN.md` được duyệt ngày 30/11. Các câu trả lời của người dùng ghi ở mục 9 của kế hoạch.
   - Giai đoạn P0 (thử palette).
@@ -389,12 +403,14 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
   - PaletteSet hay form làm mặc định trên AutoCAD: tuỳ kết quả T41 (R1); R2, R9 quyết định chi tiết giao diện.
 - **Trên máy `PC`** (không có ZWCAD):
   - Số mới nhất (AutoCAD 2021, 30/11 khuya, `c17ac49`): core 93 888, Python 115, scripted 245/245 (33 kịch bản), `run-acad-spike.ps1` 51/51, `run-replay.ps1` 285/285, `run-e2e-real.ps1 -Run rooms_chain` 40/40 (mục 2). Hai script scripted / spike mặc định AutoCAD 2023: thêm `-Acc "C:\Program Files\Autodesk\AutoCAD 2021\accoreconsole.exe"`; `run-e2e-real.ps1` cần `-Drawings` (mục "Việc agent chưa làm xong", ý 3).
-  - Phần dở của D1 nằm trong thư mục làm việc của máy này (mục 1); chưa build, chưa test.
+  - Phần dở của D1 đã được commit ở `ceb3c68` (mục 1); chưa build, chưa test.
   - Phần ZWCAD (`run-zw-tests.ps1`, các suite `palette` và `bridge`) chỉ chạy được trên máy `Admin`.
 - **Việc dọn dẹp trên máy `Admin`:**
   - Mục server `hvac-cad` của `.vscode/mcp.json` bị người dùng xoá ở `97a8807`: quyết định có chủ ý 30/11 (mục 1, mục 5); lần thêm lại nhầm (`5c701e2`) đã hoàn tác ở `42b18b7`. Không thêm lại.
-  - `D:\hvac_tmp` chứa đầu ra test của agent và có thể xóa.
-  - Ổ C gần đầy, có lúc chỉ còn vài trăm MB, làm test bị treo. Khi chạy test, đặt `TEMP` sang ổ D.
+  - `D:\hvac_tmp` chứa đầu ra test của agent và có thể xóa (người dùng chưa trả lời).
+  - Ổ C gần đầy (01/12 sáng còn 5,8 GB, 98 %; 30/11 có lúc chỉ còn vài trăm MB, làm test bị treo). Khi chạy test, đặt `TEMP` sang ổ D.
+  - Khoá tự nạp ZWCAD: kiểm `LOADER` = `C:\Users\Admin\AI_CAD\cad_addin\bin\Zw\Debug\net48\HvacAiCadAddin.dll` trước khi dùng; gỡ
+    (`register-zwcad.ps1 -Unregister`) trước khi chạy `run-zw-tests.ps1` và đăng ký lại sau.
 - **Thử tay:** T1–T51 trong `docs/MANUAL_TESTS.md`. Riêng cửa sổ duyệt là T41–T51 (T48 là phần ZWCAD tự động của C3). D1 chưa có mục thử tay.
 
 ### 4.1 Chờ người dùng
