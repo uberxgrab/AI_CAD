@@ -751,3 +751,39 @@ chạy như AutoCAD). D1 chạy trên palette thật và form của ZWCAD lần 
 
 Lựa chọn còn mở của D1 (chi tiết ở `AGENTS.md`): (a) phòng bị bỏ qua không bị ghi và cũng không bị xoá gì (tải cũ, nhãn cũ ở nguyên); (b) chưa có nút xoay/đặt lại hàng loạt ngoài `Reset units`; (c) Commit không in cảnh báo ở dòng lệnh về
 phòng giữ dàn đã dời khác với lựa chọn (cửa sổ có cờ); (d) hai đường bao cùng id là hai dòng; (e) chưa có cầu nối cho D (D2). Thử tay: `docs/MANUAL_TESTS.md` T52-T54. Giai đoạn kế theo mục 6: **D2** (cầu nối `propose_load_units`), rồi A1/A2, B1/B2.
+
+**D2 xong 01/12 (máy `Admin`, AutoCAD 2023 và ZWCAD 2026).** Đúng dòng D2 của mục 6 và mục 7: cầu nối cho `HVACLOADUNITS`, như C2 đã làm cho phòng. Không thêm file `.cs`; không `#if ZWCAD`. `propose_loads`, `propose_units`,
+`propose_routes`, `propose_ductline` không đổi (mục 7).
+
+Hành vi (AI và người dùng thấy):
+- Tool MCP mới `propose_load_units` (22 tool) trên vùng chọn là các đường bao `HVAC-ROOM`; tham số tuỳ chọn `safety_factor` (0,5-3), `max_kw`, `max_units`, `clearance`, `tolerance_pct` (giá trị nhớ của `HVACLOAD` / `HVACPLACEUNITS` khi bỏ trống; không lưu), `review`
+  (mặc định `true`). Không có bước Python ở MCP server: add-in chạy `heat_load.py` như lệnh `HVACLOADUNITS` (tool cùng tên ở add-in, nhận pickfirst).
+- Add-in (trong `HVACAIRUN`, một nhóm Undo): từ chối nếu còn nháp của lần duyệt trước (`failed`, "A loads and units review is still open ... Commit or Cancel"), `nothing_selected` khi chưa chọn gì, `nothing_to_do` khi vùng chọn không có đường bao phòng;
+  `LoadUnitsOperation.Begin` ghi tải nháp (tag `HVACAI_LOADDRAFT`) và dàn nháp (`HVACAI_UNITDRAFT`), mở cửa sổ (`OpenWindow`; không mở được thì `window_error`), đăng ký `LoadUnitsApp.Watch` rồi **trả ngay** `answer: review_open` + `review_id`, `kind: load_units`,
+  `rooms`, `cooled`, `drafts` (số dàn nháp), `total_kw`, `safety_factor`, `flagged_rows`, `table_is_placeholder: true`, `window`, các dòng phòng (loại, W/m2, kW, model, số dàn, cờ; tên theo chế độ riêng tư) và lời nhắc; hàng đợi rảnh.
+- Kết thúc muộn đọc bằng `cad_result(review_id)` (cùng cơ chế C2: kết thúc đầu tiên thắng, sự kiện `review_end` trong log): `committed` {written {rooms, units, replaced_earlier, total_kw, skipped_rooms, unit_layer, csv_file}, undo}; `cancelled` {drafts_erased};
+  `abandoned` {reason: nháp bị xoá / `U`, bản vẽ đóng, `HVACLOADUNITS` Discard, một duyệt mới}. [x] không phải kết thúc.
+- `review=false` **bị từ chối ở phía Python** ("propose_load_units luôn mở cửa sổ duyệt ... dùng propose_loads rồi propose_units"): tool mới không có đường Yes/No cũ, đường đó chính là hai tool giữ nguyên.
+- Python nói gì với Copilot (`answer_meaning`, tiếng Việt kèm tiếng Anh ở `review_open`): cửa sổ duyệt TẢI VÀ DÀN LẠNH đang mở, tải và dàn là bản nháp, W/m2 là GIÁ TRỊ TẠM, ĐỪNG gọi `propose_routes` hay gọi lại, hỏi người dùng rồi `cad_result`; `committed` mới cho sang `propose_routes`.
+  `cad_result` chọn lời theo tool của `id` (hoặc `kind` do add-in báo). `INSTRUCTIONS` của MCP, mô tả tool, prompt `hvac_assistant` (bước 6 b+c) và `docs/AI_BRIDGE_GUIDE.md` đã sửa theo.
+- Chế độ test: `HVACAI_TEST_ANSWER` / `HVACAI_TEST_REVIEW` chạy SAU khi yêu cầu đã trả `review_open` (`LoadUnitsTestDriver`); tool thử `test_review` có tham số `kind: load_units` (commit / cancel qua nút của cửa sổ, erase xoá nháp để thành `abandoned`).
+
+File: `BridgeCore.cs` (`ProposeLoadUnits`, `BridgeLoadUnitsArgs`, `CheckLoadUnits`, `kind` của `test_review`), `BridgeHandlers.cs` (`ProposeLoadUnits`, `ReportLoadUnitsEnd`, `TestLoadUnitsReview`), `LoadUnitsReview.cs` (`LoadUnitsApp.Watch` / `NotifyEnd` / `PollWatched`,
+`OpenWindow`, `LoadUnitsTestDriver.EndNow`, `CommitResult` thêm `Skipped`, `Csv`), `HvacReview.cs` (`ReviewEnd` thêm trường D2), `HvacLoadUnits.cs` (Discard báo `abandoned`), `HvacAiBridge.cs` (điều phối, `PollReview` cả hai cửa sổ); Python `aitools/cad_tools.py`, `mcp_server.py`.
+
+Kết quả (chạy mốc D2):
+
+| Kiểm | AutoCAD 2023 | ZWCAD 2026 |
+|---|---|---|
+| `run-core-tests.ps1` | 94 860 qua, 0 lỗi (`BridgeCoreTests` 798 x 3: +21 mỗi locale) | cùng mã |
+| Python (`discover -s tests`) | 125 qua (+5: `propose_load_units` trả ngay, tham số, `review=false`, từ chối, `cad_result` bốn trạng thái) | |
+| Scripted (42 kịch bản, ba mới `bridge_loadunits`, `_cancel`, `_edits`) | 625 qua, 0 lỗi, 27 KNOWN khi so dump hai CAD (`-ZwDump`; bốn `stretch_*` và xdata `ACAD` rỗng của nhãn MTEXT, thêm ba kịch bản mới) | 297 qua + 8 KNOWN (bốn `stretch_*`), 0 lỗi |
+| Cầu nối (`run-replay.ps1 -AcadDir` 2023 / suite `bridge`) | 324/324 (285 + 39: lần chạy 6 `serveloadunits`, hai yêu cầu của `requests_empty`) | 398/398 (359 + 39) |
+| `HVACREVIEWTEST` (`run-acad-spike.ps1`; `-Suite palette`) | 72/72 | palette thật 109/109 và form 109/109 |
+| `run-zw-tests.ps1 -Suite all` | | smoke 16, duct 516, unit 28, oduriser 33, norm 37, scripted 297, bridge 398, palette 109, palette-form 109: **1 543 qua, 0 lỗi** |
+
+Khác biệt ZWCAD: không có (cùng mã, cùng kết quả; dump `bridge_loadunits*` hai CAD giống nhau trừ xdata `ACAD` rỗng của nhãn MTEXT, đã nằm trong `known-failures.json` như sáu kịch bản D1).
+
+Lựa chọn còn mở của D2: (a) `propose_load_units` không có bước Python ở MCP server (add-in chạy `heat_load.py`), nên không có `type_overrides` / `w_per_m2` theo lần gọi: người dùng sửa trong cửa sổ (đúng tinh thần mục 7 "AI không nhìn thấy bảng");
+(b) `review=false` bị từ chối thay vì chạy luồng Yes/No (hai tool cũ là luồng đó); (c) từ chối duyệt thứ hai dùng mã `failed`, như C2; (d) hai duyệt (phòng và tải) có thể mở cùng lúc, mỗi cái có watch riêng; (e) kết thúc `committed` cả khi mọi phòng bị bỏ qua (`written.rooms` = 0, `skipped_rooms` = N);
+(f) bản vẽ của lần chạy 6 dùng thêm một đường bao `R9` trên `HVAC-ROOM` (đường bao `R1` của bộ setup nằm trên `BRIDGE-TEST` nên add-in không coi là phòng). Thử tay: `docs/MANUAL_TESTS.md` T55, T56. Giai đoạn kế theo mục 6: A1/A2, B1/B2 (E sau).

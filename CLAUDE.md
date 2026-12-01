@@ -31,7 +31,7 @@ User decision 01/12, to cut usage:
 Python pipeline (repo root): `main.py` (CLI), `parser.py`, `geometry.py`, `rules.py`, `models.py`, `reporting.py`, `config.json`.
 Tầng 0 (no AI; ezdxf + shapely): `tcvn3.py`, `arch_extract.py`, `arch_rooms.py` (`HVACROOMS` back end). `heat_load.py` +
 `heat_load_table.json` (`HVACLOAD` back end; W/m² values are PLACEHOLDERS). `mep_normalize.py` (back end of `mep_map` and `HVACNORM`).
-`mcp_server.py` + `aitools/` (MCP server, mcp 2.x `MCPServer`, stdio, never print to stdout; 21 tools: Phase 1 DXF tools and
+`mcp_server.py` + `aitools/` (MCP server, mcp 2.x `MCPServer`, stdio, never print to stdout; 22 tools: Phase 1 DXF tools and
 `cad_*` / `propose_*` / `export_boq` over the named-pipe bridge; privacy modes in `aitools_config.json`; failures raised as
 `ToolError`). Host: VS Code + Copilot via `.vscode/mcp.json` (the user removed its `hvac-cad` entry on 30/11 on purpose, commit
 `97a8807`: the Claude Code server comes from `.mcp.json`; do not restore it or suggest restoring it). Details: `docs/COMMANDS.md`.
@@ -48,7 +48,7 @@ Tầng 0 (no AI; ezdxf + shapely): `tcvn3.py`, `arch_extract.py`, `arch_rooms.py
   layers such as `EIA_1 CHWS DN40`, `EIA_1 RP 28.6-12.7 (33.6-44.8)`); convert a copy to DXF to inspect it. `out/`: generated reports.
 - `docs/`: `SESSION_HANDOFF.md` (past sessions, user decisions, setup on a new machine; read when resuming), `AI_MCP_PLAN.md`
   (4-phase AI plan), `PHASE2_PLAN.md` (named-pipe bridge; steps 1-7 done), `SIZING_REVIEW_PLAN.md` (duct/pipe sizing and the
-  review windows: phases P0, C1-C3, D1 done, D2 next, then A, B, E; progress in its section 10), `AI_BRIDGE_GUIDE.md` (Vietnamese user
+  review windows: phases P0, C1-C3, D1, D2 done, then A, B, E; progress in its section 10), `AI_BRIDGE_GUIDE.md` (Vietnamese user
   guide), `MANUAL_TESTS.md` (Vietnamese checklist of every manual test owed, by priority), `COMMANDS.md`, `TESTING.md`.
   `.claude/agents/research.md`: read-only `research` subagent (treats this file as authoritative).
 
@@ -130,16 +130,16 @@ Phase C2 rule worth knowing: `apply_rooms` with `review: true` answers `review_o
 Stretch and the duct/pipe/wire/room commands are implemented; most need in-CAD acceptance testing (nothing is hand-tested since
 `HVACPIPESIZE` except `HVACSTRETCH` on ZWCAD; `docs/MANUAL_TESTS.md`). Heat load is area-based with a PLACEHOLDER table; no envelope
 model; no common MEP quantity schema yet; AI error detection is rule-based only. Rooms (tầng 0) are geometry only (open-plan spaces merge:
-use `HVAC-ROOM-SPLIT`; openings over 1800 mm and single-line walls leak). Automated tests (01/12 after D1): 120 Python tests, 94,797 C# core
-checks, headless writer/bridge/scripted suites on AutoCAD 2023 and ZWCAD 2026 (39 scenarios; 1485 ZWCAD checks); jigs, real-mouse previews,
+use `HVAC-ROOM-SPLIT`; openings over 1800 mm and single-line walls leak). Automated tests (01/12 after D2): 125 Python tests, 94,860 C# core
+checks, headless writer/bridge/scripted suites on AutoCAD 2023 and ZWCAD 2026 (42 scenarios; 1543 ZWCAD checks); jigs, real-mouse previews,
 osnap and dialogs have no automated tests: test them manually. Counts and history: `docs/TESTING.md`.
 
 ## Next steps
 
 1. `HVACSTRETCH`: harden only from reported findings (typed second point, property limits, parameters not along local X/Y).
 2. Manual tests (`docs/MANUAL_TESTS.md`): the user runs them later in one batch; do not ask for a manual test after each step.
-3. AI Phase 2 steps 1-7 are done. Sizing and review plan (`docs/SIZING_REVIEW_PLAN.md`): P0, C1-C3, D1 done; D2 in progress or
-   done (see its section 10), then A1-A2, B1-B2 (E later), one phase at a time.
+3. AI Phase 2 steps 1-7 are done. Sizing and review plan (`docs/SIZING_REVIEW_PLAN.md`): P0, C1-C3, D1, D2 done (D2 01/12: `propose_load_units`, the loads and units review through the bridge, `review_open` /
+   `cad_result` as `propose_rooms`; see its section 10); next A1-A2, B1-B2 (E later), one phase at a time.
 4. Define a common MEP object/quantity schema before expanding takeoff. Replace the placeholder W/m² values when the user sends
    their table. Establish labelled drawing-error examples before adding AI prediction.
 

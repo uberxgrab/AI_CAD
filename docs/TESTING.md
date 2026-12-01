@@ -347,3 +347,11 @@ prompts, on a scenario drawing, and compares the resulting model space with revi
 - **TCVN3 versus Unicode.** Unicode capitals such as `Ò`, `Á` sit in Latin-1, so a
   string is decoded as TCVN3 only when it also holds a code outside that set (or its
   font is `.Vn*`); see `tcvn3.looks_tcvn3`.
+
+## Phase D2 additions (01/12, `propose_load_units`)
+
+- `tests/BridgeCoreTests`: `Step6ArgsTests.cs` (`LoadUnitsArgs`, the table of 12 / 14 tools, `test_review` kind) and `ReadToolTests.cs` (tool list): 798 checks x 3 locales.
+- `tests/test_bridge.py`, `tests/test_aitools.py`: fake CAD answers `review_open` for `propose_load_units`; `cad_result` follows the four states with the loads and units wording; 22 tools.
+- `tests/BridgeCoreTests/Acad`: run 6 `serveloadunits` (`BridgeScripts.ps1` `serveloadunits`, `bridge_acad_check.py client --loadunits` / `check --loadunits`) and two lines of `requests_empty.jsonl` (`e-pluunits`, `e-pluunits-badsafety`); `New-BridgeSettings` (HVACLOAD.settings through `HVACAI_TEST_SETTINGS`) is shared by `run-replay.ps1` and the ZWCAD `bridge` suite. Its own outline `R9` is on `HVAC-ROOM` because `R1` of the setup is on `BRIDGE-TEST`.
+- `tests/Scripted`: `bridge_loadunits` (`same_as load_then_units`), `bridge_loadunits_cancel`, `bridge_loadunits_edits` (`same_as loadunits_edits`), driven by `bridge_client.py` (tool `propose_load_units` allowed) against `HVACAIBRIDGE _Serve`; 42 scenarios.
+- D2 milestone (01/12): core 94,860 checks; Python 125; AutoCAD 2023 replay 324, spike 72; ZWCAD `-Suite all` 1543 (scripted 297 + 8 KNOWN, bridge 398, palette 109 + 109).

@@ -15,9 +15,9 @@ Danh sách thử tay (đánh dấu từng bước) nằm ở `docs/MANUAL_TESTS.
 2. **VS Code:** mở thư mục `C:\Users\Admin\AI_CAD`. File `.vscode/mcp.json` đã có server `hvac-cad`
    (chạy `venv\Scripts\python.exe mcp_server.py`). Sau mỗi lần cập nhật repo: `Ctrl+Shift+P` →
    **Developer: Reload Window**, rồi `Ctrl+Shift+P` → **MCP: List Servers** → `hvac-cad` phải ở trạng thái
-   Running. Trong khung chat Copilot chọn chế độ **Agent**, bấm biểu tượng công cụ: phải thấy 21 tool, trong
+   Running. Trong khung chat Copilot chọn chế độ **Agent**, bấm biểu tượng công cụ: phải thấy 22 tool, trong
    đó có `cad_sessions`, `cad_selection`, `propose_norm`, `propose_ductline`, `export_boq`, `cad_result`, và (bước 6,
-   30/11) `propose_rooms`, `propose_loads`, `propose_units`, `propose_routes`.
+   30/11) `propose_rooms`, `propose_loads`, `propose_units`, `propose_routes`, và (giai đoạn D2, 01/12) `propose_load_units`.
 3. **AutoCAD 2021 (máy PC):** đóng AutoCAD nếu đang nạp bản add-in cũ (AutoCAD không thay được DLL đã nạp).
    Mở AutoCAD, gõ `NETLOAD` và chọn
    `C:\Users\Admin\AI_CAD\cad_addin\bin\x64\Debug\net48\HvacAiCadAddin.dll`.
@@ -122,6 +122,20 @@ cần **vùng chọn riêng** trong CAD; chọn trước rồi mới hỏi Copil
    Mỗi phòng có tải: dàn nhỏ nhất đủ tải (sai số 3 %), quá `max_kw` thì chia đều nhiều dàn (tối đa `max_units`).
    Phòng chưa có tải được liệt kê trong `rooms_without_load`. Preview khung dàn (đỏ = không đủ chỗ), bấm **Yes**:
    block `FCU-CAS-n kW` của template trên `EIA_1 MECHANICAL EQUIPMENT`; dàn cũ của cùng phòng được thay.
+   **Gộp bước 2 và 3: duyệt tải và dàn lạnh trong một cửa sổ (`propose_load_units`, giai đoạn D2, 01/12).** Chọn các đường bao
+   phòng (`HVAC-ROOM`, sau khi `propose_rooms` đã **committed**), rồi:
+   > "Tính tải và chọn dàn lạnh cho các phòng đang chọn, cho tôi duyệt trong CAD."
+
+   Giống `propose_rooms`: add-in chạy `heat_load.py` (như `HVACLOAD`), ghi tải và dàn lạnh thành **bản nháp** (dàn là block thật
+   `FCU-CAS-n kW`, tag `HVACAI_UNITDRAFT`) rồi mở cửa sổ `HVACLOADUNITS` ("HVAC: review loads and units": mỗi phòng một dòng, loại,
+   W/m², kW, model, số dàn, cảnh báo). Copilot nhận ngay `review_open` cùng `review_id`, các dòng phòng và nhắc **W/m² là GIÁ TRỊ TẠM**;
+   nó nói đã mở cửa sổ, **chưa** ghi tải hay dàn nào, đang chờ bạn, và **không** gọi `propose_routes`. Bạn đổi loại phòng, W/m²,
+   model và số dàn, dời dàn (`MOVE`), bỏ qua phòng, đổi hệ số an toàn rồi bấm **Commit** (ghi như `HVACLOAD` + `HVACPLACEUNITS` cùng lúc;
+   một nhóm Undo) hoặc **Cancel** (xoá dàn nháp, không ghi gì). Duyệt xong thì nói: "Tôi duyệt xong rồi." Copilot gọi
+   `cad_result(review_id)` và báo `committed` (kèm số phòng, số dàn, tổng kW, tên file CSV), `cancelled`, `abandoned` (nháp bị xoá hoặc
+   bản vẽ đóng) hay `review_open` (vẫn đang duyệt). Lần gọi thứ hai bị từ chối cho tới khi bạn Commit hoặc Cancel; tool này **không có đường
+   Yes/No** (nói "hỏi Yes/No" thì Copilot dùng `propose_loads` rồi `propose_units` như trên, hai tool này không đổi). Tuỳ chọn: `safety_factor`
+   (0,5-3), `max_kw`, `max_units`, `clearance`, `tolerance_pct` (không nói thì dùng giá trị nhớ của hai dialog; không lưu lại).
 4. **Tuyến nháp (`propose_routes`).** Chọn các block dàn lạnh, rồi:
    > "Vẽ tuyến nháp gas và nước ngưng từ các dàn đang chọn về hộp kỹ thuật gần nhất."
 
@@ -138,7 +152,7 @@ Gõ `U` một lần sau mỗi bước là bỏ đúng bước đó (ví dụ sau
 
 Nếu bạn để preview hoặc hộp Save mở quá 240 s, tool trả `pending` để Copilot khỏi bị ngắt. Trả lời trong CAD
 xong thì nói: "Tôi đã bấm Yes, đọc kết quả đi." Copilot gọi `cad_result(id)` và nhận kết quả cuối. Cửa sổ duyệt phòng
-(mục 3.5, bước 1) khác: tool trả ngay `review_open`, nên bạn duyệt bao lâu cũng được; Copilot chỉ đọc kết quả khi bạn nói đã xong.
+(mục 3.5, bước 1) và cửa sổ duyệt tải và dàn lạnh (`propose_load_units`) khác: tool trả ngay `review_open`, nên bạn duyệt bao lâu cũng được; Copilot chỉ đọc kết quả khi bạn nói đã xong.
 
 ## 4. Log và file tạm
 
@@ -161,9 +175,10 @@ xong thì nói: "Tôi đã bấm Yes, đọc kết quả đi." Copilot gọi `ca
 | "Chưa có đối tượng nào được chọn" (`nothing_selected`) | Chọn sau khi hỏi, hoặc vùng chọn bị bỏ (Esc) | Quét chọn trong CAD rồi bảo Copilot làm lại |
 | `busy` | CAD đang chạy lệnh khác hoặc đang chờ bạn ở dấu nhắc khác quá thời gian chờ (120 s) | Kết thúc lệnh đang chạy (Esc), rồi bảo Copilot làm lại |
 | `pending` | Bạn chưa trả lời preview/hộp Save trong 240 s | Trả lời trong CAD, rồi bảo Copilot đọc kết quả (`cad_result`) |
-| `review_open` | Cửa sổ duyệt phòng đang mở (bình thường) | Duyệt, Commit hoặc Cancel trong CAD, rồi bảo Copilot đọc `cad_result` |
+| `review_open` | Cửa sổ duyệt phòng (hoặc duyệt tải và dàn lạnh) đang mở (bình thường) | Duyệt, Commit hoặc Cancel trong CAD, rồi bảo Copilot đọc `cad_result` |
 | `failed` ... "A room review is still open" | `propose_rooms` lần hai khi nháp lần trước còn trên `HVAC-ROOM-DRAFT` | Commit hoặc Cancel cuộc duyệt cũ (`HVACREVIEW` mở lại cửa sổ), rồi làm lại |
-| `abandoned` | Nháp bị xoá (`E`, `U`) hoặc bản vẽ đóng mà không Commit / Cancel | Không có phòng nào được ghi; `HVACREVIEW` mở lại nếu nháp còn, hoặc bảo Copilot tìm phòng lại |
+| `failed` ... "A loads and units review is still open" | `propose_load_units` lần hai khi nháp lần trước còn (phòng có tag `HVACAI_LOADDRAFT`) | Commit hoặc Cancel cuộc duyệt cũ (`HVACLOADUNITS` mở lại cửa sổ), rồi làm lại |
+| `abandoned` | Nháp bị xoá (`E`, `U`) hoặc bản vẽ đóng mà không Commit / Cancel | Không có phòng (hay tải / dàn) nào được ghi; `HVACREVIEW` mở lại nếu nháp còn, hoặc bảo Copilot tìm phòng lại |
 | `document_changed` | Đã đổi sang bản vẽ khác giữa chừng | Quay lại bản vẽ cũ, hoặc chọn lại và gọi lại tool |
 | `failed` ... "HVACAIRUN did not start within 5 s" | Gõ chen một lệnh đúng lúc cầu nối gửi lệnh | Không có gì bị ghi; bảo Copilot làm lại |
 | `failed` khi ghi BOQ | File `.xml` đang mở trong Excel | Đóng file trong Excel, làm lại |
@@ -176,7 +191,7 @@ M-1-07~10 và M-4-12~14 trong `accoreconsole` của AutoCAD 2021, với Copilot 
 mọi tool ở mục 3, câu trả lời yes/no/cancel giả lập, `pending` → `cad_result`, `busy`, hai phiên, Undo, log. Kết
 quả 29/11: 103/103 qua. Từ 30/11 (bước 6) nó chạy thêm chuỗi phòng → tải → dàn lạnh → tuyến nháp → `U` trên bản sao
 mặt bằng tầng 9 của `P-KT` (mục 3.5; từ C2 bước phòng đi qua cửa sổ duyệt, Commit bằng đáp án thử). Cầu nối mở duyệt
-phòng (`review_open` → `committed` / `cancelled` / `abandoned`) có test riêng ở `run-replay.ps1` (lần chạy 5) và hai kịch bản
-`bridge_rooms_review*` trên cả hai CAD. Những gì **chỉ thử tay được**: preview trên màn hình, hộp Save thật (kể cả hỏi ghi đè),
+phòng (`review_open` → `committed` / `cancelled` / `abandoned`) có test riêng ở `run-replay.ps1` (lần chạy 5) và các kịch bản
+`bridge_rooms_review*` trên cả hai CAD; cầu nối duyệt tải và dàn lạnh (`propose_load_units`, D2) cũng vậy (lần chạy 6 và các kịch bản `bridge_loadunits*`). Những gì **chỉ thử tay được**: preview trên màn hình, hộp Save thật (kể cả hỏi ghi đè),
 bấm điểm bằng chuột/osnap, câu Yes/No do người trả lời, đường Idle + `HVACAIRUN` trong AutoCAD thật, giao diện và
 giới hạn thời gian của Copilot, ZWCAD. Xem `docs/MANUAL_TESTS.md`.

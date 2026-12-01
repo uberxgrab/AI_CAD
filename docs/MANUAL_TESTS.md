@@ -30,7 +30,7 @@ màn hình: preview, dialog, bấm chuột, osnap, giao diện Copilot). Các l�
 
 Nếu chỉ có một buổi: T1 → T4 → T5 → T6 → T7 → T8 (cầu nối qua Copilot), rồi T11 → T12 → T13 (ba lệnh gốc). Phần
 còn lại làm dần theo thứ tự trong file. Chuỗi phòng → tải → dàn lạnh → tuyến qua Copilot (bước 6, 30/11): T35 → T39. Cửa sổ duyệt phòng (palette, giai đoạn P0 và C1
-của `docs/SIZING_REVIEW_PLAN.md`, 30/11): T41 (AutoCAD 2023), T42 (ZWCAD 2026), T43 (trọn luồng `HVACROOMS` trên mặt bằng thật), T44 (sửa nháp bằng công cụ CAD); giai đoạn C3: T49-T51 (ZWCAD tự động: T48). Duyệt tải và dàn lạnh `HVACLOADUNITS` (giai đoạn D1, 01/12): T52 (trọn luồng), T53 (cửa sổ và sửa ô), T54 (Cancel, `U`, mở lại).
+của `docs/SIZING_REVIEW_PLAN.md`, 30/11): T41 (AutoCAD 2023), T42 (ZWCAD 2026), T43 (trọn luồng `HVACROOMS` trên mặt bằng thật), T44 (sửa nháp bằng công cụ CAD); giai đoạn C3: T49-T51 (ZWCAD tự động: T48). Duyệt tải và dàn lạnh `HVACLOADUNITS` (giai đoạn D1, 01/12): T52 (trọn luồng), T53 (cửa sổ và sửa ô), T54 (Cancel, `U`, mở lại). Cầu nối duyệt tải và dàn lạnh qua Copilot (`propose_load_units`, giai đoạn D2, 01/12): T55, T56.
 
 ---
 
@@ -854,3 +854,45 @@ Nút: `Zoom`, `Auto model`, `Skip / include room`, `Reset units`, `Refresh`, `Co
   6. Hai bản vẽ: chuyển bản vẽ thì cửa sổ theo bản vẽ hiện hành (bản không có bản nháp thì danh sách trống).
   7. Commit khi `python.exe` lỗi (đổi tên tạm `venv`): dòng lệnh báo "heat_load.py failed; nothing was written, the review stays open"; cửa sổ và dàn nháp còn nguyên.
 - Tự động: kịch bản `loadunits_cancel`, `loadunits_drafts` (Discard / Continue), kiểm runtime Cancel / `U`; cần người: các bước 5-7 và nhìn bố cục.
+
+## Phần 9. Cầu nối AI mở cửa sổ duyệt tải và dàn lạnh, `propose_load_units`, giai đoạn D2 của `docs/SIZING_REVIEW_PLAN.md` (01/12)
+
+Tool mới `propose_load_units` (22 tool): như `propose_rooms` từ C2 nhưng cho tải và dàn lạnh. Add-in chạy `heat_load.py`, ghi tải và dàn lạnh **nháp** (block thật
+`FCU-CAS-n kW`, tag `HVACAI_UNITDRAFT`), mở cửa sổ `HVACLOADUNITS` (T52-T54) và **trả ngay** `status: review_open` kèm `review_id`, các dòng phòng và lời nhắc W/m2 là giá trị
+tạm; bạn sửa rồi bấm **Commit** hoặc **Cancel** trong CAD; Copilot đọc kết thúc bằng `cad_result(review_id)` (`committed` / `cancelled` / `abandoned`). `propose_loads` và
+`propose_units` (Yes/No) giữ nguyên. Không có đường Yes/No cho tool này: `review=false` bị từ chối và chỉ sang `propose_loads` rồi `propose_units`.
+
+Tự động đã có (01/12, máy Admin): lõi (`BridgeCoreTests`: tham số, bảng tool, `test_review` kind `load_units`), Python (`test_bridge.py`, `test_aitools.py`: lời dặn cho Copilot, che tên, từ chối
+`review=false`, hub C# thật), accoreconsole (`run-replay.ps1` lần chạy 6: `review_open` khi hàng đợi rảnh, từ chối lần hai, `abandoned` / `cancelled` / `committed` qua tool thử), kịch bản
+`bridge_loadunits`, `bridge_loadunits_cancel`, `bridge_loadunits_edits` (dump giống `load_then_units` và `loadunits_edits`, trên cả hai CAD) và lần chạy `serveloadunits` của suite `bridge` ZWCAD
+(cửa sổ thật). Chưa có tay người: chuột trên cửa sổ, AutoCAD 2023 thật, Copilot thật.
+
+### T55. Copilot mở duyệt tải và dàn lạnh, bạn sửa rồi Commit (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: như T45 (bản sao `KT`, cầu nối đã `HVACAIBRIDGE Start`, Copilot thấy 22 tool), đã có các phòng `HVAC-ROOM` (T45 xong, Commit), chưa có nháp tải / dàn trên bản vẽ.
+- Các bước và mong đợi:
+  1. Quét chọn vài phòng (hoặc cả mặt bằng: chỉ các đường bao `HVAC-ROOM` được lấy). Hỏi Copilot: "Tính tải và chọn dàn lạnh cho các phòng đang chọn, cho tôi duyệt trong CAD."
+  2. CAD: cửa sổ "HVAC: review loads and units" mở, dàn nháp trong từng phòng; **không có Yes/No ở dòng lệnh**. Copilot trả lời ngay: đã mở cửa sổ duyệt, **chưa** ghi tải hay dàn,
+     W/m2 là **giá trị tạm**, nó chờ bạn, và **không** tự chạy `propose_routes`. Số phòng, tổng kW, số dàn trong câu trả lời khớp dòng tóm tắt của cửa sổ.
+  3. Hỏi "xong chưa" khi chưa Commit: `cad_result` → `review_open`, không làm gì khác. Trong lúc đó Copilot đọc được tool khác (`cad_drawing_info`, `cad_tagged`).
+  4. Sửa trong cửa sổ như T53 (loại phòng, W/m2, model và số dàn, dời một dàn, bỏ qua một phòng, hệ số an toàn), bấm **Commit**. Dòng lệnh báo số phòng, kW, số dàn.
+  5. Nói "xong rồi": `cad_result` → `committed` với `written` {rooms, units, replaced_earlier, total_kw, skipped_rooms, csv_file} khớp những gì bạn thấy; Copilot nhắc W/m2 là giá trị tạm và
+     chỉ bây giờ mới đề nghị `propose_routes` (chọn các block dàn). `U` một lần hoàn tác phần ghi (dàn nháp và tag nháp hiện lại). Kết quả giống `HVACLOADUNITS` (T52).
+  6. Làm lại bước 1-2 rồi bấm **Cancel**: `cad_result` → `cancelled`, `drafts_erased` = số dàn nháp; Copilot không tự gọi lại, hỏi bạn muốn sửa gì.
+- Tự động: toàn bộ luồng này trừ cửa sổ thật và Copilot (tool thử `test_review` với `kind: load_units`; kịch bản `bridge_loadunits*`).
+
+### T56. Từ chối, `abandoned` và quyền riêng tư của duyệt tải và dàn lạnh (không cần bản vẽ mới)
+- [ ] Đạt
+- Ghi chú:
+
+- Các bước và mong đợi:
+  1. Khi cửa sổ còn mở, bảo Copilot gọi `propose_load_units` lần nữa: bị từ chối "A loads and units review is still open ... Commit or Cancel"; không có gì bị ghi thêm.
+  2. Bảo Copilot "hỏi tôi Yes/No như cũ" với `propose_load_units`: nó nói tool này không có đường Yes/No và dùng `propose_loads` rồi `propose_units` (hai tool vẫn hỏi Yes/No như trước).
+  3. Gõ `E` chọn hết dàn nháp rồi `Refresh` (hoặc `U` ngay sau lệnh của Copilot): cửa sổ ẩn, `cad_result` = `abandoned` ("the drafts are gone"). Đóng bản vẽ khi còn nháp: `abandoned` ("the drawing was closed");
+     gõ `HVACLOADUNITS` chọn `Discard` khi Copilot đang chờ: `abandoned` ("discarded the drafts"). Đóng cửa sổ bằng [x]: **chưa** kết thúc (`review_open`).
+  4. Với `privacy_mode: numbers_only` (hoặc `redact`): kết quả `review_open` không có tên phòng người dùng nhập (chỉ mã phòng và số liệu).
+  5. Chưa chọn gì rồi bảo Copilot gọi: bị từ chối `nothing_selected`, Copilot nhờ bạn chọn các phòng; chọn các đối tượng không phải đường bao phòng: `nothing_to_do` kèm lời nhắc chạy `propose_rooms` (và Commit) trước.
+- Tự động: các điểm 1-2, 4-5 và `E` / `U` của bước 3 (từ chối, `abandoned`, che tên, `nothing_selected`); cần người: Copilot có làm theo lời dặn không, đóng bản vẽ và `Discard` trong CAD thật, nút [x].
+
