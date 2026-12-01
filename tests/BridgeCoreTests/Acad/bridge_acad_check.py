@@ -15,7 +15,9 @@ r"""Checks of the headless AI-bridge test in accoreconsole (tests/BridgeCoreTest
         queue is free while the review is open, cad_result(review_id) says review_open, a second review is refused, then the
         test tool test_review ends reviews as the user would (erase = E / U -> abandoned, commit, cancel); results go to
         <work>/review_results.json.
-    python bridge_acad_check.py check <work> [--no-pipe] [--review]
+    python bridge_acad_check.py client <work> --loadunits   (run 6, phase D2: the loads and units review of propose_load_units
+        through the tool functions; test_review kind load_units ends it; results go to <work>/loadunits_results.json)
+    python bridge_acad_check.py check <work> [--no-pipe] [--review] [--loadunits]
         Checks the replay responses, the snapshot files, the request log and (unless --no-pipe) the pipe replies; with
         --review also the review run.
         Prints PASS/FAIL lines and "SUMMARY passed=<n> failed=<m>"; exit code 0 when nothing failed.
@@ -34,7 +36,7 @@ from pathlib import Path
 DRAWING = "bridge_work.dwg"
 CAD = "AutoCAD"          # "ZWCAD" with --cad ZWCAD (run-zw-tests.ps1 -Suite bridge)
 TOOLS = ["cad_drawing_info", "cad_selection", "cad_tagged", "cad_result", "apply_norm", "propose_ductline", "export_boq",
-         "apply_rooms", "apply_loads", "propose_units", "propose_routes", "test_review", "test_confirm"]
+         "apply_rooms", "apply_loads", "propose_units", "propose_routes", "propose_load_units", "test_review", "test_confirm"]
 REPO = Path(__file__).resolve().parents[3]
 NORM_MAP = {"M-P-WS": "WS", "M-HVAC-CHWS": "CHWS"}
 
@@ -182,11 +184,12 @@ def check_replay_empty(c: Checker, work: Path) -> int | None:
     c.eq("e-norm-nosnap: apply_norm of a missing snapshot is bad_args", "bad_args", nosnap.get("code"))
     c.ok("e-norm-nosnap says to call propose_norm again", "propose_norm" in (nosnap.get("message") or ""), nosnap.get("message"))
     # step 6
-    for rid in ("e-punits", "e-proutes"):
+    for rid in ("e-punits", "e-proutes", "e-pluunits"):
         refused = groups.get(rid, [])
         c.eq(f"{rid} (step 6, empty pickfirst): nothing_selected", "nothing_selected", final(refused).get("code"))
         c.ok(f"{rid} never reached a prompt", not any(r.get("type") == "progress" for r in refused), refused)
-    for rid, words in (("e-units-badkw", "2.8"), ("e-routes-badtarget", "pick, shaft or point")):
+    for rid, words in (("e-units-badkw", "2.8"), ("e-routes-badtarget", "pick, shaft or point"),
+                       ("e-pluunits-badsafety", "safety_factor")):
         bad = groups.get(rid, [])
         c.eq(f"{rid} refused before it is queued", ["error"], [r.get("type") for r in bad])
         c.eq(f"{rid} code", "bad_args", final(bad).get("code"))
@@ -344,7 +347,7 @@ def check_log(c: Checker, work: Path, pid: int | None) -> None:
     ids = {e.get("id") for e in entries}
     expected = {"e-info", "e-info-num", "e-info-case", "e-changed", "e-sel", "e-confirm", "e-rooms", "e-loads-out",
                 "e-loads-in", "e-units", "e-badkind", "e-result", "e-result-unknown", "e-unknown", "e-duct", "e-boq",
-                "e-boq-badargs", "e-duct-badsize", "e-norm-nosnap",
+                "e-boq-badargs", "e-duct-badsize", "e-norm-nosnap", "e-pluunits", "e-pluunits-badsafety",
                 "s-sel", "s-sel-again", "s-snap", "s-confirm", "s-info", "s-boq",
                 "x-duct-layer", "x-duct", "x-duct-info", "x-norm-other", "x-boq", "c-boq"}
     c.ok("log has every replayed request", expected <= ids, sorted(expected - ids))
@@ -399,11 +402,21 @@ def connect(work: Path, timeout: float, home: Path | None, session_name: str = "
     return pipe, session
 
 
-def run_client(work: Path, timeout: float, home: Path | None = None, tools: bool = False, review: bool = False) -> int:
-    connection = connect(work, timeout, home, "review_session.json" if review else "pipe_session.json")
+def run_client(work: Path, timeout: float, home: Path | None = None, tools: bool = False, review: bool = False,
+               loadunits: bool = False) -> int:
+    connection = connect(work, timeout, home, "loadunits_session.json" if loadunits else "review_session.json" if review else "pipe_session.json")
     if connection is None:
         return 2
     pipe, session = connection
+    if loadunits:
+        # Run 6: only the loads and units review, through the tool functions (the connection stays open so _Serve keeps serving).
+        try:
+            run_loadunits_tools(work)
+        except (OSError, EOFError, ValueError) as ex:
+            print(f"client: {ex}", file=sys.stderr)
+        finally:
+            pipe.close()
+        return 0
     if review:
         # Run 5: only the room review, through the tool functions (the connection stays open so _Serve keeps serving).
         try:
@@ -511,6 +524,133 @@ def run_review_tools(work: Path) -> None:
     step("rooms_after_commit", lambda: cad_tools.cad_tagged("rooms"))
     step("info_end", lambda: cad_tools.cad_drawing_info())
     (work / "review_results.json").write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def check_loadunits(c: Checker, work: Path) -> None:
+    """Phase D2 (propose_load_units): review_open at once, cad_result follows it to abandoned / cancelled / committed."""
+    path = work / "loadunits_results.json"
+    if not c.ok("load units: results written", path.is_file(), path):
+        return
+    r = json.loads(path.read_text(encoding="utf-8"))
+    opened = r.get("lu_open") or {}
+    c.eq("load units: propose_load_units answers review_open (status and answer)", ("review_open", "review_open"),
+         (opened.get("status"), opened.get("answer")))
+    c.eq("load units: review_id is the request id", opened.get("id"), opened.get("review_id"))
+    meaning = opened.get("answer_meaning") or ""
+    c.ok("load units: what the model is told: wait, do not go on, the loads and units wording, W/m2 is a placeholder",
+         all(w in meaning for w in ("cad_result", "ĐỪNG gọi bước kế", "TẢI VÀ DÀN LẠNH", "GIÁ TRỊ TẠM")), meaning)
+    c.eq("load units: one room, cooled, one draft unit, nothing flagged", (1, 1, 1, 0, True),
+         (opened.get("rooms"), opened.get("cooled"), opened.get("drafts"), opened.get("flagged_rows"), opened.get("table_is_placeholder")))
+    c.ok("load units: the host window kind is reported (none in accoreconsole, palette or form in ZWCAD)",
+         opened.get("window") == "none" if CAD == "AutoCAD" else opened.get("window") in ("palette", "form"), opened.get("window"))
+    c.ok("load units: no written count before Commit", "written" not in opened, sorted(opened))
+    row = (opened.get("items") or [{}])[0]
+    c.eq("load units: the row: room R9, office, 20 m2, one FCU-CAS cassette", ("R9", "office", 20.0, 1),
+         (row.get("id"), row.get("type"), row.get("area_m2"), row.get("units")))
+    c.ok("load units: the model chosen is a template cassette and the load follows the placeholder table",
+         str(row.get("model") or "").startswith("FCU-CAS-") and abs((row.get("load_kw") or 0) - 20.0 * (row.get("w_per_m2") or 0) * 1.1 / 1000.0) < 0.01, row)
+    still = r.get("lu_still") or {}
+    c.eq("load units: cad_result says review_open while the user reviews", ("review_open", "review_open", "review_open"),
+         (still.get("state"), still.get("status"), still.get("answer")))
+    c.eq("load units: cad_result keeps the review id", opened.get("id"), still.get("review_id"))
+    c.ok("load units: cad_result uses the loads and units wording", "TẢI VÀ DÀN LẠNH" in (still.get("answer_meaning") or ""), still.get("answer_meaning"))
+    refused = r.get("lu_refused") or {}
+    c.eq("load units: a second review is refused while one is open", "CadToolError", refused.get("error"))
+    c.ok("load units: the refusal says how to go on", "still open" in (refused.get("message") or "") and "Commit or Cancel" in (refused.get("message") or ""),
+         refused.get("message"))
+    no_yes_no = r.get("lu_review_false") or {}
+    c.eq("load units: review=false is refused before it reaches CAD", "CadToolError", no_yes_no.get("error"))
+    c.ok("load units: review=false points to propose_loads + propose_units", "propose_loads" in (no_yes_no.get("message") or "")
+         and "propose_units" in (no_yes_no.get("message") or ""), no_yes_no.get("message"))
+    info = {l.get("name"): l.get("objects") for l in (r.get("lu_info_while_open") or {}).get("layers") or []}
+    c.ok("load units: the queue is free: a read tool runs while the review is open and sees the draft unit",
+         (info.get("EIA_1 MECHANICAL EQUIPMENT") or 0) >= 1, info.get("EIA_1 MECHANICAL EQUIPMENT"))
+    c.eq("load units: no unit is placed (HVACAI_PLACED) before Commit", 0, len((r.get("lu_units_while_open") or {}).get("items") or []))
+    # abandoned
+    c.eq("load units: test erase removed the draft unit", 1, (r.get("lu_erase") or {}).get("erased"))
+    gone = r.get("lu_abandoned") or {}
+    c.eq("load units: erased drafts end the review as abandoned", ("abandoned", "abandoned"), (gone.get("state"), gone.get("status")))
+    c.ok("load units: abandoned says why", "drafts are gone" in (gone.get("reason") or ""), gone.get("reason"))
+    c.ok("load units: abandoned tells the model not to call again", "đừng tự gọi lại" in (gone.get("answer_meaning") or ""), gone.get("answer_meaning"))
+    # cancelled
+    cancelled = r.get("lu_cancelled") or {}
+    c.eq("load units: Cancel ends the review as cancelled, one draft unit erased", ("cancelled", "cancelled", 1),
+         (cancelled.get("state"), cancelled.get("status"), cancelled.get("drafts_erased")))
+    c.eq("load units: Cancel wrote nothing (no unit is placed)", 0, len((r.get("lu_units_after_cancel") or {}).get("items") or []))
+    # committed
+    done = r.get("lu_committed") or {}
+    written = done.get("written") or {}
+    c.eq("load units: Commit ends the review as committed", ("committed", "committed"), (done.get("state"), done.get("status")))
+    c.eq("load units: committed: one room's load and one unit written, nothing replaced or skipped, U once", (1, 1, 0, 0, "U once"),
+         (written.get("rooms"), written.get("units"), written.get("replaced_earlier"), written.get("skipped_rooms"), done.get("undo")))
+    c.ok("load units: committed: the CSV is named and the total is the row's load", str(written.get("csv_file") or "").endswith("_HVACLOAD.csv")
+         and abs((written.get("total_kw") or 0) - (row.get("load_kw") or 0)) < 0.01, written)
+    c.ok("load units: committed tells the model the next step is open", "propose_routes" in (done.get("answer_meaning") or ""), done.get("answer_meaning"))
+    placed = (r.get("lu_units_after_commit") or {}).get("items") or []
+    c.eq("load units: one unit placed after Commit, a template cassette", (1, True),
+         (len(placed), str((placed[0] if placed else {}).get("block") or "").startswith("FCU-CAS-")))
+    loads = (r.get("lu_loads_after_commit") or {}).get("items") or []
+    mine = [i for i in loads if (i.get("room") or {}).get("id") == "R9"]
+    c.eq("load units: the room R9 carries its load after Commit (the setup's R1 keeps the load it had)", (1, "office"),
+         (len(mine), ((mine[0] if mine else {}).get("load") or {}).get("room_type")))
+    # the request log
+    ids = [opened.get("id"), (r.get("lu_open2") or {}).get("id"), (r.get("lu_open3") or {}).get("id")]
+    c.ok("load units: the three reviews have request ids", all(ids), ids)
+    entries = [e for e in log_entries(work / "home") if e.get("id") in ids]
+    ends = [(e.get("id"), e.get("tool"), e.get("answer")) for e in entries if e.get("event") == "review_end"]
+    c.eq("load units: the three ends are in the request log, in order", list(zip(ids, ["propose_load_units"] * 3, ["abandoned", "cancelled", "committed"])), ends)
+    opens = [(e.get("id"), e.get("status"), e.get("answer")) for e in entries if not e.get("event")]
+    c.eq("load units: the three requests are logged as ok / review_open", [(i, "ok", "review_open") for i in ids], opens)
+    refused_log = [e for e in log_entries(work / "home") if e.get("tool") == "propose_load_units" and e.get("status") == "failed"]
+    c.eq("load units: the refused request is logged as failed", 1, len(refused_log))
+
+
+def run_loadunits_tools(work: Path) -> None:
+    """Run 6 (phase D2): the loads and units review of propose_load_units as Copilot would drive it, with the test tool test_review
+    (kind load_units) standing in for the user's Commit / Cancel / E in CAD. HVACAI_TEST_ANSWER and HVACAI_TEST_REVIEW are unset, so a
+    review stays open. The room is the HVAC-ROOM polyline R9 that the run's script makes and selects."""
+    import traceback
+    sys.path.insert(0, str(REPO))
+    from aitools import bridge, cad_tools
+    results: dict = {}
+
+    def step(name, call):
+        try:
+            results[name] = call()
+        except Exception as ex:  # noqa: BLE001
+            results[name] = {"error": type(ex).__name__, "message": str(ex)}
+            if not isinstance(ex, (cad_tools.CadToolError, bridge.BridgeError)):
+                traceback.print_exc(file=sys.stderr)
+
+    def end_of(name, source):
+        step(name, lambda: cad_tools.cad_result(results[source]["id"]))
+
+    # the review opens, a second one and review=false are refused, the user erases the drafts / cancels / commits
+    def user_lu(action: str):
+        return lambda: bridge.request(bridge.pick_session(), "test_review", {"action": action, "kind": "load_units"}, "normal")["data"]
+
+    def propose_lu(name):
+        step(name, lambda: cad_tools.propose_load_units())
+
+    propose_lu("lu_open")
+    end_of("lu_still", "lu_open")
+    step("lu_refused", lambda: cad_tools.propose_load_units())
+    step("lu_review_false", lambda: cad_tools.propose_load_units(review=False))
+    step("lu_info_while_open", lambda: cad_tools.cad_drawing_info())
+    step("lu_loads_while_open", lambda: cad_tools.cad_tagged("loads"))
+    step("lu_units_while_open", lambda: cad_tools.cad_tagged("units"))
+    step("lu_erase", user_lu("erase"))
+    end_of("lu_abandoned", "lu_open")
+    propose_lu("lu_open2")
+    step("lu_cancel", user_lu("cancel"))
+    end_of("lu_cancelled", "lu_open2")
+    step("lu_units_after_cancel", lambda: cad_tools.cad_tagged("units"))
+    propose_lu("lu_open3")
+    step("lu_commit", user_lu("commit"))
+    end_of("lu_committed", "lu_open3")
+    step("lu_units_after_commit", lambda: cad_tools.cad_tagged("units"))
+    step("lu_loads_after_commit", lambda: cad_tools.cad_tagged("loads"))
+    (work / "loadunits_results.json").write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def check_review(c: Checker, work: Path) -> None:
@@ -931,6 +1071,7 @@ def main() -> int:
     parser.add_argument("--home", type=Path, default=None)
     parser.add_argument("--tools", action="store_true")
     parser.add_argument("--review", action="store_true", help="client: the room review run; check: also check its results")
+    parser.add_argument("--loadunits", action="store_true", help="client: the loads and units review run (phase D2); check: also check its results")
     parser.add_argument("--cad", choices=["AutoCAD", "ZWCAD"], default="AutoCAD")
     parser.add_argument("--variant", choices=["units", "boq", "review"], default="units")
     parser.add_argument("--live", default="", help="check: the live runs to check, e.g. units,boq (run-zw-tests.ps1 -Suite bridge)")
@@ -938,7 +1079,7 @@ def main() -> int:
     global CAD
     CAD = args.cad
     if args.mode == "client":
-        return run_client(args.work, args.timeout, args.home, args.tools, args.review)
+        return run_client(args.work, args.timeout, args.home, args.tools, args.review, args.loadunits)
     if args.mode == "live":
         return run_live(args.work, args.timeout, args.home, args.variant)
     c = Checker()
@@ -953,6 +1094,8 @@ def main() -> int:
             check_live(c, args.work, variant)
         if args.review:
             check_review(c, args.work)
+        if args.loadunits:
+            check_loadunits(c, args.work)
     print(f"SUMMARY passed={c.passed} failed={c.failed}")
     return 0 if c.failed == 0 else 1
 

@@ -30,6 +30,9 @@
 #   answers review_open at once and the queue is free, cad_result says review_open, a second review is refused, and the test
 #   tool test_review plays the user (erase the drafts -> abandoned, Commit -> committed, Cancel -> cancelled); run 4 also
 #   runs propose_rooms with the review committed by HVACAI_TEST_ANSWER=yes (and the Yes/No path with review=false).
+# Run 6 (phase D2, unless -NoPipe): its own room outline R9 on HVAC-ROOM, bridge_acad_check.py client --loadunits calls the real
+#   propose_load_units: review_open at once (heat_load.py runs in the add-in), a second review and review=false refused, and
+#   test_review kind load_units plays the user (erase -> abandoned, Cancel -> cancelled, Commit -> committed).
 # accoreconsole has no Idle loop for a user, so the Idle / timer dispatcher and SendStringToExecute("_.HVACAIRUN ")
 # are NOT exercised here, nor the real Save dialog, picking with a mouse or the preview; they need a manual test.
 #
@@ -81,7 +84,8 @@ $env:HVACAI_TEST_LOG = $log
 $env:HVACAI_TEST_WORK = $work
 $env:HVACAI_TEST_TEMPLATE = $drawing
 $env:HVACAI_BRIDGE_HOME = Join-Path $work 'home'
-Remove-Item Env:HVACAI_TEST_SETTINGS -ErrorAction SilentlyContinue
+# propose_load_units (run 5) runs heat_load.py in the add-in: HVACLOAD.settings names python.exe and the script.
+$env:HVACAI_TEST_SETTINGS = New-BridgeSettings -Repo $repo -Work $work
 # The Python side (run 4): its work folder and the project maps (beside it) stay in the test folder.
 $aiConfig = Write-BridgeAiConfig -Work $work
 $env:AITOOLS_CONFIG = $aiConfig
@@ -164,8 +168,23 @@ if ($NoPipe) {
     Get-Content -LiteralPath $clientErr -ErrorAction SilentlyContinue | Select-Object -Last 30 | ForEach-Object { Write-Output "review client: $_" }
     if (-not $ok) { exit 2 }
     $checkArgs += '--review'
+
+    # ---- run 6 (phase D2): the loads and units review through the real tool functions, no test answer
+    $clientOut = Join-Path $work 'loadunits.client.stdout.txt'
+    $clientErr = Join-Path $work 'loadunits.client.stderr.txt'
+    $client = Start-Process -FilePath $python -ArgumentList @('-I', "`"$checker`"", 'client', "`"$work`"", '--timeout', '240', '--loadunits') `
+        -RedirectStandardOutput $clientOut -RedirectStandardError $clientErr -PassThru -NoNewWindow
+    $null = $client.Handle
+    $ok = Invoke-Acc -Label 'serveloadunits' -ScriptLines ($header + $bodies.serveloadunits + $footer)
+    if (-not $client.WaitForExit(30000)) {
+        Write-Output "loads and units client did not finish: stopping my python pid $($client.Id)"
+        Stop-Process -Id $client.Id -Force -ErrorAction SilentlyContinue
+    }
+    Get-Content -LiteralPath $clientErr -ErrorAction SilentlyContinue | Select-Object -Last 30 | ForEach-Object { Write-Output "loads and units client: $_" }
+    if (-not $ok) { exit 2 }
+    $checkArgs += '--loadunits'
 }
-Remove-Item Env:HVACAI_TEST_ANSWER, Env:HVACAI_BRIDGE_HOME, Env:AITOOLS_CONFIG -ErrorAction SilentlyContinue
+Remove-Item Env:HVACAI_TEST_ANSWER, Env:HVACAI_BRIDGE_HOME, Env:AITOOLS_CONFIG, Env:HVACAI_TEST_SETTINGS -ErrorAction SilentlyContinue
 
 # ---- checks
 $lines = & $python -I $checker @checkArgs

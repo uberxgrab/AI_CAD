@@ -1,0 +1,10 @@
+; propose_load_units through the AI bridge WITH the review window (phase D2 of docs/SIZING_REVIEW_PLAN.md) on the rooms of "load_then_units":
+; every room outline selected first (pickfirst), then HVACAIBRIDGE _Serve while tests\Scripted\bridge_client.py calls the real MCP tool
+; functions: propose_load_units (heat_load.py in the add-in, the loads and units written as drafts, the request answers review_open at
+; once) and then cad_result until the review ended. bridge_loadunits.env commits the review with no edit (HVACAI_TEST_ANSWER=yes) a moment
+; after the request answered. The dump must equal the "load_then_units" dump (HVACLOAD + HVACPLACEUNITS with their defaults).
+(setvar "PICKFIRST" 1)
+(sssetfirst nil (ssget "_X" '((0 . "LWPOLYLINE") (8 . "HVAC-ROOM"))))
+HVACAIBRIDGE
+_Serve
+120

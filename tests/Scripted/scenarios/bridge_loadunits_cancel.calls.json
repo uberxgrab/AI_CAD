@@ -1,0 +1,2 @@
+[{"id": "loadunits", "tool": "propose_load_units", "args": {}},
+ {"id": "result", "tool": "cad_result", "args": {"request_id": "@loadunits.review_id"}, "until": ["committed", "cancelled", "abandoned"]}]

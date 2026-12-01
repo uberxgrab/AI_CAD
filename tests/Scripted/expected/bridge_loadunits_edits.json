@@ -1,0 +1,50 @@
+{
+ "scenario": "bridge_loadunits_edits",
+ "about": "propose_load_units through the AI bridge with the review window and the user's edits (loadunits_edits.review.json: safety factor 1.2, R3 type meeting, R2 200 then 300 W/m2, R2's unit moved, R3 model and number, R1 skipped, then commit) run inside the bridge request after it answered review_open. The drawing must be identical to the one HVACLOADUNITS writes with the same operations (same_as loadunits_edits), and cad_result says committed with the totals of that review (R1 skipped: two rooms written, three units).",
+ "same_as": "loadunits_edits",
+ "checks": [
+  {
+   "name": "nine entities, as loadunits_edits",
+   "where": {},
+   "count": 9
+  },
+  {
+   "name": "no draft tag is left",
+   "where": {
+    "xdata_without": [
+     "HVACAI_LOADDRAFT",
+     "HVACAI_UNITDRAFT"
+    ]
+   },
+   "count": 9
+  }
+ ],
+ "reply_checks": [
+  {
+   "name": "propose_load_units: review_open before the edits",
+   "id": "loadunits",
+   "data": {
+    "status": "review_open",
+    "answer": "review_open",
+    "kind": "load_units",
+    "rooms": 3
+   }
+  },
+  {
+   "name": "cad_result: committed after the edits, R1 skipped",
+   "id": "result",
+   "data": {
+    "state": "committed",
+    "status": "committed",
+    "answer": "committed",
+    "kind": "load_units",
+    "written": {
+     "rooms": 2,
+     "units": 3,
+     "skipped_rooms": 1
+    },
+    "undo": "U once"
+   }
+  }
+ ]
+}

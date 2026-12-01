@@ -1,0 +1,8 @@
+; propose_load_units through the AI bridge with the review window, cancelled: bridge_loadunits_cancel.env answers the review with no
+; (HVACAI_TEST_ANSWER=no = the Cancel button) a moment after the request answered review_open. The draft units are erased and nothing
+; is written: the dump must be the drawing as built (the three room outlines and their labels).
+(setvar "PICKFIRST" 1)
+(sssetfirst nil (ssget "_X" '((0 . "LWPOLYLINE") (8 . "HVAC-ROOM"))))
+HVACAIBRIDGE
+_Serve
+120

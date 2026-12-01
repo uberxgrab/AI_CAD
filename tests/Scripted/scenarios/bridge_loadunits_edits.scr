@@ -1,0 +1,8 @@
+; propose_load_units through the AI bridge with the review window and the user's edits: bridge_loadunits_edits.env runs the operations of
+; loadunits_edits.review.json (safety factor, type, W/m2, a moved unit, model and number, skip, then commit) inside the bridge request, after
+; it answered review_open. The dump must equal the one of "loadunits_edits" (HVACLOADUNITS through the same window).
+(setvar "PICKFIRST" 1)
+(sssetfirst nil (ssget "_X" '((0 . "LWPOLYLINE") (8 . "HVAC-ROOM"))))
+HVACAIBRIDGE
+_Serve
+120

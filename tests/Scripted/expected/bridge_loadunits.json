@@ -1,0 +1,103 @@
+{
+ "scenario": "bridge_loadunits",
+ "about": "propose_load_units through the AI bridge with the review window (phase D2, docs/SIZING_REVIEW_PLAN.md sections 3.D and 7) on the rooms of 'load_then_units': heat_load.py runs in the add-in, the loads and the draft units are written, the request answers review_open at once (queue freed) and the add-in's test answer (yes) commits a moment later with no edit; cad_result then says committed. The drawing must be identical to HVACLOAD + HVACPLACEUNITS with their defaults (same_as load_then_units): HVACAI_LOAD on every outline, the kW line on the labels of cooled rooms, the draft units retagged HVACAI_PLACED where they stand, no draft tag left.",
+ "same_as": "load_then_units",
+ "checks": [
+  {
+   "name": "eight entities, as load_then_units",
+   "where": {},
+   "count": 8
+  },
+  {
+   "name": "no outline or unit keeps a draft tag",
+   "where": {
+    "xdata_without": [
+     "HVACAI_LOADDRAFT",
+     "HVACAI_UNITDRAFT"
+    ]
+   },
+   "count": 8
+  },
+  {
+   "name": "R2 unit committed as HVACAI_PLACED",
+   "where": {
+    "type": "INSERT",
+    "block": "FCU-CAS-7.1 kW",
+    "xdata": {
+     "HVACAI_PLACED": [
+      "R2",
+      63,
+      7.1,
+      1,
+      1
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "R3 unit committed as HVACAI_PLACED",
+   "where": {
+    "type": "INSERT",
+    "block": "FCU-CAS-4.5 kW",
+    "xdata": {
+     "HVACAI_PLACED": [
+      "R3",
+      40,
+      4.5,
+      1,
+      1
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "bedroom label with its kW line",
+   "where": {
+    "type": "MTEXT",
+    "text": "re:^PHONG NGU\\\\P36\\.0 m.\\\\P5\\.9 kW$"
+   },
+   "count": 1
+  }
+ ],
+ "reply_checks": [
+  {
+   "name": "propose_load_units: review_open at once, three rooms, two cooled, two draft units, nothing written yet",
+   "id": "loadunits",
+   "data": {
+    "status": "review_open",
+    "answer": "review_open",
+    "kind": "load_units",
+    "rooms": 3,
+    "cooled": 2,
+    "drafts": 2,
+    "total_kw": 10.304,
+    "safety_factor": 1.1,
+    "table_is_placeholder": true,
+    "flagged_rows": 0,
+    "layer": "EIA_1 MECHANICAL EQUIPMENT"
+   }
+  },
+  {
+   "name": "cad_result: the review ended as committed, three rooms and two units written, one undo step",
+   "id": "result",
+   "data": {
+    "state": "committed",
+    "status": "committed",
+    "answer": "committed",
+    "kind": "load_units",
+    "written": {
+     "rooms": 3,
+     "units": 2,
+     "replaced_earlier": 0,
+     "total_kw": 10.304,
+     "skipped_rooms": 0,
+     "unit_layer": "EIA_1 MECHANICAL EQUIPMENT",
+     "csv_file": "bridge_loadunits_HVACLOAD.csv"
+    },
+    "undo": "U once"
+   }
+  }
+ ]
+}

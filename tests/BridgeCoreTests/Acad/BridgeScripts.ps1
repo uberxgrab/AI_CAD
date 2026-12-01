@@ -71,10 +71,16 @@ function Get-BridgeBodies {
     # Run 5 (phase C2, the room review): the same selection and the same served bridge, but with NO test answer, so a review
     # stays open until the client's test_review ends it (bridge_acad_check.py client --review).
     $r.servereview = $r.serve
+    # Run 6 (phase D2, the loads and units review): its own room outline on HVAC-ROOM (HVACAI_ROOM data, 20 m2, far from the other
+    # objects), the only object selected, no test answer (bridge_acad_check.py client --loadunits).
+    $r.serveloadunits = @(
+        "(entmakex '((0 . `"LWPOLYLINE`") (100 . `"AcDbEntity`") (8 . `"HVAC-ROOM`") (100 . `"AcDbPolyline`") (90 . 4) (70 . 1) (10 20000.0 0.0) (10 25000.0 0.0) (10 25000.0 4000.0) (10 20000.0 4000.0) (-3 (`"HVACAI_ROOM`" (1000 . `"R9`") (1000 . `"room`") (1000 . `"Office B`") (1040 . 20.0)))))",
+        "(sssetfirst nil (ssget `"_X`" '((8 . `"HVAC-ROOM`"))))",
+        'HVACAIBRIDGE', '_Serve', '120', 'HVACAIBRIDGE', '_Status', 'HVACAIBRIDGE', '_Stop')
     return $r
 }
 
-$script:BridgeAnswers = @{ replay = 'no'; proposals = 'yes'; cancel = 'cancel'; serve = 'yes'; servereview = '' }
+$script:BridgeAnswers = @{ replay = 'no'; proposals = 'yes'; cancel = 'cancel'; serve = 'yes'; servereview = ''; serveloadunits = '' }
 function Get-BridgeAnswer { param([string]$Run) return $script:BridgeAnswers[$Run] }
 
 # Run 1's snapshot gets a result file, so that run 2's apply_norm reaches the session check (another CAD process).
@@ -89,6 +95,16 @@ function Move-BridgeWorkbook {
     param([string]$Work, [string]$To)
     $workbook = Join-Path $Work 'HVAC_Quantity_Takeoff.xml'
     if (Test-Path -LiteralPath $workbook) { Move-Item -LiteralPath $workbook (Join-Path $Work $To) -Force }
+}
+
+# The settings folder of test mode (HVACAI_TEST_SETTINGS) for the runs: propose_load_units runs heat_load.py in the add-in, which finds
+# python.exe and its script through HVACLOAD.settings (the repo's venv and heat_load.py). Nothing else is overridden.
+function New-BridgeSettings {
+    param([string]$Repo, [string]$Work)
+    $dir = Join-Path $Work 'settings'
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    Set-Content -Encoding ASCII -Path (Join-Path $dir 'HVACLOAD.settings') -Value @("python=$(Join-Path $Repo 'venv\Scripts\python.exe')", "script=$(Join-Path $Repo 'heat_load.py')")
+    return $dir
 }
 
 # The aitools config of the Python side (its work folder and the project maps beside it stay in the test folder).

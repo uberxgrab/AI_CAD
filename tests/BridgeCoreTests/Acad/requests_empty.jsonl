@@ -25,3 +25,5 @@
 {"v":1,"type":"request","id":"e-routes-badtarget","tool":"propose_routes","privacy":"normal","args":{"target":"roof"}}
 {"v":1,"type":"request","id":"e-rooms-nosnap","tool":"apply_rooms","privacy":"normal","args":{"snapshot":"never-taken"}}
 {"v":1,"type":"request","id":"e-loads-nosnap","tool":"apply_loads","privacy":"normal","args":{"snapshot":"never-taken"}}
+{"v":1,"type":"request","id":"e-pluunits","tool":"propose_load_units","privacy":"normal"}
+{"v":1,"type":"request","id":"e-pluunits-badsafety","tool":"propose_load_units","privacy":"normal","args":{"safety_factor":9}}

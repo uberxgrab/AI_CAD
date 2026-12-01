@@ -1,5 +1,6 @@
 """Client of the scripted AI-bridge scenarios whose tool has a Python step in the MCP server (bridge_rooms: arch_rooms,
-bridge_loads: heat_load; docs/PHASE2_PLAN.md step 6).
+bridge_loads: heat_load; docs/PHASE2_PLAN.md step 6) or whose request ends late (the review scenarios: bridge_rooms_review*,
+bridge_loadunits*, whose review_open is followed by cad_result).
 
     venv\\Scripts\\python.exe -I tests\\Scripted\\bridge_client.py <name>.calls.json <responses.jsonl> <timeout s>
 
@@ -25,8 +26,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
-TOOLS = {"propose_rooms", "propose_loads", "propose_units", "propose_routes", "cad_selection", "cad_tagged",
-         "cad_drawing_info", "cad_result"}
+TOOLS = {"propose_rooms", "propose_loads", "propose_units", "propose_routes", "propose_load_units", "cad_selection",
+         "cad_tagged", "cad_drawing_info", "cad_result"}
 
 
 def resolve(value, data_by_id: dict):

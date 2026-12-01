@@ -382,7 +382,8 @@ if ($suites -contains 'bridge') {
         HVACAI_TEST = '1'; HVACAI_TEST_TEMPLATE = $template; HVACAI_TEST_LOG = $bLog; HVACAI_TEST_WORK = $bWork
         HVACTEST_WORK = $bWork; HVACTEST_LOG = $bLog; HVACTEST_CAD = 'zwcad'; HVACTEST_CAD_VERSION = 'ZWCAD 2026'
         HVACAI_BRIDGE_HOME = (Join-Path $bWork 'home'); AITOOLS_CONFIG = (Write-BridgeAiConfig -Work $bWork); HVACZW_BLANKDWG = $bridgeDwg }
-    Remove-Item Env:HVACAI_TEST_SETTINGS -ErrorAction SilentlyContinue
+    # propose_load_units (the servereview run, phase D2) runs heat_load.py in the add-in: HVACLOAD.settings names python.exe and the script.
+    $bEnv['HVACAI_TEST_SETTINGS'] = New-BridgeSettings -Repo $repo -Work $bWork
     $bridgeDlls = @($dlls['addin'], $dlls['smoke'], $dlls['scripted'])
     $bodies = Get-BridgeBodies -Work $bWork
     $bNotFinished = @()
@@ -443,6 +444,18 @@ if ($suites -contains 'bridge') {
         }
         Get-Content -LiteralPath (Join-Path $bWork 'review.client.stderr.txt') -ErrorAction SilentlyContinue | Select-Object -Last 30 | ForEach-Object { Write-Host "[bridge] review client: $_" }
 
+        # serveloadunits (phase D2): the loads and units review through the real tool functions with NO test answer; the same run as run 6
+        # of run-replay.ps1 (its own room outline R9 on HVAC-ROOM).
+        $luClient = Start-Process -FilePath $python -ArgumentList @('-I', "`"$checker`"", 'client', "`"$bWork`"", '--timeout', '240', '--loadunits', '--cad', 'ZWCAD') `
+            -RedirectStandardOutput (Join-Path $bWork 'loadunits.client.stdout.txt') -RedirectStandardError (Join-Path $bWork 'loadunits.client.stderr.txt') -PassThru -WindowStyle Hidden
+        $null = $luClient.Handle
+        $null = Invoke-BridgeRun -Label 'serveloadunits' -Body $bodies.serveloadunits -Answer (Get-BridgeAnswer 'serveloadunits')
+        if (-not $luClient.WaitForExit(30000)) {
+            Write-Host "[bridge] loads and units client did not finish: stopping my python pid $($luClient.Id)"
+            Stop-Process -Id $luClient.Id -Force -ErrorAction SilentlyContinue
+        }
+        Get-Content -LiteralPath (Join-Path $bWork 'loadunits.client.stderr.txt') -ErrorAction SilentlyContinue | Select-Object -Last 30 | ForEach-Object { Write-Host "[bridge] loads and units client: $_" }
+
         # live: the script starts the bridge and ENDS, so ZWCAD sits idle (nothing is running, CMDACTIVE 0) and the Idle / timer
         # dispatcher and "_.HVACAIRUN " (SendStringToExecute) work as for a user. HVACZWQUITWHEN quits ZWCAD when the pipe
         # client has ended (the OnPoll block writes the quit file); a bridge home per run keeps the sessions apart. The selection
@@ -482,7 +495,7 @@ if ($suites -contains 'bridge') {
     foreach ($key in @($bEnv.Keys) + @('HVACAI_TEST_ANSWER')) { Remove-Item "Env:$key" -ErrorAction SilentlyContinue }
 
     Read-ScenarioLog $bLog | Where-Object { $_ -like 'FAIL*' -or $_ -like 'TESTMODE*' } | ForEach-Object { Write-Host "[bridge] $_" }
-    $lines = @(& $python -I $checker check $bWork --cad ZWCAD --live ($liveVariants -join ',') --review)
+    $lines = @(& $python -I $checker check $bWork --cad ZWCAD --live ($liveVariants -join ',') --review --loadunits)
     $lines | Where-Object { $_ -like 'FAIL*' -or $_ -like 'SUMMARY*' } | ForEach-Object { Write-Host "[bridge] $_" }
     $summary = $lines | Where-Object { $_ -like 'SUMMARY*' } | Select-Object -Last 1
     $r = [pscustomobject]@{ Name = 'bridge'; Passed = 0; Failed = 0; Finished = ($bNotFinished.Count -eq 0 -and [bool]$summary); Fails = @(); Notes = @() }

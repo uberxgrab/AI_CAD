@@ -648,8 +648,8 @@ async def drive_async(name: str, work: Path) -> int:
         async with Client(_server_params(work)) as client:
             tools = await client.list_tools()
             names = {t.name for t in (tools.tools if hasattr(tools, "tools") else tools)}
-            checks.ok("0 server", "the stdio MCP server lists the 21 tools", len(names) == 21 and "propose_norm" in names
-                      and "propose_routes" in names, sorted(names))
+            checks.ok("0 server", "the stdio MCP server lists the 22 tools", len(names) == 22 and "propose_norm" in names
+                      and "propose_routes" in names and "propose_load_units" in names, sorted(names))
             await RUNS[name](run, Tools(client, results), checks)
     except Exception as exc:  # noqa: BLE001
         import traceback

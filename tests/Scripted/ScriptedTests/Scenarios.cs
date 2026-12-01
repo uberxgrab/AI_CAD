@@ -457,6 +457,13 @@ namespace ScriptedTests
             new Scenario { Name = "bridge_rooms_review_cancel", Build = BuildRoomsPlan },
             new Scenario { Name = "bridge_rooms_review_edits", Build = BuildRoomsPlan },
             new Scenario { Name = "bridge_loads", Build = b => BuildTaggedRooms(b, false) },
+
+            // propose_load_units with the review window (phase D2 of docs/SIZING_REVIEW_PLAN.md): the rooms of "load"; the request answers
+            // review_open, the add-in's test answer / script commits or cancels a moment later, cad_result reads the end. The dumps equal
+            // "load_then_units", the drawing as built, and "loadunits_edits".
+            new Scenario { Name = "bridge_loadunits", Build = b => BuildTaggedRooms(b, false) },
+            new Scenario { Name = "bridge_loadunits_cancel", Build = b => BuildTaggedRooms(b, false) },
+            new Scenario { Name = "bridge_loadunits_edits", Build = b => BuildTaggedRooms(b, false) },
             new Scenario { Name = "bridge_units", Build = b => BuildTaggedRooms(b, true) },
             new Scenario { Name = "bridge_routes", Build = BuildRouteDraft },
         };
