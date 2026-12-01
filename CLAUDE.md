@@ -140,7 +140,7 @@ osnap and dialogs have no automated tests: test them manually. Counts and histor
 2. Manual tests (`docs/MANUAL_TESTS.md`): the user runs them later in one batch; do not ask for a manual test after each step.
 3. AI Phase 2 steps 1-7 are done. Sizing and review plan (`docs/SIZING_REVIEW_PLAN.md`): P0, C1-C3, D1, D2 done (D2 01/12: `propose_load_units`, the loads and units review through the bridge, `review_open` /
    `cad_result` as `propose_rooms`; see its section 10); A1 done 01/12 (AutoCAD-free cores `FluidMathCore.cs`, `FlowTreeCore.cs`, `DuctSizingCore.cs`, checked in
-   `tests/DuctCoreTests/DuctSizingTests.cs`; no command change); A2 done 01/12 (`HVACDUCTLINE` calculate-from-airflow mode, scenario `ductline_sized`, T57-T58); next B1-B2 (E later), one phase at a time.
+   `tests/DuctCoreTests/DuctSizingTests.cs`; no command change); A2 done 01/12 (`HVACDUCTLINE` calculate-from-airflow mode, scenario `ductline_sized`, T57-T58); B1 done 01/12 (AutoCAD-free `WaterSizingCore.cs`, checked in `tests/PipeCoreTests/WaterSizingTests.cs`; no command yet); next B2 (E later), one phase at a time.
 4. Define a common MEP object/quantity schema before expanding takeoff. Replace the placeholder W/m² values when the user sends
    their table. Establish labelled drawing-error examples before adding AI prediction.
 

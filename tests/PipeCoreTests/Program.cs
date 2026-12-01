@@ -41,6 +41,7 @@ namespace PipeCoreTests
                     SizingTests.Run();
                     DrainTests.Run();
                     PowerWireTests.Run();
+                    WaterSizingTests.Run();
 
                     Console.WriteLine("-- {0}: {1} passed, {2} failed", culture,
                         Check.Passed - passedBefore, Check.Failed - failedBefore);
