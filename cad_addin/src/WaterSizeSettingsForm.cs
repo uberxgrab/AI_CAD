@@ -64,7 +64,7 @@ namespace HvacAiCadAddin.Commands
     /// The settings of HVACWATERSIZE (docs/SIZING_REVIEW_PLAN.md, section 3.B): which pipe type the selected network is
     /// (its layers are EIA_1 CHWS / CHWR / CWS / CWR / HWS / HWR DN&lt;n&gt;), the design numbers and what is written
     /// besides the pipes. The numbers are defaults the engineer checks: delta T 5 K, ASHRAE limits (up to DN50 velocity
-    /// 1.2 m/s only; above DN50 400 Pa/m and 3 m/s), smallest size DN20, Schedule 40, diversity 1.0.
+    /// 1.2 m/s only; above DN50 400 Pa/m and 3 m/s), smallest size DN20, steel table, diversity 1.0.
     /// </summary>
     internal sealed class WaterSizeSettingsForm : Form
     {

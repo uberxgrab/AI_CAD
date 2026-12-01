@@ -17,7 +17,7 @@ namespace HvacAiCadAddin.Commands
     // picks its plant end (chiller, pump or riser). The network is welded as in HVACPIPESIZE (PipeNetwork, no geometry is
     // moved), grown into a tree from the root, the load of each terminal is read from the drawing (FCU / AHU block names
     // and text such as "Water-FCU 2.2 KW", "15 kw", "6.32 LPM", HVACAI_PLACED, an HVAC-NAME OF EQUIPMENTS label) or typed
-    // or bulk filled in the table, and WaterSizer picks a Schedule 40 size for every segment (ASHRAE limits, never smaller
+    // or bulk filled in the table, and WaterSizer picks a steel pipe size for every segment (ASHRAE limits, never smaller
     // toward the plant). Apply moves the pipes onto the template layers EIA_1 <type> DN<n> (imported from the template,
     // never invented; CWS / CWR / HWS / HWR layers are created as in HVACPIPESIZE), cutting curves where the size changes
     // (PipeRunFinder.PlanSplits + PipeDrawingLibrary.ApplyLayers), in one undo group. Cancel writes nothing. The shapes

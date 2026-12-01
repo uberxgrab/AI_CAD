@@ -77,13 +77,20 @@ namespace PipeCoreTests
 
         private static void Table()
         {
-            int[] dns = { 15, 20, 25, 32, 40, 50, 65, 80, 100, 125, 150, 200, 250, 300 };
-            double[] ids = { 15.7, 20.8, 26.7, 35.1, 40.9, 52.6, 62.7, 78.0, 102.4, 128.3, 154.2, 202.7, 254.5, 303.3 };
+            // The user's steel table (01/12): inside diameter = outside diameter - 2 x wall thickness, written out by hand.
+            int[] dns = { 15, 20, 25, 32, 40, 50, 65, 80, 100, 125, 150, 200, 250, 300, 350, 400, 450, 500, 600 };
+            double[] ids =
+            {
+                16.0, 21.45, 27.1, 35.8, 41.7, 52.7, 68.4, 80.3, 104.5, 131.74, 157.98, 207.98, 260.3, 311.1,
+                339.76, 390.26, 441.36, 490.94, 590.94
+            };
+            double[] ods = { 21.2, 26.65, 33.5, 42.2, 48.1, 59.9, 75.6, 88.3, 113.5, 141.3, 168.3, 219.1, 273.0, 323.8, 355.6, 406.1, 457.2, 510.0, 610.0 };
             Check.Equal("count", dns.Length, WaterPipeTable.Sizes.Count);
             for (int i = 0; i < dns.Length; i++)
             {
                 Check.Equal("dn " + dns[i], dns[i], WaterPipeTable.Sizes[i].Dn);
-                Check.Near("id " + dns[i], ids[i], WaterPipeTable.Sizes[i].InnerMm, 1e-12);
+                Check.Near("id " + dns[i], ids[i], WaterPipeTable.Sizes[i].InnerMm, 1e-9);
+                Check.Near("od " + dns[i], ods[i], WaterPipeTable.Sizes[i].OuterMm, 1e-12);
             }
 
             Check.True("find", WaterPipeTable.Find(80) != null && WaterPipeTable.Find(90) == null);
@@ -114,7 +121,10 @@ namespace PipeCoreTests
         private static void Dn100()
         {
             WaterSizingSettings s = new WaterSizingSettings();
-            WaterSizeResult r = WaterSizer.Evaluate(30, WaterPipeTable.Find(100), s, WaterFlags.None, 100);
+            // A pure-formula check with its own inside diameter (102.4 mm, the Schedule 40 DN100 of the plan's example).
+            WaterPipeSize own = new WaterPipeSize(100, 114.3, 5.95);
+            Check.Near("own id", 102.4, own.InnerMm, 1e-9);
+            WaterSizeResult r = WaterSizer.Evaluate(30, own, s, WaterFlags.None, 100);
             Check.Near("v", 1.014, r.Velocity, 1.014 * 0.02);
             Check.Near("v by hand", Velocity(30, 102.4), r.Velocity, 1e-9);
             Check.Near("Pa/m", 104, r.PaPerM, 104 * 0.02);
@@ -148,22 +158,23 @@ namespace PipeCoreTests
                 }
             }
 
-            // The plan's table (values from its script, +-1%): spot checks with the plan's own numbers.
+            // Spot checks (+-1%) of the same bisection run by hand on the user's table (01/12, script outside the repo).
             WaterLimit l;
-            Check.Near("DN15 0.836", 0.836, WaterSizer.MaxFlowM3h(WaterPipeTable.Find(15), s, out l), 0.836 * 0.01);
-            Check.Near("DN50 9.387", 9.387, WaterSizer.MaxFlowM3h(WaterPipeTable.Find(50), s, out l), 9.387 * 0.01);
-            Check.Near("DN65 16.78", 16.78, WaterSizer.MaxFlowM3h(WaterPipeTable.Find(65), s, out l), 16.78 * 0.01);
-            Check.Near("DN100 61.73", 61.73, WaterSizer.MaxFlowM3h(WaterPipeTable.Find(100), s, out l), 61.73 * 0.01);
-            Check.Near("DN150 182.1", 182.1, WaterSizer.MaxFlowM3h(WaterPipeTable.Find(150), s, out l), 182.1 * 0.01);
-            Check.Near("DN200 348.5", 348.5, WaterSizer.MaxFlowM3h(WaterPipeTable.Find(200), s, out l), 348.5 * 0.01);
-            Check.Near("DN300 780.3", 780.3, WaterSizer.MaxFlowM3h(WaterPipeTable.Find(300), s, out l), 780.3 * 0.01);
+            Check.Near("DN15 0.869", 0.869, WaterSizer.MaxFlowM3h(WaterPipeTable.Find(15), s, out l), 0.869 * 0.01);
+            Check.Near("DN50 9.423", 9.423, WaterSizer.MaxFlowM3h(WaterPipeTable.Find(50), s, out l), 9.423 * 0.01);
+            Check.Near("DN65 21.15", 21.15, WaterSizer.MaxFlowM3h(WaterPipeTable.Find(65), s, out l), 21.15 * 0.01);
+            Check.Near("DN100 65.14", 65.14, WaterSizer.MaxFlowM3h(WaterPipeTable.Find(100), s, out l), 65.14 * 0.01);
+            Check.Near("DN150 194.1", 194.1, WaterSizer.MaxFlowM3h(WaterPipeTable.Find(150), s, out l), 194.1 * 0.01);
+            Check.Near("DN200 366.9", 366.9, WaterSizer.MaxFlowM3h(WaterPipeTable.Find(200), s, out l), 366.9 * 0.01);
+            Check.Near("DN300 820.9", 820.9, WaterSizer.MaxFlowM3h(WaterPipeTable.Find(300), s, out l), 820.9 * 0.01);
+            Check.Near("DN600 2962", 2962, WaterSizer.MaxFlowM3h(WaterPipeTable.Find(600), s, out l), 2962 * 0.01);
         }
 
         private static void Selection()
         {
             WaterSizingSettings s = new WaterSizingSettings();
-            double dn50 = MaxFlow(50, 52.6);
-            double dn65 = MaxFlow(65, 62.7);
+            double dn50 = MaxFlow(50, 52.7);
+            double dn65 = MaxFlow(65, 68.4);
             // DN50: 1.2 m/s only, even though its friction is under 400 Pa/m (the plan lists 325); DN65: the 400 Pa/m limit binds.
             WaterSizeResult a = WaterSizer.Select(dn50 * 0.999, s);
             Check.Equal("just under DN50 max", 50, a.Dn);
@@ -182,15 +193,15 @@ namespace PipeCoreTests
             Check.True("DN32 friction above 400", small.PaPerM > 400, small.PaPerM.ToString("R"));
             Check.Equal("no friction flag up to DN50", WaterFlags.None, small.Flags & WaterFlags.FrictionOver);
 
-            // Above the largest size: NoFit, largest size returned.
-            WaterSizeResult big = WaterSizer.Select(2000, s);
-            Check.Equal("DN300 returned", 300, big.Dn);
+            // Above the largest size (DN600 takes 2962 m3/h): NoFit, largest size returned.
+            WaterSizeResult big = WaterSizer.Select(4000, s);
+            Check.Equal("DN600 returned", 600, big.Dn);
             Check.Equal("NoFit", WaterFlags.NoFit, big.Flags & WaterFlags.NoFit);
             Check.Equal("velocity over", WaterFlags.VelocityOver, big.Flags & WaterFlags.VelocityOver);
 
             // The size grows with the flow and every selection meets the criteria.
             int previous = 0;
-            for (double f = 0.1; f <= 780; f *= 1.07)
+            for (double f = 0.1; f <= 2900; f *= 1.07)
             {
                 WaterSizeResult r = WaterSizer.Select(f, s);
                 Check.True("monotone at " + f.ToString("F2"), r.Dn >= previous);
@@ -200,7 +211,7 @@ namespace PipeCoreTests
             }
 
             // The previous size does not take the flow (smallest that fits).
-            for (double f = 1.0; f <= 700; f *= 1.31)
+            for (double f = 1.0; f <= 2900; f *= 1.31)
             {
                 WaterSizeResult r = WaterSizer.Select(f, s);
                 int index = -1;
@@ -256,14 +267,14 @@ namespace PipeCoreTests
             Check.Equal("F1 DN20 (minimum)", 20, r[3].Dn);
             Check.Equal("F1 minimum flag", WaterFlags.Minimum, r[3].Flags & WaterFlags.Minimum);
             Check.Equal("F2 7.1 kW = 1.22 m3/h", 20, r[4].Dn);
-            // 9.3 kW = 1.60 m3/h: DN25 (DN20 max 1.468)
+            // 9.3 kW = 1.60 m3/h: DN25 (DN20 max 1.561)
             Check.Equal("b DN25", 25, r[2].Dn);
-            // 118.7 kW = 20.4 m3/h: DN80 (DN65 max 16.78)
-            Check.Equal("F3 DN80", 80, r[5].Dn);
-            // 128 kW = 22.0 m3/h: DN80 (max 29.99), plan example
+            // 118.7 kW = 20.4 m3/h: DN65 (max 21.15 on the user's table)
+            Check.Equal("F3 DN65", 65, r[5].Dn);
+            // 128 kW = 22.0 m3/h: DN80 (DN65 max 21.15, DN80 max 32.4)
             Check.Equal("a DN80", 80, r[1].Dn);
-            Check.Near("a velocity", Velocity(r[1].FlowM3h, 78.0), r[1].Velocity, 1e-9);
-            Check.Near("a Pa/m", PaPerM(r[1].FlowM3h, 78.0), r[1].PaPerM, PaPerM(r[1].FlowM3h, 78.0) * 1e-4);
+            Check.Near("a velocity", Velocity(r[1].FlowM3h, 80.3), r[1].Velocity, 1e-9);
+            Check.Near("a Pa/m", PaPerM(r[1].FlowM3h, 80.3), r[1].PaPerM, PaPerM(r[1].FlowM3h, 80.3) * 1e-4);
             Check.Equal("roles: a is main", FlowRole.Main, tree[1].Role);
 
             // Never smaller toward the root: a flow that no longer needs a bigger pipe is raised to the branch's.
@@ -299,7 +310,7 @@ namespace PipeCoreTests
             {
                 new KeyValuePair<int, int>(0, 1), new KeyValuePair<int, int>(1, 2), new KeyValuePair<int, int>(1, 3)
             }, 0);
-            tree.SetDemand(2, 100); // 17.2 m3/h; leaf 3 has no data
+            tree.SetDemand(2, 140); // 24.05 m3/h; leaf 3 has no data
             WaterSizingSettings s = new WaterSizingSettings();
             WaterSizeResult[] r = WaterSizer.SizeTree(tree, s);
             Check.Equal("leaf with no data: DN20", 20, r[3].Dn);
@@ -307,7 +318,7 @@ namespace PipeCoreTests
             Check.Near("zero flow", 0, r[3].FlowM3h, 1e-12);
             Check.Equal("missing leaf listed", 1, tree.MissingLeaves.Count);
 
-            // A typed size under what the flow asks for: kept, flagged, over its limit (17.2 m3/h: DN65 max is 16.78).
+            // A typed size under what the flow asks for: kept, flagged, over its limit (24.05 m3/h: DN65 max is 21.15, DN80 max 32.4).
             WaterSizeResult[] m = WaterSizer.SizeTree(tree, s, new Dictionary<int, int> { { 2, 80 }, { 1, 65 } });
             Check.Equal("typed DN80 kept", 80, m[2].Dn);
             Check.Equal("Manual", WaterFlags.Manual, m[2].Flags & WaterFlags.Manual);
@@ -322,11 +333,11 @@ namespace PipeCoreTests
             WaterSizeResult[] tiny = WaterSizer.SizeTree(tree, s, new Dictionary<int, int> { { 2, 40 } });
             Check.Equal("DN40 friction not flagged", WaterFlags.None, tiny[2].Flags & WaterFlags.FrictionOver);
             Check.Equal("DN40 velocity over", WaterFlags.VelocityOver, tiny[2].Flags & WaterFlags.VelocityOver);
-            Check.Equal("unknown typed DN ignored", WaterSizer.Select(100 * 0.17179, s).Dn,
+            Check.Equal("unknown typed DN ignored", WaterSizer.Select(140 * 0.17179, s).Dn,
                 WaterSizer.SizeTree(tree, s, new Dictionary<int, int> { { 2, 90 } })[2].Dn);
 
             WaterSizeResult friction = WaterSizer.Evaluate(40, WaterPipeTable.Find(100), s, WaterFlags.Manual, 100);
-            Check.Equal("friction over for DN100 at 40 m3/h is false (about 180 Pa/m)", WaterFlags.None, friction.Flags & WaterFlags.FrictionOver);
+            Check.Equal("friction over for DN100 at 40 m3/h is false (under 400 Pa/m)", WaterFlags.None, friction.Flags & WaterFlags.FrictionOver);
             WaterSizeResult over = WaterSizer.Evaluate(70, WaterPipeTable.Find(100), s, WaterFlags.Manual, 100);
             Check.Equal("friction over for DN100 at 70 m3/h", WaterFlags.FrictionOver, over.Flags & WaterFlags.FrictionOver);
         }

@@ -152,18 +152,18 @@ namespace PipeCoreTests
             PipeNetwork net = ScenarioNet();
             WaterNetwork network = ScenarioNetwork(net, 0, 0);
             WaterSizingSettings s = new WaterSizingSettings();
-            WaterNetworkSizing sizing = WaterNetworkSizing.Compute(network, Loads(network, 2.2, 15, 60, 30), s, null);
+            WaterNetworkSizing sizing = WaterNetworkSizing.Compute(network, Loads(network, 2.2, 15, 80, 30), s, null);
             Check.True("can apply", sizing.CanApply);
-            Check.Near("total kW", 107.2, sizing.TerminalTotalKw, 1e-9);
-            Check.Near("root flow: 107.2 kW x 0.1718 m3/h", 107.2 * 3600.0 / (999.7 * 4.192 * 5), sizing.RootM3h, 1e-9);
+            Check.Near("total kW", 127.2, sizing.TerminalTotalKw, 1e-9);
+            Check.Near("root flow: 127.2 kW x 0.1718 m3/h", 127.2 * 3600.0 / (999.7 * 4.192 * 5), sizing.RootM3h, 1e-9);
 
-            // Largest flows of the plan's table (m3/h): DN20 1.468, DN25 2.419, DN32 4.180, DN40 5.676, DN50 9.387,
-            // DN65 16.78, DN80 29.99. 1 kW = 0.1718 m3/h.
+            // Largest flows on the user's steel table (m3/h): DN20 1.561, DN25 2.492, DN32 4.349, DN40 5.900, DN50 9.423,
+            // DN65 21.15, DN80 32.40. 1 kW = 0.1718 m3/h.
             //   A 2.2 kW = 0.378 m3/h -> DN15 would do, the smallest size is DN20
-            //   B 15 kW = 2.577 -> over DN25 (2.419), DN32
-            //   D 30 kW = 5.154 -> over DN32 (4.180), DN40 (5.676)
-            //   C 60 kW = 10.31 -> over DN50 (9.387), DN65
-            //   trunk 90 kW = 15.46 -> DN65; 105 kW = 18.04 -> over DN65 (16.78), DN80; 107.2 kW = 18.42 -> DN80
+            //   B 15 kW = 2.577 -> over DN25 (2.492), DN32
+            //   D 30 kW = 5.154 -> over DN32 (4.349), DN40 (5.900)
+            //   C 80 kW = 13.75 -> over DN50 (9.423), DN65
+            //   trunk 110 kW = 18.90 -> DN65; 125 kW = 21.48 -> over DN65 (21.15), DN80; 127.2 kW = 21.85 -> DN80
             Check.Equal("A: DN20", 20, SegmentTo(network, sizing, 4000, -4000).Result.Dn);
             Check.True("A: minimum flag", (SegmentTo(network, sizing, 4000, -4000).Result.Flags & WaterFlags.Minimum) != 0);
             Check.Equal("B: DN32", 32, SegmentTo(network, sizing, 12000, -3000).Result.Dn);
@@ -172,8 +172,8 @@ namespace PipeCoreTests
             Check.Equal("trunk 12000..20000: DN65", 65, SegmentTo(network, sizing, 20000, 0).Result.Dn);
             Check.Equal("trunk 4000..12000: DN80", 80, SegmentTo(network, sizing, 12000, 0).Result.Dn);
             Check.Equal("S1 (0..4000): DN80", 80, SegmentTo(network, sizing, 4000, 0).Result.Dn);
-            Check.Near("S1 load", 107.2, SegmentTo(network, sizing, 4000, 0).Kw, 1e-9);
-            Check.Near("trunk 12000..20000 load", 90, SegmentTo(network, sizing, 20000, 0).Kw, 1e-9);
+            Check.Near("S1 load", 127.2, SegmentTo(network, sizing, 4000, 0).Kw, 1e-9);
+            Check.Near("trunk 12000..20000 load", 110, SegmentTo(network, sizing, 20000, 0).Kw, 1e-9);
             Check.True("velocity and friction are given", SegmentTo(network, sizing, 4000, 0).Result.Velocity > 1 && SegmentTo(network, sizing, 4000, 0).Result.PaPerM > 100);
             Check.True("the smallest size is noted", SegmentTo(network, sizing, 4000, -4000).Note.Contains("DN20"));
 
@@ -187,17 +187,17 @@ namespace PipeCoreTests
 
             // Condenser water carries kW x (1 + 1/COP) = 1.2 times the heat.
             WaterSizingSettings c = new WaterSizingSettings { Service = WaterService.Condenser };
-            WaterNetworkSizing condenser = WaterNetworkSizing.Compute(network, Loads(network, 2.2, 15, 60, 30), c, null);
+            WaterNetworkSizing condenser = WaterNetworkSizing.Compute(network, Loads(network, 2.2, 15, 80, 30), c, null);
             Check.Near("condenser root flow x1.2", 1.2 * sizing.RootM3h, condenser.RootM3h, 1e-9);
-            Check.Equal("condenser S1: 128.6 kW-equivalent = 22.1 m3/h, DN80", 80, SegmentTo(network, condenser, 4000, 0).Result.Dn);
-            Check.Equal("condenser trunk 12000..20000: 108 kW-equivalent = 18.55 m3/h, DN80", 80, SegmentTo(network, condenser, 20000, 0).Result.Dn);
+            Check.Equal("condenser S1: 152.6 kW-equivalent = 26.2 m3/h, DN80", 80, SegmentTo(network, condenser, 4000, 0).Result.Dn);
+            Check.Equal("condenser trunk 12000..20000: 132 kW-equivalent = 22.7 m3/h, DN80", 80, SegmentTo(network, condenser, 20000, 0).Result.Dn);
         }
 
         private static void Layers()
         {
             PipeNetwork net = ScenarioNet();
             WaterNetwork network = ScenarioNetwork(net, 0, 0);
-            WaterNetworkSizing sizing = WaterNetworkSizing.Compute(network, Loads(network, 2.2, 15, 60, 30), new WaterSizingSettings(), null);
+            WaterNetworkSizing sizing = WaterNetworkSizing.Compute(network, Loads(network, 2.2, 15, 80, 30), new WaterSizingSettings(), null);
             List<MultiLayerSplit> splits = sizing.PlanLayers(net, dn => "L" + dn);
             Check.Equal("every curve has a plan", 5, splits.Count);
 

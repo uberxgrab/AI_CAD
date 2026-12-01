@@ -1,6 +1,6 @@
 {
  "scenario": "watersize",
- "about": "HVACWATERSIZE (phase B2, docs/SIZING_REVIEW_PLAN.md 3.B): a rough chilled water network on ROUGH, root picked at 0,0: trunk (0,0)-(20000,0) with taps at x 4000 (down 4 m to a Water-FCU 2.2 KW block) and x 12000 (down 3 m to an AHU-01 block that holds '15 kw'), a fork at x 20000: up 5 m and east 4 m (a polyline with a corner, a text '60 kW' near its end) and down 6 m (no reading, bulk fill 30 kW from HVACWATERSIZE.settings), delta T 5 K (0.1718 m3/h per kW), ASHRAE limits (largest flows DN20 1.468, DN25 2.419, DN32 4.180, DN40 5.676, DN50 9.387, DN65 16.78, DN80 29.99 m3/h). Loads: A 2.2, B 15, D 30, C 60 kW; trunk 90 / 105 / 107.2 kW. Sizes worked out by hand from that table: A DN20 (0.378 m3/h, smallest size), B DN32 (2.577), D DN40 (5.154), C DN65 (10.31), trunk 12..20 m DN65 (15.46), 4..12 m DN80 (18.04), S1 DN80 (18.42); the trunk is cut only at x 12000 where the size changes (not at the DN80 tap at 4000). Labels 'DNn / x.x m3/h' (text positions are not asserted: they depend on the text metrics). HVACQTO then counts steel rows from the layers: DN20 4 m, DN32 3 m, DN40 6 m, DN65 8 + 9 = 17 m, DN80 12 m.",
+ "about": "HVACWATERSIZE (phase B2, docs/SIZING_REVIEW_PLAN.md 3.B): a rough chilled water network on ROUGH, root picked at 0,0: trunk (0,0)-(20000,0) with taps at x 4000 (down 4 m to a Water-FCU 2.2 KW block) and x 12000 (down 3 m to an AHU-01 block that holds '15 kw'), a fork at x 20000: up 5 m and east 4 m (a polyline with a corner, a text '80 kW' near its end) and down 6 m (no reading, bulk fill 30 kW from HVACWATERSIZE.settings), delta T 5 K (0.1718 m3/h per kW), ASHRAE limits (the user's steel table, inside diameter = outside diameter - 2 x wall: largest flows DN20 1.561, DN25 2.492, DN32 4.349, DN40 5.900, DN50 9.423, DN65 21.15, DN80 32.40 m3/h). Loads: A 2.2, B 15, D 30, C 80 kW; trunk 110 / 125 / 127.2 kW. Sizes worked out by hand from that table: A DN20 (0.378 m3/h, smallest size), B DN32 (2.577), D DN40 (5.154), C DN65 (13.75), trunk 12..20 m DN65 (18.90), 4..12 m DN80 (21.48, over DN65's 21.15), S1 DN80 (21.85); the trunk is cut only at x 12000 where the size changes (not at the DN80 tap at 4000). Labels 'DNn / x.x m3/h' (text positions are not asserted: they depend on the text metrics). HVACQTO then counts steel rows from the layers: DN20 4 m, DN32 3 m, DN40 6 m, DN65 8 + 9 = 17 m, DN80 12 m.",
  "checks": [
   {
    "name": "16 entities: 6 pipes, 7 labels, 2 blocks and the text",
@@ -20,7 +20,7 @@
    "where": {
     "layer": "ROUGH",
     "type": "TEXT",
-    "text": "60 kW"
+    "text": "80 kW"
    },
    "count": 1
   },
@@ -51,7 +51,7 @@
    "count": 1
   },
   {
-   "name": "trunk 0..12000 (107.2 kW and 105 kW, 18.4 and 18.0 m3/h over DN65's 16.78): DN80, one piece (cut only where the size changes)",
+   "name": "trunk 0..12000 (127.2 kW and 125 kW, 21.9 and 21.5 m3/h over DN65's 21.15): DN80, one piece (cut only where the size changes)",
    "where": {
     "type": "LINE",
     "layer": "EIA_1 CHWS DN80",
@@ -65,7 +65,7 @@
    "count": 1
   },
   {
-   "name": "trunk 12000..20000 (90 kW, 15.5 m3/h): DN65",
+   "name": "trunk 12000..20000 (110 kW, 18.9 m3/h): DN65",
    "where": {
     "type": "LINE",
     "layer": "EIA_1 CHWS DN65",
@@ -93,7 +93,7 @@
    "count": 1
   },
   {
-   "name": "branch B (15 kw from the AHU block text, 2.58 m3/h, over DN25's 2.419): DN32",
+   "name": "branch B (15 kw from the AHU block text, 2.58 m3/h, over DN25's 2.492): DN32",
    "where": {
     "type": "LINE",
     "layer": "EIA_1 CHWS DN32",
@@ -107,7 +107,7 @@
    "count": 1
   },
   {
-   "name": "branch D (30 kW bulk fill, 5.15 m3/h, over DN32's 4.180): DN40",
+   "name": "branch D (30 kW bulk fill, 5.15 m3/h, over DN32's 4.349): DN40",
    "where": {
     "type": "LINE",
     "layer": "EIA_1 CHWS DN40",
@@ -121,7 +121,7 @@
    "count": 1
   },
   {
-   "name": "branch C (60 kW from the text, 10.3 m3/h, over DN50's 9.387): DN65, the corner stays one polyline",
+   "name": "branch C (80 kW from the text, 13.7 m3/h, over DN50's 9.423): DN65, the corner stays one polyline",
    "where": {
     "type": "LWPOLYLINE",
     "layer": "EIA_1 CHWS DN65",
@@ -165,7 +165,7 @@
    "where": {
     "type": "TEXT",
     "layer": "EIA_1 PIPE ANNOTATIONS",
-    "text": "DN80 / 18.4 m3/h"
+    "text": "DN80 / 21.9 m3/h"
    },
    "count": 1
   },
@@ -174,7 +174,7 @@
    "where": {
     "type": "TEXT",
     "layer": "EIA_1 PIPE ANNOTATIONS",
-    "text": "DN80 / 18.0 m3/h"
+    "text": "DN80 / 21.5 m3/h"
    },
    "count": 1
   },
@@ -183,7 +183,7 @@
    "where": {
     "type": "TEXT",
     "layer": "EIA_1 PIPE ANNOTATIONS",
-    "text": "DN65 / 15.5 m3/h"
+    "text": "DN65 / 18.9 m3/h"
    },
    "count": 1
   },
@@ -192,7 +192,7 @@
    "where": {
     "type": "TEXT",
     "layer": "EIA_1 PIPE ANNOTATIONS",
-    "text": "DN65 / 10.3 m3/h"
+    "text": "DN65 / 13.7 m3/h"
    },
    "count": 1
   },

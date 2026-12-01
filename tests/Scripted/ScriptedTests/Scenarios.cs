@@ -406,7 +406,7 @@ namespace ScriptedTests
 
             // HVACWATERSIZE (phase B2 of docs/SIZING_REVIEW_PLAN.md): a rough chilled water network (trunk, two taps, a fork, one
             // branch with a corner) with terminals read from a Water-FCU block (2.2 kW in its name), an AHU block (15 kw in its text),
-            // a text "60 kW" and nothing (bulk fill 30 kW). The pipes go on EIA_1 CHWS DN<n> layers; then HVACQTO counts the steel rows.
+            // a text "80 kW" and nothing (bulk fill 30 kW). The pipes go on EIA_1 CHWS DN<n> layers; then HVACQTO counts the steel rows.
             new Scenario { Name = "watersize", Build = BuildWaterSize },
 
             // The AI bridge (HVACAIBRIDGE _Replay, docs/PHASE2_PLAN.md step 4) on the drawings of the commands it stands
@@ -593,7 +593,7 @@ namespace ScriptedTests
             b.Line(ScenarioBuilder.RoughLayer, 20000, 0, 20000, -6000);
             b.Insert("Water-FCU 2.2 KW", ScenarioBuilder.EquipmentLayer, 4000, -4000);
             b.Insert("AHU-01", ScenarioBuilder.EquipmentLayer, 12000, -3000);
-            b.Text(ScenarioBuilder.RoughLayer, 24000, 5300, 100, "60 kW");
+            b.Text(ScenarioBuilder.RoughLayer, 24000, 5300, 100, "80 kW");
         }
 
         private const string PowerSupplyLayer = "EIA_5 SUPPLY WIRE";

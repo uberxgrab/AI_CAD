@@ -335,7 +335,7 @@ namespace HvacAiCadAddin.Sizing
             if ((f & WaterFlags.NoFlow) != 0)
                 notes.Add("no load at this terminal");
             if ((f & WaterFlags.NoFit) != 0)
-                notes.Add("above DN300: the largest size is used");
+                notes.Add("above DN600: the largest size is used");
             if ((f & WaterFlags.Minimum) != 0)
                 notes.Add("smallest size DN" + settings.MinDn.ToString(CultureInfo.InvariantCulture));
             if ((f & WaterFlags.RaisedForBranch) != 0)
