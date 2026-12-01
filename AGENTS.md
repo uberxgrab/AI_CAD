@@ -1470,3 +1470,41 @@ the palette are driven. `HVACAI_ROOMS_REVIEW=quick` selects the Yes/No path (sce
 - **accoreconsole has no BOUNDARY command** (`-BOUNDARY` ends at once, verified with AutoCAD 2021): the traced room can only be
   checked in a real CAD (the ZWCAD palette suite, `docs/MANUAL_TESTS.md`). No new CAD API beyond `Editor.Command`, `Xrecord` and
   `DBDictionary`; no `#if ZWCAD`.
+
+## HVACLOADUNITS review window (phase D1 of `docs/SIZING_REVIEW_PLAN.md`, 01/12)
+
+One palette for the loads and the indoor units of the rooms (plan section 3.D). `HVACLOAD` and `HVACPLACEUNITS` keep their behaviour; their
+scripted dumps are unchanged, and a Commit with no edit dumps byte-identical to `HVACLOAD` followed by `HVACPLACEUNITS` (scenario `load_then_units`
+against `loadunits`). The previous agent's work in progress (`ceb3c68`) compiled and was kept; the finishing steps are in `docs/SIZING_REVIEW_PLAN.md`
+section 10.
+
+- **Files.** `HvacLoadUnits.cs` (the command: environment, `[Continue review/Discard and select again]` for drafts left in the drawing, the room
+  selection, `LoadUnitsOperation.Begin`, the window), `LoadUnitsCore.cs` (AutoCAD-free: `LoadUnitsRow`, `LoadUnitsUnit`, `LoadUnitsModel`, `LoadUnitsOp`
+  / `LoadUnitsScript`, `LoadUnitsTags`, `UnitAction`), `LoadUnitsReview.cs` (`LoadUnitsEnvironment`, `LoadUnitsSession` = the drawing side, `LoadUnitsOperation`,
+  `LoadUnitsApp` = the one window and its timer, `LoadUnitsTestDriver`), `ReviewPalette.cs` (`LoadUnitsPalette`, plain WinForms), `ReviewHost.cs` (own palette id),
+  `UnitPlacementWriter.cs` (`Write(..., draft)` and `CommitDrafts`), `HvacPlaceUnits.cs` (`UnitOperation.WriteWithTemplate`), `LoadCore.cs` (`Classify`,
+  `Normalize`, `RoomLoad`, `LoadRoomIn.WPerM2Override`), `heat_load.py` (`w_per_m2_override`). The two new `.cs` files of the plan are `HvacLoadUnits.cs` and
+  `LoadUnitsReview.cs`; `LoadUnitsCore.cs` was added by the first agent. No other file was added to `cad_addin/src`.
+- **State in the drawing.** Room outlines under review carry xdata `HVACAI_LOADDRAFT` [1000 type][1040 W/m2 override, -1 = the table's][1040 safety][1070 flags:
+  1 type set by the user, 2 skipped][1071 pinned Daikin index][1070 pinned number]; draft units are real blocks tagged `HVACAI_UNITDRAFT` as `HVACAI_PLACED` plus
+  [1040 x][1040 y][1040 rotation of the first placement][1000 handle of the room outline]. Rows are keyed by the outline's handle (room ids may repeat across plans).
+  Orphans (draft units whose outline is gone) are erased at Commit and Cancel.
+- **Model.** `LoadUnitsModel.Compute` = `LoadCore.RoomLoad` + `ChoiceFor` (`UnitSelector.Choose`, the same call as `UnitOperation.DefaultPlans`). A pinned model without
+  a pinned number uses as many units as it needs, up to the settings' most units per room (decision of this phase; the first agent kept the auto count of the largest
+  model, which flagged "undersized" for a small pinned model). A pinned number without a model uses `UnitSelector.Choose(load, family, settings, number)`.
+- **Moved units (plan 3.D step 4 "ask first").** Implemented without a prompt inside the hidden command: a room whose units were moved or rotated by the user
+  (more than 1 mm or 0.0001 rad from the position in the draft tag) is never re-placed by an edit. A model change swaps the blocks where they stand
+  (`UnitAction.Swap`, the pose is kept, the original position stays in the tag); a number change with a moved unit is `Keep` (nothing changes, the row warns "dàn khác với
+  lựa chọn: bấm Reset units"); the `Reset units` button / test op places the room's units again. So the user's decision is the button, not a Yes/No.
+- **Safety factor** is one value for the whole review (the box above the list); it is stored in every room tag and used by Commit.
+- **Commit** runs `LoadOperation.RunPython` once with `room_type_override` and `w_per_m2_override` per room, then `LoadOperation.Write` (so the labels, the xdata and the
+  CSV are written by the `HVACLOAD` code), then `UnitPlacementWriter.CommitDrafts` (earlier `HVACAI_PLACED` units of the same room ids erased, draft tags replaced by
+  `HVACAI_PLACED` where the block stands). The W/m2 table is never edited by this window (only per-room overrides).
+- **Open choices** (not decided by the user): (a) rows of skipped rooms keep their earlier load tag and label (nothing is written, nothing erased); (b) the window has no
+  per-room "unit placement" control beyond `Reset units` (for example no "rotate all" button); (c) the types list is the table's, in table order, plus `auto`;
+  (d) Commit does not warn on the command line about rooms that keep moved units that differ from the choice (the window does); (e) a room with several outlines of the same id
+  is one row per outline; (f) the review is not offered through the AI bridge yet (D2).
+- **Tests.** `tests/LoadCoreTests` (`LoadUnitsTests.cs`: `Classify` against the shared vector, `RoomLoad`, the model, every edit and refusal, the warnings, the tags, the script
+  parser), scripted scenarios `load_then_units`, `loadunits`, `loadunits_edits`, `loadunits_keep`, `loadunits_cancel`, `loadunits_drafts`, `HVACREVIEWTEST` phase D1
+  (`ReviewRuntimeTest.D1Steps`: rows, summary, light-up of room and unit, pickfirst, zoom, an edit through the cell and the hidden command, `U`, Cancel; headless and in a
+  window). `compare.py` accepts `"xdata_without": [apps]` in `where`.

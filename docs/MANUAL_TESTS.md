@@ -30,7 +30,7 @@ màn hình: preview, dialog, bấm chuột, osnap, giao diện Copilot). Các l�
 
 Nếu chỉ có một buổi: T1 → T4 → T5 → T6 → T7 → T8 (cầu nối qua Copilot), rồi T11 → T12 → T13 (ba lệnh gốc). Phần
 còn lại làm dần theo thứ tự trong file. Chuỗi phòng → tải → dàn lạnh → tuyến qua Copilot (bước 6, 30/11): T35 → T39. Cửa sổ duyệt phòng (palette, giai đoạn P0 và C1
-của `docs/SIZING_REVIEW_PLAN.md`, 30/11): T41 (AutoCAD 2023), T42 (ZWCAD 2026), T43 (trọn luồng `HVACROOMS` trên mặt bằng thật), T44 (sửa nháp bằng công cụ CAD); giai đoạn C3: T49-T51 (ZWCAD tự động: T48).
+của `docs/SIZING_REVIEW_PLAN.md`, 30/11): T41 (AutoCAD 2023), T42 (ZWCAD 2026), T43 (trọn luồng `HVACROOMS` trên mặt bằng thật), T44 (sửa nháp bằng công cụ CAD); giai đoạn C3: T49-T51 (ZWCAD tự động: T48). Duyệt tải và dàn lạnh `HVACLOADUNITS` (giai đoạn D1, 01/12): T52 (trọn luồng), T53 (cửa sổ và sửa ô), T54 (Cancel, `U`, mở lại).
 
 ---
 
@@ -530,8 +530,8 @@ dialog, osnap và các lựa chọn khác mặc định** đều phải thử ta
   Không có `#if ZWCAD` mới; mọi API dùng ở bước 6 đã có sẵn trong các lệnh cũ.
 - Tự động: chỉ chạy được trên máy Admin (bước 7 thêm suite `bridge`).
 
-### T48. Giai đoạn C3 trên ZWCAD (máy Admin; viết 30/11 trên máy PC, **chưa chạy trên ZWCAD**)
-- [ ] Đạt
+### T48. Giai đoạn C3 trên ZWCAD (máy Admin; viết 30/11 trên máy PC, **phần tự động đã chạy và qua 01/12**)
+- [x] Đạt (01/12: build Zw sạch, palette thật và form 109/109 gồm `-BOUNDARY` thật, `rooms_review_walls` và `rooms_review_carry` qua, dump hai CAD giống nhau)
 - Ghi chú:
 
 - Điều kiện: máy `Admin`, đã pull; gỡ khoá tự nạp (`register-zwcad.ps1 -Unregister`) trước khi chạy, đăng ký lại sau.
@@ -793,3 +793,64 @@ có lệnh BOUNDARY và không có cửa sổ (nét đứt đỏ, ô đánh dấ
      Region: chỉnh trong `-BOUNDARY` → Advanced options → Object type → Polyline).
 - Tự động: thêm từ polyline (kịch bản, spike), đường từ chối khi không có biên; `-BOUNDARY` thật chỉ ở suite `palette` của ZWCAD (T48). Cần người: AutoCAD
   thật (accoreconsole không có lệnh BOUNDARY), chuột, đảo.
+
+## Phần 8. Duyệt tải và dàn lạnh, lệnh `HVACLOADUNITS`, giai đoạn D1 của `docs/SIZING_REVIEW_PLAN.md` (01/12)
+
+Lệnh mới `HVACLOADUNITS` (`HVACLOAD` và `HVACPLACEUNITS` giữ nguyên). Chọn các đường bao `HVAC-ROOM` (hoặc gõ `All`), Python tính tải như `HVACLOAD`,
+dàn lạnh được đặt **nháp** (block thật `FCU-CAS-n kW`, tag `HVACAI_UNITDRAFT`) và một cửa sổ (palette, tên "HVAC: review loads and units") liệt kê **mỗi phòng một dòng**:
+`Room` (id và tên), `Type`, `m2`, `W/m2`, `kW`, `Model`, `n`, `Units`, `Warnings` (tiếng Việt). Dòng trên cùng của cửa sổ nhắc W/m2 là **giá trị tạm** (PLACEHOLDER).
+Nút: `Zoom`, `Auto model`, `Skip / include room`, `Reset units`, `Refresh`, `Commit`, `Cancel`; ô `Safety factor` + `Set`. Không có thao tác nào ghi vào bản vẽ cho tới khi `Commit`
+(riêng các dàn nháp và tag nháp có từ lúc mở cửa sổ). Phần tự động (lõi, 6 kịch bản scripted, kiểm runtime) đã qua trên AutoCAD 2023 và ZWCAD 2026; còn lại là những gì chỉ người mới thấy.
+
+### T52. `HVACLOADUNITS` trọn luồng trên mặt bằng thật (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: một bản vẽ đã chạy `HVACROOMS` (các phòng trên `HVAC-ROOM`, có tên), add-in nạp, `python.exe` của venv chạy được (như `HVACLOAD`).
+- Các bước và mong đợi:
+  1. Chọn vài phòng (hoặc không chọn gì rồi gõ `All` ở lời nhắc), gõ `HVACLOADUNITS`. Dòng lệnh báo "N rooms, X kW, M draft units on EIA_1 MECHANICAL EQUIPMENT ... Nothing is written
+     as loads or placed units until Commit" và nhắc W/m2 là giá trị tạm. Mỗi phòng có tải ≥ 1 dàn nằm trong phòng (khoảng cách tường 600 mm), hộp KT và WC không có dàn.
+  2. Cửa sổ mở ở bên phải: tổng kW và số dàn ở dòng tóm tắt khớp với danh sách; ô `W/m2` của phòng không làm lạnh là "-"; phòng nhiều hơn một dàn hiện "2 x 11.2 kW".
+  3. Không sửa gì, bấm **Commit**: kết quả **giống** chạy `HVACLOAD` rồi `HVACPLACEUNITS` (tag `HVACAI_LOAD` trên mỗi đường bao, dòng "x.x kW" trên nhãn, file
+     `<tên bản vẽ>_HVACLOAD.csv` cạnh bản vẽ, dàn thành `HVACAI_PLACED` đúng chỗ). Cửa sổ ẩn, không còn dàn nháp. `U` **một lần** trả lại các dàn nháp và tag nháp
+     (chưa có tải); gõ `HVACLOADUNITS` rồi chọn `Continue` mở lại cửa sổ với các dòng cũ.
+  4. Chạy lại trên các phòng đã có dàn `HVACAI_PLACED` (từ `HVACPLACEUNITS` hoặc lần Commit trước): dòng lệnh báo "N units placed earlier for these rooms are replaced at Commit";
+     sau Commit chỉ còn dàn mới của các phòng đó.
+- Tự động: kịch bản `loadunits` (Commit không sửa = `load_then_units`, từng entity), `loadunits_edits`, `loadunits_keep`, `loadunits_cancel`, `loadunits_drafts` trên cả hai CAD;
+  lõi `LoadCore.Classify` so với Python (vector chung), `LoadUnitsModel`. Cần người: bố cục, phòng thật, chữ Việt trong cột Warnings.
+
+### T53. Cửa sổ duyệt tải và dàn: rê, chọn, zoom, sửa ô, dàn đã dời (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: như T52, đang mở cửa sổ (chưa Commit), có phòng ≥ 2 dàn và một phòng không làm lạnh.
+- Các bước và mong đợi:
+  1. **Rê chuột** qua một dòng (không nhấp): đường bao phòng **và khung thân các dàn** của phòng đó sáng vàng; rê ra ngoài danh sách thì tắt (nếu đã chọn một dòng thì dòng đó sáng lại).
+     Nhấp một dòng: giữ sáng, đồng thời phòng và các dàn của nó thành bộ chọn của bản vẽ (có grip: kéo thử một dàn). Nhấp đôi một dòng: zoom tới phòng.
+  2. Ô `Type` (danh sách; có mục `auto` = loại theo tên phòng): chọn "meeting" → kW đổi ngay (diện tích x W/m2 x hệ số an toàn), model dàn đổi (dàn cũ **thay tại chỗ**, không nhảy vị trí).
+     Phòng bị đổi sang loại không làm lạnh (WC...): dàn của nó bị xoá, W/m2 thành "-".
+  3. Ô `W/m2`: gõ 300 (số **đậm** = bạn đã nhập; để trống = trả lại giá trị của bảng). Gõ chữ hoặc số âm: thanh trạng thái báo, không đổi gì. Phòng không làm lạnh: ô khoá.
+  4. Ô `Model` (danh sách kW) và `n`: chọn "14 kW", n = 2 → "ghim" model và số dàn của phòng (số ghim đổi ⇒ dàn của phòng được đặt lại); `Auto model` trả về lựa chọn của chương trình.
+     Ghim nhỏ hơn tải thì cột `Warnings` báo "dàn nhỏ hơn tải".
+  5. `Safety factor` gõ 1.2, `Set`: mọi dòng tính lại. Gõ 0.4 hoặc 3.5: báo lỗi, không đổi.
+  6. Dùng `MOVE` dời một dàn của phòng A, rồi đổi `W/m2` của A sao cho chỉ **model** đổi: dàn đổi block nhưng **ở nguyên chỗ bạn đã dời**; dòng tóm tắt dưới danh sách báo "Units moved by hand: 1".
+     Đổi sao cho **số dàn** đổi (ví dụ 2 thành 1): các dàn **giữ nguyên** (không bao giờ đặt lại khi bạn đã dời), cột `Warnings` báo "dàn khác với lựa chọn: bấm Reset units". Bấm `Reset units` thì đặt lại theo chương trình.
+  7. `Skip / include room`: dòng xám, dàn của phòng bị xoá, tổng kW giảm; bấm lại: dàn trở lại. Phòng bỏ qua **không** được ghi gì khi Commit.
+  8. Mỗi thao tác ghi ở trên là **một** `U` (kể cả `Safety factor`).
+- Tự động: `HVACREVIEWTEST` bước D1 (rê / chọn làm sáng phòng **và** dàn, pickfirst, zoom, sửa ô qua lệnh ẩn, `U`, Cancel; trên ZWCAD với palette thật và form), kịch bản `loadunits_edits`, `loadunits_keep`
+  qua các điều khiển thật của cửa sổ trên ZWCAD. Cần người: chuột thật (R2 như T41), grip, gõ phím sau khi nhấp (R9), bố cục.
+
+### T54. Cancel, `U`, đóng cửa sổ, mở lại, bản nháp còn sót (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi:
+  1. `Cancel`: mọi dàn nháp và tag nháp bị xoá, **không** ghi tải nào; bản vẽ như trước khi gõ lệnh (các dàn `HVACAI_PLACED` cũ của các phòng đó, nếu có, vẫn còn). `U` một lần trả lại các dàn nháp.
+  2. Đóng cửa sổ bằng [x] khi chưa Commit: bản nháp còn nguyên; `HVACLOADUNITS` báo "N rooms with M draft units of an earlier HVACLOADUNITS are still in the drawing.
+     [Continue review/Discard and select again] <Continue>": `Continue` mở lại cửa sổ với các dòng và sửa đổi cũ (loại, W/m2, ghim model được lưu trong tag của phòng); `Discard` xoá nháp rồi hỏi chọn phòng lại.
+  3. Lưu bản vẽ khi đang duyệt, đóng, mở lại, `HVACLOADUNITS` → `Continue`: như bước 2.
+  4. `E` xoá một dàn nháp rồi `Refresh`: dòng của phòng đó có cờ "dàn khác với lựa chọn: bấm Reset units"; `Reset units` đặt lại. `E` xoá đường bao phòng đang duyệt: dòng biến mất, các dàn của nó bị xoá ở Commit / Cancel.
+  5. Đồng thời mở cửa sổ duyệt phòng (`HVACREVIEW`) và cửa sổ này: hai palette độc lập, mỗi cái nhớ vị trí riêng.
+  6. Hai bản vẽ: chuyển bản vẽ thì cửa sổ theo bản vẽ hiện hành (bản không có bản nháp thì danh sách trống).
+  7. Commit khi `python.exe` lỗi (đổi tên tạm `venv`): dòng lệnh báo "heat_load.py failed; nothing was written, the review stays open"; cửa sổ và dàn nháp còn nguyên.
+- Tự động: kịch bản `loadunits_cancel`, `loadunits_drafts` (Discard / Continue), kiểm runtime Cancel / `U`; cần người: các bước 5-7 và nhìn bố cục.

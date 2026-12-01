@@ -311,62 +311,19 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 
 ### 4.0 Tiếp tục từ đâu (01/12 sáng, máy `Admin`; viết trên máy `PC`, cập nhật trên máy `Admin`)
 
-**Trạng thái máy `Admin` lúc cập nhật:** `main` = `origin/main` = `ceb3c68`, thư mục làm việc sạch. ZWCAD 2026 có ở `D:\ZWCAD`.
+**Trạng thái máy `Admin` (cập nhật cuối 01/12, sau D1):** `main` đi trước `origin/main` một số commit chưa push (D1 và các quyết định 01/12); thư mục làm việc sạch. ZWCAD 2026 có ở `D:\ZWCAD`.
 Ổ C còn khoảng 5,8 GB (98 %): khi chạy test đặt `TEMP`/`TMP` sang `D:\hvac_tmp` (đã có đầu ra test cũ, xoá được nếu người dùng
-đồng ý). Thứ tự đề nghị trên máy này: (1) bỏ hai file `.dwl`/`.dwl2` khỏi git, (2) làm xong D1 (dưới đây), (3) T48 và
-`run-zw-tests.ps1 -Suite all` (gồm cả D1 nếu đã có suite), (4) D2.
+đồng ý). Việc đề nghị làm tiếp: D2 (cầu nối cho D), rồi A1/A2, B1/B2. (Đã xong 01/12: `.dwl` ra khỏi git, D1, T48 và `-Suite all`.)
 
 #### Việc agent chưa làm xong
 
-1. **Giai đoạn D1 của `docs/SIZING_REVIEW_PLAN.md` (`HVACLOADUNITS`): ĐANG DỞ, đã commit nguyên trạng ở `ceb3c68` ("gg").**
-   Agent làm D1 hết hạn mức usage và dừng
-   giữa chừng (tối 30/11, file sửa lần cuối khoảng 21:09; ghi chú cuối của nó: "Now the session/app/driver file"). Sáng 01/12
-   người dùng commit và push phần dở đó (`ceb3c68`, 15 file: các file liệt kê dưới đây cộng hai file khoá `.dwl`/`.dwl2` lỡ
-   kèm theo). Nó **chưa build, chưa chạy test nào**; có thể còn chưa biên dịch được. Đánh giá dưới đây chỉ dựa trên đọc
-   `git diff` và hai file mới (01/12, không build, không sửa gì). Agent tiếp theo bắt đầu từ `ceb3c68`, sửa cho build được
-   rồi làm phần thiếu; commit theo từng phần như thường lệ.
-   - **Kế hoạch yêu cầu** (mục 3.D và bảng giai đoạn mục 6 của kế hoạch): lệnh mới `HVACLOADUNITS` (`HVACLOAD` và
-     `HVACPLACEUNITS` giữ nguyên); chọn phòng, `heat_load.py` chạy như `HVACLOAD`, `UnitOperation.DefaultPlans` chọn model,
-     `UnitPlacementWriter` đặt dàn lạnh **nháp** (block thật `FCU-CAS-n kW` trên layer thật, tag `HVACAI_UNITDRAFT`); một
-     palette một bảng theo phòng (loại, m², W/m², kW, model, số lượng; ghi chú W/m² là giá trị TẠM, hệ số an toàn); sửa ô thì
-     tính lại bằng `LoadCore.Compute` và `LoadCore.Classify` (bản C# của `heat_load.classify`, kiểm chéo bằng vector) rồi chọn
-     lại model; dàn người dùng đã dời thì hỏi trước khi đặt lại; **Ghi** (một nhóm Undo, lệnh ẩn): Python chạy lần cuối với
-     `w_per_m2_override` theo phòng, `LoadWriter` ghi `HVACAI_LOAD` + nhãn kW + CSV, dàn nháp đổi tag thành `HVACAI_PLACED`
-     tại chỗ; **Huỷ** xoá dàn nháp. File mới theo kế hoạch: `LoadUnitsReview.cs`, `HvacLoadUnits.cs` (lệnh). Kèm kịch bản
-     scripted, kế hoạch cho hai CAD, build cả hai bản, cập nhật `CLAUDE.md`, `AGENTS.md`, `MANUAL_TESTS.md` (mục 6–8 của kế hoạch).
-   - **Phần dở có vẻ đã có:**
-     - `heat_load.py`: trường `w_per_m2_override` theo phòng (bỏ qua kèm cảnh báo khi loại không làm lạnh hoặc giá trị không
-       phải số ≥ 0); `tests/test_heat_load.py` +5 test (override, so `classify` với vector chung).
-     - `LoadCore.cs`: `Classify` (phản ánh Python), trường `WPerM2Override` trong yêu cầu; `tests/LoadCoreTests/classify_vectors.json`
-       (vector chung; hiện chỉ test Python đọc nó).
-     - `HvacLoad.cs`: chạy Python nhận thêm W/m² theo phòng. `HvacPlaceUnits.cs`: `WriteWithTemplate(..., draft)`, `ToPolygon`
-       thành `internal`. `UnitPlacementCore.cs` / `UnitPlacementWriter.cs`: tag `HVACAI_UNITDRAFT` (thêm toạ độ, góc lúc đặt và
-       handle đường bao phòng), ghi nháp và đổi nháp thành `HVACAI_PLACED` khi Commit.
-     - `ReviewHost.cs`: id palette riêng cho `HVACLOADUNITS` (hai cửa sổ duyệt mở cùng lúc được). `RoomsReview.cs`: bốn hàm
-       transient / pickfirst / zoom đổi thành `internal` để dùng lại. `ReviewPalette.cs` (+551 dòng): `ILoadUnitsPaletteActions`
-       và giao diện WinForms `LoadUnitsPalette`.
-     - `LoadUnitsCore.cs` (mới, 718 dòng, không phụ thuộc CAD): dòng, thao tác sửa, script thao tác test, tag `HVACAI_LOADDRAFT`
-       (trên phòng) và `HVACAI_UNITDRAFT`, việc cần làm với dàn nháp sau mỗi sửa, cảnh báo.
-     - `LoadUnitsReview.cs` (mới, 1 396 dòng): `LoadUnitsEnvironment`, `LoadUnitsSession` (tải lại, làm sáng, zoom, sửa, Commit,
-       Cancel), `LoadUnitsOperation` (lần chạy Python đầu, nháp, mở cửa sổ), `LoadUnitsApp` (điều khiển cửa sổ, ghi qua hàng đợi
-       chung và `HVACREVIEWDO`), `LoadUnitsTestDriver`. Tức là phần "session/app/driver" có vẻ đã được viết, nhưng chưa ai
-       biên dịch hay chạy nó.
-   - **Còn thiếu rõ ràng:**
-     - **Điểm vào của lệnh:** không có `HvacLoadUnits.cs` và không có `[CommandMethod("HVACLOADUNITS")]` nào; chưa có gì gọi
-       `LoadUnitsOperation`, `LoadUnitsApp` hay `LoadUnitsTestDriver` (chọn phòng, hỏi tiếp tục / bỏ nháp cũ, mở lại cửa sổ).
-     - Test C#: `tests/LoadCoreTests` chưa liên kết `LoadUnitsCore.cs` / `UnitPlacementCore.cs`, chưa có test `LoadCore.Classify`
-       với `classify_vectors.json`, chưa có test cho mô hình duyệt.
-     - Kịch bản scripted (`tests/Scripted`), kiểm runtime kiểu `HVACREVIEWTEST`, suite `palette` / `scripted` của ZWCAD.
-     - Build hai bản (AutoCAD 2021 trên máy `PC`, ZWCAD trên máy `Admin`) và chạy lại mọi suite (lõi, Python, scripted, spike,
-       replay).
-     - Tài liệu: mục 10 của kế hoạch, `CLAUDE.md`, `AGENTS.md`, `docs/MANUAL_TESTS.md` (mục thử tay mới cho D1).
-   - **Việc tiếp:** giao một agent đọc phần dở (từ `ceb3c68`), tiếp tục (hoặc soát lại rồi tiếp tục) theo mục 3.D, build hai
-     bản và chạy test (trên máy `Admin` có cả ZWCAD), rồi commit theo từng phần.
-   - **Hai file khoá lỡ commit ở `ceb3c68`:** `CAD/C1-DHTG-空调系统-2026.06.19.dwl` và `.dwl2` (file khoá AutoCAD tạo khi bản vẽ
-     đang mở). Đề nghị: `git rm --cached` hai file đó và thêm `*.dwl` / `*.dwl2` vào `.gitignore` (một commit nhỏ, chờ người dùng
-     đồng ý). Bản vẽ `CAD/C1-DHTG-…-2026.06.19.dwg` thì chỉ đọc như mọi bản vẽ trong `CAD/`.
-2. **T48: phần ZWCAD của C3 và phần bổ sung** (máy `Admin`): build ZWCAD, suite `palette` (có kiểm `-BOUNDARY` thật), kịch bản
-   `rooms_review_walls` và `rooms_review_carry`, so dump hai CAD (`-ZwDump`), `-Suite all`.
+1. ~~**Giai đoạn D1 (`HVACLOADUNITS`)**~~ **XONG 01/12 (máy `Admin`).** Bản dở `ceb3c68` biên dịch được và đúng mục 3.D; đã thêm lệnh `HVACLOADUNITS` (`HvacLoadUnits.cs`: Continue/Discard nháp, chọn
+   phòng hoặc `All`, mở cửa sổ), sửa số dàn khi ghim model không ghim số, cảnh báo tiếng Việt, lõi test (`LoadUnitsTests.cs`: `Classify` so với `classify_vectors.json`, mô hình, sửa, hành động, cờ), 6 kịch bản
+   scripted (`load_then_units`, `loadunits`, `_edits`, `_keep`, `_cancel`, `_drafts`; Commit không sửa **giống từng entity** `HVACLOAD` + `HVACPLACEUNITS`), kiểm runtime D1 (21) trong `HVACREVIEWTEST`.
+   Số: core 94 797, Python 120, scripted AutoCAD 2023 286 (39 kịch bản), `run-acad-spike.ps1` 72/72, `run-replay.ps1` 285/285, ZWCAD `-Suite all` **1 485 qua, 0 lỗi** (palette thật và form 109 mỗi bên),
+   so dump hai CAD 587 qua, 0 lỗi, 24 KNOWN. Chi tiết: mục 10 của kế hoạch, `CLAUDE.md` (hàng `HVACLOADUNITS`), `AGENTS.md` (mục "HVACLOADUNITS review window"). "Hỏi trước khi đặt lại dàn đã dời" làm bằng
+   cách **không bao giờ đặt lại** dàn đã dời (giữ + cờ + nút `Reset units`), không bằng câu hỏi Yes/No. Thử tay: `docs/MANUAL_TESTS.md` T52-T54. Hai file `.dwl` đã được bỏ khỏi git (`d60ccca`).
+2. ~~**T48: phần ZWCAD của C3**~~ **XONG 01/12:** `-BOUNDARY` thật, `rooms_review_walls`, `rooms_review_carry`, palette và form đều qua trên ZWCAD, không cần sửa mã (mục 10 của kế hoạch).
 3. **`run-e2e-real.ps1` bắt buộc `-Drawings` kể cả khi chỉ chạy `-Run rooms_chain`** (lỗi nhỏ đã biết, chưa sửa): run đó không
    dùng bản vẽ thầu, nên tạm đưa một thư mục chứa hai bản sao `MEP_DWT_3.dwg` tên `M-1-07 ...dwg` / `M-4-12 ...dwg` (chúng chỉ
    được DXFOUT).
@@ -386,7 +343,7 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
   - Kết quả từng giai đoạn ở mục 10 của kế hoạch. Lần chạy ZWCAD cuối (sau C2): `-Suite all` qua 1313 kiểm, 0 lỗi.
 - **Giai đoạn kế tiếp, theo thứ tự đã duyệt:**
   1. ~~C3~~ **Xong 30/11**, kể cả phần bổ sung Q18/Q19 (máy `PC`; phần ZWCAD: T48 trên máy `Admin`).
-  2. **D1 (đang dở, làm xong trước):** `LoadCore.Classify` + `w_per_m2_override`, lệnh `HVACLOADUNITS` (một palette cho tải và dàn lạnh). Xem "Việc agent chưa làm xong" ở trên.
+  2. ~~D1~~ **Xong 01/12:** `LoadCore.Classify` + `w_per_m2_override`, lệnh `HVACLOADUNITS` (một palette cho tải và dàn lạnh). Xem "Việc agent chưa làm xong" ở trên.
   3. D2: tool cầu nối cho D.
   4. A1, A2: chế độ tính cỡ của `HVACDUCTLINE`.
   5. B1, B2: lệnh `HVACWATERSIZE`.
@@ -398,7 +355,7 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
   - PaletteSet hay form làm mặc định trên AutoCAD: tuỳ kết quả T41 (R1); R2, R9 quyết định chi tiết giao diện.
 - **Trên máy `PC`** (không có ZWCAD):
   - Số mới nhất (AutoCAD 2021, 30/11 khuya, `c17ac49`): core 93 888, Python 115, scripted 245/245 (33 kịch bản), `run-acad-spike.ps1` 51/51, `run-replay.ps1` 285/285, `run-e2e-real.ps1 -Run rooms_chain` 40/40 (mục 2). Hai script scripted / spike mặc định AutoCAD 2023: thêm `-Acc "C:\Program Files\Autodesk\AutoCAD 2021\accoreconsole.exe"`; `run-e2e-real.ps1` cần `-Drawings` (mục "Việc agent chưa làm xong", ý 3).
-  - Phần dở của D1 đã được commit ở `ceb3c68` (mục 1); chưa build, chưa test.
+  - D1 đã xong trên máy `Admin` (mục 1 ở trên); máy `PC` chưa chạy lại các suite sau D1.
   - Phần ZWCAD (`run-zw-tests.ps1`, các suite `palette` và `bridge`) chỉ chạy được trên máy `Admin`.
 - **Việc dọn dẹp trên máy `Admin`:**
   - Mục server `hvac-cad` của `.vscode/mcp.json` bị người dùng xoá ở `97a8807`: quyết định có chủ ý 30/11 (mục 1, mục 5); lần thêm lại nhầm (`5c701e2`) đã hoàn tác ở `42b18b7`. Không thêm lại.

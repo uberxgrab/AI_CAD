@@ -1,7 +1,7 @@
 # Kế hoạch: tính cỡ ống gió / ống nước lạnh và màn hình duyệt phòng, tải, dàn lạnh
 
 Lập ngày 30/11/2026 theo yêu cầu của người dùng (4 ý, mục 1). **Đã duyệt ngày 30/11/2026** với các đề xuất của bản nháp, trừ
-các chỉnh sửa của người dùng ở Q2, Q3, Q6 và hai loại hệ gió thêm ở Q17 (mục 9 "Quyết định 30/11"; các mục 3.A, 3.B, 5 đã sửa theo). Tiến độ ở mục 10 (P0, C1, C2 và C3 xong 30/11).
+các chỉnh sửa của người dùng ở Q2, Q3, Q6 và hai loại hệ gió thêm ở Q17 (mục 9 "Quyết định 30/11"; các mục 3.A, 3.B, 5 đã sửa theo). Tiến độ ở mục 10 (P0, C1, C2 và C3 xong 30/11, D1 xong 01/12).
 Theo quy ước của repo, thêm file `.cs` mới và thay đổi luồng lệnh là thay đổi lớn, nên mỗi mục dưới đây liệt kê rõ file mới
 và file sửa. Mọi API CAD dùng ở đây phải chạy được trên AutoCAD 2023 **và** ZWCAD 2026 (mục 4). Phong cách theo
 `docs/PHASE2_PLAN.md`.
@@ -715,3 +715,39 @@ file `.cs` của add-in, không API CAD mới, không `#if ZWCAD`.
 | Cầu nối `run-replay.ps1 -AcadDir` 2021 | 285/285 |
 
 ZWCAD chưa chạy (máy `Admin`, T48 bước 3: thêm `rooms_review_carry`).
+
+**D1 xong 01/12 (máy `Admin`, AutoCAD 2023 và ZWCAD 2026; làm tiếp từ bản dở `ceb3c68`).** Đúng dòng D1 của mục 6 và mục 3.D: `HVACLOADUNITS` với một palette một bảng theo phòng. Không thêm file `.cs`
+ngoài danh sách của kế hoạch (`HvacLoadUnits.cs` mới; `LoadUnitsReview.cs` và `LoadUnitsCore.cs` đã có từ bản dở). `HVACLOAD` và `HVACPLACEUNITS` không đổi hành vi: dump của `load`, `units`,
+`bridge_loads`, `bridge_units` giữ nguyên.
+
+Soát bản dở: nó **biên dịch được ngay** (0 lỗi, 0 cảnh báo, AutoCAD 2023), logic đúng với mục 3.D; chỗ thiếu là điểm vào lệnh, test và tài liệu. Sửa/bổ sung:
+- `HvacLoadUnits.cs`: lệnh `HVACLOADUNITS` (môi trường python + bảng, hỏi `[Continue review/Discard and select again]` khi còn nháp, chọn phòng bằng pickfirst hoặc gõ `All`,
+  `LoadUnitsOperation.Begin`, mở cửa sổ, bộ điều khiển test). Nháp mồ côi (dàn nháp mất phòng) bị xoá.
+- `LoadUnitsCore.cs`: model có **ghim model nhưng không ghim số**: số dàn là số model đó cần (tối đa số dàn mỗi phòng của cài đặt); bản dở giữ số của model lớn nhất nên báo "nhỏ hơn tải" oan.
+  Cảnh báo từng dòng chuyển sang tiếng Việt (quyết định 01/12, Q20).
+- `LoadUnitsReview.cs`: tách `LoadUnitsOperation.WriteDrafts` (phần không cần Python) khỏi `Begin` cho kiểm runtime; `LoadUnitsApp.RefreshIfDirty(force)` và `WindowVisible`.
+- "Hỏi trước khi đặt lại dàn người dùng đã dời" (mục 3.D bước 4) làm **không bằng câu hỏi**: dàn bị dời/xoay (so với toạ độ trong tag nháp) không bao giờ bị đặt lại bởi một lần sửa; model đổi thì
+  thay block tại chỗ, số dàn đổi thì giữ nguyên và dòng báo "dàn khác với lựa chọn: bấm Reset units"; nút `Reset units` là quyết định của người dùng (chi tiết ở `AGENTS.md`).
+- Test: `tests/LoadCoreTests` link `LoadUnitsCore.cs` + `UnitPlacementCore.cs`; `LoadUnitsTests.cs` (359 kiểm mỗi locale: `Classify` so với `classify_vectors.json` cùng vector Python, `RoomLoad`
+  với `w_per_m2_override`, mô hình, mọi sửa và từ chối, hành động `UnitAction`, cảnh báo, tag, script test); `compare.py` thêm `xdata_without`; kịch bản scripted `load_then_units` (nền: `HVACLOAD` rồi
+  `HVACPLACEUNITS`), `loadunits` (Commit không sửa, dump **giống từng entity** `load_then_units`), `loadunits_edits` (safety, loại, W/m2, dàn bị dời, ghim model + số, bỏ qua phòng, commit),
+  `loadunits_keep` (dàn bị dời giữ nguyên khi số dàn đổi), `loadunits_cancel`, `loadunits_drafts` (Discard / Continue); `HVACREVIEWTEST` thêm bước D1 (21 kiểm: dòng, tóm tắt, rê/chọn làm sáng phòng **và** dàn,
+  pickfirst, zoom, sửa ô qua lệnh ẩn, `U`, Cancel).
+
+| Kiểm | AutoCAD 2023 | ZWCAD 2026 |
+|---|---|---|
+| Build (`HvacAiCadAddin.csproj` x64; bản Zw vào thư mục tạm của runner) | 0 lỗi, 0 cảnh báo | 0 lỗi, 0 cảnh báo |
+| `run-core-tests.ps1` | 94 797 qua (`LoadCoreTests` 1 077 = 3 x 359; `RoomsCoreTests` 1 323) | cùng mã |
+| Python (`discover -s tests`) | 120 qua (+5 của `w_per_m2_override` / `classify`) | |
+| Scripted (39 kịch bản) | 286 qua, 0 lỗi (33 kịch bản cũ + 6 mới; 245 → 286) | 278 qua + 8 KNOWN (bốn `stretch_*`, như trước), 0 lỗi |
+| So dump hai CAD (`-ZwDump`, `run-acad-scripted.ps1`) | 587 qua, 0 lỗi, 24 KNOWN (bốn `stretch_*`; nhãn MTEXT có thêm xdata `ACAD` rỗng trên ZWCAD, giờ cả sáu kịch bản D1 nằm trong `known-failures.json`); dump `loadunits` = `load_then_units` trên cả hai CAD | |
+| `HVACREVIEWTEST` (`run-acad-spike.ps1`; `-Suite palette` của ZWCAD) | 72/72 (51 + 21 của D1) | palette thật 109/109 và form 109/109 (62 + 26 của C3 + 21 của D1) |
+| Cầu nối `run-replay.ps1 -AcadDir` 2023 / suite `bridge` | 285/285 | 359/359 |
+| `run-zw-tests.ps1 -Suite all` | | smoke 16, duct 516, unit 28, oduriser 33, norm 37, scripted 278, bridge 359, palette 109, palette-form 109: **1 485 qua, 0 lỗi** |
+
+**T48 (phần ZWCAD của C3) xong 01/12:** build Zw sạch; suite `palette` (PaletteSet thật và form) qua mọi kiểm "C3 ...", kể cả **`-BOUNDARY` thật** (hộp 0,5 x 0,5 m thành dòng `U2` 0,25 m2, không để lại gì khác, `U`
+hoàn tác, Commit xoá ngữ cảnh, `U` trả lại); kịch bản `rooms_review_walls` và `rooms_review_carry` qua trên ZWCAD (bấm "Recompute from walls" thật); không cần sửa mã (`Editor.Command("_.-BOUNDARY")`, `Xrecord`, `DBDictionary`
+chạy như AutoCAD). D1 chạy trên palette thật và form của ZWCAD lần đầu: mọi kiểm qua ngay.
+
+Lựa chọn còn mở của D1 (chi tiết ở `AGENTS.md`): (a) phòng bị bỏ qua không bị ghi và cũng không bị xoá gì (tải cũ, nhãn cũ ở nguyên); (b) chưa có nút xoay/đặt lại hàng loạt ngoài `Reset units`; (c) Commit không in cảnh báo ở dòng lệnh về
+phòng giữ dàn đã dời khác với lựa chọn (cửa sổ có cờ); (d) hai đường bao cùng id là hai dòng; (e) chưa có cầu nối cho D (D2). Thử tay: `docs/MANUAL_TESTS.md` T52-T54. Giai đoạn kế theo mục 6: **D2** (cầu nối `propose_load_units`), rồi A1/A2, B1/B2.
