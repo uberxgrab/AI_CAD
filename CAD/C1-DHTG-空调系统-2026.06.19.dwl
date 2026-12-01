@@ -1,3 +1,0 @@
-PC
-DESKTOP-VHBJ77B 
-Monday, November 30, 2026  9:53:30 PM

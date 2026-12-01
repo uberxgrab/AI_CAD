@@ -12,3 +12,7 @@ venv/
 
 # Per-machine AI tool settings (copy aitools_config.example.json)
 aitools_config.json
+
+# AutoCAD / ZWCAD lock files of open drawings
+*.dwl
+*.dwl2
