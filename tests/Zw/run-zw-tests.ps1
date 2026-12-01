@@ -19,7 +19,7 @@
 # a side database and makes that the working database. The unit suite gets a synthetic rooms drawing from
 # HVACZWMAKEROOMS the same way. The oduriser and norm suites use the blank Drawing1 ZWCAD starts with.
 #
-# The scripted suite (tests\Scripted, see CLAUDE.md) is different: it runs the COMMANDS of the add-in, with HVACAI_TEST=1 in the
+# The scripted suite (tests\Scripted, see docs/TESTING.md) is different: it runs the COMMANDS of the add-in, with HVACAI_TEST=1 in the
 # environment of its own ZWCAD instances (test mode: dialogs accepted with their defaults, nothing remembered). One instance
 # builds the scenario drawings (HVACTESTBUILD), then one instance per scenario opens that DWG, feeds
 # tests\Scripted\scenarios\<name>.scr and dumps the model space as JSON; tests\Scripted\compare.py checks the dumps. The
@@ -217,7 +217,7 @@ function Invoke-ZwSuite {
         if (-not $crashAnswered -and [ZwCrashDialog]::AnswerNo($pidMine)) { $crashAnswered = $true; Write-Host "[$Name] answered No to the 'ZWCAD Crashed in your last running' box (an earlier instance of this run was stopped)" }
         if (Test-Path $done) {
             if (-not $doneSeen) { $doneSeen = [Diagnostics.Stopwatch]::StartNew() }
-            elseif ($doneSeen.Elapsed.TotalSeconds -gt 25) { break }   # asked to quit, but did not (the norm suite does this, see CLAUDE.md)
+            elseif ($doneSeen.Elapsed.TotalSeconds -gt 25) { break }   # asked to quit, but did not (the norm suite does this, see docs/TESTING.md)
         }
         Start-Sleep -Milliseconds 500
     }

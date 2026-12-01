@@ -365,7 +365,7 @@ tồn tại bên ZWCAD với **cùng tên**. Kiểm bằng load reflection-only 
 | `Application.Idle` | **Có** (lớp `Core.Application`; cầu nối đã dùng, suite `bridge`) | Không |
 | `Editor.Rollover`, `Editor.PointMonitor` | **Có** | Không dùng ở v1 |
 
-Những chỗ ZWCAD khác đã biết (`CLAUDE.md`, "ZWCAD 2026") và cách tránh:
+Những chỗ ZWCAD khác đã biết (`CLAUDE.md`, "ZWCAD 2026"; facts in `docs/TESTING.md`) và cách tránh:
 
 - `SendStringToExecute` bỏ dấu xuống dòng đầu **khi có lệnh đang chạy dưới script**: chuỗi của palette (`_.HVACREVIEWDO `)
   không có dấu xuống dòng và chỉ gửi khi `CMDACTIVE` = 0, đúng như cầu nối (kết quả ZWCAD: bắt đầu sau ~0,02 s). Test

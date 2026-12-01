@@ -5,7 +5,7 @@ Professional. It targets .NET Framework 4.8, x64, C# 7.3. AutoCAD 2025 and later
 and cannot load it.
 
 The command list, what each command does, and its test status are in the "AutoCAD commands"
-table of the repository's `CLAUDE.md`, which is authoritative. This file only covers building
+table of the repository's `CLAUDE.md` (full text: `docs/COMMANDS.md`), which is authoritative. This file only covers building
 and loading.
 
 ## Layout

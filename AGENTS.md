@@ -1106,7 +1106,7 @@ dotnet run --project tests\HvacQtoCoreTests\HvacQtoCoreTests.csproj -c Debug
    `%TEMP%\HvacQtoCoreTests`, so no `bin/` or `obj/` appears in the repo. The run
    exits non-zero if any check fails.
 
-ZWCAD 2026 (see `CLAUDE.md`, section "ZWCAD", for the verified facts): the same add-in is
+ZWCAD 2026 (see `CLAUDE.md`, section "ZWCAD", for the rules and `docs/TESTING.md` for the verified facts): the same add-in is
 built for ZWCAD by `cad_addin\HvacAiCadAddin.Zw.csproj`, which compiles namespace-swapped
 copies of `cad_addin\src` (the sources stay AutoCAD-first, so write AutoCAD code only):
 
@@ -1117,7 +1117,7 @@ powershell -File tests\run-core-tests.ps1                                # every
 powershell -File cad_addin\register-zwcad.ps1 [-Unregister]               # per-user autoload (HKCU)
 ```
 
-Scripted end-to-end tests of the commands (`tests\Scripted`, see `CLAUDE.md`, "Scripted end-to-end tests"):
+Scripted end-to-end tests of the commands (`tests\Scripted`, see `docs/TESTING.md`, "Scripted end-to-end tests"):
 `HVACAI_TEST=1` puts the add-in in test mode (dialogs accepted with their defaults through
 `DialogHost.ShowModal`, nothing remembered), `.scr` scripts feed the prompts of 13 scenario drawings,
 `HVACTESTDUMP` writes the drawing as JSON and `compare.py` checks it against `expected\*.json`:
@@ -1406,7 +1406,7 @@ quick Yes/No is an option). `HVACROOMS` finds the rooms exactly as before; what 
 5. The bridge `apply_rooms` without `review` (Yes/No in `HVACAIRUN`) is unchanged. With `review: true` (phase C2, the default of the
    Python tool `propose_rooms`) it writes the same drafts, opens this window and answers `review_open` at once (the queue is free);
    `ReviewApp.Watch` tells the hub how the review ends (`committed` / `cancelled` / `abandoned`), which `cad_result(review_id)` reads.
-   See CLAUDE.md, `HVACAIRUN`, and the C2 section of `docs/SIZING_REVIEW_PLAN.md`.
+   See `docs/COMMANDS.md`, `HVACAIRUN`, and the C2 section of `docs/SIZING_REVIEW_PLAN.md`.
 
 **Test mode.** `HVACAI_TEST_ANSWER` yes commits at once and no/esc cancels; otherwise `HVACAI_TEST_REVIEW` names a JSON file of
 operations (`rename`, `shaft`, `set_type`, `delete`, `add_polyline`, `move_vertex`, then `commit` or `cancel`; without a final

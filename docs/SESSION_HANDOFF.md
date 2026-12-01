@@ -277,7 +277,7 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
   - 30/11 sau C1: `-Suite all` 1 239 (scripted 184, bridge 301, palette 62 + 62); AutoCAD 2023 scripted 192.
   - 30/11 Phase 2 bước 7: `-Suite all` **1 077** (smoke 16, duct 516, unit 28, oduriser 33, norm 37, scripted 146
     + 9 lỗi đã biết, bridge 301); AutoCAD 2023 scripted 155/155, `run-replay.ps1` 254/254; lõi 92 643, Python 105.
-    Chi tiết và các khác biệt: `docs/PHASE2_PLAN.md` ("Tiến độ", bước 7) và CLAUDE.md ("ZWCAD 2026").
+    Chi tiết và các khác biệt: `docs/PHASE2_PLAN.md` ("Tiến độ", bước 7) và docs/TESTING.md ("ZWCAD 2026").
   - 28/11 (trước Phase 2): lõi 90 519 (9 project); `-Suite all` 708 (scripted 78 + 9 lỗi đã biết của
     `stretch_*`); AutoCAD scripted 85.
 
@@ -321,7 +321,7 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
    phòng hoặc `All`, mở cửa sổ), sửa số dàn khi ghim model không ghim số, cảnh báo tiếng Việt, lõi test (`LoadUnitsTests.cs`: `Classify` so với `classify_vectors.json`, mô hình, sửa, hành động, cờ), 6 kịch bản
    scripted (`load_then_units`, `loadunits`, `_edits`, `_keep`, `_cancel`, `_drafts`; Commit không sửa **giống từng entity** `HVACLOAD` + `HVACPLACEUNITS`), kiểm runtime D1 (21) trong `HVACREVIEWTEST`.
    Số: core 94 797, Python 120, scripted AutoCAD 2023 286 (39 kịch bản), `run-acad-spike.ps1` 72/72, `run-replay.ps1` 285/285, ZWCAD `-Suite all` **1 485 qua, 0 lỗi** (palette thật và form 109 mỗi bên),
-   so dump hai CAD 587 qua, 0 lỗi, 24 KNOWN. Chi tiết: mục 10 của kế hoạch, `CLAUDE.md` (hàng `HVACLOADUNITS`), `AGENTS.md` (mục "HVACLOADUNITS review window"). "Hỏi trước khi đặt lại dàn đã dời" làm bằng
+   so dump hai CAD 587 qua, 0 lỗi, 24 KNOWN. Chi tiết: mục 10 của kế hoạch, `docs/COMMANDS.md` (hàng `HVACLOADUNITS`), `AGENTS.md` (mục "HVACLOADUNITS review window"). "Hỏi trước khi đặt lại dàn đã dời" làm bằng
    cách **không bao giờ đặt lại** dàn đã dời (giữ + cờ + nút `Reset units`), không bằng câu hỏi Yes/No. Thử tay: `docs/MANUAL_TESTS.md` T52-T54. Hai file `.dwl` đã được bỏ khỏi git (`d60ccca`).
 2. ~~**T48: phần ZWCAD của C3**~~ **XONG 01/12:** `-BOUNDARY` thật, `rooms_review_walls`, `rooms_review_carry`, palette và form đều qua trên ZWCAD, không cần sửa mã (mục 10 của kế hoạch).
 3. **`run-e2e-real.ps1` bắt buộc `-Drawings` kể cả khi chỉ chạy `-Run rooms_chain`** (lỗi nhỏ đã biết, chưa sửa): run đó không

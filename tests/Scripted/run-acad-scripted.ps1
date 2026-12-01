@@ -2,7 +2,7 @@
 #
 #   powershell -File tests\Scripted\run-acad-scripted.ps1 [-Scenario all|name,name] [-TimeoutSec 240] [-NoBuild] [-Acc <accoreconsole.exe>]
 #
-# How it works (see CLAUDE.md, "Scripted end-to-end tests"):
+# How it works (see docs/TESTING.md, "Scripted end-to-end tests"):
 # - The production add-in DLL (cad_addin, x64 Debug) runs UNCHANGED in accoreconsole with HVACAI_TEST=1: in test mode
 #   its modal dialogs are accepted automatically with their default values (plain WinForms ShowDialog, so no AcMgd
 #   dialog service is needed), nothing remembered is read or written, and the template is the copy named by
