@@ -18,6 +18,11 @@
         "/^git (status|diff|log|show|branch|rev-parse|ls-files)\\b/": true,
         // Read-only shell helpers
         "/^(Get-ChildItem|ls|dir|Get-Content|cat|type|Select-String|Test-Path|Get-Location|pwd|where\\.exe|Get-Command)\\b/": true,
+        // Reading a large MCP tool result that VS Code saved to a *copilot-tool-output*.txt file:
+        // $p='...'; $x=Get-Content -Raw $p | ConvertFrom-Json; Write-Output ($x.found | ConvertTo-Json -Depth 6)
+        "/^\\$\\w+\\s*=\\s*'[^']*'\\s*$/": true,
+        "/^\\$\\w+\\s*=\\s*Get-Content\\b/": true,
+        "/^(Write-Output|Write-Host|ConvertFrom-Json|ConvertTo-Json|Select-Object|Where-Object|Sort-Object|Measure-Object|Group-Object|Format-Table|Format-List|Out-String)\\b/": true,
 
         // Always ask for these
         "git push": false,
