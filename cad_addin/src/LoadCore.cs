@@ -16,7 +16,7 @@ namespace HvacAiCadAddin.Load
     //
     // Contract, version 1 (see heat_load.py):
     //   request.json {version, out, table, safety_factor, rooms[{id, name, kind, area_m2,
-    //                 room_type_override?}]}
+    //                 room_type_override?, w_per_m2_override?}]} (w_per_m2_override: HVACLOADUNITS, phase D1)
     //   load.json    {version, status "ok"|"error", message?, safety_factor, rooms[{id, name,
     //                 room_type, label_vi, cooled, w_per_m2, area_m2, load_kw}], total_kw, warnings[]}
     //   heat_load_table.json {version, note, safety_factor, types{key: {w_per_m2, cooled, label_vi,
@@ -147,6 +147,9 @@ namespace HvacAiCadAddin.Load
         [DataMember(Name = "kind", Order = 2)] public string Kind;
         [DataMember(Name = "area_m2", Order = 3)] public double AreaM2;
         [DataMember(Name = "room_type_override", Order = 4, EmitDefaultValue = false)] public string RoomTypeOverride;
+
+        /// <summary>This room's W/m2 instead of the table's (HVACLOADUNITS; ignored by Python for a type that is not cooled). Not written when null.</summary>
+        [DataMember(Name = "w_per_m2_override", Order = 5, EmitDefaultValue = false)] public double? WPerM2Override;
     }
 
     [DataContract]
@@ -196,6 +199,85 @@ namespace HvacAiCadAddin.Load
 
         private static readonly DataContractJsonSerializerSettings DictionarySettings =
             new DataContractJsonSerializerSettings { UseSimpleDictionaryFormat = true };
+
+        /// <summary>The type of a room that is not in the table (heat_load.OTHER).</summary>
+        public const string OtherType = "other";
+
+        /// <summary>The type of every shaft (heat_load.SHAFT).</summary>
+        public const string ShaftType = "shaft";
+
+        /// <summary>W/m2 of a type without a w_per_m2 value (heat_load.DEFAULT_W_PER_M2).</summary>
+        public const double DefaultWPerM2 = 180.0;
+
+        /// <summary>
+        /// tcvn3.normalize: lower case, accents removed (đ -> d), runs of white space as one space, trimmed (`MẶT  BẰNG` -> `mat bang`).
+        /// </summary>
+        public static string Normalize(string text)
+        {
+            string decomposed = (text ?? "").Replace('đ', 'd').Replace('Đ', 'D').Normalize(NormalizationForm.FormD);
+            StringBuilder plain = new StringBuilder(decomposed.Length);
+            foreach (char ch in decomposed)
+            {
+                if (CharUnicodeInfo.GetUnicodeCategory(ch) != UnicodeCategory.NonSpacingMark)
+                    plain.Append(ch);
+            }
+
+            string lower = plain.ToString().Normalize(NormalizationForm.FormC).ToLowerInvariant();
+            return Regex.Replace(lower, @"\s+", " ", RegexOptions.CultureInvariant).Trim();
+        }
+
+        /// <summary>
+        /// heat_load.classify: the room type key of a room name. Shafts are always `shaft` (or `other` when the table has no shaft);
+        /// otherwise the first type, in table order, with a keyword that occurs as a whole word in the accent-free name; `other` when none
+        /// does. tests/LoadCoreTests/classify_vectors.json is checked against both implementations.
+        /// </summary>
+        public static string Classify(string name, string kind, LoadTable table)
+        {
+            if (table == null || table.Types == null)
+                return OtherType;
+            if (string.Equals(kind, "shaft", StringComparison.Ordinal))
+                return table.Types.ContainsKey(ShaftType) ? ShaftType : OtherType;
+            string text = Normalize(name);
+            if (text.Length == 0)
+                return OtherType;
+            foreach (KeyValuePair<string, LoadTypeDef> pair in table.Types)
+            {
+                foreach (string keyword in pair.Value.Keywords ?? new string[0])
+                {
+                    string key = Normalize(keyword);
+                    if (key.Length == 0)
+                        continue;
+                    if (Regex.IsMatch(text, "(?<![a-z0-9])" + Regex.Escape(key) + "(?![a-z0-9])", RegexOptions.CultureInvariant))
+                        return pair.Key;
+                }
+            }
+
+            return OtherType;
+        }
+
+        /// <summary>
+        /// What heat_load.calculate does for one room: the type (unknown -> other), whether it is cooled (never a shaft), the W/m2 used
+        /// (the override for a cooled type when it is a number >= 0, else the table's; 0 when not cooled) and the load in kW.
+        /// </summary>
+        public static double RoomLoad(LoadTable table, string type, string kind, double areaM2, double? wPerM2Override, double safety,
+            out bool cooled, out double wPerM2)
+        {
+            LoadTypeDef entry = null;
+            if (table != null && table.Types != null && type != null)
+                table.Types.TryGetValue(type, out entry);
+            if (entry == null && table != null && table.Types != null)
+                table.Types.TryGetValue(OtherType, out entry);
+            cooled = (entry == null || entry.Cooled) && !string.Equals(kind, "shaft", StringComparison.Ordinal);
+            wPerM2 = 0;
+            if (cooled)
+            {
+                wPerM2 = entry == null ? DefaultWPerM2 : entry.WPerM2;
+                if (wPerM2Override.HasValue && !double.IsNaN(wPerM2Override.Value) && !double.IsInfinity(wPerM2Override.Value) && wPerM2Override.Value >= 0)
+                    wPerM2 = wPerM2Override.Value;
+            }
+
+            return Compute(areaM2, wPerM2, cooled, safety);
+        }
 
         /// <summary>Load in kW: area x W/m2 x safety factor / 1000, 0 when the type is not cooled.</summary>
         public static double Compute(double areaM2, double wPerM2, bool cooled, double safety)

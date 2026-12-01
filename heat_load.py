@@ -6,14 +6,17 @@ this script as a separate process, then reads the result JSON back:
     venv\\Scripts\\python.exe heat_load.py --request C:\\tmp\\hvacload\\request.json
 
 Request: {version, out, table, safety_factor?, rooms:[{id, name, kind, area_m2,
-room_type_override?}]}. `out` and `table` are relative to the request file.
+room_type_override?, w_per_m2_override?}]}. `out` and `table` are relative to the request file.
 Result:  {version, status "ok"|"error", message?, safety_factor, rooms:[{id, name,
 room_type, label_vi, cooled, w_per_m2, area_m2, load_kw}], total_kw, warnings}.
 
 Room types, W/m2 values and name keywords all come from the table file
 (heat_load_table.json); the first type whose keyword matches the accent-free room
 name wins, so the file order is the priority. Load kW = area * W/m2 * safety / 1000,
-0 for types that are not cooled (WC, storage, stairs, shafts...).
+0 for types that are not cooled (WC, storage, stairs, shafts...). A room's
+`w_per_m2_override` (HVACLOADUNITS, the review of loads and units) replaces the table's
+W/m2 for that room only; it is ignored, with a warning, for a type that is not cooled
+or when it is not a number >= 0.
 """
 from __future__ import annotations
 
@@ -71,6 +74,18 @@ def classify(name: str, kind: str, table: dict) -> str:
     return OTHER
 
 
+def _override_value(value) -> "float | None":
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if number != number or number in (float("inf"), float("-inf")) or number < 0:
+        return None
+    return number
+
+
 def room_load(area_m2: float, w_per_m2: float, cooled: bool, safety: float) -> float:
     return round(area_m2 * w_per_m2 * safety / 1000.0, 4) if cooled else 0.0
 
@@ -95,6 +110,15 @@ def calculate(request: dict, table: dict) -> dict:
         entry = types.get(key, {})
         cooled = bool(entry.get("cooled", True)) and kind != "shaft"
         w = float(entry.get("w_per_m2", DEFAULT_W_PER_M2)) if cooled else 0.0
+        override = item.get("w_per_m2_override")
+        if override is not None:
+            value = _override_value(override)
+            if value is None:
+                warnings.append(f"{item.get('id')}: W/m2 override {override!r} is not a number >= 0; the table value is used.")
+            elif not cooled:
+                warnings.append(f"{item.get('id')}: W/m2 override ignored, type '{key}' is not cooled.")
+            else:
+                w = value
         load = room_load(area, w, cooled, safety)
         total += load
         rooms.append({

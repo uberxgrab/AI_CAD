@@ -33,6 +33,13 @@ namespace HvacAiCadAddin.Review
     {
         internal const string ModeVariable = "HVACAI_REVIEW_HOST";
 
+        // Fixed, so that the CAD remembers the position and docking of each palette between sessions. Kept here, not in PaletteHost,
+        // so that naming them never loads the type that holds a CAD window field (accoreconsole has no AcMgd window types).
+        internal static readonly Guid RoomsPaletteId = new Guid("3f6a2b0e-8a54-4c6e-9f43-6c5d1f7b9a21");
+
+        /// <summary>The palette of HVACLOADUNITS (phase D1): its own id, so both review windows can be open and keep their places.</summary>
+        internal static readonly Guid LoadUnitsPaletteId = new Guid("8c1e5d27-4b9a-4f0e-a6d3-2e7f90b41c58");
+
         /// <summary>The host kind that applies here: palette, form or none.</summary>
         internal static string Mode()
         {
@@ -54,20 +61,23 @@ namespace HvacAiCadAddin.Review
             }
         }
 
-        /// <summary>Wraps the control in the chosen window, or returns null for mode none. The window is not shown yet.</summary>
-        internal static IReviewHost Create(string title, Control content)
+        /// <summary>
+        /// Wraps the control in the chosen window, or returns null for mode none. The window is not shown yet. <paramref name="paletteId"/>:
+        /// another review window's own palette id (HVACLOADUNITS); null is the room review's.
+        /// </summary>
+        internal static IReviewHost Create(string title, Control content, Guid? paletteId = null)
         {
             string mode = Mode();
             if (mode == "none")
                 return null;
-            return mode == "form" ? CreateForm(title, content) : CreatePalette(title, content);
+            return mode == "form" ? CreateForm(title, content) : CreatePalette(title, content, paletteId ?? RoomsPaletteId);
         }
 
         // The only places that name the CAD window types (AcMgd): kept apart so that a host without them never loads them.
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static IReviewHost CreatePalette(string title, Control content)
+        private static IReviewHost CreatePalette(string title, Control content, Guid paletteId)
         {
-            return new PaletteHost(title, content);
+            return new PaletteHost(title, content, paletteId);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -79,14 +89,11 @@ namespace HvacAiCadAddin.Review
 
     internal sealed class PaletteHost : IReviewHost
     {
-        // Fixed, so that the CAD remembers the position and docking of the palette between sessions.
-        private static readonly Guid PaletteId = new Guid("3f6a2b0e-8a54-4c6e-9f43-6c5d1f7b9a21");
-
         private readonly Autodesk.AutoCAD.Windows.PaletteSet _set;
 
-        internal PaletteHost(string title, Control content)
+        internal PaletteHost(string title, Control content, Guid paletteId)
         {
-            _set = new Autodesk.AutoCAD.Windows.PaletteSet(title, PaletteId);
+            _set = new Autodesk.AutoCAD.Windows.PaletteSet(title, paletteId);
             _set.Style = Autodesk.AutoCAD.Windows.PaletteSetStyles.ShowPropertiesMenu
                 | Autodesk.AutoCAD.Windows.PaletteSetStyles.ShowAutoHideButton
                 | Autodesk.AutoCAD.Windows.PaletteSetStyles.ShowCloseButton;

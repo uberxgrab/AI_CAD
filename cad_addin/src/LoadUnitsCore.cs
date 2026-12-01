@@ -1,0 +1,718 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Runtime.Serialization;
+using System.Runtime.Serialization.Json;
+using System.Text;
+using HvacAiCadAddin.Units;
+
+namespace HvacAiCadAddin.Load
+{
+    // AutoCAD-free core of HVACLOADUNITS, the review of loads and indoor units (phase D1 of docs/SIZING_REVIEW_PLAN.md,
+    // section 3.D): one row per room with its type, W/m2, kW and the units chosen for it, the edits the review window makes
+    // (type, W/m2, safety factor, model and number of units, skip, place the units again), what each edit does to the draft
+    // units in the drawing, the warnings, and the extended data of the drafts. Plain values only, so a console test project
+    // links this file (tests/LoadCoreTests) with LoadCore.cs and UnitPlacementCore.cs.
+    //
+    // The drawing keeps the state (section 2 of the plan): each room under review carries
+    //   [1001 HVACAI_LOADDRAFT][1000 type][1040 W/m2 override, -1 = the table's][1040 safety factor]
+    //   [1070 flags: 1 type set by the user, 2 skipped][1071 pinned Daikin index, 0 = auto][1070 pinned number of units, 0 = auto]
+    // and each draft unit is a real FCU-CAS-n kW block on the unit layer with
+    //   [1001 HVACAI_UNITDRAFT][1000 room id][1071 index][1040 kW][1070 n][1070 of]   (as HVACAI_PLACED)
+    //   [1040 x][1040 y][1040 rotation of the insertion when the command placed it][1000 handle of the room outline]
+    // Commit runs heat_load.py once more with the rows' types and W/m2 overrides, writes HVACAI_LOAD and the label line as
+    // HVACLOAD does, and turns the draft tags into HVACAI_PLACED where the units stand; Cancel erases the draft units.
+
+    /// <summary>One draft indoor unit (a block reference with the HVACAI_UNITDRAFT tag).</summary>
+    public sealed class LoadUnitsUnit
+    {
+        /// <summary>Movements smaller than this (mm) or turns smaller than <see cref="TurnTolerance"/> (radians) are not "moved".</summary>
+        public const double MoveTolerance = 1.0;
+        public const double TurnTolerance = 1e-4;
+
+        public string Key;
+        public string RoomKey;
+        public string RoomId;
+        public int Index;
+        public double Kw;
+        public int Number;
+        public int Of;
+
+        /// <summary>The insertion point and rotation now, and when the command placed the unit.</summary>
+        public double X, Y, Rotation;
+        public double OrigX, OrigY, OrigRotation;
+
+        public bool Moved
+        {
+            get
+            {
+                double dx = X - OrigX, dy = Y - OrigY;
+                double turn = Math.Abs(Math.IEEERemainder(Rotation - OrigRotation, 2 * Math.PI));
+                return Math.Sqrt(dx * dx + dy * dy) > MoveTolerance || turn > TurnTolerance;
+            }
+        }
+    }
+
+    /// <summary>One room of the review: what the drawing says about it, and what the model computed.</summary>
+    public sealed class LoadUnitsRow
+    {
+        /// <summary>Handle of the room outline (rows of several plans may share a room id).</summary>
+        public string Key;
+        public string Id;
+        public string Name;
+        public string Kind = "room";
+        public double AreaM2;
+        public double[][] Polygon = new double[0][];
+
+        // ---- the review's values (the HVACAI_LOADDRAFT tag)
+        public string Type = LoadCore.OtherType;
+        public bool TypeByUser;
+        public double? WOverride;
+        public bool Skipped;
+        public int PinIndex;
+        public int PinCount;
+
+        // ---- computed by LoadUnitsModel.Compute
+        public bool Cooled;
+        public double WPerM2;
+        public double LoadKw;
+
+        /// <summary>The units the row asks for (null: none: not cooled, no load or skipped).</summary>
+        public UnitChoice Choice;
+
+        public List<LoadUnitsUnit> Units = new List<LoadUnitsUnit>();
+
+        public bool IsShaft { get { return string.Equals(Kind, "shaft", StringComparison.Ordinal); } }
+
+        public bool Pinned { get { return PinIndex > 0 || PinCount > 0; } }
+
+        public int MovedUnits
+        {
+            get
+            {
+                int moved = 0;
+                foreach (LoadUnitsUnit unit in Units)
+                {
+                    if (unit.Moved)
+                        moved++;
+                }
+
+                return moved;
+            }
+        }
+
+        /// <summary>A copy of the review's values (not of the units and not computed).</summary>
+        public LoadUnitsRow CloneValues()
+        {
+            return new LoadUnitsRow
+            {
+                Key = Key, Id = Id, Name = Name, Kind = Kind, AreaM2 = AreaM2, Polygon = Polygon,
+                Type = Type, TypeByUser = TypeByUser, WOverride = WOverride, Skipped = Skipped, PinIndex = PinIndex, PinCount = PinCount,
+                Units = Units
+            };
+        }
+    }
+
+    /// <summary>What an edit does to the draft units of its row.</summary>
+    public enum UnitAction
+    {
+        /// <summary>The units already match the choice.</summary>
+        None,
+
+        /// <summary>Same number, another model: each block is swapped where it stands (moved units keep their place).</summary>
+        Swap,
+
+        /// <summary>Another number (and no unit was moved by hand): the room's units are placed again.</summary>
+        Replace,
+
+        /// <summary>Another number, but the user moved some units: they stay, the row warns, "Reset units" places them again.</summary>
+        Keep,
+
+        /// <summary>No unit wanted (not cooled, no load, skipped): the room's draft units are erased.</summary>
+        Erase
+    }
+
+    public enum LoadUnitsEditKind
+    {
+        /// <summary>The row's values change (type, W/m2, pinned model / number, skipped).</summary>
+        Row,
+
+        /// <summary>The safety factor of every row.</summary>
+        Safety,
+
+        /// <summary>"Reset units": the row's units are placed again by the program, moved ones too.</summary>
+        ResetUnits,
+
+        /// <summary>Test only: a draft unit is moved, as the user does with MOVE.</summary>
+        MoveUnit
+    }
+
+    /// <summary>A checked edit, ready to be applied in command context.</summary>
+    public sealed class LoadUnitsEdit
+    {
+        public LoadUnitsEditKind Kind;
+        public string Op;
+        public string RowKey;
+        public string RowId;
+
+        /// <summary>Row: the row's new values (computed, with its units as they are).</summary>
+        public LoadUnitsRow Row;
+
+        /// <summary>Safety: the new factor.</summary>
+        public double Safety;
+
+        /// <summary>MoveUnit: the unit number and the new insertion point.</summary>
+        public int Unit;
+        public double X;
+        public double Y;
+
+        public string Describe()
+        {
+            return Kind == LoadUnitsEditKind.Safety
+                ? "safety factor " + Safety.ToString("0.###", CultureInfo.InvariantCulture)
+                : Op + " " + RowId;
+        }
+    }
+
+    /// <summary>One test operation of HVACAI_TEST_REVIEW for HVACLOADUNITS (see <see cref="LoadUnitsScript"/>).</summary>
+    [DataContract]
+    public sealed class LoadUnitsOp
+    {
+        [DataMember(Name = "op")] public string Op;
+        [DataMember(Name = "id")] public string Id;
+        [DataMember(Name = "type")] public string Type;
+        [DataMember(Name = "value")] public double? Value;
+        [DataMember(Name = "index")] public int Index;
+        [DataMember(Name = "count")] public int Count;
+        [DataMember(Name = "x")] public double X;
+        [DataMember(Name = "y")] public double Y;
+
+        public bool IsEnd { get { return IsOp("commit") || IsOp("cancel"); } }
+
+        public bool IsOp(string name)
+        {
+            return string.Equals(Op, name, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [DataContract]
+    public sealed class LoadUnitsScript
+    {
+        [DataMember(Name = "ops")] public LoadUnitsOp[] Ops;
+
+        /// <summary>
+        /// {"ops": [{"op":"set_type","id":"R3","type":"meeting"} ("auto": the type by the name), {"op":"set_wm2","id":"R2","value":200}
+        /// (no value or a negative one: the table's), {"op":"set_safety","value":1.2}, {"op":"set_model","id":"R3","index":50,"count":2}
+        /// (index 0 / count 0: chosen by the program), {"op":"auto_model","id":"R3"}, {"op":"skip","id":"R1"} (again: included),
+        /// {"op":"reset_units","id":"R2"}, {"op":"move_unit","id":"R2","index":1,"x":2000,"y":3475} (the user's MOVE of unit 1),
+        /// {"op":"commit"}]}. Without a final commit or cancel the review stays open.
+        /// </summary>
+        public static LoadUnitsScript Parse(string json)
+        {
+            if (string.IsNullOrWhiteSpace(json))
+                throw new FormatException("The review script is empty.");
+            DataContractJsonSerializer serializer = new DataContractJsonSerializer(typeof(LoadUnitsScript));
+            try
+            {
+                using (MemoryStream stream = new MemoryStream(Encoding.UTF8.GetBytes(json.TrimStart('﻿'))))
+                {
+                    LoadUnitsScript script = (LoadUnitsScript)serializer.ReadObject(stream);
+                    if (script == null || script.Ops == null)
+                        throw new FormatException("The review script has no ops.");
+                    return script;
+                }
+            }
+            catch (SerializationException ex)
+            {
+                throw new FormatException("The review script is not valid JSON: " + ex.Message, ex);
+            }
+        }
+    }
+
+    /// <summary>The extended data of the drafts, as plain values (the 1001 application name first, as the CAD returns them).</summary>
+    public static class LoadUnitsTags
+    {
+        public const string RoomDraftApp = "HVACAI_LOADDRAFT";
+        public const string UnitDraftApp = UnitSettings.DraftApp;
+
+        public const int FlagTypeByUser = 1;
+        public const int FlagSkipped = 2;
+
+        /// <summary>The values after the application name: type, W/m2 override (-1 none), safety, flags, pinned index, pinned count.</summary>
+        public static object[] RoomValues(LoadUnitsRow row, double safety)
+        {
+            int flags = (row.TypeByUser ? FlagTypeByUser : 0) | (row.Skipped ? FlagSkipped : 0);
+            return new object[]
+            {
+                row.Type ?? LoadCore.OtherType,
+                row.WOverride.HasValue ? row.WOverride.Value : -1.0,
+                safety,
+                (short)flags,
+                row.PinIndex,
+                (short)row.PinCount
+            };
+        }
+
+        /// <summary>Reads a HVACAI_LOADDRAFT tag into the row; false when the values are not one.</summary>
+        public static bool ReadRoom(IList<object> values, LoadUnitsRow row, out double safety)
+        {
+            safety = 0;
+            if (values == null || values.Count < 7)
+                return false;
+            double w, s;
+            if (!AsDouble(values[2], out w) || !AsDouble(values[3], out s))
+                return false;
+            string type = values[1] as string;
+            row.Type = string.IsNullOrEmpty(type) ? LoadCore.OtherType : type;
+            row.WOverride = w >= 0 ? (double?)w : null;
+            int flags = AsInt(values[4]);
+            row.TypeByUser = (flags & FlagTypeByUser) != 0;
+            row.Skipped = (flags & FlagSkipped) != 0;
+            row.PinIndex = Math.Max(0, AsInt(values[5]));
+            row.PinCount = Math.Max(0, AsInt(values[6]));
+            safety = s;
+            return true;
+        }
+
+        /// <summary>Reads a HVACAI_UNITDRAFT tag; null when the values are not one. The insertion now is set by the caller.</summary>
+        public static LoadUnitsUnit ReadUnit(IList<object> values)
+        {
+            if (values == null || values.Count < 10)
+                return null;
+            LoadUnitsUnit unit = new LoadUnitsUnit
+            {
+                RoomId = values[1] as string ?? "",
+                Index = AsInt(values[2]),
+                Number = AsInt(values[4]),
+                Of = AsInt(values[5]),
+                RoomKey = values[9] as string ?? ""
+            };
+            if (!AsDouble(values[3], out unit.Kw) || !AsDouble(values[6], out unit.OrigX) || !AsDouble(values[7], out unit.OrigY)
+                || !AsDouble(values[8], out unit.OrigRotation))
+                return null;
+            return unit;
+        }
+
+        private static bool AsDouble(object value, out double result)
+        {
+            result = 0;
+            if (value is double)
+                result = (double)value;
+            else if (value is int || value is short || value is long)
+                result = Convert.ToDouble(value, CultureInfo.InvariantCulture);
+            else
+                return false;
+            return !double.IsNaN(result) && !double.IsInfinity(result);
+        }
+
+        private static int AsInt(object value)
+        {
+            if (value is int || value is short || value is long)
+                return Convert.ToInt32(value, CultureInfo.InvariantCulture);
+            if (value is double)
+                return (int)Math.Round((double)value);
+            return 0;
+        }
+    }
+
+    /// <summary>The rows of one review, the table and the unit settings they are computed with, and the edits.</summary>
+    public sealed class LoadUnitsModel
+    {
+        public LoadTable Table;
+        public UnitSettings Settings = new UnitSettings();
+        public double Safety = 1.1;
+        public readonly List<LoadUnitsRow> Rows = new List<LoadUnitsRow>();
+
+        /// <summary>Draft units whose room is not under review (its outline erased): erased at Commit and Cancel.</summary>
+        public readonly List<LoadUnitsUnit> Orphans = new List<LoadUnitsUnit>();
+
+        public UnitFamily Family { get { return UnitCatalog.Find(Settings.Family); } }
+
+        /// <summary>True when the W/m2 table says its values are placeholders (the window says so in red).</summary>
+        public bool Placeholder
+        {
+            get { return Table != null && (Table.Note ?? "").IndexOf("PLACEHOLDER", StringComparison.OrdinalIgnoreCase) >= 0; }
+        }
+
+        /// <summary>The type keys of the table, in table order (the choices of the Type column).</summary>
+        public List<string> TypeKeys()
+        {
+            return Table == null ? new List<string> { LoadCore.OtherType } : Table.Keys();
+        }
+
+        /// <summary>Takes the rows and units read from the drawing: units go to their room (by outline handle), rows are sorted by id and computed.</summary>
+        public void Sync(IEnumerable<LoadUnitsRow> rows, IEnumerable<LoadUnitsUnit> units)
+        {
+            Rows.Clear();
+            Orphans.Clear();
+            Dictionary<string, LoadUnitsRow> byKey = new Dictionary<string, LoadUnitsRow>(StringComparer.OrdinalIgnoreCase);
+            foreach (LoadUnitsRow row in rows)
+            {
+                row.Units = new List<LoadUnitsUnit>();
+                Rows.Add(row);
+                if (row.Key != null)
+                    byKey[row.Key] = row;
+            }
+
+            foreach (LoadUnitsUnit unit in units)
+            {
+                LoadUnitsRow row;
+                if (unit.RoomKey != null && byKey.TryGetValue(unit.RoomKey, out row))
+                    row.Units.Add(unit);
+                else
+                    Orphans.Add(unit);
+            }
+
+            foreach (LoadUnitsRow row in Rows)
+            {
+                row.Units.Sort((a, b) => a.Number.CompareTo(b.Number));
+                Compute(row);
+            }
+
+            Rows.Sort((a, b) =>
+            {
+                int byId = string.Compare(a.Id, b.Id, StringComparison.OrdinalIgnoreCase);
+                return byId != 0 ? byId : string.Compare(a.Key, b.Key, StringComparison.OrdinalIgnoreCase);
+            });
+        }
+
+        /// <summary>The row's W/m2 and kW (LoadCore.RoomLoad, the formula of heat_load.py) and the units it asks for.</summary>
+        public void Compute(LoadUnitsRow row)
+        {
+            bool cooled;
+            double w;
+            row.LoadKw = LoadCore.RoomLoad(Table, row.Type, row.Kind, row.AreaM2, row.WOverride, Safety, out cooled, out w);
+            row.Cooled = cooled;
+            row.WPerM2 = w;
+            row.Choice = row.Skipped ? null : ChoiceFor(row.LoadKw, cooled, row.PinIndex, row.PinCount);
+        }
+
+        /// <summary>
+        /// The units for a load: UnitSelector.Choose (what HVACPLACEUNITS's dialog chooses), with the pinned number of units; a pinned
+        /// model replaces the chosen one (undersized when the units together are smaller than the load, with the tolerance).
+        /// </summary>
+        public UnitChoice ChoiceFor(double loadKw, bool cooled, int pinIndex, int pinCount)
+        {
+            if (!cooled || double.IsNaN(loadKw) || loadKw <= 0)
+                return null;
+            UnitFamily family = Family;
+            UnitChoice choice = UnitSelector.Choose(loadKw, family, Settings, pinCount);
+            if (choice == null || pinIndex <= 0)
+                return choice;
+            UnitModel pinned = ModelOf(pinIndex);
+            if (pinned == null)
+                return choice;
+            choice.Model = pinned;
+            choice.Undersized = pinned.Kw * choice.Units * (1 + Settings.Tolerance) < loadKw;
+            return choice;
+        }
+
+        public UnitModel ModelOf(int index)
+        {
+            foreach (UnitModel model in Family.Models)
+            {
+                if (model.Index == index)
+                    return model;
+            }
+
+            return null;
+        }
+
+        /// <summary>The row of an id (the first one when ids repeat) or of an outline handle.</summary>
+        public LoadUnitsRow Find(string idOrKey)
+        {
+            if (string.IsNullOrEmpty(idOrKey))
+                return null;
+            foreach (LoadUnitsRow row in Rows)
+            {
+                if (string.Equals(row.Key, idOrKey, StringComparison.OrdinalIgnoreCase))
+                    return row;
+            }
+
+            foreach (LoadUnitsRow row in Rows)
+            {
+                if (string.Equals(row.Id, idOrKey, StringComparison.OrdinalIgnoreCase))
+                    return row;
+            }
+
+            return null;
+        }
+
+        /// <summary>What has to happen to the row's units so that they match its choice (<see cref="UnitAction"/>).</summary>
+        public static UnitAction ActionFor(LoadUnitsRow row)
+        {
+            int wanted = row.Choice == null ? 0 : row.Choice.Units;
+            int have = row.Units.Count;
+            if (wanted == 0)
+                return have == 0 ? UnitAction.None : UnitAction.Erase;
+            if (have == wanted)
+            {
+                foreach (LoadUnitsUnit unit in row.Units)
+                {
+                    if (unit.Index != row.Choice.Model.Index)
+                        return UnitAction.Swap;
+                }
+
+                return UnitAction.None;
+            }
+
+            return have > 0 && row.MovedUnits > 0 ? UnitAction.Keep : UnitAction.Replace;
+        }
+
+        public const string FlagUndersized = "units smaller than the load";
+        public const string FlagUnitsDiffer = "units differ from the choice: Reset units";
+        public const string FlagSkipped = "skipped: nothing is written for it";
+        public const string FlagNoUnits = "cooled, but no unit (load 0)";
+
+        /// <summary>The warnings of a row (the window's last column; a row with one is coloured).</summary>
+        public List<string> FlagsOf(LoadUnitsRow row)
+        {
+            List<string> flags = new List<string>();
+            if (row.Skipped)
+            {
+                flags.Add(FlagSkipped);
+                if (row.Units.Count > 0)
+                    flags.Add(FlagUnitsDiffer);
+                return flags;
+            }
+
+            if (row.Choice != null && row.Choice.Undersized)
+                flags.Add(FlagUndersized);
+            if (ActionFor(row) != UnitAction.None)
+                flags.Add(FlagUnitsDiffer);
+            if (row.Cooled && row.Choice == null)
+                flags.Add(FlagNoUnits);
+            return flags;
+        }
+
+        public string FlagTextOf(LoadUnitsRow row)
+        {
+            return string.Join("; ", FlagsOf(row).ToArray());
+        }
+
+        public double TotalKw
+        {
+            get
+            {
+                double total = 0;
+                foreach (LoadUnitsRow row in Rows)
+                {
+                    if (!row.Skipped)
+                        total += row.LoadKw;
+                }
+
+                return total;
+            }
+        }
+
+        public int UnitCount
+        {
+            get
+            {
+                int units = 0;
+                foreach (LoadUnitsRow row in Rows)
+                    units += row.Units.Count;
+                return units;
+            }
+        }
+
+        public int MovedCount
+        {
+            get
+            {
+                int moved = 0;
+                foreach (LoadUnitsRow row in Rows)
+                    moved += row.MovedUnits;
+                return moved;
+            }
+        }
+
+        /// <summary>"3 rooms, 10.3 kW, 2 units".</summary>
+        public string Summary()
+        {
+            int skipped = 0;
+            foreach (LoadUnitsRow row in Rows)
+            {
+                if (row.Skipped)
+                    skipped++;
+            }
+
+            return string.Format(CultureInfo.InvariantCulture, "{0} rooms{1}, {2:0.0} kW, {3} units",
+                Rows.Count, skipped > 0 ? string.Format(CultureInfo.InvariantCulture, " ({0} skipped)", skipped) : "", TotalKw, UnitCount);
+        }
+
+        /// <summary>"Units moved by hand: 3 (they keep their place when the load changes)."</summary>
+        public string MovedText()
+        {
+            return string.Format(CultureInfo.InvariantCulture, "Units moved by hand: {0} (they keep their place when the load changes).", MovedCount);
+        }
+
+        /// <summary>The model text of a row's choice: "7.1 kW", "2 x 11.2 kW", "-" for none.</summary>
+        public static string UnitsText(LoadUnitsRow row)
+        {
+            if (row.Choice == null)
+                return "-";
+            string kw = row.Choice.Model.Kw.ToString("0.0##", CultureInfo.InvariantCulture) + " kW";
+            return row.Choice.Units == 1 ? kw : row.Choice.Units.ToString(CultureInfo.InvariantCulture) + " x " + kw;
+        }
+
+        /// <summary>Checks an operation against the rows; returns the edit, or null with the reason.</summary>
+        public LoadUnitsEdit Plan(LoadUnitsOp op, out string error)
+        {
+            error = null;
+            if (op == null || string.IsNullOrEmpty(op.Op))
+            {
+                error = "no operation";
+                return null;
+            }
+
+            string name = op.Op.ToLowerInvariant();
+            if (name == "set_safety")
+            {
+                double value = op.Value.HasValue ? op.Value.Value : double.NaN;
+                string problem;
+                if (!new LoadSettings { SafetyFactor = value }.IsValid(out problem))
+                {
+                    error = problem;
+                    return null;
+                }
+
+                return new LoadUnitsEdit { Kind = LoadUnitsEditKind.Safety, Op = name, Safety = value };
+            }
+
+            LoadUnitsRow row = Find(op.Id);
+            if (row == null)
+            {
+                error = "no row " + (op.Id ?? "(none)");
+                return null;
+            }
+
+            LoadUnitsEdit edit = new LoadUnitsEdit { Op = name, RowKey = row.Key, RowId = row.Id, Kind = LoadUnitsEditKind.Row };
+            LoadUnitsRow next = row.CloneValues();
+            switch (name)
+            {
+                case "set_type":
+                {
+                    string type = (op.Type ?? "").Trim();
+                    if (type.Length == 0 || string.Equals(type, "auto", StringComparison.OrdinalIgnoreCase))
+                    {
+                        next.Type = LoadCore.Classify(row.Name, row.Kind, Table);
+                        next.TypeByUser = false;
+                    }
+                    else if (Table == null || !Table.Types.ContainsKey(type))
+                    {
+                        error = "unknown room type " + type;
+                        return null;
+                    }
+                    else
+                    {
+                        next.Type = type;
+                        next.TypeByUser = true;
+                    }
+
+                    break;
+                }
+                case "set_wm2":
+                {
+                    double value = op.Value.HasValue ? op.Value.Value : -1;
+                    if (double.IsNaN(value) || double.IsInfinity(value) || value > 5000)
+                    {
+                        error = "W/m2 must be a number from 0 to 5000";
+                        return null;
+                    }
+
+                    if (value >= 0 && !row.Cooled)
+                    {
+                        error = "the room type " + row.Type + " is not cooled; change the type first";
+                        return null;
+                    }
+
+                    next.WOverride = value >= 0 ? (double?)value : null;
+                    break;
+                }
+                case "set_model":
+                {
+                    if (op.Index < 0 || (op.Index > 0 && ModelOf(op.Index) == null))
+                    {
+                        error = "no " + Family.Name + " model with the index " + op.Index.ToString(CultureInfo.InvariantCulture);
+                        return null;
+                    }
+
+                    if (op.Count < 0 || op.Count > 50)
+                    {
+                        error = "the number of units must be from 1 to 50 (0: chosen by the program)";
+                        return null;
+                    }
+
+                    if (!row.Cooled || row.LoadKw <= 0)
+                    {
+                        error = "the room has no load, so it gets no unit";
+                        return null;
+                    }
+
+                    next.PinIndex = op.Index;
+                    next.PinCount = op.Count;
+                    break;
+                }
+                case "auto_model":
+                    next.PinIndex = 0;
+                    next.PinCount = 0;
+                    break;
+                case "skip":
+                    next.Skipped = !row.Skipped;
+                    break;
+                case "reset_units":
+                    edit.Kind = LoadUnitsEditKind.ResetUnits;
+                    break;
+                case "move_unit":
+                {
+                    bool found = false;
+                    foreach (LoadUnitsUnit unit in row.Units)
+                        found |= unit.Number == op.Index;
+                    if (!found)
+                    {
+                        error = "room " + row.Id + " has no unit " + op.Index.ToString(CultureInfo.InvariantCulture);
+                        return null;
+                    }
+
+                    edit.Kind = LoadUnitsEditKind.MoveUnit;
+                    edit.Unit = op.Index;
+                    edit.X = op.X;
+                    edit.Y = op.Y;
+                    break;
+                }
+                default:
+                    error = "unknown operation " + op.Op;
+                    return null;
+            }
+
+            Compute(next);
+            edit.Row = next;
+            return edit;
+        }
+
+        /// <summary>The model with the safety factor of an edit applied, for the actions it causes (every row recomputed).</summary>
+        public List<KeyValuePair<LoadUnitsRow, UnitAction>> SafetyActions(double safety)
+        {
+            List<KeyValuePair<LoadUnitsRow, UnitAction>> actions = new List<KeyValuePair<LoadUnitsRow, UnitAction>>();
+            double before = Safety;
+            Safety = safety;
+            try
+            {
+                foreach (LoadUnitsRow row in Rows)
+                {
+                    LoadUnitsRow next = row.CloneValues();
+                    Compute(next);
+                    actions.Add(new KeyValuePair<LoadUnitsRow, UnitAction>(next, ActionFor(next)));
+                }
+            }
+            finally
+            {
+                Safety = before;
+            }
+
+            return actions;
+        }
+    }
+}

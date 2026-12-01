@@ -258,6 +258,21 @@ namespace HvacAiCadAddin.Commands
         /// <summary>Inserts the units (one undo group; the template supplies missing blocks and the layer) and reports it.</summary>
         internal static UnitWriteResult Write(Database db, Editor editor, List<PlannedUnit> units, List<string> roomIds, Action<string> log)
         {
+            UnitWriteResult result = WriteWithTemplate(db, editor, units, roomIds, log, false);
+            log(string.Format(CultureInfo.CurrentCulture, "\nHVACPLACEUNITS: inserted {0} indoor units on {1}{2}.", result.Inserted, UnitSettings.UnitLayer,
+                result.Erased > 0
+                    ? string.Format(CultureInfo.InvariantCulture, " and replaced {0} units of an earlier run", result.Erased)
+                    : ""));
+            return result;
+        }
+
+        /// <summary>
+        /// The writer with the template opened for it (missing blocks and the layer come from there), its notes on the command line.
+        /// <paramref name="draft"/>: HVACLOADUNITS draft units (HVACAI_UNITDRAFT, nothing erased).
+        /// </summary>
+        internal static UnitWriteResult WriteWithTemplate(Database db, Editor editor, List<PlannedUnit> units, List<string> roomIds,
+            Action<string> log, bool draft)
+        {
             string error;
             TemplateSource template = null;
             string templatePath = TemplateLocator.GetTemplatePath(editor, false);
@@ -269,7 +284,7 @@ namespace HvacAiCadAddin.Commands
             UnitWriteResult result;
             try
             {
-                result = UnitPlacementWriter.Write(db, db.CurrentSpaceId, units, roomIds, template);
+                result = UnitPlacementWriter.Write(db, db.CurrentSpaceId, units, roomIds, template, draft);
             }
             finally
             {
@@ -279,10 +294,6 @@ namespace HvacAiCadAddin.Commands
 
             foreach (string note in result.Notes)
                 log("\nNote: " + note);
-            log(string.Format(CultureInfo.CurrentCulture, "\nHVACPLACEUNITS: inserted {0} indoor units on {1}{2}.", result.Inserted, UnitSettings.UnitLayer,
-                result.Erased > 0
-                    ? string.Format(CultureInfo.InvariantCulture, " and replaced {0} units of an earlier run", result.Erased)
-                    : ""));
             return result;
         }
 
@@ -300,7 +311,7 @@ namespace HvacAiCadAddin.Commands
             return values;
         }
 
-        private static double[][] ToPolygon(Polyline polyline)
+        internal static double[][] ToPolygon(Polyline polyline)
         {
             List<double[]> points = new List<double[]>();
             for (int i = 0; i < polyline.NumberOfVertices; i++)

@@ -310,14 +310,14 @@ namespace HvacAiCadAddin.Review
             return outline;
         }
 
-        private static void AddTransient(Entity entity, List<Entity> into)
+        internal static void AddTransient(Entity entity, List<Entity> into)
         {
             Autodesk.AutoCAD.GraphicsInterface.TransientManager.CurrentTransientManager.AddTransient(
                 entity, Autodesk.AutoCAD.GraphicsInterface.TransientDrawingMode.DirectTopmost, 128, new IntegerCollection());
             into.Add(entity);
         }
 
-        private static void Erase(List<Entity> shown)
+        internal static void Erase(List<Entity> shown)
         {
             foreach (Entity entity in shown)
             {
@@ -436,7 +436,7 @@ namespace HvacAiCadAddin.Review
         }
 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-        private static void SetPickfirst(Document document, ObjectId[] ids)
+        internal static void SetPickfirst(Document document, ObjectId[] ids)
         {
             document.Editor.SetImpliedSelection(ids);
         }
@@ -461,7 +461,7 @@ namespace HvacAiCadAddin.Review
         }
 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-        private static void ZoomToBox(Document document, double minX, double minY, double maxX, double maxY)
+        internal static void ZoomToBox(Document document, double minX, double minY, double maxX, double maxY)
         {
             Editor editor = document.Editor;
             ViewTableRecord view = editor.GetCurrentView();

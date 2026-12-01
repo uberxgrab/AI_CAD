@@ -1,0 +1,1396 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using Autodesk.AutoCAD.ApplicationServices;
+using Autodesk.AutoCAD.DatabaseServices;
+using Autodesk.AutoCAD.Geometry;
+using HvacAiCadAddin.Commands;
+using HvacAiCadAddin.Load;
+using HvacAiCadAddin.Rooms;
+using HvacAiCadAddin.Units;
+using AcApp = Autodesk.AutoCAD.ApplicationServices.Application;
+
+namespace HvacAiCadAddin.Review
+{
+    /// <summary>One row of the HVACLOADUNITS window, as it is shown.</summary>
+    internal sealed class LoadUnitsRowView
+    {
+        internal string Key;
+        internal string Id;
+        internal string Name;
+        internal string Type;
+        internal double AreaM2;
+        internal bool Cooled;
+        internal double WPerM2;
+        internal bool WByUser;
+        internal double LoadKw;
+        internal int PinIndex;
+        internal int PinCount;
+        internal string UnitsText;
+        internal string Flags;
+        internal bool Skipped;
+    }
+
+    /// <summary>What HVACLOADUNITS needs from outside the drawing: heat_load.py, python.exe, the W/m2 table and the remembered settings.</summary>
+    internal sealed class LoadUnitsEnvironment
+    {
+        internal string Python;
+        internal string Script;
+        internal string TablePath;
+        internal LoadTable Table;
+        internal LoadSettings Load;
+        internal UnitSettings Units;
+
+        /// <summary>As HVACLOAD finds them (its remembered settings, test mode: HVACAI_TEST_SETTINGS); null after a message.</summary>
+        internal static LoadUnitsEnvironment Resolve(Action<string> log)
+        {
+            LoadSettings settings = LoadSettingsStore.Load();
+            string addinFolder = Path.GetDirectoryName(typeof(LoadUnitsEnvironment).Assembly.Location);
+            string script = settings.ScriptPath.Length > 0 ? settings.ScriptPath : LoadCore.FindScript(addinFolder);
+            if (script == null || !File.Exists(script))
+            {
+                log(string.Format(CultureInfo.CurrentCulture, "\n{0} was not found next to the add-in or above it.", LoadCore.ScriptName));
+                return null;
+            }
+
+            string python = settings.PythonExe.Length > 0 ? settings.PythonExe : LoadCore.DefaultPython(script);
+            if (python == null || !File.Exists(python))
+            {
+                log(string.Format(CultureInfo.CurrentCulture,
+                    "\npython.exe was not found at {0}. Set python= in %APPDATA%\\HvacAiCadAddin\\HVACLOAD.settings.", python ?? "(none)"));
+                return null;
+            }
+
+            string tablePath = Path.Combine(Path.GetDirectoryName(script), LoadCore.TableName);
+            LoadTable table;
+            try
+            {
+                table = LoadCore.ParseTable(File.ReadAllText(tablePath));
+            }
+            catch (System.Exception ex)
+            {
+                log(string.Format(CultureInfo.CurrentCulture, "\nThe table {0} cannot be read: {1}", tablePath, ex.Message));
+                return null;
+            }
+
+            return new LoadUnitsEnvironment
+            {
+                Python = python, Script = script, TablePath = tablePath, Table = table, Load = settings, Units = UnitSettingsStore.Load()
+            };
+        }
+    }
+
+    /// <summary>
+    /// The review of loads and units of ONE drawing (phase D1 of docs/SIZING_REVIEW_PLAN.md, section 3.D): reads the rooms tagged
+    /// HVACAI_LOADDRAFT and the draft units (HVACAI_UNITDRAFT) into a <see cref="LoadUnitsModel"/>, lights a row's room and units up with
+    /// transients, applies the edits in command context (HVACREVIEWDO, one undo group each), and ends with Commit or Cancel. No window
+    /// type is used here, so accoreconsole runs the same code.
+    /// </summary>
+    internal sealed class LoadUnitsSession : IDisposable
+    {
+        private readonly Document _document;
+        private readonly List<Entity> _highlight = new List<Entity>();
+        private readonly Dictionary<string, ObjectId> _rooms = new Dictionary<string, ObjectId>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, ObjectId> _units = new Dictionary<string, ObjectId>(StringComparer.OrdinalIgnoreCase);
+
+        internal readonly LoadUnitsModel Model = new LoadUnitsModel();
+        internal readonly LoadUnitsEnvironment Environment;
+        internal string Hovered;
+        internal string Selected;
+        internal bool Dirty;
+
+        internal LoadUnitsSession(Document document, LoadUnitsEnvironment environment)
+        {
+            _document = document;
+            Environment = environment;
+            Model.Table = environment.Table;
+            Model.Settings = environment.Units ?? new UnitSettings();
+            Model.Safety = environment.Load != null ? environment.Load.SafetyFactor : 1.1;
+            Database db = document.Database;
+            db.ObjectAppended += OnChanged;
+            db.ObjectModified += OnChanged;
+            db.ObjectErased += OnErased;
+            db.ObjectReappended += OnChanged;
+            db.ObjectUnappended += OnChanged;
+            Reload();
+        }
+
+        internal Document Document { get { return _document; } }
+
+        internal int HighlightCount { get { return _highlight.Count; } }
+
+        // ---- database events mark the session dirty (nothing is opened in a handler)
+        private void OnChanged(object sender, ObjectEventArgs e)
+        {
+            Dirty |= Concerns(e.DBObject);
+        }
+
+        private void OnErased(object sender, ObjectErasedEventArgs e)
+        {
+            Dirty |= Concerns(e.DBObject);
+        }
+
+        private bool Concerns(DBObject changed)
+        {
+            try
+            {
+                Polyline polyline = changed as Polyline;
+                if (polyline != null)
+                    return _rooms.ContainsValue(polyline.ObjectId)
+                        || string.Equals(polyline.Layer, RoomsSettings.RoomLayer, StringComparison.OrdinalIgnoreCase);
+                BlockReference reference = changed as BlockReference;
+                if (reference != null)
+                    return _units.ContainsValue(reference.ObjectId)
+                        || string.Equals(reference.Layer, UnitSettings.UnitLayer, StringComparison.OrdinalIgnoreCase);
+                return false;
+            }
+            catch (System.Exception)
+            {
+                return true;
+            }
+        }
+
+        // ---- reading
+        /// <summary>Reads the rooms under review and the draft units again (model space). No undo step, no change.</summary>
+        internal void Reload()
+        {
+            List<LoadUnitsRow> rows = new List<LoadUnitsRow>();
+            List<LoadUnitsUnit> units = new List<LoadUnitsUnit>();
+            Dictionary<string, ObjectId> rooms = new Dictionary<string, ObjectId>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, ObjectId> unitIds = new Dictionary<string, ObjectId>(StringComparer.OrdinalIgnoreCase);
+            double safety = 0;
+            using (_document.LockDocument())
+            using (Transaction transaction = _document.TransactionManager.StartOpenCloseTransaction())
+            {
+                BlockTable table = (BlockTable)transaction.GetObject(_document.Database.BlockTableId, OpenMode.ForRead);
+                BlockTableRecord model = (BlockTableRecord)transaction.GetObject(table[BlockTableRecord.ModelSpace], OpenMode.ForRead);
+                foreach (ObjectId id in model)
+                {
+                    Entity entity = transaction.GetObject(id, OpenMode.ForRead) as Entity;
+                    if (entity == null || entity.IsErased)
+                        continue;
+                    if (entity is Polyline)
+                    {
+                        List<object> values = Values(entity, LoadUnitsTags.RoomDraftApp);
+                        if (values == null)
+                            continue;
+                        LoadRoomRef room = LoadWriter.ReadRoom(transaction, id);
+                        if (room == null)
+                            continue;
+                        LoadUnitsRow row = new LoadUnitsRow
+                        {
+                            Key = entity.Handle.ToString(),
+                            Id = room.Id,
+                            Name = room.Name,
+                            Kind = room.Kind == "shaft" ? "shaft" : "room",
+                            AreaM2 = room.AreaM2,
+                            Polygon = UnitOperation.ToPolygon((Polyline)entity)
+                        };
+                        double rowSafety;
+                        if (!LoadUnitsTags.ReadRoom(values, row, out rowSafety))
+                            continue;
+                        if (safety <= 0)
+                            safety = rowSafety;
+                        rows.Add(row);
+                        rooms[row.Key] = id;
+                    }
+                    else if (entity is BlockReference)
+                    {
+                        List<object> values = Values(entity, LoadUnitsTags.UnitDraftApp);
+                        LoadUnitsUnit unit = values == null ? null : LoadUnitsTags.ReadUnit(values);
+                        if (unit == null)
+                            continue;
+                        BlockReference reference = (BlockReference)entity;
+                        unit.Key = entity.Handle.ToString();
+                        unit.X = reference.Position.X;
+                        unit.Y = reference.Position.Y;
+                        unit.Rotation = reference.Rotation;
+                        units.Add(unit);
+                        unitIds[unit.Key] = id;
+                    }
+                }
+
+                transaction.Commit();
+            }
+
+            if (safety > 0)
+                Model.Safety = safety;
+            Model.Sync(rows, units);
+            _rooms.Clear();
+            foreach (KeyValuePair<string, ObjectId> pair in rooms)
+                _rooms[pair.Key] = pair.Value;
+            _units.Clear();
+            foreach (KeyValuePair<string, ObjectId> pair in unitIds)
+                _units[pair.Key] = pair.Value;
+            Dirty = false;
+        }
+
+        private static List<object> Values(Entity entity, string app)
+        {
+            using (ResultBuffer buffer = entity.GetXDataForApplication(app))
+            {
+                if (buffer == null)
+                    return null;
+                List<object> values = new List<object>();
+                foreach (TypedValue value in buffer)
+                    values.Add(value.Value);
+                return values;
+            }
+        }
+
+        internal List<LoadUnitsRowView> Rows()
+        {
+            List<LoadUnitsRowView> rows = new List<LoadUnitsRowView>();
+            foreach (LoadUnitsRow row in Model.Rows)
+            {
+                rows.Add(new LoadUnitsRowView
+                {
+                    Key = row.Key, Id = row.Id, Name = row.Name, Type = row.Type, AreaM2 = row.AreaM2, Cooled = row.Cooled,
+                    WPerM2 = row.WPerM2, WByUser = row.WOverride.HasValue, LoadKw = row.LoadKw, PinIndex = row.PinIndex, PinCount = row.PinCount,
+                    UnitsText = LoadUnitsModel.UnitsText(row), Flags = Model.FlagTextOf(row), Skipped = row.Skipped
+                });
+            }
+
+            return rows;
+        }
+
+        internal string PlaceholderNote()
+        {
+            return Model.Placeholder
+                ? "W/m2 values are PLACEHOLDERS (heat_load_table.json): check them before using the result."
+                : "";
+        }
+
+        private ObjectId RoomOf(LoadUnitsRow row)
+        {
+            ObjectId id;
+            return row != null && row.Key != null && _rooms.TryGetValue(row.Key, out id) ? id : ObjectId.Null;
+        }
+
+        private List<ObjectId> UnitsOf(IEnumerable<LoadUnitsUnit> units)
+        {
+            List<ObjectId> ids = new List<ObjectId>();
+            foreach (LoadUnitsUnit unit in units)
+            {
+                ObjectId id;
+                if (unit.Key != null && _units.TryGetValue(unit.Key, out id))
+                    ids.Add(id);
+            }
+
+            return ids;
+        }
+
+        // ---- highlight: the room outline and the bodies of its units (transients)
+        internal void Highlight(string key)
+        {
+            ClearHighlight();
+            LoadUnitsRow row = Model.Find(key);
+            if (row == null || row.Polygon.Length < 3)
+                return;
+
+            double width = RoomsReviewSession.ViewSize() * 0.01;
+            Polyline outline = new Polyline();
+            for (int i = 0; i < row.Polygon.Length; i++)
+                outline.AddVertexAt(i, new Point2d(row.Polygon[i][0], row.Polygon[i][1]), 0, 0, 0);
+            outline.Closed = true;
+            outline.ColorIndex = 2;
+            outline.ConstantWidth = width;
+            RoomsReviewSession.AddTransient(outline, _highlight);
+
+            UnitFamily family = Model.Family;
+            foreach (LoadUnitsUnit unit in row.Units)
+            {
+                double[][] corners = UnitPlacer.Corners(CentreOf(unit, family), family.Width, family.Height);
+                Polyline body = new Polyline();
+                for (int i = 0; i < corners.Length; i++)
+                    body.AddVertexAt(i, new Point2d(corners[i][0], corners[i][1]), 0, 0, 0);
+                body.Closed = true;
+                body.ColorIndex = 2;
+                body.ConstantWidth = width;
+                RoomsReviewSession.AddTransient(body, _highlight);
+            }
+        }
+
+        /// <summary>The body pose of a unit from its insertion (the base point is the middle of the top edge, see UnitPlacer.InsertionPoint).</summary>
+        internal static PlacedUnitPose CentreOf(LoadUnitsUnit unit, UnitFamily family)
+        {
+            double cos = Math.Cos(unit.Rotation), sin = Math.Sin(unit.Rotation);
+            return new PlacedUnitPose { X = unit.X - sin * family.CentreY, Y = unit.Y + cos * family.CentreY, Rotation = unit.Rotation };
+        }
+
+        internal void ClearHighlight()
+        {
+            RoomsReviewSession.Erase(_highlight);
+        }
+
+        internal void SelectInDrawing(string key)
+        {
+            if (RoomsReviewSession.NoWindow || RoomsReviewSession.CmdActive() != 0)
+                return;
+            LoadUnitsRow row = Model.Find(key);
+            List<ObjectId> ids = new List<ObjectId>();
+            if (row != null)
+            {
+                ObjectId room = RoomOf(row);
+                if (!room.IsNull)
+                    ids.Add(room);
+                ids.AddRange(UnitsOf(row.Units));
+            }
+
+            using (_document.LockDocument())
+                RoomsReviewSession.SetPickfirst(_document, ids.ToArray());
+        }
+
+        internal bool ZoomTo(string key)
+        {
+            LoadUnitsRow row = Model.Find(key);
+            if (row == null || row.Polygon.Length == 0)
+                return false;
+            double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+            foreach (double[] p in row.Polygon)
+            {
+                minX = Math.Min(minX, p[0]); minY = Math.Min(minY, p[1]);
+                maxX = Math.Max(maxX, p[0]); maxY = Math.Max(maxY, p[1]);
+            }
+
+            using (_document.LockDocument())
+                RoomsReviewSession.ZoomToBox(_document, minX, minY, maxX, maxY);
+            return true;
+        }
+
+        // ---- writes: in command context (HVACREVIEWDO, or inside HVACLOADUNITS in test mode)
+        /// <summary>Applies one planned edit (the row's tag, then what it does to the row's draft units). Returns a problem, or null.</summary>
+        internal string Apply(LoadUnitsEdit edit, Action<string> log)
+        {
+            Reload();
+            log = log ?? (text => { });
+            Database db = _document.Database;
+            if (edit.Kind == LoadUnitsEditKind.Safety)
+            {
+                List<KeyValuePair<LoadUnitsRow, UnitAction>> actions = Model.SafetyActions(edit.Safety);
+                using (Transaction transaction = db.TransactionManager.StartTransaction())
+                {
+                    foreach (KeyValuePair<LoadUnitsRow, UnitAction> pair in actions)
+                        WriteRoomTag(transaction, pair.Key, edit.Safety);
+                    transaction.Commit();
+                }
+
+                Model.Safety = edit.Safety;
+                foreach (KeyValuePair<LoadUnitsRow, UnitAction> pair in actions)
+                    DoAction(pair.Key, pair.Value, log);
+                return null;
+            }
+
+            LoadUnitsRow row = Model.Find(edit.RowKey);
+            if (row == null || RoomOf(row).IsNull)
+                return "row " + edit.RowId + " is gone";
+
+            switch (edit.Kind)
+            {
+                case LoadUnitsEditKind.ResetUnits:
+                    DoAction(row, row.Choice == null ? UnitAction.Erase : UnitAction.Replace, log);
+                    return null;
+                case LoadUnitsEditKind.MoveUnit:
+                    foreach (LoadUnitsUnit unit in row.Units)
+                    {
+                        if (unit.Number != edit.Unit)
+                            continue;
+                        using (Transaction transaction = db.TransactionManager.StartTransaction())
+                        {
+                            BlockReference reference = (BlockReference)transaction.GetObject(_units[unit.Key], OpenMode.ForWrite);
+                            reference.Position = new Point3d(edit.X, edit.Y, reference.Position.Z);
+                            transaction.Commit();
+                        }
+                    }
+
+                    return null;
+            }
+
+            // A row edit: the tag, then the units.
+            LoadUnitsRow next = edit.Row;
+            next.Key = row.Key;
+            next.Units = row.Units;
+            Model.Compute(next);
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                WriteRoomTag(transaction, next, Model.Safety);
+                transaction.Commit();
+            }
+
+            UnitAction action = LoadUnitsModel.ActionFor(next);
+            if (action == UnitAction.Keep)
+                log(string.Format(CultureInfo.InvariantCulture,
+                    "\nHVACLOADUNITS: room {0} asks for {1}, but its units were moved by hand: they stay. Reset units places them again.",
+                    next.Id, LoadUnitsModel.UnitsText(next)));
+            DoAction(next, action, log);
+            return null;
+        }
+
+        private void WriteRoomTag(Transaction transaction, LoadUnitsRow row, double safety)
+        {
+            Polyline polyline = (Polyline)transaction.GetObject(RoomOf(row), OpenMode.ForWrite);
+            using (ResultBuffer tag = RoomTag(row, safety))
+            {
+                polyline.XData = tag;
+            }
+        }
+
+        /// <summary>The HVACAI_LOADDRAFT tag of a row (see LoadUnitsTags).</summary>
+        internal static ResultBuffer RoomTag(LoadUnitsRow row, double safety)
+        {
+            object[] values = LoadUnitsTags.RoomValues(row, safety);
+            return new ResultBuffer(
+                new TypedValue((int)DxfCode.ExtendedDataRegAppName, LoadUnitsTags.RoomDraftApp),
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, (string)values[0]),
+                new TypedValue((int)DxfCode.ExtendedDataReal, (double)values[1]),
+                new TypedValue((int)DxfCode.ExtendedDataReal, (double)values[2]),
+                new TypedValue((int)DxfCode.ExtendedDataInteger16, (short)values[3]),
+                new TypedValue((int)DxfCode.ExtendedDataInteger32, (int)values[4]),
+                new TypedValue((int)DxfCode.ExtendedDataInteger16, (short)values[5]));
+        }
+
+        // What an edit does to the row's draft units: erase them, swap the model where they stand, or place them again.
+        private void DoAction(LoadUnitsRow row, UnitAction action, Action<string> log)
+        {
+            if (action == UnitAction.None || action == UnitAction.Keep)
+                return;
+            Database db = _document.Database;
+            List<ObjectId> old = UnitsOf(row.Units);
+            List<PlannedUnit> planned = new List<PlannedUnit>();
+            if (action == UnitAction.Swap)
+            {
+                UnitFamily family = Model.Family;
+                foreach (LoadUnitsUnit unit in row.Units)
+                {
+                    planned.Add(new PlannedUnit
+                    {
+                        RoomId = row.Id, RoomKey = row.Key, Family = family, Model = row.Choice.Model, Number = unit.Number, OfCount = unit.Of,
+                        Pose = CentreOf(unit, family), Original = new[] { unit.OrigX, unit.OrigY, unit.OrigRotation }
+                    });
+                }
+            }
+            else if (action == UnitAction.Replace)
+            {
+                planned = LoadUnitsOperation.PlanUnits(row, Model, log);
+            }
+
+            if (old.Count > 0)
+                RoomsReviewSession.EraseObjects(_document, old);
+            if (planned.Count > 0)
+                UnitOperation.WriteWithTemplate(db, _document.Editor, planned, new List<string>(), log, true);
+        }
+
+        /// <summary>The result of Commit.</summary>
+        internal sealed class CommitResult
+        {
+            internal bool Ok;
+            internal int Rooms;
+            internal int Units;
+            internal int ErasedEarlier;
+            internal double TotalKw;
+            internal string Message;
+        }
+
+        /// <summary>
+        /// heat_load.py once more with the rows' types, W/m2 overrides and safety factor, HVACAI_LOAD + label lines + CSV as HVACLOAD writes
+        /// them, the draft units made HVACAI_PLACED units where they stand (earlier units of the same rooms replaced as HVACPLACEUNITS does,
+        /// units of skipped rooms erased), and the draft tags removed. Nothing is written when Python fails.
+        /// </summary>
+        internal CommitResult Commit(Action<string> log)
+        {
+            Reload();
+            CommitResult result = new CommitResult();
+            Database db = _document.Database;
+            List<LoadUnitsRow> committed = new List<LoadUnitsRow>();
+            List<LoadUnitsUnit> keep = new List<LoadUnitsUnit>();
+            List<LoadUnitsUnit> drop = new List<LoadUnitsUnit>(Model.Orphans);
+            List<string> roomIds = new List<string>();
+            foreach (LoadUnitsRow row in Model.Rows)
+            {
+                if (row.Skipped)
+                {
+                    drop.AddRange(row.Units);
+                    continue;
+                }
+
+                committed.Add(row);
+                keep.AddRange(row.Units);
+                if (row.Choice != null && !roomIds.Contains(row.Id))
+                    roomIds.Add(row.Id);
+            }
+
+            if (committed.Count > 0)
+            {
+                List<LoadRoomRef> refs = new List<LoadRoomRef>();
+                using (Transaction transaction = db.TransactionManager.StartOpenCloseTransaction())
+                {
+                    foreach (LoadUnitsRow row in committed)
+                        refs.Add(LoadWriter.ReadRoom(transaction, RoomOf(row)));
+                    transaction.Commit();
+                }
+
+                string[] types = new string[committed.Count];
+                double?[] overrides = new double?[committed.Count];
+                for (int i = 0; i < committed.Count; i++)
+                {
+                    types[i] = committed[i].Type;
+                    overrides[i] = committed[i].WOverride;
+                }
+
+                string folder = LoadOperation.NewWorkFolder();
+                LoadResult loads = LoadOperation.RunPython(log, Environment.Python, Environment.Script, folder, "request_commit.json", "load_commit.json",
+                    Environment.TablePath, Model.Safety, refs, types, overrides);
+                if (loads == null)
+                {
+                    result.Message = "HVACLOADUNITS: heat_load.py failed; nothing was written, the review stays open.";
+                    return result;
+                }
+
+                int labels;
+                string csv;
+                result.Rooms = LoadOperation.Write(db, _document.Editor, refs, loads, folder, log, out labels, out csv);
+                result.TotalKw = loads.TotalKw;
+            }
+
+            int erasedEarlier;
+            result.Units = UnitPlacementWriter.CommitDrafts(db, db.CurrentSpaceId, UnitsOf(keep), UnitsOf(drop), roomIds, out erasedEarlier);
+            result.ErasedEarlier = erasedEarlier;
+            ClearRoomTags(Model.Rows);
+            result.Ok = true;
+            result.Message = string.Format(CultureInfo.CurrentCulture,
+                "HVACLOADUNITS: wrote the loads of {0} rooms ({1} kW) and {2} indoor units on {3}{4}{5}.",
+                result.Rooms, LoadCore.KwText(result.TotalKw), result.Units, UnitSettings.UnitLayer,
+                erasedEarlier > 0 ? string.Format(CultureInfo.InvariantCulture, ", replacing {0} units of an earlier run", erasedEarlier) : "",
+                committed.Count < Model.Rows.Count
+                    ? string.Format(CultureInfo.InvariantCulture, "; {0} skipped rooms were left as they were", Model.Rows.Count - committed.Count)
+                    : "");
+            return result;
+        }
+
+        /// <summary>Cancel: the draft units are erased and the draft tags removed (one transaction); nothing else changes. Returns the units erased.</summary>
+        internal int Cancel()
+        {
+            Reload();
+            List<LoadUnitsUnit> all = new List<LoadUnitsUnit>(Model.Orphans);
+            foreach (LoadUnitsRow row in Model.Rows)
+                all.AddRange(row.Units);
+            List<ObjectId> ids = UnitsOf(all);
+            List<ObjectId> rooms = new List<ObjectId>();
+            foreach (LoadUnitsRow row in Model.Rows)
+            {
+                ObjectId id = RoomOf(row);
+                if (!id.IsNull)
+                    rooms.Add(id);
+            }
+
+            return Discard(_document, rooms, ids);
+        }
+
+        private void ClearRoomTags(IEnumerable<LoadUnitsRow> rows)
+        {
+            List<ObjectId> ids = new List<ObjectId>();
+            foreach (LoadUnitsRow row in rows)
+            {
+                ObjectId id = RoomOf(row);
+                if (!id.IsNull)
+                    ids.Add(id);
+            }
+
+            Discard(_document, ids, new List<ObjectId>());
+        }
+
+        /// <summary>Erases draft units and removes the HVACAI_LOADDRAFT tag of rooms, in one transaction. Returns the units erased.</summary>
+        internal static int Discard(Document document, IEnumerable<ObjectId> rooms, IEnumerable<ObjectId> units)
+        {
+            int erased = 0;
+            using (Transaction transaction = document.Database.TransactionManager.StartTransaction())
+            {
+                foreach (ObjectId id in units)
+                {
+                    DBObject unit = transaction.GetObject(id, OpenMode.ForWrite, true);
+                    if (!unit.IsErased)
+                    {
+                        unit.Erase();
+                        erased++;
+                    }
+                }
+
+                foreach (ObjectId id in rooms)
+                {
+                    DBObject room = transaction.GetObject(id, OpenMode.ForWrite, true);
+                    if (room.IsErased)
+                        continue;
+                    using (ResultBuffer clear = new ResultBuffer(new TypedValue((int)DxfCode.ExtendedDataRegAppName, LoadUnitsTags.RoomDraftApp)))
+                    {
+                        room.XData = clear;
+                    }
+                }
+
+                transaction.Commit();
+            }
+
+            return erased;
+        }
+
+        /// <summary>The rooms with a HVACAI_LOADDRAFT tag and the draft units of a drawing (model space), without a session.</summary>
+        internal static void FindDrafts(Document document, out List<ObjectId> rooms, out List<ObjectId> units)
+        {
+            rooms = new List<ObjectId>();
+            units = new List<ObjectId>();
+            using (document.LockDocument())
+            using (Transaction transaction = document.TransactionManager.StartOpenCloseTransaction())
+            {
+                BlockTable table = (BlockTable)transaction.GetObject(document.Database.BlockTableId, OpenMode.ForRead);
+                BlockTableRecord model = (BlockTableRecord)transaction.GetObject(table[BlockTableRecord.ModelSpace], OpenMode.ForRead);
+                foreach (ObjectId id in model)
+                {
+                    Entity entity = transaction.GetObject(id, OpenMode.ForRead) as Entity;
+                    if (entity == null || entity.IsErased)
+                        continue;
+                    if (entity is Polyline && Has(entity, LoadUnitsTags.RoomDraftApp))
+                        rooms.Add(id);
+                    else if (entity is BlockReference && Has(entity, LoadUnitsTags.UnitDraftApp))
+                        units.Add(id);
+                }
+
+                transaction.Commit();
+            }
+        }
+
+        private static bool Has(Entity entity, string app)
+        {
+            using (ResultBuffer buffer = entity.GetXDataForApplication(app))
+            {
+                return buffer != null;
+            }
+        }
+
+        public void Dispose()
+        {
+            ClearHighlight();
+            try
+            {
+                Database db = _document.Database;
+                db.ObjectAppended -= OnChanged;
+                db.ObjectModified -= OnChanged;
+                db.ObjectErased -= OnErased;
+                db.ObjectReappended -= OnChanged;
+                db.ObjectUnappended -= OnChanged;
+            }
+            catch (System.Exception)
+            {
+            }
+        }
+    }
+
+    /// <summary>HVACLOADUNITS without its prompts: the first heat_load.py run, the draft rooms and units, and the window.</summary>
+    internal static class LoadUnitsOperation
+    {
+        /// <summary>
+        /// Starts a review: heat_load.py classifies the rooms and computes their loads (HVACLOAD's first run), the rooms get the
+        /// HVACAI_LOADDRAFT tag and their units are placed as drafts (UnitOperation's choice and placement), all in the running command.
+        /// Returns the number of draft units, or -1 after a message.
+        /// </summary>
+        internal static int Begin(Document document, List<LoadRoomRef> rooms, LoadUnitsEnvironment environment, Action<string> log)
+        {
+            Database db = document.Database;
+            string folder = LoadOperation.NewWorkFolder();
+            LoadResult first = LoadOperation.RunPython(log, environment.Python, environment.Script, folder, "request1.json", "load1.json",
+                environment.TablePath, environment.Load.SafetyFactor, rooms, null);
+            if (first == null)
+                return -1;
+
+            LoadUnitsModel model = new LoadUnitsModel { Table = environment.Table, Settings = environment.Units, Safety = environment.Load.SafetyFactor };
+            List<LoadUnitsRow> rows = new List<LoadUnitsRow>();
+            using (Transaction transaction = db.TransactionManager.StartOpenCloseTransaction())
+            {
+                for (int i = 0; i < rooms.Count; i++)
+                {
+                    Polyline polyline = (Polyline)transaction.GetObject(rooms[i].Polyline, OpenMode.ForRead);
+                    LoadUnitsRow row = new LoadUnitsRow
+                    {
+                        Key = polyline.Handle.ToString(),
+                        Id = rooms[i].Id,
+                        Name = rooms[i].Name,
+                        Kind = rooms[i].Kind == "shaft" ? "shaft" : "room",
+                        AreaM2 = rooms[i].AreaM2,
+                        Polygon = UnitOperation.ToPolygon(polyline),
+                        Type = first.Rooms[i].RoomType
+                    };
+                    string mine = LoadCore.Classify(row.Name, row.Kind, environment.Table);
+                    if (mine != row.Type)
+                        log(string.Format(CultureInfo.InvariantCulture, "\nNote: room {0}: heat_load.py says {1}, LoadCore.Classify says {2}.", row.Id, row.Type, mine));
+                    rows.Add(row);
+                }
+
+                transaction.Commit();
+            }
+
+            model.Sync(rows, new List<LoadUnitsUnit>());
+            List<PlannedUnit> units = new List<PlannedUnit>();
+            foreach (LoadUnitsRow row in model.Rows)
+                units.AddRange(PlanUnits(row, model, log));
+
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                RegAppTable apps = (RegAppTable)transaction.GetObject(db.RegAppTableId, OpenMode.ForRead);
+                if (!apps.Has(LoadUnitsTags.RoomDraftApp))
+                {
+                    apps.UpgradeOpen();
+                    RegAppTableRecord app = new RegAppTableRecord { Name = LoadUnitsTags.RoomDraftApp };
+                    apps.Add(app);
+                    transaction.AddNewlyCreatedDBObject(app, true);
+                }
+
+                foreach (LoadUnitsRow row in model.Rows)
+                {
+                    Polyline polyline = (Polyline)transaction.GetObject(rooms.Find(r => r.Polyline.Handle.ToString() == row.Key).Polyline, OpenMode.ForWrite);
+                    using (ResultBuffer tag = LoadUnitsSession.RoomTag(row, model.Safety))
+                    {
+                        polyline.XData = tag;
+                    }
+                }
+
+                transaction.Commit();
+            }
+
+            int written = 0;
+            if (units.Count > 0)
+                written = UnitOperation.WriteWithTemplate(db, document.Editor, units, new List<string>(), log, true).Inserted;
+
+            int earlier = EarlierUnits(document, model.Rows);
+            log(string.Format(CultureInfo.InvariantCulture,
+                "\nHVACLOADUNITS: {0} rooms, {1:0.0} kW, {2} draft units on {3}.{4} Nothing is written as loads or placed units until Commit.",
+                model.Rows.Count, model.TotalKw, written, UnitSettings.UnitLayer,
+                earlier > 0 ? string.Format(CultureInfo.InvariantCulture, " {0} units placed earlier for these rooms are replaced at Commit.", earlier) : ""));
+            if (model.Placeholder)
+                log("\nHVACLOADUNITS: the W/m2 table holds PLACEHOLDER values: check them before using the result.");
+            return written;
+        }
+
+        /// <summary>The units of a row's choice placed in its polygon (UnitPlacer, as HVACPLACEUNITS), with its warnings.</summary>
+        internal static List<PlannedUnit> PlanUnits(LoadUnitsRow row, LoadUnitsModel model, Action<string> log)
+        {
+            List<PlannedUnit> units = new List<PlannedUnit>();
+            if (row.Choice == null || row.Polygon.Length < 3)
+                return units;
+            UnitFamily family = model.Family;
+            List<PlacedUnitPose> poses = UnitPlacer.Place(row.Polygon, row.Choice.Units, family.Width, family.Height, model.Settings.Clearance);
+            int tight = 0;
+            for (int i = 0; i < poses.Count; i++)
+            {
+                if (!poses[i].Fits)
+                    tight++;
+                units.Add(new PlannedUnit
+                {
+                    RoomId = row.Id, RoomKey = row.Key, Family = family, Model = row.Choice.Model, Number = i + 1, OfCount = poses.Count, Pose = poses[i]
+                });
+            }
+
+            if (tight > 0)
+                log(string.Format(CultureInfo.CurrentCulture,
+                    "\nWarning: room {0}: {1} unit(s) do not fit with the {2:0} mm clearance (placed anyway).", row.Id, tight, model.Settings.Clearance));
+            if (row.Choice.Undersized)
+                log(string.Format(CultureInfo.CurrentCulture, "\nWarning: room {0}: the units are smaller than the load.", row.Id));
+            return units;
+        }
+
+        // Units tagged HVACAI_PLACED for the rooms under review (HVACPLACEUNITS or an earlier commit): Commit replaces them.
+        private static int EarlierUnits(Document document, IList<LoadUnitsRow> rows)
+        {
+            HashSet<string> ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (LoadUnitsRow row in rows)
+                ids.Add(row.Id);
+            int count = 0;
+            using (Transaction transaction = document.Database.TransactionManager.StartOpenCloseTransaction())
+            {
+                BlockTableRecord space = (BlockTableRecord)transaction.GetObject(document.Database.CurrentSpaceId, OpenMode.ForRead);
+                foreach (ObjectId id in space)
+                {
+                    BlockReference reference = transaction.GetObject(id, OpenMode.ForRead) as BlockReference;
+                    if (reference == null || reference.IsErased)
+                        continue;
+                    string room = UnitPlacementWriter.PlacedRoomId(reference);
+                    if (room != null && ids.Contains(room))
+                        count++;
+                }
+
+                transaction.Commit();
+            }
+
+            return count;
+        }
+
+        /// <summary>Opens the window on the review of the drawing, then the test driver (test mode only).</summary>
+        internal static void OpenReview(Document document, LoadUnitsEnvironment environment, Action<string> log)
+        {
+            LoadUnitsApp app = LoadUnitsApp.Instance;
+            app.Attach(document, environment);
+            log("\n" + app.Open());
+            LoadUnitsTestDriver.Run(document, log);
+        }
+    }
+
+    /// <summary>
+    /// The one HVACLOADUNITS window and the session of the drawing it shows. As the room review (ReviewApp): refreshes from a 250 ms timer
+    /// when the CAD is idle and the session is dirty, greys the write buttons while a command runs, follows the active drawing, hides
+    /// when the review ended. Writes run as the hidden command HVACREVIEWDO (the queue of ReviewActions).
+    /// </summary>
+    internal sealed class LoadUnitsApp : ILoadUnitsPaletteActions
+    {
+        private static LoadUnitsApp _instance;
+        private IReviewHost _host;
+        private System.Windows.Forms.Timer _timer;
+        private bool _hooked;
+        private bool _hadRows;
+        private bool _wasVisible;
+        private Document _hookedDocument;
+        private LoadUnitsEnvironment _environment;
+
+        internal static LoadUnitsApp Instance { get { return _instance ?? (_instance = new LoadUnitsApp()); } }
+
+        internal LoadUnitsSession Session;
+        internal LoadUnitsPalette Palette;
+        internal int Ended;
+        internal readonly List<string> Log = new List<string>();
+
+        internal string HostKind { get { return _host == null ? "none" : _host.Kind; } }
+
+        /// <summary>Makes the drawing the one the window shows (a new session when it is another drawing or the environment changed).</summary>
+        internal void Attach(Document document, LoadUnitsEnvironment environment)
+        {
+            if (environment != null)
+                _environment = environment;
+            if (Session != null && Session.Document == document && (environment == null || Session.Environment == environment))
+                return;
+            if (Session != null)
+                Session.Dispose();
+            Session = null;
+            UnhookCommands();
+            if (_environment == null)
+                return;
+            RoomsReviewSession.NoWindow = ReviewHost.Mode() == "none";
+            Session = new LoadUnitsSession(document, _environment);
+            _hadRows = Session.Model.Rows.Count > 0;
+            HookCommands(document);
+            if (Palette != null)
+                Fill();
+            if (!_hooked)
+            {
+                _hooked = true;
+                AcApp.DocumentManager.DocumentActivated += OnDocumentActivated;
+                AcApp.DocumentManager.DocumentToBeDestroyed += OnDocumentToBeDestroyed;
+            }
+        }
+
+        /// <summary>Shows the window (creating it once) and returns the line to print.</summary>
+        internal string Open()
+        {
+            if (Session == null)
+                return "No drawing is attached.";
+            Session.Reload();
+            _hadRows = Session.Model.Rows.Count > 0;
+            string error = Show();
+            string summary = Session.Model.Summary();
+            if (error != null)
+                return error + " The review is in the drawing (" + summary + "); HVACLOADUNITS continues it.";
+            return "Review window (" + HostKind + ") opened: " + summary + ". Point at a row to light its room and units up, edit Type, W/m2, "
+                + "Model and n in the list, move units in the drawing, then Commit or Cancel. Reopen with HVACLOADUNITS.";
+        }
+
+        internal string Show()
+        {
+            if (Session == null)
+                return "No drawing is attached.";
+            if (_host == null)
+            {
+                if (ReviewHost.Mode() == "none")
+                    return "No review window in this host (accoreconsole).";
+                Palette = new LoadUnitsPalette(this);
+                _host = ReviewHost.Create("HVAC: review loads and units", Palette, ReviewHost.LoadUnitsPaletteId);
+                Palette.SetWriteEnabled(RoomsReviewSession.CmdActive() == 0);
+                if (_timer == null)
+                {
+                    _timer = new System.Windows.Forms.Timer { Interval = 250 };
+                    _timer.Tick += (sender, args) => OnTick();
+                    _timer.Start();
+                }
+            }
+
+            Fill();
+            _host.Show();
+            _wasVisible = true;
+            return null;
+        }
+
+        private void Fill()
+        {
+            if (Palette == null || Session == null)
+                return;
+            List<KeyValuePair<int, string>> models = new List<KeyValuePair<int, string>>();
+            foreach (UnitModel model in Session.Model.Family.Models)
+                models.Add(new KeyValuePair<int, string>(model.Index, model.Kw.ToString("0.0##", CultureInfo.InvariantCulture) + " kW"));
+            Palette.SetChoices(Session.Model.TypeKeys(), models);
+            Palette.SetRows(Session.Rows());
+            Palette.SetSummary(Session.Model.Summary(), Session.PlaceholderNote(), Session.Model.MovedText(), Session.Model.Safety);
+        }
+
+        private void OnTick()
+        {
+            try
+            {
+                if (_host != null && _wasVisible && !_host.Visible)
+                {
+                    _wasVisible = false;
+                    if (Session != null)
+                    {
+                        Session.ClearHighlight();
+                        if (RoomsReviewSession.CmdActive() == 0)
+                            Session.Document.Editor.WriteMessage("\nLoads and units window closed. The drafts stay in the drawing; HVACLOADUNITS continues the review.");
+                    }
+                }
+
+                RefreshIfDirty();
+            }
+            catch (System.Exception ex)
+            {
+                Log.Add("tick failed: " + ex.Message);
+            }
+        }
+
+        internal bool RefreshIfDirty()
+        {
+            try
+            {
+                if (Session == null || !Session.Dirty || RoomsReviewSession.CmdActive() != 0)
+                    return false;
+                Session.Reload();
+                AfterReload();
+                return true;
+            }
+            catch (System.Exception ex)
+            {
+                Log.Add("refresh failed: " + ex.Message);
+                return false;
+            }
+        }
+
+        private void AfterReload()
+        {
+            if (Session.Model.Rows.Count == 0 && _hadRows)
+            {
+                // Nothing left to review (Commit, Cancel, or a U of the drafts).
+                EndReview();
+                return;
+            }
+
+            if (Session.Model.Rows.Count > 0)
+                _hadRows = true;
+            Fill();
+            if (Session.Hovered == null && Session.Selected != null)
+                Session.Highlight(Session.Selected);
+        }
+
+        internal void EndReview()
+        {
+            Ended++;
+            _hadRows = false;
+            if (Session != null)
+            {
+                Session.Dispose();
+                Session = null;
+            }
+
+            UnhookCommands();
+            if (Palette != null)
+            {
+                Palette.SetRows(new List<LoadUnitsRowView>());
+                Palette.SetSummary("", "", "", 0);
+            }
+
+            if (_host != null && _host.Visible)
+                _host.Hide();
+            _wasVisible = false;
+        }
+
+        private void OnDocumentActivated(object sender, DocumentCollectionEventArgs e)
+        {
+            try
+            {
+                if (Session != null || _environment != null)
+                    Attach(e.Document, null);
+            }
+            catch (System.Exception ex)
+            {
+                Log.Add("activate failed: " + ex.Message);
+            }
+        }
+
+        private void OnDocumentToBeDestroyed(object sender, DocumentCollectionEventArgs e)
+        {
+            if (Session != null && Session.Document == e.Document)
+            {
+                UnhookCommands();
+                Session.Dispose();
+                Session = null;
+                if (Palette != null)
+                    Palette.SetRows(new List<LoadUnitsRowView>());
+            }
+        }
+
+        private void HookCommands(Document document)
+        {
+            _hookedDocument = document;
+            document.CommandWillStart += OnCommandStart;
+            document.CommandEnded += OnCommandEnd;
+            document.CommandCancelled += OnCommandEnd;
+            document.CommandFailed += OnCommandEnd;
+        }
+
+        private void UnhookCommands()
+        {
+            if (_hookedDocument == null)
+                return;
+            try
+            {
+                _hookedDocument.CommandWillStart -= OnCommandStart;
+                _hookedDocument.CommandEnded -= OnCommandEnd;
+                _hookedDocument.CommandCancelled -= OnCommandEnd;
+                _hookedDocument.CommandFailed -= OnCommandEnd;
+            }
+            catch (System.Exception)
+            {
+            }
+
+            _hookedDocument = null;
+        }
+
+        private void OnCommandStart(object sender, CommandEventArgs e)
+        {
+            if (Palette != null)
+                Palette.SetWriteEnabled(false);
+        }
+
+        private void OnCommandEnd(object sender, CommandEventArgs e)
+        {
+            if (Palette != null)
+                Palette.SetWriteEnabled(true);
+        }
+
+        // ---- ILoadUnitsPaletteActions (the main thread)
+        public void Hover(string key)
+        {
+            if (Session == null)
+                return;
+            Session.Hovered = key;
+            Session.Highlight(key ?? Session.Selected);
+            Update();
+        }
+
+        public void Select(string key)
+        {
+            if (Session == null)
+                return;
+            Session.Selected = key;
+            Session.Highlight(key);
+            try
+            {
+                Session.SelectInDrawing(key);
+            }
+            catch (System.Exception ex)
+            {
+                Log.Add("select in drawing failed: " + ex.Message);
+            }
+
+            Update();
+        }
+
+        public void Zoom(string key)
+        {
+            if (Session != null)
+                Session.ZoomTo(key);
+        }
+
+        public void SetType(string key, string type)
+        {
+            Edit(new LoadUnitsOp { Op = "set_type", Id = key, Type = type });
+        }
+
+        public void SetWm2(string key, double? value)
+        {
+            Edit(new LoadUnitsOp { Op = "set_wm2", Id = key, Value = value ?? -1 });
+        }
+
+        public void SetSafety(double value)
+        {
+            Edit(new LoadUnitsOp { Op = "set_safety", Value = value });
+        }
+
+        public void SetModel(string key, int index, int count)
+        {
+            Edit(new LoadUnitsOp { Op = "set_model", Id = key, Index = index, Count = count });
+        }
+
+        public void AutoModel(string key)
+        {
+            Edit(new LoadUnitsOp { Op = "auto_model", Id = key });
+        }
+
+        public void Skip(string key)
+        {
+            Edit(new LoadUnitsOp { Op = "skip", Id = key });
+        }
+
+        public void ResetUnits(string key)
+        {
+            Edit(new LoadUnitsOp { Op = "reset_units", Id = key });
+        }
+
+        public void Refresh()
+        {
+            if (Session == null)
+                return;
+            Session.Reload();
+            AfterReload();
+        }
+
+        public void Commit()
+        {
+            if (Session == null)
+                return;
+            Run("commit", document =>
+            {
+                LoadUnitsSession session = Session;
+                if (session == null)
+                    return;
+                LoadUnitsSession.CommitResult result = session.Commit(text => document.Editor.WriteMessage(text));
+                document.Editor.WriteMessage("\n" + result.Message);
+                if (!result.Ok)
+                {
+                    SetStatus(result.Message);
+                    return;
+                }
+
+                EndReview();
+            });
+        }
+
+        public void Cancel()
+        {
+            if (Session == null)
+                return;
+            Run("cancel", document =>
+            {
+                LoadUnitsSession session = Session;
+                if (session == null)
+                    return;
+                int erased = session.Cancel();
+                document.Editor.WriteMessage("\nHVACLOADUNITS review cancelled: " + erased + " draft units erased, nothing was written.");
+                EndReview();
+            });
+        }
+
+        /// <summary>Plans an operation and queues it; false (and the reason in the window) when it is refused.</summary>
+        internal bool Edit(LoadUnitsOp op)
+        {
+            if (Session == null)
+                return false;
+            string error;
+            LoadUnitsEdit edit = Session.Model.Plan(op, out error);
+            if (edit == null)
+            {
+                SetStatus("Not done: " + error);
+                Fill();
+                return false;
+            }
+
+            bool queued = Run(edit.Describe(), document =>
+            {
+                string problem = Session == null ? "no review" : Session.Apply(edit, text => document.Editor.WriteMessage(text));
+                if (problem != null)
+                    document.Editor.WriteMessage("\nHVACLOADUNITS: " + problem);
+                if (Session != null)
+                {
+                    Session.Reload();
+                    AfterReload();
+                }
+            });
+            if (!queued)
+                Fill();
+            return queued;
+        }
+
+        private bool Run(string label, Action<Document> work)
+        {
+            if (Session == null)
+                return false;
+            if (!ReviewActions.Inline && !ReviewActions.ScriptRuns && RoomsReviewSession.CmdActive() != 0)
+            {
+                SetStatus("A command is active: try again when it ends.");
+                return false;
+            }
+
+            ReviewActions.Enqueue(label, work);
+            if (ReviewActions.Inline)
+                ReviewActions.RunPending(Session.Document);
+            else if (!ReviewActions.ScriptRuns)
+                Session.Document.SendStringToExecute("_.HVACREVIEWDO ", true, false, false);
+            return true;
+        }
+
+        private void SetStatus(string text)
+        {
+            if (Palette != null)
+                Palette.SetStatus(text);
+            Log.Add(text);
+        }
+
+        private void Update()
+        {
+            try
+            {
+                if (Session != null)
+                    UpdateScreen(Session.Document);
+            }
+            catch (System.Exception)
+            {
+            }
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void UpdateScreen(Document document)
+        {
+            document.Editor.UpdateScreen();
+        }
+    }
+
+    /// <summary>
+    /// Test mode of HVACLOADUNITS (docs/SIZING_REVIEW_PLAN.md, section 5): HVACAI_TEST_ANSWER yes commits at once, no or esc cancels;
+    /// otherwise HVACAI_TEST_REVIEW names a JSON file of operations (LoadUnitsScript) run in order inside the command, through the
+    /// window's own controls where the host has a window (cells, buttons), ending with commit or cancel. Neither: nothing happens.
+    /// </summary>
+    internal static class LoadUnitsTestDriver
+    {
+        internal static bool Run(Document document, Action<string> log)
+        {
+            if (!TestMode.Enabled)
+                return false;
+            LoadUnitsApp app = LoadUnitsApp.Instance;
+            if (app.Session == null)
+                return false;
+
+            ConfirmAnswer answer;
+            string script = (System.Environment.GetEnvironmentVariable(ReviewTestDriver.ScriptVariable) ?? "").Trim();
+            bool answered = ProposalConfirm.TryTestAnswer(out answer);
+            if (!answered && script.Length == 0)
+                return false;
+
+            ReviewActions.Inline = true;
+            try
+            {
+                LoadUnitsPalette palette = app.Palette;
+                TestMode.Log("load-units review driven through " + (palette != null ? "the controls of the window (" + app.HostKind + ")" : "the session (no window in this host)"));
+                if (palette != null)
+                    palette.SetWriteEnabled(true);
+                if (answered)
+                {
+                    TestMode.Log("load-units review " + ProposalConfirm.ToText(answer) + " from HVACAI_TEST_ANSWER");
+                    End(app, answer == ConfirmAnswer.Yes);
+                    return true;
+                }
+
+                TestMode.Log("load-units review script " + script);
+                LoadUnitsScript ops = LoadUnitsScript.Parse(File.ReadAllText(script));
+                foreach (LoadUnitsOp op in ops.Ops)
+                {
+                    if (op.IsEnd)
+                    {
+                        End(app, op.IsOp("commit"));
+                        return true;
+                    }
+
+                    if (app.Session == null)
+                        break;
+                    Step(app, op, log);
+                }
+
+                log("\nHVACLOADUNITS: the review script ended without commit or cancel; the review stays open.");
+                return true;
+            }
+            finally
+            {
+                ReviewActions.Inline = false;
+            }
+        }
+
+        private static void End(LoadUnitsApp app, bool commit)
+        {
+            LoadUnitsPalette palette = app.Palette;
+            if (palette != null)
+            {
+                palette.SetWriteEnabled(true);
+                palette.Press(commit ? palette.CommitButton : palette.CancelButton);
+            }
+            else if (commit)
+                app.Commit();
+            else
+                app.Cancel();
+        }
+
+        private static void Step(LoadUnitsApp app, LoadUnitsOp op, Action<string> log)
+        {
+            LoadUnitsPalette palette = app.Palette;
+            app.Session.Reload();
+            if (palette != null)
+                palette.SetRows(app.Session.Rows());
+
+            if (palette != null && op.IsOp("set_safety"))
+            {
+                palette.SimulateSafety(op.Value.HasValue ? op.Value.Value.ToString("R", CultureInfo.InvariantCulture) : "");
+                return;
+            }
+
+            int row = palette == null || op.Id == null ? -1 : palette.IndexOf(op.Id);
+            if (palette != null && row >= 0)
+            {
+                if (op.IsOp("set_type"))
+                {
+                    palette.SimulateEdit(row, LoadUnitsPalette.TypeColumn, string.IsNullOrEmpty(op.Type) ? LoadUnitsPalette.Auto : op.Type);
+                    return;
+                }
+
+                if (op.IsOp("set_wm2"))
+                {
+                    palette.SimulateEdit(row, LoadUnitsPalette.WColumn,
+                        op.Value.HasValue && op.Value.Value >= 0 ? op.Value.Value.ToString("R", CultureInfo.InvariantCulture) : "");
+                    return;
+                }
+
+                if (op.IsOp("set_model"))
+                {
+                    // Two cells, as the user edits them: the model, then the number of units.
+                    palette.SimulateEdit(row, LoadUnitsPalette.ModelColumn, palette.LabelOfIndex(op.Index));
+                    app.Session.Reload();
+                    palette.SetRows(app.Session.Rows());
+                    row = palette.IndexOf(op.Id);
+                    palette.SimulateEdit(row, LoadUnitsPalette.CountColumn, op.Count > 0 ? op.Count.ToString(CultureInfo.InvariantCulture) : "");
+                    return;
+                }
+
+                if (op.IsOp("auto_model") || op.IsOp("skip") || op.IsOp("reset_units"))
+                {
+                    palette.SimulateSelect(row);
+                    palette.Press(op.IsOp("auto_model") ? palette.AutoModelButton : op.IsOp("skip") ? palette.SkipButton : palette.ResetButton);
+                    return;
+                }
+            }
+
+            if (!app.Edit(op))
+            {
+                log("\nHVACLOADUNITS review script: operation " + op.Op + " " + op.Id + " was refused.");
+                TestMode.Log("load-units review op refused: " + op.Op + " " + op.Id);
+            }
+        }
+    }
+}

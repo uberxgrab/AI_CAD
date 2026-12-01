@@ -16,6 +16,12 @@ namespace HvacAiCadAddin.Units
         public int Number;
         public int OfCount;
         public PlacedUnitPose Pose;
+
+        /// <summary>Draft units only (HVACLOADUNITS): the handle of the room outline.</summary>
+        public string RoomKey;
+
+        /// <summary>Draft units only: {x, y, rotation} of the insertion when the unit was first placed (null: this placement).</summary>
+        public double[] Original;
     }
 
     internal sealed class UnitWriteResult
@@ -23,6 +29,9 @@ namespace HvacAiCadAddin.Units
         public int Inserted;
         public int Erased;
         public List<string> Notes = new List<string>();
+
+        /// <summary>The block references written, in the order of the units.</summary>
+        public List<ObjectId> Ids = new List<ObjectId>();
     }
 
     // Writes the HVACPLACEUNITS result in one transaction (one undo group). Missing blocks are imported from
@@ -31,10 +40,12 @@ namespace HvacAiCadAddin.Units
     // cassettes. Each unit is a BlockReference on the template's indoor-unit layer, tagged with the
     // HVACAI_PLACED xdata: [room id][1071 Daikin index][1040 nominal kW][1070 unit number][1070 units in
     // room]. Units a previous run tagged for the same room ids are erased first.
+    // HVACLOADUNITS (phase D1 of docs/SIZING_REVIEW_PLAN.md) writes the same blocks as DRAFTS (draft: true): tagged HVACAI_UNITDRAFT
+    // instead (see UnitSettings.DraftApp), nothing erased; CommitDrafts later turns them into HVACAI_PLACED units where they stand.
     internal static class UnitPlacementWriter
     {
         internal static UnitWriteResult Write(
-            Database db, ObjectId spaceId, IList<PlannedUnit> units, ICollection<string> roomIds, TemplateSource template)
+            Database db, ObjectId spaceId, IList<PlannedUnit> units, ICollection<string> roomIds, TemplateSource template, bool draft = false)
         {
             UnitWriteResult result = new UnitWriteResult();
             List<string> blockNames = new List<string>();
@@ -62,11 +73,12 @@ namespace HvacAiCadAddin.Units
             using (Transaction transaction = db.TransactionManager.StartTransaction())
             {
                 EnsureLayer(transaction, db);
-                EnsureRegApp(transaction, db, UnitSettings.PlacedApp);
+                EnsureRegApp(transaction, db, draft ? UnitSettings.DraftApp : UnitSettings.PlacedApp);
 
                 BlockTable blockTable = (BlockTable)transaction.GetObject(db.BlockTableId, OpenMode.ForRead);
                 BlockTableRecord space = (BlockTableRecord)transaction.GetObject(spaceId, OpenMode.ForWrite);
-                result.Erased = EraseEarlier(transaction, space, roomIds);
+                if (!draft)
+                    result.Erased = EraseEarlier(transaction, space, roomIds);
 
                 Dictionary<string, ObjectId> definitions = new Dictionary<string, ObjectId>(StringComparer.OrdinalIgnoreCase);
                 foreach (PlannedUnit unit in units)
@@ -89,7 +101,7 @@ namespace HvacAiCadAddin.Units
                     reference.Rotation = unit.Pose.Rotation;
                     space.AppendEntity(reference);
                     transaction.AddNewlyCreatedDBObject(reference, true);
-                    using (ResultBuffer tag = new ResultBuffer(
+                    using (ResultBuffer tag = draft ? DraftTag(unit, at[0], at[1]) : new ResultBuffer(
                         new TypedValue((int)DxfCode.ExtendedDataRegAppName, UnitSettings.PlacedApp),
                         new TypedValue((int)DxfCode.ExtendedDataAsciiString, unit.RoomId ?? ""),
                         new TypedValue((int)DxfCode.ExtendedDataInteger32, unit.Model.Index),
@@ -100,6 +112,7 @@ namespace HvacAiCadAddin.Units
                         reference.XData = tag;
                     }
 
+                    result.Ids.Add(reference.ObjectId);
                     result.Inserted++;
                 }
 
@@ -107,6 +120,80 @@ namespace HvacAiCadAddin.Units
             }
 
             return result;
+        }
+
+        // [room id][index][kW][n][of] as HVACAI_PLACED, the first insertion {x, y, rotation}, the room outline's handle.
+        private static ResultBuffer DraftTag(PlannedUnit unit, double x, double y)
+        {
+            double[] original = unit.Original ?? new[] { x, y, unit.Pose.Rotation };
+            return new ResultBuffer(
+                new TypedValue((int)DxfCode.ExtendedDataRegAppName, UnitSettings.DraftApp),
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, unit.RoomId ?? ""),
+                new TypedValue((int)DxfCode.ExtendedDataInteger32, unit.Model.Index),
+                new TypedValue((int)DxfCode.ExtendedDataReal, unit.Model.Kw),
+                new TypedValue((int)DxfCode.ExtendedDataInteger16, (short)unit.Number),
+                new TypedValue((int)DxfCode.ExtendedDataInteger16, (short)unit.OfCount),
+                new TypedValue((int)DxfCode.ExtendedDataReal, original[0]),
+                new TypedValue((int)DxfCode.ExtendedDataReal, original[1]),
+                new TypedValue((int)DxfCode.ExtendedDataReal, original[2]),
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, unit.RoomKey ?? ""));
+        }
+
+        /// <summary>
+        /// HVACLOADUNITS Commit, one transaction: the units tagged HVACAI_PLACED for <paramref name="roomIds"/> are erased (as a new
+        /// HVACPLACEUNITS run does), <paramref name="erase"/> are erased, and each of <paramref name="drafts"/> gets the HVACAI_PLACED tag
+        /// [room id][index][kW][n][of] of its draft tag where it stands, its HVACAI_UNITDRAFT tag removed. Returns the units committed.
+        /// </summary>
+        internal static int CommitDrafts(Database db, ObjectId spaceId, IList<ObjectId> drafts, IList<ObjectId> erase,
+            ICollection<string> roomIds, out int erasedEarlier)
+        {
+            int committed = 0;
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                EnsureRegApp(transaction, db, UnitSettings.PlacedApp);
+                BlockTableRecord space = (BlockTableRecord)transaction.GetObject(spaceId, OpenMode.ForWrite);
+                erasedEarlier = EraseEarlier(transaction, space, roomIds);
+                foreach (ObjectId id in erase)
+                {
+                    DBObject old = transaction.GetObject(id, OpenMode.ForWrite, true);
+                    if (!old.IsErased)
+                        old.Erase();
+                }
+
+                foreach (ObjectId id in drafts)
+                {
+                    BlockReference reference = transaction.GetObject(id, OpenMode.ForWrite) as BlockReference;
+                    if (reference == null || reference.IsErased)
+                        continue;
+                    TypedValue[] values;
+                    using (ResultBuffer buffer = reference.GetXDataForApplication(UnitSettings.DraftApp))
+                    {
+                        if (buffer == null)
+                            continue;
+                        values = buffer.AsArray();
+                    }
+
+                    if (values.Length < 6)
+                        continue;
+                    using (ResultBuffer clear = new ResultBuffer(new TypedValue((int)DxfCode.ExtendedDataRegAppName, UnitSettings.DraftApp)))
+                    {
+                        reference.XData = clear;
+                    }
+
+                    using (ResultBuffer tag = new ResultBuffer(
+                        new TypedValue((int)DxfCode.ExtendedDataRegAppName, UnitSettings.PlacedApp),
+                        values[1], values[2], values[3], values[4], values[5]))
+                    {
+                        reference.XData = tag;
+                    }
+
+                    committed++;
+                }
+
+                transaction.Commit();
+            }
+
+            return committed;
         }
 
         private static void EnsureLayer(Transaction transaction, Database db)

@@ -219,10 +219,13 @@ namespace HvacAiCadAddin.Commands
             return Path.Combine(folder, "HVACLOAD.csv");
         }
 
-        /// <summary>Writes the request, runs Python and returns its parsed result, or null (after a message).</summary>
+        /// <summary>
+        /// Writes the request, runs Python and returns its parsed result, or null (after a message). <paramref name="overrides"/>
+        /// (HVACLOADUNITS): a W/m2 per room, null for the table's.
+        /// </summary>
         internal static LoadResult RunPython(
             Action<string> log, string python, string script, string folder, string requestName, string outName,
-            string tablePath, double? safety, IList<LoadRoomRef> rooms, string[] types)
+            string tablePath, double? safety, IList<LoadRoomRef> rooms, string[] types, double?[] overrides = null)
         {
             LoadRequest request = new LoadRequest { Out = outName, Table = tablePath, SafetyFactor = safety };
             request.Rooms = new LoadRoomIn[rooms.Count];
@@ -234,7 +237,8 @@ namespace HvacAiCadAddin.Commands
                     Name = rooms[i].Name,
                     Kind = rooms[i].Kind,
                     AreaM2 = rooms[i].AreaM2,
-                    RoomTypeOverride = types == null ? null : types[i]
+                    RoomTypeOverride = types == null ? null : types[i],
+                    WPerM2Override = overrides == null ? null : overrides[i]
                 };
             }
 

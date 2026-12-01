@@ -74,6 +74,60 @@ class LoadTests(unittest.TestCase):
         self.assertEqual(room["room_type"], "other")
 
 
+class OverrideTests(unittest.TestCase):
+    """w_per_m2_override (HVACLOADUNITS, docs/SIZING_REVIEW_PLAN.md phase D1): one room's W/m2, nothing else changes."""
+
+    def test_override_replaces_the_table_value_for_that_room_only(self):
+        result = calc([
+            {"id": "A", "name": "Phòng ngủ", "area_m2": 20, "w_per_m2_override": 210},
+            {"id": "B", "name": "Phòng ngủ", "area_m2": 20},
+        ], safety_factor=1.0)
+        a, b = result["rooms"]
+        self.assertEqual((a["room_type"], a["w_per_m2"]), ("bedroom", 210.0))
+        self.assertAlmostEqual(a["load_kw"], 4.2)
+        self.assertEqual(b["w_per_m2"], TABLE["types"]["bedroom"]["w_per_m2"])
+        self.assertAlmostEqual(result["total_kw"], 4.2 + 20 * b["w_per_m2"] / 1000)
+        self.assertEqual(result["warnings"], [])
+
+    def test_override_with_type_override_and_zero(self):
+        room = one("WC", room_type_override="office", w_per_m2_override=120, area=10)
+        self.assertEqual((room["room_type"], room["w_per_m2"], room["cooled"]), ("office", 120.0, True))
+        self.assertAlmostEqual(room["load_kw"], 10 * 120 * TABLE["safety_factor"] / 1000, places=4)
+        room = one("Văn phòng", w_per_m2_override=0)
+        self.assertEqual((room["w_per_m2"], room["load_kw"]), (0.0, 0.0))
+
+    def test_override_ignored_for_not_cooled_and_bad_values(self):
+        result = calc([
+            {"id": "W", "name": "WC", "area_m2": 5, "w_per_m2_override": 150},
+            {"id": "S", "name": "x", "kind": "shaft", "area_m2": 2, "w_per_m2_override": 150},
+            {"id": "N", "name": "Văn phòng", "area_m2": 10, "w_per_m2_override": -5},
+            {"id": "T", "name": "Văn phòng", "area_m2": 10, "w_per_m2_override": "abc"},
+            {"id": "B", "name": "Văn phòng", "area_m2": 10, "w_per_m2_override": True},
+        ])
+        w, s, n, t, b = result["rooms"]
+        self.assertEqual((w["w_per_m2"], w["load_kw"], s["w_per_m2"], s["load_kw"]), (0.0, 0.0, 0.0, 0.0))
+        office = TABLE["types"]["office"]["w_per_m2"]
+        self.assertEqual((n["w_per_m2"], t["w_per_m2"], b["w_per_m2"]), (office, office, office))
+        self.assertEqual(len(result["warnings"]), 5)
+        self.assertTrue(result["warnings"][0].startswith("W: W/m2 override ignored"))
+        self.assertIn("not a number", result["warnings"][2])
+
+    def test_request_without_override_is_unchanged(self):
+        rooms = [{"id": "A", "name": "Phòng ngủ", "area_m2": 20}, {"id": "B", "name": "WC", "area_m2": 5}]
+        with_none = [dict(r, w_per_m2_override=None) for r in rooms]
+        self.assertEqual(calc(rooms), calc(with_none))
+
+
+class SharedVectorTests(unittest.TestCase):
+    """The vector LoadCore.Classify (C#, tests/LoadCoreTests) is checked against too."""
+
+    def test_classify_matches_the_shared_vector(self):
+        vector = json.loads((REPO / "tests" / "LoadCoreTests" / "classify_vectors.json").read_text(encoding="utf-8"))
+        self.assertGreater(len(vector["cases"]), 40)
+        for case in vector["cases"]:
+            self.assertEqual(heat_load.classify(case["name"], case["kind"], TABLE), case["type"], case["name"])
+
+
 class FileTests(unittest.TestCase):
     def test_table_from_temp_file_and_cli(self):
         with tempfile.TemporaryDirectory() as folder:

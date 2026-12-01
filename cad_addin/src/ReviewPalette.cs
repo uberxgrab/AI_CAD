@@ -415,3 +415,554 @@ namespace HvacAiCadAddin.Review
         }
     }
 }
+
+namespace HvacAiCadAddin.Review
+{
+    /// <summary>What the HVACLOADUNITS window asks of the code behind it (phase D1). Rows are named by the room outline's handle.</summary>
+    internal interface ILoadUnitsPaletteActions
+    {
+        void Hover(string key);
+
+        void Select(string key);
+
+        void Zoom(string key);
+
+        /// <summary>A type key of the table, or "auto" (the type by the room name).</summary>
+        void SetType(string key, string type);
+
+        /// <summary>The room's W/m2 (null: the table's again).</summary>
+        void SetWm2(string key, double? value);
+
+        void SetSafety(double value);
+
+        /// <summary>Pinned Daikin index and number of units (0: chosen by the program).</summary>
+        void SetModel(string key, int index, int count);
+
+        void AutoModel(string key);
+
+        void Skip(string key);
+
+        void ResetUnits(string key);
+
+        void Refresh();
+
+        void Commit();
+
+        void Cancel();
+    }
+
+    /// <summary>
+    /// The WinForms content of the HVACLOADUNITS window (docs/SIZING_REVIEW_PLAN.md, section 3.D): the PLACEHOLDER note, the safety
+    /// factor, one row per room (room, type, m2, W/m2, kW, model, number, units, warnings) and the buttons. Plain WinForms controls only,
+    /// shown in its own palette (or form) through ReviewHost; never created in accoreconsole.
+    /// </summary>
+    internal sealed class LoadUnitsPalette : UserControl
+    {
+        internal const int KeyColumn = 0;
+        internal const int RoomColumn = 1;
+        internal const int TypeColumn = 2;
+        internal const int AreaColumn = 3;
+        internal const int WColumn = 4;
+        internal const int KwColumn = 5;
+        internal const int ModelColumn = 6;
+        internal const int CountColumn = 7;
+        internal const int UnitsColumn = 8;
+        internal const int FlagsColumn = 9;
+
+        internal const string Auto = "auto";
+
+        private readonly ILoadUnitsPaletteActions _actions;
+        private readonly DataGridView _grid;
+        private readonly DataGridViewComboBoxColumn _type;
+        private readonly DataGridViewComboBoxColumn _model;
+        private readonly Label _note;
+        private readonly Label _summary;
+        private readonly TextBox _safety;
+        private readonly Button _safetySet;
+        private readonly Button _zoom;
+        private readonly Button _autoModel;
+        private readonly Button _skip;
+        private readonly Button _reset;
+        private readonly Button _refresh;
+        private readonly Button _commit;
+        private readonly Button _cancel;
+        private readonly Label _moved;
+        private readonly Label _status;
+        private readonly List<KeyValuePair<int, string>> _models = new List<KeyValuePair<int, string>>();
+        private List<LoadUnitsRowView> _rows = new List<LoadUnitsRowView>();
+        private bool _filling;
+        private bool _armed;
+
+        // A cell edit can end the review or reload it at once (test mode runs the write inside the handler): the list is filled again
+        // only when the grid's own handler has returned.
+        private int _changing;
+        private bool _pendingFill;
+
+        internal LoadUnitsPalette(ILoadUnitsPaletteActions actions)
+        {
+            _actions = actions;
+            _note = new Label { Dock = DockStyle.Top, AutoSize = false, Height = 34, Padding = new Padding(4, 4, 4, 2), ForeColor = Color.Firebrick, Text = "" };
+            _summary = new Label { Dock = DockStyle.Top, AutoSize = false, Height = 22, Padding = new Padding(4, 2, 4, 2), Text = "" };
+            FlowLayoutPanel safetyRow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, FlowDirection = FlowDirection.LeftToRight };
+            safetyRow.Controls.Add(new Label { AutoSize = true, Text = "Safety factor", Margin = new Padding(3, 7, 3, 3) });
+            _safety = new TextBox { Width = 50 };
+            _safetySet = new Button { Text = "Set", AutoSize = true };
+            safetyRow.Controls.Add(_safety);
+            safetyRow.Controls.Add(_safetySet);
+
+            _grid = new DataGridView
+            {
+                Dock = DockStyle.Fill,
+                ReadOnly = false,
+                AllowUserToAddRows = false,
+                AllowUserToDeleteRows = false,
+                AllowUserToResizeRows = false,
+                RowHeadersVisible = false,
+                MultiSelect = false,
+                SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+                AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
+                EditMode = DataGridViewEditMode.EditOnKeystrokeOrF2,
+                BackgroundColor = SystemColors.Window
+            };
+            _type = new DataGridViewComboBoxColumn { Name = "type", HeaderText = "Type", FlatStyle = FlatStyle.Flat };
+            _model = new DataGridViewComboBoxColumn { Name = "model", HeaderText = "Model", FlatStyle = FlatStyle.Flat };
+            _grid.Columns.Add("key", "key");
+            _grid.Columns.Add("room", "Room");
+            _grid.Columns.Add(_type);
+            _grid.Columns.Add("area", "m2");
+            _grid.Columns.Add("w", "W/m2");
+            _grid.Columns.Add("kw", "kW");
+            _grid.Columns.Add(_model);
+            _grid.Columns.Add("count", "n");
+            _grid.Columns.Add("units", "Units");
+            _grid.Columns.Add("flags", "Warnings");
+            _grid.Columns[KeyColumn].Visible = false;
+            float[] weights = { 1, 34, 30, 14, 14, 14, 22, 9, 22, 50 };
+            for (int i = 0; i < weights.Length; i++)
+                _grid.Columns[i].FillWeight = weights[i];
+            foreach (int index in new[] { KeyColumn, RoomColumn, AreaColumn, KwColumn, UnitsColumn, FlagsColumn })
+                _grid.Columns[index].ReadOnly = true;
+
+            _zoom = new Button { Text = "Zoom", AutoSize = true };
+            _autoModel = new Button { Text = "Auto model", AutoSize = true };
+            _skip = new Button { Text = "Skip / include room", AutoSize = true };
+            _reset = new Button { Text = "Reset units", AutoSize = true };
+            _refresh = new Button { Text = "Refresh", AutoSize = true };
+            _commit = new Button { Text = "Commit", AutoSize = true };
+            _cancel = new Button { Text = "Cancel", AutoSize = true };
+            _moved = new Label { AutoSize = false, Dock = DockStyle.Bottom, Height = 20, Text = "" };
+            _status = new Label { AutoSize = false, Dock = DockStyle.Bottom, Height = 36, Text = "" };
+            FlowLayoutPanel edits = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true };
+            edits.Controls.Add(_zoom);
+            edits.Controls.Add(_autoModel);
+            edits.Controls.Add(_skip);
+            edits.Controls.Add(_reset);
+            edits.Controls.Add(_refresh);
+            FlowLayoutPanel ends = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.LeftToRight };
+            ends.Controls.Add(new Label { AutoSize = true, Text = "Edit Type, W/m2, Model and n in the list; move or rotate units in the drawing.", Margin = new Padding(3, 8, 12, 3), MaximumSize = new Size(280, 0) });
+            ends.Controls.Add(_commit);
+            ends.Controls.Add(_cancel);
+            Controls.Add(_grid);
+            Controls.Add(safetyRow);
+            Controls.Add(_summary);
+            Controls.Add(_note);
+            Controls.Add(edits);
+            Controls.Add(_moved);
+            Controls.Add(ends);
+            Controls.Add(_status);
+
+            _grid.CellMouseEnter += (sender, args) =>
+            {
+                if (args.RowIndex >= 0)
+                    _actions.Hover(KeyOf(args.RowIndex));
+            };
+            _grid.MouseLeave += (sender, args) => _actions.Hover(null);
+            _grid.MouseDown += (sender, args) => _armed = true;
+            _grid.KeyDown += (sender, args) => _armed = true;
+            _grid.VisibleChanged += (sender, args) => ClearUnarmedSelection();
+            _grid.HandleCreated += (sender, args) => ClearUnarmedSelection();
+            _grid.SelectionChanged += (sender, args) =>
+            {
+                if (!_filling && _armed)
+                    _actions.Select(SelectedKey());
+            };
+            _grid.CellDoubleClick += (sender, args) =>
+            {
+                if (args.RowIndex >= 0 && args.ColumnIndex != TypeColumn && args.ColumnIndex != ModelColumn)
+                    _actions.Zoom(KeyOf(args.RowIndex));
+            };
+            _grid.CellClick += (sender, args) => BeginComboEdit(args.RowIndex, args.ColumnIndex);
+            _grid.CurrentCellDirtyStateChanged += (sender, args) =>
+            {
+                // A pick in a drop-down list counts at once (not when the cell is left).
+                if (_grid.IsCurrentCellDirty && _grid.CurrentCell != null
+                    && (_grid.CurrentCell.ColumnIndex == TypeColumn || _grid.CurrentCell.ColumnIndex == ModelColumn))
+                    _grid.CommitEdit(DataGridViewDataErrorContexts.Commit);
+            };
+            _grid.CellValueChanged += (sender, args) => OnCellChanged(args.RowIndex, args.ColumnIndex);
+            _grid.DataError += (sender, args) => args.ThrowException = false;
+            _safetySet.Click += (sender, args) => ApplySafety();
+            _safety.KeyDown += (sender, args) =>
+            {
+                if (args.KeyCode == Keys.Enter)
+                    ApplySafety();
+            };
+            _zoom.Click += (sender, args) => WithSelected(_actions.Zoom);
+            _autoModel.Click += (sender, args) => WithSelected(_actions.AutoModel);
+            _skip.Click += (sender, args) => WithSelected(_actions.Skip);
+            _reset.Click += (sender, args) => WithSelected(_actions.ResetUnits);
+            _refresh.Click += (sender, args) => _actions.Refresh();
+            _commit.Click += (sender, args) => _actions.Commit();
+            _cancel.Click += (sender, args) => _actions.Cancel();
+        }
+
+        /// <summary>The table's type keys (the Type list) and the family's models: Daikin index and label ("7.1 kW").</summary>
+        internal void SetChoices(IList<string> types, IList<KeyValuePair<int, string>> models)
+        {
+            _type.Items.Clear();
+            foreach (string type in types)
+                _type.Items.Add(type);
+            _type.Items.Add(Auto);
+            _models.Clear();
+            _models.AddRange(models);
+            _model.Items.Clear();
+            _model.Items.Add(Auto);
+            foreach (KeyValuePair<int, string> model in models)
+                _model.Items.Add(model.Value);
+        }
+
+        private void BeginComboEdit(int row, int column)
+        {
+            if (row < 0 || (column != TypeColumn && column != ModelColumn) || _grid.Rows[row].Cells[column].ReadOnly)
+                return;
+            _armed = true;
+            _grid.CurrentCell = _grid.Rows[row].Cells[column];
+            if (_grid.BeginEdit(true))
+            {
+                ComboBox box = _grid.EditingControl as ComboBox;
+                if (box != null)
+                    box.DroppedDown = true;
+            }
+        }
+
+        private void OnCellChanged(int rowIndex, int column)
+        {
+            if (_filling || rowIndex < 0)
+                return;
+            _changing++;
+            try
+            {
+                CellChanged(rowIndex, column);
+            }
+            finally
+            {
+                _changing--;
+                if (_changing == 0 && _pendingFill)
+                {
+                    _pendingFill = false;
+                    Fill();
+                }
+            }
+        }
+
+        private void CellChanged(int rowIndex, int column)
+        {
+            string key = KeyOf(rowIndex);
+            LoadUnitsRowView row = ViewOf(key);
+            if (key == null || row == null)
+                return;
+            string text = (Convert.ToString(_grid.Rows[rowIndex].Cells[column].Value, CultureInfo.InvariantCulture) ?? "").Trim();
+            switch (column)
+            {
+                case TypeColumn:
+                    _actions.SetType(key, text);
+                    break;
+                case WColumn:
+                {
+                    double value;
+                    if (text.Length == 0 || string.Equals(text, Auto, StringComparison.OrdinalIgnoreCase))
+                        _actions.SetWm2(key, null);
+                    else if (TryNumber(text, out value))
+                        _actions.SetWm2(key, value);
+                    else
+                        SetStatus("W/m2: type a number (empty: the table's value).");
+                    break;
+                }
+                case ModelColumn:
+                    _actions.SetModel(key, IndexOfLabel(text), row.PinCount);
+                    break;
+                case CountColumn:
+                {
+                    double value;
+                    if (text.Length == 0 || string.Equals(text, Auto, StringComparison.OrdinalIgnoreCase))
+                        _actions.SetModel(key, row.PinIndex, 0);
+                    else if (TryNumber(text, out value) && value >= 1 && value <= 50 && Math.Abs(value - Math.Round(value)) < 1e-9)
+                        _actions.SetModel(key, row.PinIndex, (int)Math.Round(value));
+                    else
+                        SetStatus("n: type a whole number from 1 to 50 (empty: chosen by the program).");
+                    break;
+                }
+            }
+        }
+
+        private int IndexOfLabel(string label)
+        {
+            foreach (KeyValuePair<int, string> model in _models)
+            {
+                if (model.Value == label)
+                    return model.Key;
+            }
+
+            return 0;
+        }
+
+        internal string LabelOfIndex(int index)
+        {
+            foreach (KeyValuePair<int, string> model in _models)
+            {
+                if (model.Key == index)
+                    return model.Value;
+            }
+
+            return Auto;
+        }
+
+        private static bool TryNumber(string text, out double value)
+        {
+            return double.TryParse(text.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out value)
+                && !double.IsNaN(value) && !double.IsInfinity(value);
+        }
+
+        private void ApplySafety()
+        {
+            double value;
+            if (TryNumber((_safety.Text ?? "").Trim(), out value))
+                _actions.SetSafety(value);
+            else
+                SetStatus("Safety factor: type a number from 0.5 to 3.");
+        }
+
+        private void WithSelected(Action<string> action)
+        {
+            string key = SelectedKey();
+            if (key != null)
+                action(key);
+            else
+                SetStatus("Select a row first.");
+        }
+
+        private void ClearUnarmedSelection()
+        {
+            if (_armed)
+                return;
+            _filling = true;
+            try
+            {
+                _grid.ClearSelection();
+                _grid.CurrentCell = null;
+            }
+            catch (InvalidOperationException)
+            {
+            }
+            finally
+            {
+                _filling = false;
+            }
+        }
+
+        internal int RowCount { get { return _grid.Rows.Count; } }
+
+        internal string SummaryText { get { return _summary.Text; } }
+
+        internal string NoteText { get { return _note.Text; } }
+
+        internal bool WriteEnabled { get { return _commit.Enabled; } }
+
+        internal Button AutoModelButton { get { return _autoModel; } }
+
+        internal Button SkipButton { get { return _skip; } }
+
+        internal Button ResetButton { get { return _reset; } }
+
+        internal Button RefreshButton { get { return _refresh; } }
+
+        internal Button CommitButton { get { return _commit; } }
+
+        internal Button CancelButton { get { return _cancel; } }
+
+        internal void SetStatus(string text)
+        {
+            _status.Text = text ?? "";
+        }
+
+        internal void SetSummary(string summary, string note, string moved, double safety)
+        {
+            _summary.Text = summary ?? "";
+            _note.Text = note ?? "";
+            _moved.Text = moved ?? "";
+            if (!_safety.Focused)
+                _safety.Text = safety.ToString("0.###", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>The buttons and cells that write to the drawing wait while a command runs (they start a command themselves).</summary>
+        internal void SetWriteEnabled(bool enabled)
+        {
+            _autoModel.Enabled = enabled;
+            _skip.Enabled = enabled;
+            _reset.Enabled = enabled;
+            _commit.Enabled = enabled;
+            _cancel.Enabled = enabled;
+            _safetySet.Enabled = enabled;
+        }
+
+        internal string SelectedKey()
+        {
+            if (_grid.SelectedRows.Count == 0)
+                return null;
+            return KeyOf(_grid.SelectedRows[0].Index);
+        }
+
+        private string KeyOf(int rowIndex)
+        {
+            return rowIndex >= 0 && rowIndex < _grid.Rows.Count ? Convert.ToString(_grid.Rows[rowIndex].Cells[KeyColumn].Value, CultureInfo.InvariantCulture) : null;
+        }
+
+        private LoadUnitsRowView ViewOf(string key)
+        {
+            foreach (LoadUnitsRowView row in _rows)
+            {
+                if (row.Key == key)
+                    return row;
+            }
+
+            return null;
+        }
+
+        /// <summary>The row index of a room id (or outline handle), -1 when it is not listed.</summary>
+        internal int IndexOf(string idOrKey)
+        {
+            for (int i = 0; i < _grid.Rows.Count; i++)
+            {
+                if (KeyOf(i) == idOrKey)
+                    return i;
+            }
+
+            for (int i = 0; i < _grid.Rows.Count; i++)
+            {
+                LoadUnitsRowView row = ViewOf(KeyOf(i));
+                if (row != null && row.Id == idOrKey)
+                    return i;
+            }
+
+            return -1;
+        }
+
+        /// <summary>The text of one cell of a row (tests), or null.</summary>
+        internal string CellText(string idOrKey, int column)
+        {
+            int index = IndexOf(idOrKey);
+            return index < 0 ? null : Convert.ToString(_grid.Rows[index].Cells[column].Value, CultureInfo.InvariantCulture);
+        }
+
+        internal void SetRows(IList<LoadUnitsRowView> rows)
+        {
+            _rows = new List<LoadUnitsRowView>(rows);
+            if (_changing > 0)
+            {
+                _pendingFill = true;
+                return;
+            }
+
+            Fill();
+        }
+
+        private void Fill()
+        {
+            string keep = SelectedKey();
+            _filling = true;
+            try
+            {
+                _grid.Rows.Clear();
+                foreach (LoadUnitsRowView row in _rows)
+                {
+                    string type = _type.Items.Contains(row.Type) ? row.Type : (_type.Items.Count > 0 ? Convert.ToString(_type.Items[0], CultureInfo.InvariantCulture) : "");
+                    int index = _grid.Rows.Add(
+                        row.Key,
+                        string.IsNullOrEmpty(row.Name) ? row.Id : row.Id + " " + row.Name,
+                        type,
+                        row.AreaM2.ToString("0.0", CultureInfo.InvariantCulture),
+                        row.Cooled ? row.WPerM2.ToString("0.##", CultureInfo.InvariantCulture) : "-",
+                        row.LoadKw.ToString("0.00", CultureInfo.InvariantCulture),
+                        row.PinIndex > 0 ? LabelOfIndex(row.PinIndex) : Auto,
+                        row.PinCount > 0 ? row.PinCount.ToString(CultureInfo.InvariantCulture) : "",
+                        row.UnitsText,
+                        row.Flags);
+                    DataGridViewRow gridRow = _grid.Rows[index];
+                    bool unitsEditable = row.Cooled && !row.Skipped && row.LoadKw > 0;
+                    gridRow.Cells[WColumn].ReadOnly = !row.Cooled || row.Skipped;
+                    gridRow.Cells[ModelColumn].ReadOnly = !unitsEditable;
+                    gridRow.Cells[CountColumn].ReadOnly = !unitsEditable;
+                    gridRow.Cells[TypeColumn].ReadOnly = row.Skipped;
+                    if (row.WByUser)
+                        gridRow.Cells[WColumn].Style.Font = new Font(_grid.Font, FontStyle.Bold);
+                    if (row.Skipped)
+                        gridRow.DefaultCellStyle.ForeColor = SystemColors.GrayText;
+                    else if (!string.IsNullOrEmpty(row.Flags))
+                        gridRow.DefaultCellStyle.BackColor = Color.LemonChiffon;
+                }
+
+                _grid.ClearSelection();
+                if (keep != null)
+                {
+                    int index = IndexOf(keep);
+                    if (index >= 0)
+                        _grid.Rows[index].Selected = true;
+                }
+            }
+            finally
+            {
+                _filling = false;
+            }
+        }
+
+        // Test hooks (the scripted tests in a CAD with a window, the runtime checks): they raise the same events as the user's mouse
+        // and keyboard, so the chain handler -> action -> hidden command runs.
+        internal void SimulateHover(int rowIndex)
+        {
+            _grid.CreateControl();
+            MethodInfo info = typeof(DataGridView).GetMethod("OnCellMouseEnter", BindingFlags.Instance | BindingFlags.NonPublic);
+            if (info == null)
+                throw new InvalidOperationException("DataGridView.OnCellMouseEnter not found");
+            info.Invoke(_grid, new object[] { new DataGridViewCellEventArgs(0, rowIndex) });
+        }
+
+        internal void SimulateSelect(int rowIndex)
+        {
+            _armed = true;
+            _grid.ClearSelection();
+            _grid.Rows[rowIndex].Selected = true;
+        }
+
+        /// <summary>Sets a cell as the user's edit does (its value changes, so the CellValueChanged handler runs).</summary>
+        internal void SimulateEdit(int rowIndex, int column, string value)
+        {
+            _armed = true;
+            _grid.Rows[rowIndex].Cells[column].Value = value;
+        }
+
+        internal void SimulateSafety(string text)
+        {
+            _safety.Text = text;
+            Press(_safetySet);
+        }
+
+        /// <summary>Clicks a button as the user does (its Click handler runs), also when the window is not drawn yet.</summary>
+        internal void Press(Button button)
+        {
+            MethodInfo info = typeof(Control).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic);
+            if (info == null)
+                throw new InvalidOperationException("Control.OnClick not found");
+            info.Invoke(button, new object[] { EventArgs.Empty });
+        }
+    }
+}

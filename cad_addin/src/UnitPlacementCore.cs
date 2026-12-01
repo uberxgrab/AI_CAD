@@ -83,6 +83,12 @@ namespace HvacAiCadAddin.Units
         /// <summary>Extended-data application the placed units are tagged with.</summary>
         public const string PlacedApp = "HVACAI_PLACED";
 
+        /// <summary>
+        /// Draft units of the HVACLOADUNITS review (phase D1): [room id][1071 index][1040 kW][1070 n][1070 of] as HVACAI_PLACED, then
+        /// [1040 x][1040 y][1040 rotation] of the insertion when placed and [1000 handle of the room outline].
+        /// </summary>
+        public const string DraftApp = "HVACAI_UNITDRAFT";
+
         /// <summary>Extended-data application of the room polylines (HVACROOMS).</summary>
         public const string RoomApp = "HVACAI_ROOM";
 
