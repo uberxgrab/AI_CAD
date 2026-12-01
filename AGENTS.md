@@ -1449,7 +1449,7 @@ the palette are driven. `HVACAI_ROOMS_REVIEW=quick` selects the Yes/No path (sce
   (handle, id, kind, name, `ReviewGeometry.ShapeKey` of the outline, X mark). Encoded/decoded by the CAD-free `ReviewContext`
   (`ReviewCore.cs`). Commit of every draft and Cancel remove it (U brings it back). It is not in model space, so scripted dumps
   are unchanged; the draft tag is unchanged.
-- **Flag** "shaft without an X mark: check it" (`ReviewFlags.ShaftWithoutX`) on a shaft whose X mark is known to be absent (a
+- **Warning texts are Vietnamese** (user decision 01/12; the strings in `ReviewModel.Flags` and `ReviewFlags`, identifiers stay English). **Flag** "hộp kỹ thuật không có dấu X: cần kiểm tra" (shaft without an X mark, `ReviewFlags.ShaftWithoutX`) on a shaft whose X mark is known to be absent (a
   shaft Python found by its HKT/gen/shaft text or size). Unknown (user outline, older run) gives no flag.
 - **Closed openings** are drawn as red dashes (three transient LINEs per opening; a transient cannot rely on a loaded linetype)
   while the window shows and its box "Show closed openings" is ticked.

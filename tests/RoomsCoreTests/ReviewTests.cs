@@ -126,22 +126,22 @@ namespace RoomsCoreTests
         private static void Flags()
         {
             Check.Equal("a named 12 m2 room is clean", "", ReviewModel.FlagText(Room("R1", "Office", Box(0, 0, 4, 3))));
-            Check.Contains("a room without a name", ReviewModel.FlagText(Room("R1", "  ", Box(0, 0, 4, 3))), "no name");
+            Check.Contains("a room without a name", ReviewModel.FlagText(Room("R1", "  ", Box(0, 0, 4, 3))), "chưa có tên");
             Check.Equal("a shaft needs no name", "", ReviewModel.FlagText(Room("R1", "", Box(0, 0, 2, 2), "shaft")));
             // DT label: 115 m2 against 100 is 15.0 %, not more than 15 %.
             Check.Equal("exactly 15 % is not flagged", "", ReviewModel.FlagText(Room("R1", "X", Box(0, 0, 11.5, 10), "room", 100)));
-            Check.Contains("above 15 % is flagged", ReviewModel.FlagText(Room("R1", "X", Box(0, 0, 11.51, 10), "room", 100)), "differs");
-            Check.Contains("below, too", ReviewModel.FlagText(Room("R1", "X", Box(0, 0, 8, 10), "room", 100)), "label DT 100");
+            Check.Contains("above 15 % is flagged", ReviewModel.FlagText(Room("R1", "X", Box(0, 0, 11.51, 10), "room", 100)), "khác nhãn");
+            Check.Contains("below, too", ReviewModel.FlagText(Room("R1", "X", Box(0, 0, 8, 10), "room", 100)), "nhãn DT. 100 m2");
             Check.Equal("no label, no comparison", "", ReviewModel.FlagText(Room("R1", "X", Box(0, 0, 5, 5), "room", 0)));
             Check.Equal("149.99 m2 is not large", "", ReviewModel.FlagText(Room("R1", "X", Box(0, 0, 14.999, 10))));
-            Check.Contains("150 m2 is large", ReviewModel.FlagText(Room("R1", "X", Box(0, 0, 15, 10))), "large");
-            Check.Contains("1.99 m2 is small", ReviewModel.FlagText(Room("R1", "X", Box(0, 0, 1.99, 1))), "very small");
+            Check.Contains("150 m2 is large", ReviewModel.FlagText(Room("R1", "X", Box(0, 0, 15, 10))), "lớn: có thể");
+            Check.Contains("1.99 m2 is small", ReviewModel.FlagText(Room("R1", "X", Box(0, 0, 1.99, 1))), "rất nhỏ");
             Check.Equal("2 m2 is not", "", ReviewModel.FlagText(Room("R1", "X", Box(0, 0, 2, 1))));
             Check.Equal("a 6 m2 shaft is fine", "", ReviewModel.FlagText(Room("R1", "", Box(0, 0, 3, 2), "shaft")));
-            Check.Contains("a 6.1 m2 shaft is large", ReviewModel.FlagText(Room("R1", "", Box(0, 0, 3.05, 2), "shaft")), "large for a shaft");
+            Check.Contains("a 6.1 m2 shaft is large", ReviewModel.FlagText(Room("R1", "", Box(0, 0, 3.05, 2), "shaft")), "lớn so với một hộp kỹ thuật");
             double[][] bowTie = { new[] { 0.0, 0 }, new[] { 2000.0, 2000 }, new[] { 2000.0, 0 }, new[] { 0.0, 2000 } };
-            Check.Contains("a figure eight", ReviewModel.FlagText(Room("R1", "X", bowTie)), "crosses itself");
-            Check.Contains("a line is invalid", ReviewModel.FlagText(Room("R1", "X", new[] { new[] { 0.0, 0 }, new[] { 1.0, 1 } })), "invalid");
+            Check.Contains("a figure eight", ReviewModel.FlagText(Room("R1", "X", bowTie)), "tự cắt nhau");
+            Check.Contains("a line is invalid", ReviewModel.FlagText(Room("R1", "X", new[] { new[] { 0.0, 0 }, new[] { 1.0, 1 } })), "không hợp lệ");
             Check.True("several flags at once", ReviewModel.Flags(Room("R1", "", Box(0, 0, 15, 10), "room", 100)).Count == 3,
                 ReviewModel.FlagText(Room("R1", "", Box(0, 0, 15, 10), "room", 100)));
         }
@@ -263,7 +263,7 @@ namespace RoomsCoreTests
             Check.Equal("two rows", 2, model.Rooms.Count);
             Check.True("the erased row is gone", model.Find("R2") == null);
             Check.True("the drawn outline is a new row without a name", model.Find("U1") != null && model.Find("U1").Name == "");
-            Check.Contains("and is flagged", ReviewModel.FlagText(model.Find("U1")), "no name");
+            Check.Contains("and is flagged", ReviewModel.FlagText(model.Find("U1")), "chưa có tên");
             Check.Near("the text height is kept", 300, model.TextHeight);
             // The grips changed R1: the area follows.
             DraftRoom wider = Room("R1", "A", Box(0, 0, 5, 3));

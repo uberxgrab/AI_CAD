@@ -95,7 +95,7 @@ namespace RoomsCoreTests
             DraftRoom room = new DraftRoom { Id = "R2", Kind = "room", Name = "A", Polygon = Box(0, 0, 4, 3), XMark = 0 };
             Check.Equal("a room without an X is not a shaft: no flag", "", ReviewModel.FlagText(room));
             DraftRoom big = new DraftRoom { Id = "R3", Kind = "shaft", Polygon = Box(0, 0, 3, 3), XMark = 0 };
-            Check.Equal("both shaft flags show", "large for a shaft; " + ReviewFlags.ShaftWithoutX, ReviewModel.FlagText(big));
+            Check.Equal("both shaft flags show", "lớn so với một hộp kỹ thuật; " + ReviewFlags.ShaftWithoutX, ReviewModel.FlagText(big));
         }
 
         private static void ShapeKey()
@@ -431,7 +431,7 @@ namespace RoomsCoreTests
                 new DraftRoom { Key = "3", Id = "U1", Polygon = Box(8000, 0, 4, 3) }
             });
             Check.Equal("a row over two others lists both", ReviewFlags.OverlapsPrefix + "R2, U1", model.FlagTextOf(model.Find("R1")));
-            Check.Equal("after the other flags", "no name; " + ReviewFlags.OverlapsPrefix + "R1", model.FlagTextOf(model.Find("U1")));
+            Check.Equal("after the other flags", "chưa có tên; " + ReviewFlags.OverlapsPrefix + "R1", model.FlagTextOf(model.Find("U1")));
             string error;
             model.Apply(model.Plan(new ReviewOp { Op = "delete", Id = "R2" }, out error));
             Check.Equal("a change is seen at once (deleted R2)", ReviewFlags.OverlapsPrefix + "U1", model.FlagTextOf(model.Find("R1")));

@@ -540,12 +540,12 @@ dialog, osnap và các lựa chọn khác mặc định** đều phải thử ta
      `DBDictionary` (NOD) và `Editor.Command("_.-BOUNDARY", ...)`; chưa kiểm reflection trên ZWCAD (máy PC không có), nên lỗi biên dịch nếu có sẽ
      hiện ở đây.
   2. `powershell -File tests\Zw\run-zw-tests.ps1 -Suite palette`: hai lần chạy (PaletteSet, form) đều qua, mỗi lần có thêm các kiểm "C3 ..."
-     (ngữ cảnh đọc lại, cờ "shaft without an X mark", ô "Show closed openings" ẩn/hiện chỗ bít, thêm từ polyline, **`-BOUNDARY` thật** vẽ hộp
+     (ngữ cảnh đọc lại, cờ "hộp kỹ thuật không có dấu X", ô "Show closed openings" ẩn/hiện chỗ bít, thêm từ polyline, **`-BOUNDARY` thật** vẽ hộp
      0,5 x 0,5 m thành dòng U2 0,25 m2 và không để lại gì khác, U hoàn tác, Commit xoá ngữ cảnh, U trả lại). Đây là lần đầu R10 chạy trong CAD có
      màn hình: nếu kiểm `-BOUNDARY` hỏng, ghi lời nhắc của lệnh `-BOUNDARY` ZWCAD (trong `review.log` / dòng lệnh).
   3. `powershell -File tests\Zw\run-zw-tests.ps1 -Suite scripted -Scenario rooms_review_walls,rooms_review_carry` (nút "Recompute from walls" thật
      của palette bị bấm), rồi `run-acad-scripted.ps1 -Scenario rooms_review_walls,rooms_review_carry -ZwDump <thư mục dump ZWCAD>` trên AutoCAD 2023:
-     20/20 và 17/17 mỗi CAD, dump hai CAD giống nhau (0,01 mm). Bổ sung 30/11 (mang tên khi tính lại, cờ "overlaps room"): không có API CAD mới, chỉ lõi
+     20/20 và 17/17 mỗi CAD, dump hai CAD giống nhau (0,01 mm). Bổ sung 30/11 (mang tên khi tính lại, cờ "chồng lên phòng"): không có API CAD mới, chỉ lõi
      `ReviewCore.cs` và `RoomsWriter.WriteDrafts` (thêm một tham số tuỳ chọn); `rooms_review_carry` là kiểm ZWCAD riêng của phần này.
   4. `powershell -File tests\Zw\run-zw-tests.ps1 -Suite all`: các suite cũ không đổi số (scripted thêm 20 kiểm của kịch bản mới; palette thêm các
      kiểm C3; bridge 359).
@@ -594,7 +594,7 @@ thứ chỉ người ngồi trước CAD mới kiểm được.
      vẫn còn.
   5. **R6:** với palette đang mở, kéo grip một đỉnh của phòng nháp: sau khi thả, cột m2 và cờ của dòng cập nhật (vài phần giây).
      Gõ `E` xoá một phòng: dòng biến mất. `U`: dòng trở lại. Vẽ một polyline kín mới trên layer `HVAC-ROOM-DRAFT` (`PLINE`, `C`
-     sau `LAYER` đặt layer đó hiện hành): dòng mới `U1` hiện, tên trống, có cờ "no name".
+     sau `LAYER` đặt layer đó hiện hành): dòng mới `U1` hiện, tên trống, có cờ "chưa có tên".
   6. Nút Rename (hoặc F2): gõ tên rồi Enter: dòng lệnh hiện thông báo, tên đổi, nút xám trong lúc lệnh chạy. **`U` một lần** trả
      tên cũ. Nút "Room / shaft" đổi loại (hộp KT chuyển màu 6) và `U` một lần trả lại; nút Delete xoá nháp và `U` trả lại.
   7. **R9:** bấm một dòng trong palette, rồi **gõ ngay** `LINE` (hoặc `ZOOM`) mà không bấm vào bản vẽ hay dòng lệnh: chữ có vào dòng
@@ -726,7 +726,7 @@ Trên ZWCAD còn có lần chạy sống (`live-review`: script `HVACAIBRIDGE St
 ## Phần 7. Duyệt phòng: chỗ đã bít, hộp KT không có X, "Recompute from walls", "Add room", giai đoạn C3 của `docs/SIZING_REVIEW_PLAN.md` (30/11)
 
 Từ giai đoạn C3 cửa sổ duyệt phòng có thêm: ô **"Show closed openings"** (mặc định bật: các ô mở mà Python đã bít giữa hai đầu tường hiện bằng
-nét đứt đỏ, không ghi vào bản vẽ), cờ **"shaft without an X mark: check it"** (hộp KT nhận ra nhờ chữ HKT hoặc kích thước, bên trong không có dấu
+nét đứt đỏ, không ghi vào bản vẽ), cờ **"hộp kỹ thuật không có dấu X: cần kiểm tra"** (hộp KT nhận ra nhờ chữ HKT hoặc kích thước, bên trong không có dấu
 X), nút **"Recompute from walls"** (vẽ nét trên `HVAC-ROOM-SPLIT` để chia không gian mở, rồi bấm: Python chạy lại trên cùng vùng; dòng bạn đã
 thêm hoặc sửa đường bao / tên / loại được **giữ**, các dòng còn lại thay bằng kết quả mới) và nút **"Add room..."** (bấm một điểm trong phòng
 bị sót: CAD tự dò biên bằng `-BOUNDARY`; hoặc `[Polyline]` để chép một polyline kín có sẵn). Mỗi lần bấm nút là một nhóm Undo.
@@ -745,7 +745,7 @@ có lệnh BOUNDARY và không có cửa sổ (nét đứt đỏ, ô đánh dấ
      chỗ. (Con số "(N openings closed)" ở dòng lệnh đếm cả chỗ nối khe 50 mm nên có thể lớn hơn số chỗ vẽ.)
   2. Bỏ ô "Show closed openings": nét biến mất; đánh dấu lại: hiện lại. Đóng cửa sổ bằng [x]: nét biến mất; `HVACREVIEW`: hiện lại.
   3. Một chỗ bít sai (ví dụ hai phòng bị nối thành một, hoặc một ô bị bít không đúng chỗ): thấy được nhờ nét đỏ.
-  4. Hộp KT có chữ HKT nhưng không vẽ dấu X: cột Warnings có "shaft without an X mark: check it"; hộp có dấu X thì không. Đổi một phòng thành hộp KT
+  4. Hộp KT có chữ HKT nhưng không vẽ dấu X: cột Warnings có "hộp kỹ thuật không có dấu X: cần kiểm tra"; hộp có dấu X thì không. Đổi một phòng thành hộp KT
      bằng "Room / shaft": nếu Python biết phòng đó không có X thì cũng hiện cờ này (đúng: chỉ là nhắc kiểm).
   5. Commit rồi `U`: nháp hiện lại, `HVACREVIEW` vẫn vẽ chỗ bít (ngữ cảnh trả lại cùng nháp).
 - Tự động: số chỗ bít, cờ X, vẽ/ẩn (đếm transient), Commit/U của ngữ cảnh; cần người: nhìn nét đỏ trên màn hình, ô đánh dấu thật.
@@ -762,11 +762,10 @@ có lệnh BOUNDARY và không có cửa sổ (nét đứt đỏ, ô đánh dấ
      (hình); phòng **chỉ** đổi tên (quyết định 30/11) được thay bằng phòng tìm lại chứa điểm trong của nó, **giữ id và tên bạn đặt** (hình là hình tìm lại,
      ở đây giống cũ); các phòng khác giữ id cũ nếu không trùng.
   2b. (Quyết định 30/11) Đổi tên phòng lớn (ví dụ "Sảnh"), rồi vẽ nét chia **cách xa** nhãn của nó và bấm lại: tên "Sảnh" sang nửa chứa nhãn (giữ id), nửa
-     kia là dòng mới. Làm lại với nét chia đi **qua** nhãn (cách dưới 100 mm): dòng "Sảnh" giữ nguyên hình cũ, có cờ "name not carried to a room found
-     again: check it" (cờ mất khi bạn sửa đường bao của dòng đó); hai nửa tìm lại nằm trên nó nên không thêm. Đổi tên rồi đổi phòng ↔ hộp KT (Room / shaft):
+     kia là dòng mới. Làm lại với nét chia đi **qua** nhãn (cách dưới 100 mm): dòng "Sảnh" giữ nguyên hình cũ, có cờ "tên chưa chuyển sang phòng tìm lại: cần kiểm tra" (cờ mất khi bạn sửa đường bao của dòng đó); hai nửa tìm lại nằm trên nó nên không thêm. Đổi tên rồi đổi phòng ↔ hộp KT (Room / shaft):
      dòng được giữ như phòng đã sửa (room / shaft là "loại").
   2c. (Quyết định 30/11) Vẽ trên layer nháp một polyline kín chồng **một phần** lên một phòng (khoảng 1 x 2 m, không chứa nhãn của nhau): cả hai dòng có cờ
-     "overlaps room <id>" ngay (không cần Recompute); kéo nó ra cho chỉ chạm cạnh: cờ mất. Sau Recompute, phòng tìm lại chồng một phần lên dòng được giữ vẫn
+     "chồng lên phòng <id>" ngay (không cần Recompute); kéo nó ra cho chỉ chạm cạnh: cờ mất. Sau Recompute, phòng tìm lại chồng một phần lên dòng được giữ vẫn
      được thêm và cả hai có cờ (dòng lệnh: "... found again partly overlap a kept row (flagged)"). Ngưỡng: chung trên 0,5 m2 **và** trên 2 % phòng nhỏ hơn.
   3. `U` một lần: về đúng trước khi bấm (nét chia vẫn còn vì là lệnh riêng của bạn).
   4. Bấm lại khi không có gì thay đổi: các dòng chưa sửa được thay bằng phòng y hệt (số dòng không đổi), không có dòng trùng.

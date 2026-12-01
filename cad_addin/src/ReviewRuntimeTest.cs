@@ -166,7 +166,7 @@ namespace HvacAiCadAddin.Review
             Check("room names and areas come from the drawing", r3 != null && r3.Name == "Office" && Math.Abs(r3.AreaM2 - 80.0) < 0.01,
                 r3 == null ? "R3 missing" : r3.Name + " " + r3.AreaM2);
             Check("summary", session.Model.Summary() == "4 rooms, 1 shafts, 267.0 m2", session.Model.Summary());
-            Check("flags: the room whose area differs from its DT label by more than 15 % is flagged", ReviewModel.FlagText(session.Model.Find("R4")).Contains("differs"),
+            Check("flags: the room whose area differs from its DT label by more than 15 % is flagged", ReviewModel.FlagText(session.Model.Find("R4")).Contains("khác nhãn"),
                 ReviewModel.FlagText(session.Model.Find("R4")));
             Check("flags: the matching label and a named room are clean", ReviewModel.FlagText(r3).Length == 0, ReviewModel.FlagText(r3));
 

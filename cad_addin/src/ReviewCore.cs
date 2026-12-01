@@ -443,13 +443,13 @@ namespace HvacAiCadAddin.Review
     public static class ReviewFlags
     {
         /// <summary>Phase C3: a shaft that arch_rooms.py found by its text (HKT, gen, shaft) or size, with no X mark inside.</summary>
-        public const string ShaftWithoutX = "shaft without an X mark: check it";
+        public const string ShaftWithoutX = "hộp kỹ thuật không có dấu X: cần kiểm tra";
 
         /// <summary>Decision 30/11: a row that was only renamed, whose name "Recompute from walls" could not carry to a room found again.</summary>
-        public const string NameNotCarried = "name not carried to a room found again: check it";
+        public const string NameNotCarried = "tên chưa chuyển sang phòng tìm lại: cần kiểm tra";
 
         /// <summary>Decision 30/11: followed by the ids of the other rows ("overlaps room R3, U1").</summary>
-        public const string OverlapsPrefix = "overlaps room ";
+        public const string OverlapsPrefix = "chồng lên phòng ";
     }
 
     public enum ReviewEditKind
@@ -653,28 +653,28 @@ namespace HvacAiCadAddin.Review
             double area = room.AreaM2;
             if (room.Polygon == null || room.Polygon.Length < 3)
             {
-                flags.Add("invalid outline: not written");
+                flags.Add("đường bao không hợp lệ: không được ghi");
                 return flags;
             }
 
             if (ReviewGeometry.SelfCrosses(room.Polygon))
-                flags.Add("outline crosses itself");
+                flags.Add("đường bao tự cắt nhau");
             if (area < ReviewThresholds.MinWritableM2)
             {
-                flags.Add("invalid outline: not written");
+                flags.Add("đường bao không hợp lệ: không được ghi");
                 return flags;
             }
 
             if (!room.IsShaft && string.IsNullOrWhiteSpace(room.Name))
-                flags.Add("no name");
+                flags.Add("chưa có tên");
             if (room.LabelAreaM2 > 0 && Math.Abs(area - room.LabelAreaM2) / room.LabelAreaM2 > ReviewThresholds.LabelAreaTolerance)
-                flags.Add(string.Format(CultureInfo.InvariantCulture, "area differs from the drawing's label DT {0:0.##} m2", room.LabelAreaM2));
+                flags.Add(string.Format(CultureInfo.InvariantCulture, "diện tích khác nhãn DT. {0:0.##} m2 của bản vẽ", room.LabelAreaM2));
             if (!room.IsShaft && area >= ReviewThresholds.LargeRoomM2)
-                flags.Add("large: may be two rooms joined");
+                flags.Add("lớn: có thể là hai phòng bị nối");
             if (!room.IsShaft && area < ReviewThresholds.SmallRoomM2)
-                flags.Add("very small");
+                flags.Add("rất nhỏ");
             if (room.IsShaft && area > ReviewThresholds.LargeShaftM2)
-                flags.Add("large for a shaft");
+                flags.Add("lớn so với một hộp kỹ thuật");
             if (room.IsShaft && room.XMark == 0)
                 flags.Add(ReviewFlags.ShaftWithoutX);
             return flags;
