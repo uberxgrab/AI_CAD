@@ -27,7 +27,10 @@
 
   <ItemGroup>
     <Compile Remove="Acad\**" />
+    <Compile Include="..\..\cad_addin\src\LoadCore.cs" Link="LoadCore.cs" />
+    <Compile Include="..\..\cad_addin\src\LoadUnitsCore.cs" Link="LoadUnitsCore.cs" />
     <Compile Include="..\..\cad_addin\src\UnitPlacementCore.cs" Link="UnitPlacementCore.cs" />
+    <Compile Include="..\..\cad_addin\src\UnitAssemblyCore.cs" Link="UnitAssemblyCore.cs" />
     <Compile Include="..\PipeCoreTests\Check.cs" Link="Check.cs" />
   </ItemGroup>
 

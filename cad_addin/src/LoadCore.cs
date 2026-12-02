@@ -346,7 +346,8 @@ namespace HvacAiCadAddin.Load
             return result;
         }
 
-        private static T Read<T>(string json, string what) where T : class
+        /// <summary>The JSON reader of the add-in's data files (also used by the unit assembly core).</summary>
+        internal static T Read<T>(string json, string what) where T : class
         {
             if (string.IsNullOrWhiteSpace(json))
                 throw new FormatException(what + " is empty.");
@@ -416,10 +417,16 @@ namespace HvacAiCadAddin.Load
         /// <summary>heat_load.py in <paramref name="startDir"/> or one of its parents, or null.</summary>
         public static string FindScript(string startDir, int maxLevels = 8)
         {
+            return FindFile(startDir, ScriptName, maxLevels);
+        }
+
+        /// <summary>The file <paramref name="name"/> in <paramref name="startDir"/> or one of its parents, or null.</summary>
+        public static string FindFile(string startDir, string name, int maxLevels = 8)
+        {
             DirectoryInfo dir = string.IsNullOrEmpty(startDir) ? null : new DirectoryInfo(startDir);
             for (int level = 0; dir != null && level <= maxLevels; level++, dir = dir.Parent)
             {
-                string candidate = Path.Combine(dir.FullName, ScriptName);
+                string candidate = Path.Combine(dir.FullName, name);
                 if (File.Exists(candidate))
                     return candidate;
             }

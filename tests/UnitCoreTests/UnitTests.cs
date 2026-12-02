@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using HvacAiCadAddin.Load;
 using HvacAiCadAddin.Units;
 using PipeCoreTests;
 
@@ -32,6 +35,12 @@ namespace UnitCoreTests
             Check.Case("place in narrow room", NarrowRoom);
             Check.Case("place in tiny room", TinyRoom);
             Check.Case("insertion point", Insertion);
+            Check.Case("local outdoor units are plan views", OutdoorPlanViews);
+            Check.Case("assembly files load", AssemblyLoad);
+            Check.Case("assembly pick", AssemblyPick);
+            Check.Case("assembly place", AssemblyPlace);
+            Check.Case("assembly flex length", AssemblyFlex);
+            Check.Case("assembly checks", AssemblyChecksCase);
         }
 
         private static double[][] Rect(double x0, double y0, double x1, double y1)
@@ -461,6 +470,261 @@ namespace UnitCoreTests
             double[] p90 = UnitPlacer.InsertionPoint(new PlacedUnitPose { X = 1000, Y = 2000, Rotation = Math.PI / 2 }, f);
             Check.Near("x 90", 525, p90[0], 1e-6);
             Check.Near("y 90", 2000, p90[1], 1e-6);
+        }
+        // ---- unit assemblies (step U2)
+
+        private static string RepoFile(string name, [CallerFilePath] string here = "")
+        {
+            return Path.Combine(Path.GetDirectoryName(here), "..", "..", name);
+        }
+
+        private static AssemblyLibrary Library()
+        {
+            return AssemblyLibrary.Parse(File.ReadAllText(RepoFile(AssemblyLibrary.AssembliesName)), File.ReadAllText(RepoFile(AssemblyLibrary.ProfilesName)));
+        }
+
+        private static AssemblySample Sample(AssemblyLibrary library, string model, string variant)
+        {
+            AssemblySample sample = library.Assemblies.Assemblies.FirstOrDefault(s => s.Model == model && s.Variant == variant);
+            Check.True("sample " + model + " " + variant + " exists", sample != null);
+            return sample;
+        }
+
+        private static AssemblyPart OfKind(AssemblySample sample, string kind, string role)
+        {
+            return sample.Parts.First(p => p.Kind == kind && p.Role == role);
+        }
+
+        private static double Dist(double[] a, double[] b)
+        {
+            return Math.Sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]));
+        }
+
+        private static void OutdoorPlanViews()
+        {
+            // every outdoor block the pairing can return is a plan view (OU-<BTUH> BTUH has no front view in the template)
+            foreach (UnitFamily family in UnitCatalog.AllFamilies.Where(f => f.System == UnitSystem.Local))
+            {
+                foreach (UnitModel model in family.Models)
+                {
+                    foreach (bool heatPump in new[] { false, true })
+                    {
+                        string name = LocalOutdoor.Pair(family, model, heatPump).BlockName;
+                        Check.True(family.Name + " " + model.BlockName + " has an outdoor unit", name != null);
+                        Check.True(name + " is not a front view", name != null && name.IndexOf("Front view", StringComparison.OrdinalIgnoreCase) < 0);
+                        Check.True(name + " is a plan view or a packaged OU-BTUH block",
+                            name != null && (name.EndsWith("Plan view", StringComparison.Ordinal) || name.EndsWith(" BTUH", StringComparison.Ordinal)));
+                    }
+                }
+            }
+
+            foreach (double kw in new[] { 2.5, 3.5, 5.0, 6.0, 7.1, 10.0, 12.5, 14.0 })
+                Check.True("NIV " + kw + " plan view", LocalOutdoor.NivBlock(kw).EndsWith("-Plan view", StringComparison.Ordinal));
+            foreach (double kw in new[] { 10.0, 12.5, 14.0 })
+                Check.True("HP " + kw + " plan view", LocalOutdoor.HeatPumpBlock(kw).EndsWith("-Plan view", StringComparison.Ordinal));
+        }
+
+        private static void AssemblyLoad()
+        {
+            AssemblyLibrary library = Library();
+            Check.Equal("38 samples", 38, library.Assemblies.Assemblies.Count);
+            Check.Equal("six room profiles", 6, library.Profiles.Profiles.Count);
+            Check.Near("bedroom flex", 1500, library.ProfileFor(RoomProfiles.Bedroom).FlexMm);
+            Check.Equal("bedroom family", "FCU-DUCT", library.ProfileFor(RoomProfiles.Bedroom).Family);
+            Check.True("an unknown type takes other", ReferenceEquals(library.ProfileFor("nope"), library.ProfileFor(RoomProfiles.Other)));
+            Check.True("null takes other", ReferenceEquals(library.ProfileFor(null), library.ProfileFor(RoomProfiles.Other)));
+            Check.Near("max flex", 3000, library.MaxFlex);
+            foreach (string type in new[] { RoomProfiles.Bedroom, RoomProfiles.Living, RoomProfiles.Office, RoomProfiles.Meeting, RoomProfiles.Corridor, RoomProfiles.Other })
+            {
+                RoomAssemblyProfile profile = library.ProfileFor(type);
+                Check.True(type + " flex within the limit", profile.FlexMm > 0 && profile.FlexMm <= 3000);
+                AssemblyPick pick = library.Pick(UnitCatalog.VrvDucted, UnitCatalog.VrvDucted.Models.First(m => m.Kw == 7.1), profile.Variant);
+                Check.True(type + " variant exists for 7.1 kW", pick.Sample != null && pick.Sample.Variant == profile.Variant && pick.Warnings.Count == 0);
+            }
+
+            bool threw = false;
+            try
+            {
+                AssemblyLibrary.Parse("{\"assemblies\":[]}", "{}");
+            }
+            catch (FormatException)
+            {
+                threw = true;
+            }
+
+            Check.True("an empty assembly file is refused", threw);
+            AssemblyLibrary found = AssemblyLibrary.LoadFolder(Path.Combine(Path.GetDirectoryName(RepoFile("x")), "tests", "UnitCoreTests"));
+            Check.Equal("LoadFolder finds the files above the start folder", 38, found.Assemblies.Assemblies.Count);
+        }
+
+        private static void AssemblyPick()
+        {
+            AssemblyLibrary library = Library();
+            foreach (UnitModel model in UnitCatalog.VrvDucted.Models)
+            {
+                AssemblyPick pick = library.Pick(UnitCatalog.VrvDucted, model, "1");
+                Check.True(model.BlockName + " has the exact variant 1", pick.Sample != null && pick.Sample.Model == model.BlockName
+                    && pick.Sample.Variant == "1" && pick.Warnings.Count == 0);
+            }
+
+            foreach (UnitModel model in UnitCatalog.Packaged.Models)
+            {
+                AssemblyPick pick = library.Pick(UnitCatalog.Packaged, model, "1");
+                Check.True(model.BlockName + " has its assembly", pick.Sample != null && pick.Sample.Model == model.BlockName && pick.Warnings.Count == 0);
+            }
+
+            AssemblyPick two = library.Pick(UnitCatalog.VrvDucted, Named(UnitCatalog.VrvDucted, "FCU-2.2 kW"), "2");
+            Check.Equal("2.2 kW has no variant 2: variant 1", "1", two.Sample.Variant);
+            Check.True("and warns in Vietnamese", two.Warnings.Count == 1 && two.Warnings[0].StartsWith("Không có cụm", StringComparison.Ordinal));
+            AssemblyPick outside = library.Pick(UnitCatalog.VrvDucted, Named(UnitCatalog.VrvDucted, "FCU-9.0 kW"), "2b");
+            Check.True("9.0 kW 2b exists, with the outside-air line", outside.Sample.Variant == "2b" && outside.Sample.HasOutsideAir && outside.Warnings.Count == 0);
+            AssemblyPick plain = library.Pick(UnitCatalog.VrvDucted, Named(UnitCatalog.VrvDucted, "FCU-9.0 kW"), null);
+            Check.Equal("no variant means 1", "1", plain.Sample.Variant);
+
+            // IU-<kW>: boxes only in the template, so a variant with diffusers comes from the FCU assembly of the nearest width
+            AssemblyPick iuBoxes = library.Pick(UnitCatalog.LocalDucted, Named(UnitCatalog.LocalDucted, "IU-5.0 kW"), "0");
+            Check.True("IU-5.0 own boxes sample", iuBoxes.Sample.Model == "IU-5.0 kW" && iuBoxes.Warnings.Count == 0);
+            AssemblyPick iu = library.Pick(UnitCatalog.LocalDucted, Named(UnitCatalog.LocalDucted, "IU-5.0 kW"), "1");
+            Check.True("IU-5.0 variant 1 uses an FCU-DUCT sample of width 1106", iu.Sample.Family == "FCU-DUCT" && iu.Sample.Variant == "1"
+                && Math.Abs(iu.Sample.UnitWidth - 1106) < 2);
+            Check.Equal("nearest kW among the same width", "FCU-5.6 kW", iu.Sample.Model);
+            Check.True("assumption C warns", iu.Warnings.Count == 1 && iu.Warnings[0].Contains("1106"));
+            AssemblyPick iu14 = library.Pick(UnitCatalog.LocalDucted, Named(UnitCatalog.LocalDucted, "IU-14.0 kW"), "2");
+            Check.True("IU-14.0 variant 2 uses width 1506", iu14.Sample.Family == "FCU-DUCT" && Math.Abs(iu14.Sample.UnitWidth - 1506) < 2 && iu14.Sample.Variant == "2");
+            Check.Equal("14.0 kW", "FCU-14.0 kW", iu14.Sample.Model);
+
+            AssemblyPick none = library.Pick(UnitCatalog.Cassette, UnitCatalog.Cassette.Models[0], "1");
+            Check.True("a family without samples gives no sample and a warning", none.Sample == null && none.Warnings.Count == 1);
+            Check.True("no model", library.Pick(null, null, "1").Sample == null);
+        }
+
+        private static void AssemblyPlace()
+        {
+            AssemblyLibrary library = Library();
+            AssemblySample s = Sample(library, "FCU-2.2 kW", "1");
+            AssemblyPart sa = s.Parts.First(p => p.Block != null && p.Block.StartsWith("Sa box", StringComparison.Ordinal));
+            AssemblyPart diffuser = OfKind(s, "diffuser", "supply");
+            PlacedAssembly flat = AssemblyPlacer.Place(s, 10000, 5000, 0, false, 0);
+            PlacedPart saFlat = flat.Parts.First(p => p.Source == sa);
+            Check.Near("sa box x", 10000 + sa.Offset[0], saFlat.X, 1e-6);
+            Check.Near("sa box y", 5000 + sa.Offset[1], saFlat.Y, 1e-6);
+            Check.Near("sa box rotation", sa.Rotation * Math.PI / 180.0, saFlat.Rotation, 1e-9);
+            Check.Equal("parts", s.Parts.Count, flat.Parts.Count);
+            Check.Equal("no warnings", 0, flat.Warnings.Count);
+
+            PlacedAssembly turned = AssemblyPlacer.Place(s, 10000, 5000, Math.PI / 2, false, 0);
+            PlacedPart saTurned = turned.Parts.First(p => p.Source == sa);
+            Check.Near("turned sa x", 10000 - sa.Offset[1], saTurned.X, 1e-6);
+            Check.Near("turned sa y", 5000 + sa.Offset[0], saTurned.Y, 1e-6);
+            Check.Near("turned rotation", (sa.Rotation + 90) * Math.PI / 180.0, saTurned.Rotation, 1e-9);
+
+            PlacedAssembly mirrored = AssemblyPlacer.Place(s, 10000, 5000, 0, true, 0);
+            PlacedPart dm = mirrored.Parts.First(p => p.Source == diffuser);
+            Check.Near("mirrored diffuser x", 10000 - diffuser.Offset[0], dm.X, 1e-6);
+            Check.Near("mirrored diffuser y", 5000 + diffuser.Offset[1], dm.Y, 1e-6);
+            Check.Near("mirrored scale x", -diffuser.Scale[0], dm.ScaleX, 1e-9);
+            Check.Near("mirrored rotation", -diffuser.Rotation * Math.PI / 180.0, dm.Rotation, 1e-9);
+            // the distance of a part from the unit insert does not change under rotation
+            PlacedPart d0 = flat.Parts.First(p => p.Source == diffuser);
+            PlacedPart d1 = turned.Parts.First(p => p.Source == diffuser);
+            Check.Near("distance to the unit insert is kept by the rotation", Dist(new[] { d0.X, d0.Y }, new[] { 10000.0, 5000.0 }), Dist(new[] { d1.X, d1.Y }, new[] { 10000.0, 5000.0 }), 1e-6);
+            AssemblyPart flex = s.Parts.First(p => p.Kind == "flex" && p.Role == "supply");
+            PlacedPart fm = mirrored.Parts.First(p => p.Source == flex);
+            Check.Near("mirrored flex vertex x", 10000 - flex.Vertices[0][0], fm.Vertices[0][0], 1e-6);
+            Check.Equal("vertices kept", flex.Vertices.Count, fm.Vertices.Length);
+        }
+
+        private static void AssemblyFlex()
+        {
+            AssemblyLibrary library = Library();
+            AssemblySample s = Sample(library, "FCU-2.2 kW", "1");
+            AssemblyPart flexPart = s.Parts.First(p => p.Kind == "flex" && p.Role == "supply");
+            AssemblyPart diffuser = s.Part(flexPart.End);
+            Check.True("the supply flex ends at the supply diffuser", diffuser != null && diffuser.Kind == "diffuser" && diffuser.Role == "supply");
+            double drawn = Dist(flexPart.Vertices[0], flexPart.Vertices[flexPart.Vertices.Count - 1]);
+            PlacedAssembly keep = AssemblyPlacer.Place(s, 0, 0, 0, false, 0);
+            PlacedPart f0 = keep.Parts.First(p => p.Source == flexPart);
+            Check.Near("0 keeps the drawn length", drawn, Dist(f0.Vertices[0], f0.Vertices[f0.Vertices.Length - 1]), 1e-6);
+            PlacedPart kd = keep.Parts.First(p => p.Source == diffuser);
+
+            foreach (double wanted in new[] { 1000.0, 2400.0, 3000.0 })
+            {
+                PlacedAssembly placed = AssemblyPlacer.Place(s, 0, 0, 0.7, false, wanted);
+                PlacedPart f = placed.Parts.First(p => p.Source == flexPart);
+                Check.Near("flex " + wanted + " ends " + wanted + " apart", wanted, Dist(f.Vertices[0], f.Vertices[f.Vertices.Length - 1]), 1e-6);
+                Check.Equal("vertex count kept " + wanted, flexPart.Vertices.Count, f.Vertices.Length);
+                Check.Equal("no clamp warning " + wanted, 0, placed.Warnings.Count);
+
+                // at rotation 0 the first vertex stays and the diffuser moves by the length change along the chord
+                PlacedAssembly flat = AssemblyPlacer.Place(s, 0, 0, 0, false, wanted);
+                PlacedPart ff = flat.Parts.First(p => p.Source == flexPart);
+                PlacedPart fd = flat.Parts.First(p => p.Source == diffuser);
+                Check.Near("first vertex does not move " + wanted, 0, Dist(ff.Vertices[0], f0.Vertices[0]), 1e-6);
+                Check.Near("diffuser moved by the length change " + wanted, Math.Abs(wanted - drawn), Dist(new[] { fd.X, fd.Y }, new[] { kd.X, kd.Y }), 1e-6);
+                double[] last = ff.Vertices[ff.Vertices.Length - 1];
+                double[] lastDrawn = f0.Vertices[f0.Vertices.Length - 1];
+                Check.Near("flex end keeps its place on the diffuser " + wanted,
+                    Dist(new[] { lastDrawn[0] - kd.X, lastDrawn[1] - kd.Y }, new[] { 0.0, 0.0 }),
+                    Dist(new[] { last[0] - fd.X, last[1] - fd.Y }, new[] { 0.0, 0.0 }), 1e-6);
+            }
+
+            PlacedAssembly clamped = AssemblyPlacer.Place(s, 0, 0, 0, false, 5000);
+            PlacedPart fc = clamped.Parts.First(p => p.Source == flexPart);
+            Check.Near("5000 is clamped to 3000", 3000, Dist(fc.Vertices[0], fc.Vertices[fc.Vertices.Length - 1]), 1e-6);
+            Check.True("and warns", clamped.Warnings.Count == 1 && clamped.Warnings[0].Contains("vượt"));
+            PlacedAssembly shortened = AssemblyPlacer.Place(s, 0, 0, 0, false, 50);
+            PlacedPart fs = shortened.Parts.First(p => p.Source == flexPart);
+            Check.Near("50 is clamped to the minimum", AssemblyLibrary.MinFlexMm, Dist(fs.Vertices[0], fs.Vertices[fs.Vertices.Length - 1]), 1e-6);
+            Check.True("and warns too", shortened.Warnings.Count == 1);
+
+            // boxes-only sample: nothing to stretch
+            AssemblySample boxes = Sample(library, "FCU-2.8 kW", "0");
+            PlacedAssembly b = AssemblyPlacer.Place(boxes, 0, 0, 0, false, 2000);
+            Check.Equal("boxes only: parts kept", boxes.Parts.Count, b.Parts.Count);
+        }
+
+        private static void AssemblyChecksCase()
+        {
+            AssemblyLibrary library = Library();
+            double[][] big = Rect(-20000, -20000, 20000, 20000);
+            // every drawn sample, placed in a big room at the drawn length, passes
+            foreach (AssemblySample sample in library.Assemblies.Assemblies)
+            {
+                List<string> warnings = AssemblyChecks.Run(AssemblyPlacer.Place(sample, 0, 0, 0, false, 0), big);
+                Check.True(sample.Model + " " + sample.Variant + " as drawn has no warnings: " + string.Join(" | ", warnings), warnings.Count == 0);
+            }
+
+            AssemblySample s = Sample(library, "FCU-2.2 kW", "1");
+            PlacedAssembly tight = AssemblyPlacer.Place(s, 0, 0, 0, false, 1500);
+            Check.Equal("a big room: no warning", 0, AssemblyChecks.Run(tight, big).Count);
+            // a room that holds the unit but not the diffusers
+            List<string> outside = AssemblyChecks.Run(tight, Rect(-1500, -1000, 1500, 1000));
+            Check.True("diffusers outside a small room", outside.Count(w => w.StartsWith("Cửa gió", StringComparison.Ordinal)) == 2);
+
+            // a wall edge that cuts through the supply box only (a spike of the room boundary)
+            PlacedPart supplyBox = tight.Parts.First(p => p.Source.Kind == "box" && p.Source.Role == "supply");
+            double mx = (supplyBox.Corners[0][0] + supplyBox.Corners[2][0]) / 2, my = (supplyBox.Corners[0][1] + supplyBox.Corners[2][1]) / 2;
+            double[][] withSpike =
+            {
+                new[] { -8000.0, -8000 }, new[] { 8000.0, -8000 }, new[] { 8000.0, 8000 }, new[] { mx + 60, 8000.0 },
+                new[] { mx + 60, my }, new[] { mx - 60, my }, new[] { mx - 60, 8000.0 }, new[] { -8000.0, 8000 }
+            };
+            List<string> spike = AssemblyChecks.Run(tight, withSpike);
+            Check.True("a wall edge through the supply box is reported: " + string.Join(" | ", spike),
+                spike.Any(w => w.StartsWith("Chi tiết", StringComparison.Ordinal) && w.Contains("cắt biên")));
+
+            // a flexible duct longer than 3 m: placed with a higher limit, checked against 3000
+            PlacedAssembly longer = AssemblyPlacer.Place(s, 0, 0, 0, false, 4000, 6000);
+            List<string> flexWarnings = AssemblyChecks.Run(longer, big);
+            Check.Equal("both flexible ducts of 2.2 kW exceed 3 m", 2, flexWarnings.Count(w => w.StartsWith("Ống mềm", StringComparison.Ordinal)));
+
+            // overlaps: a very short flexible duct brings the diffusers back onto the boxes and the unit body (a new overlap)
+            PlacedAssembly squeezed = AssemblyPlacer.Place(s, 0, 0, 0, false, 300);
+            List<string> overlap = AssemblyChecks.Run(squeezed, big);
+            Check.True("short flex: a diffuser on the unit body or a box is reported: " + string.Join(" | ", overlap),
+                overlap.Any(w => w.Contains("đè lên")));
+            Check.Equal("the drawn contacts are not reported", 0, AssemblyChecks.Run(AssemblyPlacer.Place(s, 0, 0, 0.4, true, 0), big).Count);
+            Check.Equal("no polygon: the flex and overlap checks only", 0, AssemblyChecks.Run(AssemblyPlacer.Place(s, 0, 0, 0, false, 0), null).Count);
         }
     }
 }

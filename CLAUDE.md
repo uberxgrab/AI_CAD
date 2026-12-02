@@ -29,7 +29,7 @@ User decision 01/12, to cut usage:
 ## Repository layout
 
 Python pipeline (repo root): `main.py` (CLI), `parser.py`, `geometry.py`, `rules.py`, `models.py`, `reporting.py`, `config.json`.
-Tầng 0 (no AI; ezdxf + shapely): `tcvn3.py`, `arch_extract.py`, `arch_rooms.py` (`HVACROOMS` back end). `heat_load.py` +
+Tầng 0 (no AI; ezdxf + shapely): `tcvn3.py`, `arch_extract.py`, `unit_assemblies.py` (template sample assemblies -> `unit_assemblies.json`; `unit_profiles.json` holds the room-type defaults), `arch_rooms.py` (`HVACROOMS` back end). `heat_load.py` +
 `heat_load_table.json` (`HVACLOAD` back end; W/m² values are PLACEHOLDERS). `mep_normalize.py` (back end of `mep_map` and `HVACNORM`).
 `mcp_server.py` + `aitools/` (MCP server, mcp 2.x `MCPServer`, stdio, never print to stdout; 23 tools: Phase 1 DXF tools and
 `cad_*` / `propose_*` / `export_boq` over the named-pipe bridge; privacy modes in `aitools_config.json`; failures raised as
@@ -145,7 +145,7 @@ osnap and dialogs have no automated tests: test them manually. Counts and histor
    `cad_result` as `propose_rooms`; see its section 10); A1 done 01/12 (AutoCAD-free cores `FluidMathCore.cs`, `FlowTreeCore.cs`, `DuctSizingCore.cs`, checked in
    `tests/DuctCoreTests/DuctSizingTests.cs`; no command change); A2 done 01/12 (`HVACDUCTLINE` calculate-from-airflow mode, scenario `ductline_sized`, T57-T58); B1 done 01/12 (AutoCAD-free `WaterSizingCore.cs`, checked in `tests/PipeCoreTests/WaterSizingTests.cs`); B2 done 01/12 (`HVACWATERSIZE`, scenario `watersize`, T59-T60), the milestone full run passed: phases A-D are all done; E done 01/12 (the sizing tables through the bridge: `propose_ductline size_mode=calculate` and `propose_water_sizes` open the A2 / B2 table in CAD for the user, who decides the sizes; read-only `HVACDUCTCHECK`; scenarios `bridge_ductline_sized`, `bridge_watersize`, `ductcheck`, replay run `sized`; T61-T63): the sizing and review plan is complete. The user's steel pipe wall table (DN15-DN600) replaced Schedule 40 in `WaterPipeTable` (01/12).
    `HVACMEPRISER` (duct / water / drain risers, `docs/MEP_RISER_PLAN.md`): R1 done 02/12 (AutoCAD-free `MepRiserCore.cs`, checked in `tests/PipeCoreTests/MepRiserTests.cs`; no command yet); R2-R4 next.
-   Unit families plan (`docs/UNIT_FAMILIES_PLAN.md`): U1 done 02/12 (core only: `UnitCatalog.AllFamilies`, `LocalOutdoor.Pair`, `RoomProfiles`, per-room `LoadUnitsRow.Family`; dialogs still offer the cassette); U2-U6 next.
+   Unit families plan (`docs/UNIT_FAMILIES_PLAN.md`): U1 done 02/12 (core only: `UnitCatalog.AllFamilies`, `LocalOutdoor.Pair`, `RoomProfiles`, per-room `LoadUnitsRow.Family`; dialogs still offer the cassette); U2 done 02/12 (`unit_assemblies.py` extracts the template's sample assemblies into `unit_assemblies.json`, 38 samples; `unit_profiles.json`; AutoCAD-free `UnitAssemblyCore.cs`: pick, transform, flex length, checks; tests `tests/test_unit_assemblies.py`, `UnitCoreTests`); U3-U6 next.
 4. Define a common MEP object/quantity schema before expanding takeoff. Replace the placeholder W/m² values when the user sends
    their table. Establish labelled drawing-error examples before adding AI prediction.
 
