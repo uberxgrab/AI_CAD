@@ -2128,6 +2128,104 @@ namespace HvacAiCadAddin.Commands
             hub.Succeed(work, json.EndObject().ToString(), Outcome(text, counts));
         }
 
+        // ---- propose_risers (docs/MEP_RISER_PLAN.md, step R4) -------------------------------------------------
+
+        /// <summary>
+        /// HVACMEPRISER for the AI: the kind, pair / single, the duct preset or water options and the name / height / demand of the floors come
+        /// from the AI (no settings dialogs; the remembered settings with the AI's fields over them, never saved); the USER picks the floors and
+        /// the shaft in CAD, edits and Applies the riser table and answers the last Yes/No. The AI never decides a size. Answer applied /
+        /// cancelled / no / esc, with the floors and the blocks as the user left them.
+        /// </summary>
+        internal static void ProposeRisers(BridgeHub hub, BridgeWork work, Document document)
+        {
+            BridgeRisersArgs args = work.ArgsAs<BridgeRisersArgs>();
+            Messages log = new Messages(document.Editor);
+            MepRiserAi ai = new MepRiserAi
+            {
+                Kind = args.Kind == BridgeRisersArgs.KindWater ? MepRiserKind.Water : args.Kind == BridgeRisersArgs.KindDrain ? MepRiserKind.Drain : MepRiserKind.Duct,
+                Pair = args.Pair != false,
+                Progress = (stage, text) => hub.Progress(work, stage, text)
+            };
+            if (args.Preset != null)
+            {
+                DuctPreset preset;
+                if (!Enum.TryParse(args.Preset, true, out preset) || !Enum.IsDefined(typeof(DuctPreset), preset))
+                    throw new BridgeException(BridgeErrorCodes.BadArgs, "preset must be supply, return, emergency or process.");
+                ai.Preset = preset;
+            }
+
+            if (ai.Kind == MepRiserKind.Water)
+                ai.Water = WaterSizeOptionsFor(args.ToWaterArgs());
+            if (args.SchedulePoint != null)
+                ai.Schedule = new Vec2(args.SchedulePoint[0], args.SchedulePoint[1]);
+            foreach (BridgeRiserFloorArgs floor in args.Floors ?? new BridgeRiserFloorArgs[0])
+            {
+                ai.Floors.Add(new MepRiserAiFloor
+                {
+                    Name = floor.Name,
+                    HeightMm = floor.HeightMm,
+                    Demand = floor.Demand.HasValue
+                        ? floor.Demand.Value.ToString("0.######", CultureInfo.InvariantCulture) + (floor.DemandUnit == "lpm" ? " LPM" : ai.Kind == MepRiserKind.Duct ? "" : " kW")
+                        : null
+                });
+            }
+
+            log.Add("\nAI bridge, propose_risers: " + args.Kind + (ai.Kind == MepRiserKind.Drain ? "" : ai.Pair ? ", pair" : ", single") + ", " +
+                ai.Floors.Count.ToString(CultureInfo.InvariantCulture) + " floors named.");
+            HvacMepRiserCommand.Run(document, ai);
+
+            BridgeJsonWriter json = new BridgeJsonWriter().BeginObject()
+                .Prop("answer", ai.Answer)
+                .Prop("kind", args.Kind);
+            if (ai.Kind != MepRiserKind.Drain)
+                json.Prop("pair", ai.Pair);
+            Dictionary<string, double> counts = new Dictionary<string, double>();
+            if (ai.Input != null)
+            {
+                json.Name("risers").BeginArray();
+                foreach (MepRiserSpec spec in ai.Input.Specs)
+                    json.BeginObject().Prop("id", spec.Id).Prop("code", spec.Code).EndObject();
+                json.EndArray().Name("floors").BeginArray();
+                foreach (MepRiserFloorInput floor in ai.Input.Floors.Take(MaxRows))
+                {
+                    json.BeginObject().Prop("name", floor.Core.Name).Prop("height_mm", floor.Core.HeightMm)
+                        .Prop("demand", MepRiserOperation.DemandText(ai.Input.Kind, floor.Core)).Prop("source", floor.Source).EndObject();
+                }
+
+                json.EndArray();
+                counts["floors"] = ai.Input.Floors.Count;
+                counts["risers"] = ai.Input.Specs.Count;
+            }
+
+            if (ai.Plan != null)
+            {
+                json.Name("blocks").BeginArray();
+                foreach (MepRiserBlock block in ai.Plan.Blocks.Take(MaxRows))
+                    json.BeginObject().Prop("id", block.Id).Prop("floor", block.FloorName).Prop("size", block.SizeText).Prop("length_mm", Math.Round(block.LengthMm, 0)).EndObject();
+                json.EndArray();
+                WriteTexts(json, "warnings", ai.Plan.Warnings);
+                counts["blocks"] = ai.Plan.Blocks.Count;
+            }
+
+            if (ai.Written != null && ai.Written.Ok)
+            {
+                json.Name("written").BeginObject()
+                    .Prop("blocks", (long)ai.Written.Blocks).Prop("duct_blocks", (long)ai.Written.Ducts).Prop("pipe_blocks", (long)ai.Written.Pipes)
+                    .Prop("labels", (long)ai.Written.Labels).Prop("schedule", ai.Written.UsedTable ? "table" : "mtext")
+                    .EndObject();
+                WriteTexts(json, "notes", ai.Written.Notes);
+                json.Prop("undo", Undo);
+            }
+            else if (ai.Answer == "failed" && ai.Written != null)
+                json.Prop("message", ai.Written.Error);
+            else if (ai.Answer == "esc")
+                json.Prop("message", "The user pressed Esc at a pick or the prompt in CAD; nothing was drawn.");
+            else if (ai.Answer == "cancelled")
+                json.Prop("message", "The user closed the riser table without applying it; nothing was drawn.");
+            log.Write(json);
+            hub.Succeed(work, json.EndObject().ToString(), Outcome(ai.Answer, counts));
+        }
+
         // ---- shared -------------------------------------------------------------------------------------------
 
         private const int MaxRows = 200;

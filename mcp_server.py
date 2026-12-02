@@ -526,6 +526,30 @@ def move_unit(room: str | None = None, unit: int | None = None, target: str | li
     return cad_tools.move_unit(room, unit, target, offset_mm, rotation, session, privacy_mode, _progress(ctx))
 
 
+@cad_tool(read_only=False)
+def propose_risers(kind: str, pair: bool | None = None, preset: str | None = None, pipe_type: str | None = None,
+                   delta_t: float | None = None, cop: float | None = None, diversity: float | None = None,
+                   min_dn: int | None = None, floors: list[dict] | None = None, schedule_point: list[float] | None = None,
+                   session: int | None = None, privacy_mode: str | None = None,
+                   ctx: Context | None = None) -> CadToolResult:
+    """HVACMEPRISER: duct, water (chilled / condenser / hot) or drain RISERS through a shaft, one block per riser per
+    floor, a size label per floor and a schedule. kind = duct | water | drain. pair (default true; not for a drain) =
+    supply + return risers; with pair=false a duct needs preset = supply | return | emergency | process. Water: pipe_type
+    (CHWS | CHWR | CWS | CWR | HWS | HWR), delta_t, cop, diversity, min_dn as in propose_water_sizes. floors =
+    [{name, height_mm (default 3600), demand, demand_unit}] in the order the USER picks the floors in CAD, the FARTHEST
+    floor from the source first (a floor's riser carries its own demand and that of every floor before it): demand = the
+    floor's own airflow in CMH (duct), kW (water / drain) or LPM (water, demand_unit "lpm"); without a demand it is read
+    from the drawn network of the floor or typed in the table. No selection is needed: the USER picks the reference
+    point of each floor (the same feature on every floor), the shaft outline / inner corner / direction and the schedule
+    point in CAD (or schedule_point = [x, y]), then the riser SIZE TABLE opens in CAD: the user edits heights, demands and
+    sizes and presses Apply, and answers the last Yes/No. The AI never decides a size. Nothing is written before that
+    Yes (one undo group: U once). Returns `answer` applied | cancelled | no | esc, the floors with their demands, the
+    blocks with sizes and lengths (HVACQTO counts them) and warnings (shaft fit, overlap). Long waits for the user are
+    normal: if the call returns status pending, ask the user, then cad_result(id)."""
+    return cad_tools.propose_risers(kind, pair, preset, pipe_type, delta_t, cop, diversity, min_dn, floors, schedule_point,
+                                    session, privacy_mode, _progress(ctx))
+
+
 @cad_tool(read_only=True, idempotent=True)
 def get_unit_profiles() -> UnitProfilesResult:
     """unit_profiles.json (no CAD needed): per room type (bedroom, living, office, meeting, corridor, other) the unit

@@ -511,7 +511,9 @@ namespace ScriptedTests
             // the first floors is read from the drawn terminals (a window in HVACMEPRISER.settings), the last one is typed. The shaft, the floors and the
             // schedule point come from the settings file of the scenario (no pick), the dialogs and the table are accepted in test mode.
             new Scenario { Name = "mepriser_duct", Build = BuildMepRiserDuct },
+            new Scenario { Name = "bridge_risers", Build = BuildMepRiserDuct },
             new Scenario { Name = "mepriser_water", Build = BuildMepRiserWater },
+            new Scenario { Name = "bridge_risers_water", Build = BuildMepRiserWater },
             new Scenario { Name = "mepriser_drain", Build = BuildMepRiserDrain },
 
             // HVACRISER (R3): the option that draws gas + liquid as touching c-sec pairs with HVACAI_MEPRISER xdata. Three cassettes on two floor plans.

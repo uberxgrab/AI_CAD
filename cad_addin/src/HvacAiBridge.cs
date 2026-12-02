@@ -1244,6 +1244,9 @@ namespace HvacAiCadAddin.Commands
                 case BridgeToolNames.MoveUnit:
                     BridgeHandlers.MoveUnit(hub, work, document, selection);
                     return;
+                case BridgeToolNames.ProposeRisers:
+                    BridgeHandlers.ProposeRisers(hub, work, document);
+                    return;
             }
 
             if (work.Tool.Name == BridgeToolNames.TestReview && TestMode.Enabled)

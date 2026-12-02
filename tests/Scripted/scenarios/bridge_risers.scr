@@ -1,0 +1,7 @@
+; propose_risers through the AI bridge (HVACAIBRIDGE _Replay; riser step R4) on the drawing of "mepriser_duct": the AI passes the kind (duct), the pair, the
+; names of the floors and a typed demand for the third; the user's part (the reference points, the shaft outline / corner / direction and the schedule point)
+; is answered by test mode from mepriser_duct.settings, the table is accepted, the last question is answered yes (HVACAI_TEST_ANSWER). The dump must equal mepriser_duct.
+HVACAIBRIDGE
+_Replay
+%SCENARIOS%\bridge_risers.requests.jsonl
+bridge_risers.responses.jsonl

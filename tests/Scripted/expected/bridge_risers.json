@@ -1,0 +1,19 @@
+{
+ "scenario": "bridge_risers",
+ "about": "propose_risers through the AI bridge (HVACAIBRIDGE _Replay; riser step R4) on the mepriser_duct drawing: duct, supply + return pair, the floors named by the AI (Floor 3 with its height 4200 and a typed 600 CMH); test mode answers the user's picks from mepriser_duct.settings (reference points, shaft, schedule point), accepts the size table and answers yes to the last question. The drawing must be identical to the one HVACMEPRISER writes (same_as mepriser_duct); the sizes are the table's, the AI passed none.",
+ "same_as": "mepriser_duct",
+ "checks": [],
+ "reply_checks": [
+  {"name": "pick, table and Yes/No stages", "id": "risers", "stages": ["waiting_user_pick", "waiting_user_pick", "waiting_user_table", "waiting_yes_no"]},
+  {"name": "applied: SA-1 and RA-1 on three floors, demands as the user left them", "id": "risers", "data": {
+   "answer": "applied", "kind": "duct", "pair": true,
+   "risers": [{"id": "SA-1", "code": "SA"}, {"id": "RA-1", "code": "RA"}],
+   "floors": [{"name": "Floor 1", "height_mm": 3600, "demand": "1200", "source": "1 terminals"},
+              {"name": "Floor 2", "height_mm": 3600, "demand": "1200", "source": "1 terminals"},
+              {"name": "Floor 3", "height_mm": 4200, "demand": "600", "source": "typed (AI)"}],
+   "blocks": [{"id": "SA-1", "floor": "Floor 1", "size": "450x200", "length_mm": 3600}, {"id": "SA-1", "floor": "Floor 2", "size": "400x350", "length_mm": 3600},
+              {"id": "SA-1", "floor": "Floor 3", "size": "450x350", "length_mm": 4200}, {"id": "RA-1", "floor": "Floor 1", "size": "450x200", "length_mm": 3600},
+              {"id": "RA-1", "floor": "Floor 2", "size": "450x350", "length_mm": 3600}, {"id": "RA-1", "floor": "Floor 3", "size": "500x350", "length_mm": 4200}],
+   "warnings": [], "written": {"blocks": 6, "duct_blocks": 6, "pipe_blocks": 0, "labels": 6, "schedule": "table"}, "undo": "U once"}}
+ ]
+}

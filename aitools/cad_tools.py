@@ -112,7 +112,7 @@ def _call(sess: dict, tool: str, args: dict | None, mode: str, progress=None, **
 
 STAGE_TEXT = {
     "waiting_cad_idle": "waiting for CAD to be idle",
-    "waiting_user_pick": "waiting for the user to pick a point in CAD (fan / AHU end, or the route target)",
+    "waiting_user_pick": "waiting for the user to pick in CAD (fan / AHU end, the route target, riser floors / shaft / schedule, a unit's new position)",
     "waiting_yes_no": "preview shown in CAD: waiting for the user's Yes / No",
     "waiting_save_dialog": "waiting for the user in the CAD Save dialog",
     "waiting_user_table": "sizing table open in CAD: waiting for the user to check the airflows / loads and sizes and press Apply",
@@ -912,6 +912,98 @@ def move_unit(room: str | None = None, unit: int | None = None, target="pick", o
     if rotation is not None:
         args["rotation"] = _range("rotation", rotation, -360, 360)
     return _done(sess, mode, _call(sess, "move_unit", args, mode, progress), "move_unit")
+
+
+RISER_KINDS = ("duct", "water", "drain")
+RISER_APPLIED = ("Người dùng đã chọn các tầng và hộc kỹ thuật, kiểm tra bảng cỡ ống gió / ống nước đứng trong CAD, bấm Apply và "
+                 "trả lời Yes: các block ống đứng, nhãn cỡ trên từng tầng và bảng thống kê đã được vẽ (một nhóm Undo: gõ U một "
+                 "lần để hoàn tác). Các cỡ là do người dùng quyết định trong bảng, không phải do AI.")
+
+
+def propose_risers(kind: str, pair: bool | None = None, preset: str | None = None, pipe_type: str | None = None,
+                   delta_t: float | None = None, cop: float | None = None, diversity: float | None = None,
+                   min_dn: int | None = None, floors: list[dict] | None = None, schedule_point: list[float] | None = None,
+                   session: int | None = None, mode: str | None = None, progress=None) -> dict:
+    """HVACMEPRISER through the bridge (riser step R4): duct / water / drain risers through a shaft. The AI passes the
+    kind, pair (supply + return; default true, not for a drain), the settings (preset for ONE duct riser; pipe_type,
+    delta_t, cop, diversity, min_dn for water as propose_water_sizes) and floors = [{name, height_mm, demand,
+    demand_unit}] in the order the USER picks them in CAD (the farthest floor from the source first): demand is the
+    floor's own CMH (duct), kW (water / drain) or LPM (water, demand_unit "lpm"); a floor with no demand has it read from
+    the drawing or typed in the table. The user picks the floors' reference points, the shaft and the schedule point in
+    CAD, edits and Applies the riser table there and answers the last Yes/No. The AI never decides a size."""
+    mode = privacy.effective_mode(mode)
+    sess = _session(session)
+    if not isinstance(kind, str) or kind.strip().lower() not in RISER_KINDS:
+        raise CadToolError("kind must be duct, water or drain.")
+    kind = kind.strip().lower()
+    args: dict = {"kind": kind}
+    if pair is not None:
+        if not isinstance(pair, bool):
+            raise CadToolError("pair must be true or false.")
+        if kind == "drain" and pair:
+            raise CadToolError("A drain riser is one pipe: pair does not apply.")
+        args["pair"] = pair
+    if preset is not None:
+        text = str(preset).strip().lower()
+        if kind != "duct" or text not in DUCT_PRESETS:
+            raise CadToolError("preset is only for kind = duct: supply, return, emergency or process.")
+        if pair is not False:
+            raise CadToolError("preset is only for ONE duct riser (pair = false); a pair is supply + return.")
+        args["preset"] = text
+    water = {"pipe_type": pipe_type, "delta_t": delta_t, "cop": cop, "diversity": diversity, "min_dn": min_dn}
+    if kind != "water" and any(v is not None for v in water.values()):
+        raise CadToolError("pipe_type, delta_t, cop, diversity and min_dn are only for kind = water.")
+    if pipe_type is not None:
+        text = str(pipe_type).strip().upper()
+        if text not in WATER_PIPE_TYPES:
+            raise CadToolError("pipe_type must be one of " + ", ".join(WATER_PIPE_TYPES) + ".")
+        args["pipe_type"] = text
+    for key, value, low, high in (("delta_t", delta_t, 1, 20), ("cop", cop, 1, 15), ("diversity", diversity, 1e-9, 1)):
+        number = _range(key, value, low, high)
+        if number is not None:
+            args[key] = number
+    if min_dn is not None:
+        try:
+            args["min_dn"] = int(min_dn)
+        except (TypeError, ValueError):
+            raise CadToolError("min_dn must be a pipe size such as 20.") from None
+    if floors is not None:
+        if not isinstance(floors, (list, tuple)) or not (1 <= len(floors) <= 60):
+            raise CadToolError("floors must be a list of 1 to 60 {name, height_mm, demand}.")
+        rows = []
+        for i, item in enumerate(floors):
+            at = f"floors[{i}]"
+            if not isinstance(item, dict):
+                raise CadToolError(f"{at} must be {{name, height_mm, demand}}.")
+            row: dict = {}
+            if item.get("name") is not None:
+                name = str(item["name"]).strip()
+                if not name or len(name) > 60:
+                    raise CadToolError(f"{at}: name must be 1 to 60 characters.")
+                row["name"] = name
+            height = _range(f"{at}.height_mm", item.get("height_mm"), 1000, 20000)
+            if height is not None:
+                row["height_mm"] = height
+            demand = _range(f"{at}.demand", item.get("demand"), 0, 1e7)
+            if demand is not None:
+                row["demand"] = demand
+            if item.get("demand_unit") is not None:
+                unit = str(item["demand_unit"]).strip().lower()
+                if kind != "water" or unit not in ("kw", "lpm") or demand is None:
+                    raise CadToolError(f"{at}: demand_unit (kw or lpm) is only for a water riser with a demand.")
+                row["demand_unit"] = unit
+            rows.append(row)
+        args["floors"] = rows
+    if schedule_point is not None:
+        try:
+            x, y = (float(v) for v in schedule_point)
+        except (TypeError, ValueError):
+            raise CadToolError("schedule_point must be [x, y] in mm.") from None
+        args["schedule_point"] = [x, y]
+    out = _done(sess, mode, _call(sess, "propose_risers", args, mode, progress), "propose_risers")
+    if out.get("answer") == "applied":
+        out["answer_meaning"] = RISER_APPLIED
+    return out
 
 
 def get_unit_profiles() -> dict:

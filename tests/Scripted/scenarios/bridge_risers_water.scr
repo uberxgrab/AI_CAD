@@ -1,0 +1,7 @@
+; propose_risers through the AI bridge (HVACAIBRIDGE _Replay; riser step R4) on the drawing of "mepriser_water": the AI passes the kind (water), the pair, the
+; pipe type CHWS (the dialog default of test mode) and the floors (Floor 3 typed 120 kW as demand 120 + demand_unit kw); the user's picks come from
+; mepriser_water.settings, the table is accepted, the last question is answered yes. The dump must equal mepriser_water.
+HVACAIBRIDGE
+_Replay
+%SCENARIOS%\bridge_risers_water.requests.jsonl
+bridge_risers_water.responses.jsonl

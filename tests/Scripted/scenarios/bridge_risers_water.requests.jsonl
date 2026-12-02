@@ -1,0 +1,2 @@
+# propose_risers, water: CHWS + CHWR pair with the water settings the HVACWATERSIZE dialog has by default (CHWS, delta T 5 K); floor 3 typed 120 kW.
+{"v":1,"type":"request","id":"water","tool":"propose_risers","args":{"kind":"water","pair":true,"pipe_type":"CHWS","delta_t":5,"floors":[{"name":"Floor 1"},{"name":"Floor 2"},{"name":"Floor 3","height_mm":4200,"demand":120,"demand_unit":"kw"}]},"privacy":"normal"}

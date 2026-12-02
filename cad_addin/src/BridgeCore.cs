@@ -2114,6 +2114,13 @@ namespace HvacAiCadAddin.Bridge
         /// </summary>
         public const string MoveUnit = "move_unit";
 
+        /// <summary>
+        /// HVACMEPRISER (docs/MEP_RISER_PLAN.md, step R4): duct / water / drain risers through a shaft. The AI passes the kind, pair or single, the
+        /// system settings and the name / height / demand of the floors; the user picks the floors and the shaft in CAD, edits and Applies the
+        /// riser table there and answers the last Yes/No. The AI never decides a size.
+        /// </summary>
+        public const string ProposeRisers = "propose_risers";
+
         /// <summary>Test mode only (HVACAI_TEST=1): a command tool that asks Yes/No in HVACAIRUN and changes nothing.</summary>
         public const string TestConfirm = "test_confirm";
 
@@ -2266,6 +2273,58 @@ namespace HvacAiCadAddin.Bridge
         [DataMember(Name = "cop", EmitDefaultValue = false)] public double? Cop;
         [DataMember(Name = "diversity", EmitDefaultValue = false)] public double? Diversity;
         [DataMember(Name = "min_dn", EmitDefaultValue = false)] public int? MinDn;
+    }
+
+    /// <summary>One floor named by the AI (propose_risers): by order, the n-th floor the user picks in CAD.</summary>
+    [DataContract]
+    public sealed class BridgeRiserFloorArgs
+    {
+        [DataMember(Name = "name", EmitDefaultValue = false)] public string Name;
+
+        /// <summary>Floor height in mm (the HVACRISER default, 3600, when left out).</summary>
+        [DataMember(Name = "height_mm", EmitDefaultValue = false)] public double? HeightMm;
+
+        /// <summary>The demand of the floor itself: CMH for a duct, kW (or LPM with demand_unit) for water, kW for a drain. Left out: read from the drawing or typed in the table.</summary>
+        [DataMember(Name = "demand", EmitDefaultValue = false)] public double? Demand;
+
+        /// <summary>kw (default) or lpm; water only.</summary>
+        [DataMember(Name = "demand_unit", EmitDefaultValue = false)] public string DemandUnit;
+    }
+
+    /// <summary>propose_risers (R4): the settings of HVACMEPRISER that the AI may pass. The sizes are the user's, in the table.</summary>
+    [DataContract]
+    public sealed class BridgeRisersArgs
+    {
+        public const string KindDuct = "duct";
+        public const string KindWater = "water";
+        public const string KindDrain = "drain";
+
+        /// <summary>duct, water or drain.</summary>
+        [DataMember(Name = "kind", EmitDefaultValue = false)] public string Kind;
+
+        /// <summary>Supply + return (default true) or one riser; a drain is one pipe.</summary>
+        [DataMember(Name = "pair", EmitDefaultValue = false)] public bool? Pair;
+
+        /// <summary>Duct, one riser: supply, return, emergency or process (the dialog's remembered preset when left out).</summary>
+        [DataMember(Name = "preset", EmitDefaultValue = false)] public string Preset;
+
+        /// <summary>Water: as propose_water_sizes (pipe_type CHWS / CHWR / CWS / CWR / HWS / HWR, delta_t, cop, diversity, min_dn).</summary>
+        [DataMember(Name = "pipe_type", EmitDefaultValue = false)] public string PipeType;
+        [DataMember(Name = "delta_t", EmitDefaultValue = false)] public double? DeltaT;
+        [DataMember(Name = "cop", EmitDefaultValue = false)] public double? Cop;
+        [DataMember(Name = "diversity", EmitDefaultValue = false)] public double? Diversity;
+        [DataMember(Name = "min_dn", EmitDefaultValue = false)] public int? MinDn;
+
+        /// <summary>The floors in the order the user picks them, the farthest from the source first.</summary>
+        [DataMember(Name = "floors", EmitDefaultValue = false)] public BridgeRiserFloorArgs[] Floors;
+
+        /// <summary>[x, y] of the top-left corner of the schedule (left out: the user picks it).</summary>
+        [DataMember(Name = "schedule_point", EmitDefaultValue = false)] public double[] SchedulePoint;
+
+        public BridgeWaterSizesArgs ToWaterArgs()
+        {
+            return new BridgeWaterSizesArgs { PipeType = PipeType, DeltaT = DeltaT, Cop = Cop, Diversity = Diversity, MinDn = MinDn };
+        }
     }
 
     /// <summary>move_unit (unit-families plan U5): which unit of the selection, and where it goes.</summary>
@@ -2715,6 +2774,63 @@ namespace HvacAiCadAddin.Bridge
             return CheckUnits(args.ToUnitsArgs());
         }
 
+        public static readonly string[] RiserKinds = { BridgeRisersArgs.KindDuct, BridgeRisersArgs.KindWater, BridgeRisersArgs.KindDrain };
+
+        public static string CheckRisers(BridgeRisersArgs args)
+        {
+            if (args.Kind == null || Array.IndexOf(RiserKinds, args.Kind) < 0)
+                return "propose_risers needs kind: duct, water or drain.";
+            bool water = args.Kind == BridgeRisersArgs.KindWater;
+            if (args.Kind == BridgeRisersArgs.KindDrain && args.Pair == true)
+                return "a drain riser is one pipe: pair does not apply.";
+            if (args.Preset != null)
+            {
+                if (args.Kind != BridgeRisersArgs.KindDuct)
+                    return "preset is only for kind = duct.";
+                if (Array.IndexOf(DuctPresets, args.Preset) < 0)
+                    return "preset must be supply, return, emergency or process.";
+                if (args.Pair != false)
+                    return "preset is only for a single duct riser (pair = false); a pair is supply + return.";
+            }
+
+            if (!water && (args.PipeType != null || args.DeltaT.HasValue || args.Cop.HasValue || args.Diversity.HasValue || args.MinDn.HasValue))
+                return "pipe_type, delta_t, cop, diversity and min_dn are only for kind = water.";
+            string error = water ? CheckWaterSizes(args.ToWaterArgs()) : null;
+            if (error != null)
+                return error;
+            if (args.SchedulePoint != null && (args.SchedulePoint.Length != 2 || !Finite(args.SchedulePoint[0]) || !Finite(args.SchedulePoint[1])))
+                return "schedule_point must be [x, y] (two finite numbers, mm).";
+            if (args.Floors != null)
+            {
+                if (args.Floors.Length == 0 || args.Floors.Length > 60)
+                    return "floors must hold 1 to 60 floors.";
+                for (int i = 0; i < args.Floors.Length; i++)
+                {
+                    BridgeRiserFloorArgs floor = args.Floors[i];
+                    string at = "floors[" + i.ToString(CultureInfo.InvariantCulture) + "]";
+                    if (floor == null)
+                        return at + " must be {name, height_mm, demand}.";
+                    if (floor.Name != null && (floor.Name.Trim().Length == 0 || floor.Name.Length > 60))
+                        return at + ": name must be 1 to 60 characters.";
+                    if (floor.HeightMm.HasValue && !(Finite(floor.HeightMm.Value) && floor.HeightMm.Value >= 1000 && floor.HeightMm.Value <= 20000))
+                        return at + ": height_mm must be between 1000 and 20000 mm.";
+                    if (floor.Demand.HasValue && !(Finite(floor.Demand.Value) && floor.Demand.Value >= 0 && floor.Demand.Value <= 1e7))
+                        return at + ": demand must be a number from 0 to 10000000.";
+                    if (floor.DemandUnit != null)
+                    {
+                        if (!water)
+                            return at + ": demand_unit is only for kind = water.";
+                        if (floor.DemandUnit != "kw" && floor.DemandUnit != "lpm")
+                            return at + ": demand_unit must be kw or lpm.";
+                        if (!floor.Demand.HasValue)
+                            return at + ": demand_unit needs demand.";
+                    }
+                }
+            }
+
+            return null;
+        }
+
         public static readonly string[] MoveWalls = { "north", "south", "east", "west" };
 
         public static string CheckMoveUnit(BridgeMoveUnitArgs args)
@@ -2883,7 +2999,9 @@ namespace HvacAiCadAddin.Bridge
                 BridgeToolSpec.Create<BridgeWaterSizesArgs>(BridgeToolNames.ProposeWaterSizes, BridgeToolKind.Command, true,
                     BridgeProposalArgs.CheckWaterSizes),
                 BridgeToolSpec.Create<BridgeMoveUnitArgs>(BridgeToolNames.MoveUnit, BridgeToolKind.Command, true,
-                    BridgeProposalArgs.CheckMoveUnit)
+                    BridgeProposalArgs.CheckMoveUnit),
+                BridgeToolSpec.Create<BridgeRisersArgs>(BridgeToolNames.ProposeRisers, BridgeToolKind.Command, false,
+                    BridgeProposalArgs.CheckRisers)
             };
             if (includeTestTools)
             {

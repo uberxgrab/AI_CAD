@@ -8,6 +8,7 @@ using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.EditorInput;
 using Autodesk.AutoCAD.Geometry;
 using Autodesk.AutoCAD.Runtime;
+using HvacAiCadAddin.Bridge;
 using HvacAiCadAddin.Ducts;
 using HvacAiCadAddin.Pipes;
 using HvacAiCadAddin.Risers;
@@ -38,7 +39,7 @@ namespace HvacAiCadAddin.Commands
 
             try
             {
-                Run(document);
+                Run(document, null);
             }
             catch (System.Exception ex)
             {
@@ -46,30 +47,43 @@ namespace HvacAiCadAddin.Commands
             }
         }
 
-        private static void Run(AcDocument document)
+        /// <summary>
+        /// The whole command. <paramref name="ai"/> (the AI bridge, propose_risers; R4) answers the kind, the pair / single choice, the system settings
+        /// (no dialogs: the remembered settings with the AI's fields over them) and the name / height / demand of the floors; the user still picks the
+        /// floors and the shaft, edits and applies the table and answers the last Yes/No in CAD. The end is left in ai.Answer.
+        /// </summary>
+        internal static void Run(AcDocument document, MepRiserAi ai)
         {
             Database db = document.Database;
             Editor editor = document.Editor;
             Action<string> log = text => editor.WriteMessage("{0}", text);
             MepRiserTestInput test = TestMode.Enabled ? MepRiserTestInput.Load() : null;
             RiserSettings riserSettings = RiserSettingsStore.Load();
+            if (ai != null)
+                ai.Answer = "esc";
 
             // 1. The kind of riser and its system(s).
             MepRiserKind kind;
-            if (test != null && test.Kind.HasValue)
+            if (ai != null)
+                kind = ai.Kind;
+            else if (test != null && test.Kind.HasValue)
                 kind = test.Kind.Value;
             else if (!MepRiserPrompts.AskKind(editor, out kind))
                 return;
 
             MepRiserInput input = new MepRiserInput { Kind = kind };
-            if (!MepRiserPrompts.BuildSystems(editor, db, input, test, log))
+            if (!MepRiserPrompts.BuildSystems(editor, db, input, test, log, ai))
                 return;
 
             // 2 and 3. The floors with their reference points and demands.
-            if (!MepRiserPrompts.AskFloors(editor, db, input, test, riserSettings.FloorHeight, log))
+            if (ai != null)
+                ai.Stage(BridgeStages.WaitingUserPick, "Pick the reference point of each floor in CAD (the farthest floor from the source first), Enter to finish.");
+            if (!MepRiserPrompts.AskFloors(editor, db, input, test, riserSettings.FloorHeight, log, ai))
                 return;
 
             // 4. The shaft on the first floor.
+            if (ai != null)
+                ai.Stage(BridgeStages.WaitingUserPick, "Pick the shaft outline (or Enter), the inner corner of the shaft and the direction of its first wall in CAD.");
             if (!MepRiserPrompts.AskShaft(editor, db, input, test, log))
                 return;
 
@@ -89,11 +103,20 @@ namespace HvacAiCadAddin.Commands
             }
 
             // 6. The table.
+            if (ai != null)
+                ai.Stage(BridgeStages.WaitingUserTable,
+                    "The riser size table is open in CAD: the user checks the floors, demands and sizes, then Applies or Cancels.");
             using (MepRiserForm form = new MepRiserForm(input, () => MepRiserOperation.Compute(input, existing)))
             {
                 if (DialogHost.ShowModal(form) != System.Windows.Forms.DialogResult.OK || form.Plan == null)
                 {
                     log("\nNothing was drawn.");
+                    if (ai != null)
+                    {
+                        ai.Answer = "cancelled";
+                        ai.Input = input;
+                    }
+
                     return;
                 }
 
@@ -105,12 +128,18 @@ namespace HvacAiCadAddin.Commands
 
             // 7. The schedule point, the preview and the last question.
             Vec2 schedule;
-            if (test != null && test.Schedule.HasValue)
+            if (ai != null && ai.Schedule.HasValue)
+            {
+                schedule = ai.Schedule.Value;
+            }
+            else if (test != null && test.Schedule.HasValue)
             {
                 schedule = test.Schedule.Value;
             }
             else
             {
+                if (ai != null)
+                    ai.Stage(BridgeStages.WaitingUserPick, "Pick the top-left point of the riser schedule in CAD.");
                 PromptPointResult scheduleResult = editor.GetPoint(new PromptPointOptions("\nTop-left point of the riser schedule: "));
                 if (scheduleResult.Status != PromptStatus.OK)
                 {
@@ -125,10 +154,19 @@ namespace HvacAiCadAddin.Commands
             string question = string.Format(CultureInfo.InvariantCulture,
                 "\n{0} riser(s) x {1} floor(s): {2} blocks, labels and a schedule. Draw them? [Yes/No] <Yes>: ",
                 plan.Risers.Count, input.Floors.Count, plan.Blocks.Count);
-            if (ProposalConfirm.Ask(editor, question, preview => MepRiserOperation.Preview(preview, plan, riserSettings.TextHeight))
-                != ConfirmAnswer.Yes)
+            if (ai != null)
+            {
+                ai.Stage(BridgeStages.WaitingYesNo, "The riser preview is shown in CAD: waiting for the user's Yes / No.");
+                ai.Input = input;
+                ai.Plan = plan;
+            }
+
+            ConfirmAnswer last = ProposalConfirm.Ask(editor, question, preview => MepRiserOperation.Preview(preview, plan, riserSettings.TextHeight));
+            if (last != ConfirmAnswer.Yes)
             {
                 log("\nNothing was drawn.");
+                if (ai != null)
+                    ai.Answer = ProposalConfirm.ToText(last);
                 return;
             }
 
@@ -142,11 +180,18 @@ namespace HvacAiCadAddin.Commands
                     ScheduleY = schedule.Y
                 };
                 MepRiserWriteResult result = MepRiserWriter.Write(db, plan, options, template.Open, log);
+                if (ai != null)
+                    ai.Written = result;
                 if (!result.Ok)
                 {
                     log("\n" + result.Error + " Nothing was drawn.");
+                    if (ai != null)
+                        ai.Answer = "failed";
                     return;
                 }
+
+                if (ai != null)
+                    ai.Answer = "applied";
 
                 log(string.Format(CultureInfo.InvariantCulture,
                     "\nHVACMEPRISER: {0} blocks ({1} REC-UP, {2} c-sec), {3} labels, schedule as {4}.",
@@ -165,6 +210,43 @@ namespace HvacAiCadAddin.Commands
         Duct,
         Water,
         Drain
+    }
+
+    /// <summary>One floor the AI names (propose_risers): by order, the n-th floor the user picks. Only what is given is used; the rest is asked as before.</summary>
+    internal sealed class MepRiserAiFloor
+    {
+        public string Name;
+        public double? HeightMm;
+
+        /// <summary>The demand as typed in the table: CMH for a duct, "15 kW" / "300 LPM" for water, kW for a drain.</summary>
+        public string Demand;
+    }
+
+    /// <summary>
+    /// What the AI bridge passes to HVACMEPRISER (propose_risers, step R4): the kind, pair or single, the duct preset or the water options (the
+    /// remembered ones with the AI's fields over them, never saved), the name / height / demand of the floors and the schedule point. The AI never
+    /// decides a size: the table opens in CAD for the user. The end is read back from <see cref="Answer"/> (applied, cancelled, no, esc, failed).
+    /// </summary>
+    internal sealed class MepRiserAi
+    {
+        public MepRiserKind Kind;
+        public bool Pair = true;
+        public DuctPreset? Preset;
+        public WaterSizeOptions Water;
+        public readonly List<MepRiserAiFloor> Floors = new List<MepRiserAiFloor>();
+        public Vec2? Schedule;
+        public Action<string, string> Progress;
+
+        public string Answer = "esc";
+        public MepRiserInput Input;
+        public MepRiserPlan Plan;
+        public MepRiserWriteResult Written;
+
+        public void Stage(string stage, string message)
+        {
+            if (Progress != null)
+                Progress(stage, message);
+        }
     }
 
     /// <summary>One riser to draw (one system; a pair is two of these). Specs with the same SizingOwner share one sizing.</summary>
@@ -1217,12 +1299,15 @@ namespace HvacAiCadAddin.Commands
         }
 
         /// <summary>The system(s) of the run: the settings dialogs of A2 (duct) and B2 (water), the stored HVACDRAIN values (drain).</summary>
-        internal static bool BuildSystems(Editor editor, Database db, MepRiserInput input, MepRiserTestInput test, Action<string> log)
+        internal static bool BuildSystems(Editor editor, Database db, MepRiserInput input, MepRiserTestInput test, Action<string> log,
+            MepRiserAi ai = null)
         {
             bool pair = true;
             if (input.Kind != MepRiserKind.Drain)
             {
-                if (test != null)
+                if (ai != null)
+                    pair = ai.Pair;
+                else if (test != null)
                     pair = test.Pair;
                 else if (!AskPair(editor, input.Kind == MepRiserKind.Duct ? "Supply + return duct risers or one riser?" : "Supply + return pipes or one pipe?", out pair))
                     return false;
@@ -1232,18 +1317,27 @@ namespace HvacAiCadAddin.Commands
             if (input.Kind == MepRiserKind.Duct)
             {
                 DuctSizingOptions last = DuctSizingStore.Load();
-                DuctPreset[] presets = pair ? new[] { DuctPreset.Supply, DuctPreset.Return } : new[] { last.Preset };
+                DuctPreset[] presets = pair ? new[] { DuctPreset.Supply, DuctPreset.Return } : new[] { ai != null && ai.Preset.HasValue ? ai.Preset.Value : last.Preset };
                 foreach (DuctPreset preset in presets)
                 {
                     string note = pair
                         ? "Riser of the " + (preset == DuctPreset.Supply ? "supply (SA)" : "return (RA)") + " duct."
                         : "Choose the system preset of the riser.";
                     DuctSizingChoice choice;
-                    using (DuctSizingSettingsForm form = new DuctSizingSettingsForm(last, preset, note))
+                    if (ai != null)
                     {
-                        if (DialogHost.ShowModal(form) != System.Windows.Forms.DialogResult.OK)
-                            return false;
-                        choice = form.Choice;
+                        // The AI bridge: the remembered settings of the preset, no dialog (the table has its own Settings button).
+                        last.Preset = preset;
+                        choice = new DuctSizingChoice { Settings = last.ToSettings(preset), Options = last };
+                    }
+                    else
+                    {
+                        using (DuctSizingSettingsForm form = new DuctSizingSettingsForm(last, preset, note))
+                        {
+                            if (DialogHost.ShowModal(form) != System.Windows.Forms.DialogResult.OK)
+                                return false;
+                            choice = form.Choice;
+                        }
                     }
 
                     DuctPreset used = choice.Settings.Preset;
@@ -1272,11 +1366,18 @@ namespace HvacAiCadAddin.Commands
             {
                 WaterSizeOptions last = WaterSizeStore.Load();
                 WaterSizeOptions options;
-                using (WaterSizeSettingsForm form = new WaterSizeSettingsForm(last))
+                if (ai != null && ai.Water != null)
                 {
-                    if (DialogHost.ShowModal(form) != System.Windows.Forms.DialogResult.OK)
-                        return false;
-                    options = form.Options;
+                    options = ai.Water;
+                }
+                else
+                {
+                    using (WaterSizeSettingsForm form = new WaterSizeSettingsForm(last))
+                    {
+                        if (DialogHost.ShowModal(form) != System.Windows.Forms.DialogResult.OK)
+                            return false;
+                        options = form.Options;
+                    }
                 }
 
                 input.Water = options.ToSettings();
@@ -1311,7 +1412,32 @@ namespace HvacAiCadAddin.Commands
             return true;
         }
 
-        internal static bool AskFloors(Editor editor, Database db, MepRiserInput input, MepRiserTestInput test, double defaultHeight, Action<string> log)
+        // The floor the AI named at this position (null: none), and what it says over a floor read from the test input or the prompts.
+        private static MepRiserAiFloor AiFloor(MepRiserAi ai, int order)
+        {
+            return ai != null && order < ai.Floors.Count ? ai.Floors[order] : null;
+        }
+
+        private static void ApplyAiFloor(MepRiserInput input, MepRiserFloorInput floor, MepRiserAiFloor named)
+        {
+            if (named == null)
+                return;
+            if (!string.IsNullOrWhiteSpace(named.Name))
+                floor.Core.Name = named.Name.Trim();
+            if (named.HeightMm.HasValue)
+                floor.Core.HeightMm = named.HeightMm.Value;
+            double demand;
+            bool lpm;
+            if (MepRiserOperation.TryParseDemand(input.Kind, named.Demand, out demand, out lpm))
+            {
+                floor.Core.Demand = demand;
+                floor.Core.DemandIsLpm = lpm;
+                floor.Source = "typed (AI)";
+            }
+        }
+
+        internal static bool AskFloors(Editor editor, Database db, MepRiserInput input, MepRiserTestInput test, double defaultHeight, Action<string> log,
+            MepRiserAi ai = null)
         {
             if (test != null)
             {
@@ -1335,6 +1461,7 @@ namespace HvacAiCadAddin.Commands
                         ApplyReading(floor, MepRiserOperation.ReadDemand(db, input.Kind, ids, input.Water));
                     }
 
+                    ApplyAiFloor(input, floor, AiFloor(ai, input.Floors.Count));
                     input.Floors.Add(floor);
                 }
 
@@ -1345,6 +1472,8 @@ namespace HvacAiCadAddin.Commands
             while (true)
             {
                 int order = input.Floors.Count;
+                if (ai != null && ai.Floors.Count > 0 && order >= ai.Floors.Count)
+                    break;   // the AI named every floor: the user does not have to press Enter
                 PromptPointOptions pointOptions = new PromptPointOptions(
                     "\nReference point of floor " + (order + 1).ToString(CultureInfo.InvariantCulture) + " (the same feature on every floor; Enter to finish): ")
                 {
@@ -1358,31 +1487,47 @@ namespace HvacAiCadAddin.Commands
                 Point3d wcs = picked.Value.TransformBy(editor.CurrentUserCoordinateSystem);
 
                 string defaultName = "Floor " + (order + 1).ToString(CultureInfo.InvariantCulture);
-                PromptStringOptions nameOptions = new PromptStringOptions("\nFloor name <" + defaultName + ">: ")
-                {
-                    AllowSpaces = true,
-                    DefaultValue = defaultName,
-                    UseDefaultValue = true
-                };
-                PromptResult nameResult = editor.GetString(nameOptions);
-                if (nameResult.Status != PromptStatus.OK)
-                    return false;
-
+                MepRiserAiFloor named = AiFloor(ai, order);
                 MepRiserFloorInput floor = new MepRiserFloorInput { Reference = new Vec2(wcs.X, wcs.Y) };
-                floor.Core.Name = string.IsNullOrWhiteSpace(nameResult.StringResult) ? defaultName : nameResult.StringResult.Trim();
+                floor.Core.Name = defaultName;
                 floor.Core.HeightMm = defaultHeight;
-
-                PromptSelectionOptions selectOptions = new PromptSelectionOptions
+                if (named != null && !string.IsNullOrWhiteSpace(named.Name))
                 {
-                    MessageForAdding = input.Kind == MepRiserKind.Duct
-                        ? "\nSelect the floor's ducts and terminals for its airflow (Enter = type it in the table): "
-                        : "\nSelect the floor's units and load texts for its demand (Enter = type it in the table): "
-                };
-                PromptSelectionResult selected = editor.GetSelection(selectOptions);
-                if (selected.Status == PromptStatus.OK && selected.Value != null)
-                    ApplyReading(floor, MepRiserOperation.ReadDemand(db, input.Kind, selected.Value.GetObjectIds(), input.Water));
-                else if (selected.Status != PromptStatus.None && selected.Status != PromptStatus.Error)
-                    return false;
+                    floor.Core.Name = named.Name.Trim();
+                }
+                else
+                {
+                    PromptStringOptions nameOptions = new PromptStringOptions("\nFloor name <" + defaultName + ">: ")
+                    {
+                        AllowSpaces = true,
+                        DefaultValue = defaultName,
+                        UseDefaultValue = true
+                    };
+                    PromptResult nameResult = editor.GetString(nameOptions);
+                    if (nameResult.Status != PromptStatus.OK)
+                        return false;
+                    floor.Core.Name = string.IsNullOrWhiteSpace(nameResult.StringResult) ? defaultName : nameResult.StringResult.Trim();
+                }
+
+                double typed;
+                bool typedLpm;
+                bool aiDemand = named != null && MepRiserOperation.TryParseDemand(input.Kind, named.Demand, out typed, out typedLpm);
+                if (!aiDemand)
+                {
+                    PromptSelectionOptions selectOptions = new PromptSelectionOptions
+                    {
+                        MessageForAdding = input.Kind == MepRiserKind.Duct
+                            ? "\nSelect the floor's ducts and terminals for its airflow (Enter = type it in the table): "
+                            : "\nSelect the floor's units and load texts for its demand (Enter = type it in the table): "
+                    };
+                    PromptSelectionResult selected = editor.GetSelection(selectOptions);
+                    if (selected.Status == PromptStatus.OK && selected.Value != null)
+                        ApplyReading(floor, MepRiserOperation.ReadDemand(db, input.Kind, selected.Value.GetObjectIds(), input.Water));
+                    else if (selected.Status != PromptStatus.None && selected.Status != PromptStatus.Error)
+                        return false;
+                }
+
+                ApplyAiFloor(input, floor, named);
 
                 log("\n" + floor.Core.Name + ": " + (floor.Core.Demand.HasValue
                     ? MepRiserOperation.DemandText(input.Kind, floor.Core) + " (" + floor.Source + ")"

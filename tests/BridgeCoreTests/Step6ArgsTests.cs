@@ -22,6 +22,7 @@ namespace BridgeCoreTests
             Check.Case("propose_load_units args (phase D2)", LoadUnitsArgs);
             Check.Case("sizing proposals (phase E)", SizingArgs);
             Check.Case("move_unit args (U5)", MoveUnitArgs);
+            Check.Case("propose_risers args (R4)", RisersArgs);
             Check.Case("snapshot meta box and tool", SnapshotMeta);
         }
 
@@ -152,6 +153,51 @@ namespace BridgeCoreTests
                 && BridgeTools.CreateTable(false).Single(t => t.Name == BridgeToolNames.MoveUnit).NeedsSelection);
         }
 
+        private static void RisersArgs()
+        {
+            BridgeHub hub = new BridgeHub(FakeTools.Hello, BridgeTools.CreateTable(false));
+            Func<string, string> risers = args => Code(hub, "propose_risers", args);
+            Check.Equal("no args: kind is needed", "bad_args", risers(null));
+            Check.Equal("kind unknown", "bad_args", risers("{\"kind\":\"gas\"}"));
+            Check.Equal("kind case matters", "bad_args", risers("{\"kind\":\"Duct\"}"));
+            Check.Equal("duct", "ack", risers("{\"kind\":\"duct\"}"));
+            Check.Equal("duct, one riser with a preset", "ack", risers("{\"kind\":\"duct\",\"pair\":false,\"preset\":\"return\"}"));
+            Check.Equal("preset with a pair", "bad_args", risers("{\"kind\":\"duct\",\"preset\":\"return\"}"));
+            Check.Equal("preset unknown", "bad_args", risers("{\"kind\":\"duct\",\"pair\":false,\"preset\":\"gas\"}"));
+            Check.Equal("preset for water", "bad_args", risers("{\"kind\":\"water\",\"pair\":false,\"preset\":\"supply\"}"));
+            Check.Equal("water settings", "ack", risers("{\"kind\":\"water\",\"pipe_type\":\"CHWR\",\"delta_t\":6,\"cop\":4.5,\"diversity\":0.8,\"min_dn\":25}"));
+            Check.Equal("water pipe_type unknown", "bad_args", risers("{\"kind\":\"water\",\"pipe_type\":\"steam\"}"));
+            Check.Equal("water delta_t 40", "bad_args", risers("{\"kind\":\"water\",\"delta_t\":40}"));
+            Check.Equal("water settings for a duct", "bad_args", risers("{\"kind\":\"duct\",\"pipe_type\":\"CHWS\"}"));
+            Check.Equal("drain", "ack", risers("{\"kind\":\"drain\"}"));
+            Check.Equal("drain is not a pair", "bad_args", risers("{\"kind\":\"drain\",\"pair\":true}"));
+            Check.Equal("floors", "ack", risers(
+                "{\"kind\":\"water\",\"floors\":[{\"name\":\"T3\",\"height_mm\":4000,\"demand\":120,\"demand_unit\":\"kw\"},{\"demand\":300,\"demand_unit\":\"lpm\"},{}],\"schedule_point\":[100,200.5]}"));
+            Check.Equal("floors empty", "bad_args", risers("{\"kind\":\"duct\",\"floors\":[]}"));
+            Check.Equal("floor height 500", "bad_args", risers("{\"kind\":\"duct\",\"floors\":[{\"height_mm\":500}]}"));
+            Check.Equal("floor demand negative", "bad_args", risers("{\"kind\":\"duct\",\"floors\":[{\"demand\":-1}]}"));
+            Check.Equal("floor name blank", "bad_args", risers("{\"kind\":\"duct\",\"floors\":[{\"name\":\" \"}]}"));
+            Check.Equal("demand_unit for a duct", "bad_args", risers("{\"kind\":\"duct\",\"floors\":[{\"demand\":5,\"demand_unit\":\"kw\"}]}"));
+            Check.Equal("demand_unit without a demand", "bad_args", risers("{\"kind\":\"water\",\"floors\":[{\"demand_unit\":\"kw\"}]}"));
+            Check.Equal("demand_unit unknown", "bad_args", risers("{\"kind\":\"water\",\"floors\":[{\"demand\":5,\"demand_unit\":\"btu\"}]}"));
+            Check.Equal("schedule_point with one coordinate", "bad_args", risers("{\"kind\":\"duct\",\"schedule_point\":[1]}"));
+            BridgeWork work;
+            BridgeRisersArgs kept = null;
+            while ((work = hub.TakeNext()) != null)
+            {
+                BridgeRisersArgs got = work.ArgsAs<BridgeRisersArgs>();
+                if (got.Floors != null && got.Floors.Length == 3)
+                    kept = got;
+                hub.Succeed(work, "{}");
+            }
+
+            Check.True("floors kept", kept != null && kept.Kind == "water" && kept.Floors[0].Name == "T3" && kept.Floors[0].HeightMm == 4000
+                && kept.Floors[0].Demand == 120 && kept.Floors[1].DemandUnit == "lpm" && kept.Floors[2].Demand == null && kept.SchedulePoint[1] == 200.5);
+            Check.True("propose_risers is a command tool that needs no selection (the user picks floors and shaft)",
+                BridgeTools.CreateTable(false).Single(t => t.Name == BridgeToolNames.ProposeRisers).Kind == BridgeToolKind.Command
+                && !BridgeTools.CreateTable(false).Single(t => t.Name == BridgeToolNames.ProposeRisers).NeedsSelection);
+        }
+
         private static void Table()
         {
             int unitCalls = 0;
@@ -170,7 +216,7 @@ namespace BridgeCoreTests
             Check.True("propose_routes needs the pickfirst set", table.Single(t => t.Name == BridgeToolNames.ProposeRoutes).NeedsSelection);
             Check.False("no propose_rooms / propose_loads in the add-in (the Python tools send apply_*)",
                 table.Any(t => t.Name == "propose_rooms" || t.Name == "propose_loads"));
-            Check.Equal("fourteen tools without test tools (move_unit, U5)", 14, table.Length);
+            Check.Equal("fifteen tools without test tools (move_unit U5, propose_risers R4)", 15, table.Length);
             Check.True("propose_water_sizes is a command tool that needs the pickfirst set",
                 table.Single(t => t.Name == BridgeToolNames.ProposeWaterSizes).Kind == BridgeToolKind.Command
                 && table.Single(t => t.Name == BridgeToolNames.ProposeWaterSizes).NeedsSelection);
@@ -178,7 +224,7 @@ namespace BridgeCoreTests
                 table.Single(t => t.Name == BridgeToolNames.ProposeLoadUnits).Kind == BridgeToolKind.Command
                 && table.Single(t => t.Name == BridgeToolNames.ProposeLoadUnits).NeedsSelection);
             BridgeToolSpec[] withTest = BridgeTools.CreateTable(true);
-            Check.Equal("test mode adds test_review and test_confirm", 16, withTest.Length);
+            Check.Equal("test mode adds test_review and test_confirm", 17, withTest.Length);
             Check.True("test_review is a command tool that needs no selection",
                 withTest.Single(t => t.Name == BridgeToolNames.TestReview).Kind == BridgeToolKind.Command
                 && !withTest.Single(t => t.Name == BridgeToolNames.TestReview).NeedsSelection);

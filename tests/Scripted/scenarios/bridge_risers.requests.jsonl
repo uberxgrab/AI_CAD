@@ -1,0 +1,2 @@
+# propose_risers: duct pair; floors 1 and 2 are named (their demand is read from the drawing in the test window), floor 3 gets its height and a typed 600 CMH (the numbers of mepriser_duct, so the dump equals it).
+{"v":1,"type":"request","id":"risers","tool":"propose_risers","args":{"kind":"duct","pair":true,"floors":[{"name":"Floor 1"},{"name":"Floor 2"},{"name":"Floor 3","height_mm":4200,"demand":600}]},"privacy":"normal"}

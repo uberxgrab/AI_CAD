@@ -1,0 +1,13 @@
+{
+ "scenario": "bridge_risers_water",
+ "about": "propose_risers, water, through the AI bridge (HVACAIBRIDGE _Replay; riser step R4) on the mepriser_water drawing: CHWS + CHWR pair, delta T 5 K, Floor 3 typed 120 kW (demand + demand_unit kw); the user's picks come from mepriser_water.settings. The drawing must be identical to the one HVACMEPRISER writes (same_as mepriser_water): no water settings dialog is shown, the remembered options with the AI's fields over them are used.",
+ "same_as": "mepriser_water",
+ "checks": [],
+ "reply_checks": [
+  {"name": "applied: CHWS-1 and CHWR-1, the typed demand of floor 3", "id": "water", "data": {
+   "answer": "applied", "kind": "water", "pair": true,
+   "risers": [{"id": "CHWS-1", "code": "CHWS"}, {"id": "CHWR-1", "code": "CHWR"}],
+   "floors": [{"name": "Floor 1"}, {"name": "Floor 2"}, {"name": "Floor 3", "height_mm": 4200, "demand": "120 kW", "source": "typed (AI)"}],
+   "written": {"blocks": 6, "pipe_blocks": 6}, "undo": "U once"}}
+ ]
+}

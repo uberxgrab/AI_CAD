@@ -965,6 +965,42 @@ class Step6Tests(Base):
                     cad_tools.move_unit(**bad)
         self.assertEqual(len(self.cad.requests), sent)
 
+    def test_propose_risers_passes_inputs_only_r4(self):
+        self.cad.handlers["propose_risers"] = lambda a: (["waiting_user_pick", "waiting_user_table", "waiting_yes_no"], {"data": {
+            "answer": "applied", "kind": "duct", "pair": True, "risers": [{"id": "SA-1", "code": "SA"}, {"id": "RA-1", "code": "RA"}],
+            "floors": [{"name": "T1", "height_mm": 3600, "demand": "1200", "source": "typed (AI)"}],
+            "blocks": [{"id": "SA-1", "floor": "T1", "size": "500x300", "length_mm": 3600}],
+            "written": {"blocks": 2}, "undo": "U once"}})
+        out = cad_tools.propose_risers("Duct")
+        self.assertEqual(self.cad.requests[-1][1], {"kind": "duct"})
+        self.assertEqual(out["answer"], "applied")
+        self.assertIn("không phải do AI", out["answer_meaning"])
+        seen = []
+        cad_tools.propose_risers("water", pair=False, pipe_type="chwr", delta_t=6, cop=4.5, diversity=0.8, min_dn=25,
+                                 floors=[{"name": "T3", "height_mm": 4000, "demand": 120, "demand_unit": "KW"}, {"demand": 300, "demand_unit": "lpm"}, {}],
+                                 schedule_point=[100, 200.5], progress=lambda f, m: seen.append(m))
+        self.assertEqual(self.cad.requests[-1][1], {
+            "kind": "water", "pair": False, "pipe_type": "CHWR", "delta_t": 6.0, "cop": 4.5, "diversity": 0.8, "min_dn": 25,
+            "floors": [{"name": "T3", "height_mm": 4000.0, "demand": 120.0, "demand_unit": "kw"},
+                       {"demand": 300.0, "demand_unit": "lpm"}, {}], "schedule_point": [100.0, 200.5]})
+        self.assertTrue(any("riser floors" in m for m in seen))
+        cad_tools.propose_risers("duct", pair=False, preset="Return")
+        self.assertEqual(self.cad.requests[-1][1], {"kind": "duct", "pair": False, "preset": "return"})
+        cad_tools.propose_risers("drain", floors=[{"demand": 5}])
+        self.assertEqual(self.cad.requests[-1][1], {"kind": "drain", "floors": [{"demand": 5.0}]})
+        sent = len(self.cad.requests)
+        for bad in ({"kind": "gas"}, {"kind": "drain", "pair": True}, {"kind": "duct", "pair": "yes"},
+                    {"kind": "duct", "preset": "return"}, {"kind": "water", "preset": "supply", "pair": False},
+                    {"kind": "duct", "pipe_type": "CHWS"}, {"kind": "water", "pipe_type": "steam"}, {"kind": "water", "delta_t": 40},
+                    {"kind": "duct", "floors": []}, {"kind": "duct", "floors": [{"height_mm": 500}]},
+                    {"kind": "duct", "floors": [{"demand": -1}]}, {"kind": "duct", "floors": [{"demand": 5, "demand_unit": "kw"}]},
+                    {"kind": "water", "floors": [{"demand_unit": "kw"}]}, {"kind": "water", "floors": [{"demand": 5, "demand_unit": "btu"}]},
+                    {"kind": "duct", "floors": [{"name": " "}]}, {"kind": "duct", "schedule_point": [1]}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(cad_tools.CadToolError):
+                    cad_tools.propose_risers(**bad)
+        self.assertEqual(len(self.cad.requests), sent)
+
     def test_units_family_options_u5(self):
         """U5: the project default family and the per-room family / variant / flex_mm go to the add-in as they are, validated here."""
         self.cad.handlers["propose_units"] = lambda a: (["waiting_yes_no"], {"data": {"answer": "no", "rooms": 1, "units": 1}})
