@@ -577,4 +577,249 @@ namespace HvacAiCadAddin.Units
             transaction.AddNewlyCreatedDBObject(entity, true);
         }
     }
+
+    /// <summary>A placed (HVACAI_PLACED) or drafted (HVACAI_UNITDRAFT) unit block with the parts of its assembly (U5: move_unit and the move of the review).</summary>
+    internal sealed class MovableUnit
+    {
+        public ObjectId Id;
+        public bool Draft;
+        public string RoomId = "";
+        public int Number;
+
+        /// <summary>Drafts: the handle of the room outline.</summary>
+        public string RoomKey;
+        public string BlockName = "";
+        public double X;
+        public double Y;
+        public double RotationDeg;
+        public readonly List<ObjectId> Parts = new List<ObjectId>();
+    }
+
+    /// <summary>
+    /// Moves a unit with the parts of its assembly (tagged HVACAI_UNITPART / HVACAI_UNITPARTDRAFT with the room id and the unit number) as one rigid
+    /// group, and reads what the checks of the move need. Callers run it in command context (one undo group).
+    /// </summary>
+    internal static class UnitMover
+    {
+        private static TypedValue[] Tag(Entity entity, string app)
+        {
+            using (ResultBuffer buffer = entity.GetXDataForApplication(app))
+            {
+                return buffer == null ? null : buffer.AsArray();
+            }
+        }
+
+        /// <summary>The unit of a block reference (placed or draft), or null when it carries neither tag.</summary>
+        internal static MovableUnit Read(Transaction transaction, ObjectId id)
+        {
+            BlockReference block = transaction.GetObject(id, OpenMode.ForRead) as BlockReference;
+            if (block == null || block.IsErased)
+                return null;
+            bool draft = false;
+            TypedValue[] values = Tag(block, UnitSettings.PlacedApp);
+            if (values == null)
+            {
+                values = Tag(block, UnitSettings.DraftApp);
+                draft = values != null;
+            }
+
+            if (values == null || values.Length < 6)
+                return null;
+            MovableUnit unit = new MovableUnit
+            {
+                Id = id,
+                Draft = draft,
+                RoomId = values[1].Value as string ?? "",
+                Number = Convert.ToInt32(values[4].Value, System.Globalization.CultureInfo.InvariantCulture),
+                BlockName = block.Name,
+                X = block.Position.X,
+                Y = block.Position.Y,
+                RotationDeg = block.Rotation * 180.0 / Math.PI
+            };
+            if (draft && values.Length >= 10)
+                unit.RoomKey = values[9].Value as string;
+            return unit;
+        }
+
+        /// <summary>The units among the objects (placed ones and the drafts of an open review), in the order of the ids.</summary>
+        internal static List<MovableUnit> FindUnits(Database db, IEnumerable<ObjectId> ids)
+        {
+            List<MovableUnit> units = new List<MovableUnit>();
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                foreach (ObjectId id in ids)
+                {
+                    MovableUnit unit = Read(transaction, id);
+                    if (unit != null)
+                        units.Add(unit);
+                }
+
+                transaction.Commit();
+            }
+
+            return units;
+        }
+
+        /// <summary>Finds the parts of the unit's assembly in model space: the same room id and unit number (drafts: and the same room outline).</summary>
+        internal static void AttachParts(Database db, MovableUnit unit)
+        {
+            unit.Parts.Clear();
+            string app = unit.Draft ? UnitSettings.PartDraftApp : UnitSettings.PartApp;
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                BlockTableRecord space = (BlockTableRecord)transaction.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(db), OpenMode.ForRead);
+                foreach (ObjectId id in space)
+                {
+                    string dxf = id.ObjectClass.DxfName;
+                    if (id.IsErased || (dxf != "INSERT" && dxf != "LWPOLYLINE"))
+                        continue;
+                    Entity entity = transaction.GetObject(id, OpenMode.ForRead) as Entity;
+                    TypedValue[] values = entity == null ? null : Tag(entity, app);
+                    if (values == null || values.Length < 5)
+                        continue;
+                    if (!string.Equals(values[1].Value as string, unit.RoomId, StringComparison.OrdinalIgnoreCase)
+                        || Convert.ToInt32(values[2].Value, System.Globalization.CultureInfo.InvariantCulture) != unit.Number)
+                        continue;
+                    if (unit.Draft && !string.IsNullOrEmpty(unit.RoomKey) && values.Length >= 6
+                        && !string.Equals(values[5].Value as string, unit.RoomKey, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    unit.Parts.Add(id);
+                }
+
+                transaction.Commit();
+            }
+        }
+
+        /// <summary>minX, minY, maxX, maxY of the unit block alone (null when it cannot be measured).</summary>
+        internal static double[] UnitBox(Database db, MovableUnit unit)
+        {
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                double[] box = BoxOf(transaction, unit.Id);
+                transaction.Commit();
+                return box;
+            }
+        }
+
+        /// <summary>The drawn parts as the checks of the move read them (a REC_ duct block by its visible length, the others by their extents).</summary>
+        internal static List<DrawnPart> DrawnParts(Database db, MovableUnit unit)
+        {
+            List<DrawnPart> parts = new List<DrawnPart>();
+            string app = unit.Draft ? UnitSettings.PartDraftApp : UnitSettings.PartApp;
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                foreach (ObjectId id in unit.Parts)
+                {
+                    Entity entity = transaction.GetObject(id, OpenMode.ForRead) as Entity;
+                    TypedValue[] values = entity == null ? null : Tag(entity, app);
+                    double[] box = entity == null ? null : BoxOf(transaction, id);
+                    if (values == null || values.Length < 5 || box == null)
+                        continue;
+                    DrawnPart part = new DrawnPart { Kind = values[3].Value as string ?? "", Id = values[4].Value as string ?? "", Box = box };
+                    BlockReference block = entity as BlockReference;
+                    if (block != null)
+                        part.TrueName = block.IsDynamicBlock
+                            ? ((BlockTableRecord)transaction.GetObject(block.DynamicBlockTableRecord, OpenMode.ForRead)).Name : block.Name;
+                    Polyline polyline = entity as Polyline;
+                    if (polyline != null && polyline.NumberOfVertices >= 2)
+                    {
+                        part.Vertices = new double[polyline.NumberOfVertices][];
+                        for (int i = 0; i < part.Vertices.Length; i++)
+                        {
+                            Point3d p = polyline.GetPoint3dAt(i);
+                            part.Vertices[i] = new[] { p.X, p.Y };
+                        }
+                    }
+
+                    parts.Add(part);
+                }
+
+                transaction.Commit();
+            }
+
+            return parts;
+        }
+
+        /// <summary>The unit and its parts as one box.</summary>
+        internal static double[] GroupBox(double[] unitBox, IEnumerable<DrawnPart> parts)
+        {
+            double[] box = { unitBox[0], unitBox[1], unitBox[2], unitBox[3] };
+            foreach (DrawnPart part in parts)
+            {
+                box[0] = Math.Min(box[0], part.Box[0]);
+                box[1] = Math.Min(box[1], part.Box[1]);
+                box[2] = Math.Max(box[2], part.Box[2]);
+                box[3] = Math.Max(box[3], part.Box[3]);
+            }
+
+            return box;
+        }
+
+        // A REC_ duct block by its visible outline (the extents hold fixed invisible helper polylines): from the base point along the block's
+        // X axis for Distance3, W / 2 either side. Anything else by its extents.
+        private static double[] BoxOf(Transaction transaction, ObjectId id)
+        {
+            Entity entity = transaction.GetObject(id, OpenMode.ForRead) as Entity;
+            if (entity == null)
+                return null;
+            BlockReference block = entity as BlockReference;
+            if (block != null && block.IsDynamicBlock)
+            {
+                string name = ((BlockTableRecord)transaction.GetObject(block.DynamicBlockTableRecord, OpenMode.ForRead)).Name;
+                System.Text.RegularExpressions.Match match = System.Text.RegularExpressions.Regex.Match(name, @"^REC_(\d+(?:\.\d+)?)x",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                double length = match.Success ? UnitPlacementWriter.DuctLength(block) : 0;
+                if (length > 0)
+                {
+                    double width = double.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) * Math.Abs(block.ScaleFactors.Y);
+                    double angle = block.Rotation + (block.ScaleFactors.X < 0 ? Math.PI : 0);
+                    double dx = Math.Cos(angle), dy = Math.Sin(angle), reach = length * Math.Abs(block.ScaleFactors.X);
+                    double[] xs = new double[4], ys = new double[4];
+                    int k = 0;
+                    foreach (double along in new[] { 0.0, reach })
+                    {
+                        foreach (double across in new[] { -width / 2, width / 2 })
+                        {
+                            xs[k] = block.Position.X + dx * along - dy * across;
+                            ys[k] = block.Position.Y + dy * along + dx * across;
+                            k++;
+                        }
+                    }
+
+                    return new[] { xs.Min(), ys.Min(), xs.Max(), ys.Max() };
+                }
+            }
+
+            try
+            {
+                Extents3d extents = entity.GeometricExtents;
+                return new[] { extents.MinPoint.X, extents.MinPoint.Y, extents.MaxPoint.X, extents.MaxPoint.Y };
+            }
+            catch (System.Exception)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>Rotates the unit and its parts about (pivotX, pivotY) by <paramref name="rotateRad"/>, then moves them by (dx, dy), in one transaction.</summary>
+        internal static void Apply(Database db, MovableUnit unit, double dx, double dy, double rotateRad, double pivotX, double pivotY)
+        {
+            Matrix3d matrix = Matrix3d.Displacement(new Vector3d(dx, dy, 0));
+            if (Math.Abs(rotateRad) > 1e-12)
+                matrix = matrix * Matrix3d.Rotation(rotateRad, Vector3d.ZAxis, new Point3d(pivotX, pivotY, 0));
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                List<ObjectId> all = new List<ObjectId> { unit.Id };
+                all.AddRange(unit.Parts);
+                foreach (ObjectId id in all)
+                {
+                    Entity entity = transaction.GetObject(id, OpenMode.ForWrite) as Entity;
+                    if (entity != null && !entity.IsErased)
+                        entity.TransformBy(matrix);
+                }
+
+                transaction.Commit();
+            }
+        }
+    }
 }

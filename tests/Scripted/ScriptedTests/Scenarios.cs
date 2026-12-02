@@ -501,6 +501,10 @@ namespace ScriptedTests
             // The unit families through the bridge (unit-families plan U5): the drawings of units_ducted and loadunits_ducted; the dumps equal theirs.
             new Scenario { Name = "bridge_units_family", Build = BuildDuctedRoom },
             new Scenario { Name = "bridge_loadunits_family", Build = BuildLoadUnitsDucted },
+            // move_unit (U5): a placed ducted unit moved with its assembly through the bridge, and the same move as a review operation (the draft parts follow).
+            new Scenario { Name = "bridge_move_unit", Build = BuildDuctedRoom },
+            new Scenario { Name = "bridge_move_unit_wall", Build = BuildDuctedRoom },
+            new Scenario { Name = "loadunits_ducted_move", Build = BuildLoadUnitsDucted },
             new Scenario { Name = "bridge_routes", Build = BuildRouteDraft },
 
             // HVACMEPRISER (docs/MEP_RISER_PLAN.md, step R2): three floor plans side by side (reference points 0,0 / 30000,0 / 60000,0). The demand of

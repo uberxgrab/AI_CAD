@@ -21,6 +21,7 @@ namespace BridgeCoreTests
             Check.Case("propose_routes args", RoutesArgs);
             Check.Case("propose_load_units args (phase D2)", LoadUnitsArgs);
             Check.Case("sizing proposals (phase E)", SizingArgs);
+            Check.Case("move_unit args (U5)", MoveUnitArgs);
             Check.Case("snapshot meta box and tool", SnapshotMeta);
         }
 
@@ -113,6 +114,44 @@ namespace BridgeCoreTests
             Check.True("the new stage is known", BridgeStages.IsKnown(BridgeStages.WaitingUserTable) && BridgeStages.WaitingUserTable == "waiting_user_table");
         }
 
+        private static void MoveUnitArgs()
+        {
+            BridgeHub hub = new BridgeHub(FakeTools.Hello, BridgeTools.CreateTable(false));
+            Func<string, string> move = args => Code(hub, "move_unit", args);
+            Check.Equal("no args: the user picks", "ack", move(null));
+            Check.Equal("target pick with a turn", "ack", move("{\"target\":\"pick\",\"rotation\":90}"));
+            Check.Equal("room and unit", "ack", move("{\"room\":\"R1\",\"unit\":2}"));
+            Check.Equal("point", "ack", move("{\"target\":\"point\",\"point\":[1000,-250.5]}"));
+            Check.Equal("wall with an offset", "ack", move("{\"target\":\"wall\",\"wall\":\"east\",\"offset_mm\":400}"));
+            Check.Equal("wall without an offset", "ack", move("{\"target\":\"wall\",\"wall\":\"north\"}"));
+            Check.Equal("target unknown", "bad_args", move("{\"target\":\"roof\"}"));
+            Check.Equal("point needs the point", "bad_args", move("{\"target\":\"point\"}"));
+            Check.Equal("point with one coordinate", "bad_args", move("{\"target\":\"point\",\"point\":[1]}"));
+            Check.Equal("point with pick", "bad_args", move("{\"target\":\"pick\",\"point\":[1,2]}"));
+            Check.Equal("wall needs a side", "bad_args", move("{\"target\":\"wall\"}"));
+            Check.Equal("wall side unknown", "bad_args", move("{\"target\":\"wall\",\"wall\":\"up\"}"));
+            Check.Equal("wall without target wall", "bad_args", move("{\"wall\":\"east\"}"));
+            Check.Equal("offset without target wall", "bad_args", move("{\"offset_mm\":100}"));
+            Check.Equal("offset negative", "bad_args", move("{\"target\":\"wall\",\"wall\":\"east\",\"offset_mm\":-1}"));
+            Check.Equal("unit 0", "bad_args", move("{\"unit\":0}"));
+            Check.Equal("room empty", "bad_args", move("{\"room\":\" \"}"));
+            Check.Equal("rotation 400", "bad_args", move("{\"rotation\":400}"));
+            BridgeWork work;
+            BridgeMoveUnitArgs kept = null;
+            while ((work = hub.TakeNext()) != null)
+            {
+                BridgeMoveUnitArgs got = work.ArgsAs<BridgeMoveUnitArgs>();
+                if (got.Point != null)
+                    kept = got;
+                hub.Succeed(work, "{}");
+            }
+
+            Check.True("point kept", kept != null && kept.Target == "point" && kept.Point[0] == 1000 && kept.Point[1] == -250.5);
+            Check.True("move_unit is a command tool that needs the pickfirst set",
+                BridgeTools.CreateTable(false).Single(t => t.Name == BridgeToolNames.MoveUnit).Kind == BridgeToolKind.Command
+                && BridgeTools.CreateTable(false).Single(t => t.Name == BridgeToolNames.MoveUnit).NeedsSelection);
+        }
+
         private static void Table()
         {
             int unitCalls = 0;
@@ -131,7 +170,7 @@ namespace BridgeCoreTests
             Check.True("propose_routes needs the pickfirst set", table.Single(t => t.Name == BridgeToolNames.ProposeRoutes).NeedsSelection);
             Check.False("no propose_rooms / propose_loads in the add-in (the Python tools send apply_*)",
                 table.Any(t => t.Name == "propose_rooms" || t.Name == "propose_loads"));
-            Check.Equal("thirteen tools without test tools (propose_water_sizes, phase E)", 13, table.Length);
+            Check.Equal("fourteen tools without test tools (move_unit, U5)", 14, table.Length);
             Check.True("propose_water_sizes is a command tool that needs the pickfirst set",
                 table.Single(t => t.Name == BridgeToolNames.ProposeWaterSizes).Kind == BridgeToolKind.Command
                 && table.Single(t => t.Name == BridgeToolNames.ProposeWaterSizes).NeedsSelection);
@@ -139,7 +178,7 @@ namespace BridgeCoreTests
                 table.Single(t => t.Name == BridgeToolNames.ProposeLoadUnits).Kind == BridgeToolKind.Command
                 && table.Single(t => t.Name == BridgeToolNames.ProposeLoadUnits).NeedsSelection);
             BridgeToolSpec[] withTest = BridgeTools.CreateTable(true);
-            Check.Equal("test mode adds test_review and test_confirm", 15, withTest.Length);
+            Check.Equal("test mode adds test_review and test_confirm", 16, withTest.Length);
             Check.True("test_review is a command tool that needs no selection",
                 withTest.Single(t => t.Name == BridgeToolNames.TestReview).Kind == BridgeToolKind.Command
                 && !withTest.Single(t => t.Name == BridgeToolNames.TestReview).NeedsSelection);

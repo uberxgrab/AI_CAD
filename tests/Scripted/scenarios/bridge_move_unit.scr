@@ -1,0 +1,12 @@
+; move_unit through the AI bridge (HVACAIBRIDGE _Replay; unit-families plan U5): the ducted unit of units_ducted is placed by HVACPLACEUNITS (family FCU-DUCT from
+; units_ducted.settings), selected (pickfirst) and moved with its assembly to 5000,4000 (the insertion point; target point), Yes to the preview. The dump must equal
+; loadunits_ducted_move (the same move made in the review).
+HVACPLACEUNITS
+Yes
+(setvar "PICKFIRST" 1)
+(sssetfirst nil (ssget "_X" '((0 . "INSERT") (2 . "FCU-7.1 kW"))))
+HVACAIBRIDGE
+_Replay
+%SCENARIOS%\bridge_move_unit.requests.jsonl
+bridge_move_unit.responses.jsonl
+Yes

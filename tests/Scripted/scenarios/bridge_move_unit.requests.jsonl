@@ -1,0 +1,2 @@
+# move_unit: the unit block selected, its insertion point goes to 5000,4000 and the six parts of its assembly with it (rigid, same rotation).
+{"v":1,"type":"request","id":"move","tool":"move_unit","args":{"target":"point","point":[5000,4000]},"privacy":"normal"}

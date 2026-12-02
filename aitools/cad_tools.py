@@ -868,6 +868,52 @@ def propose_load_units(safety_factor: float | None = None, max_kw: float | None 
     return out
 
 
+def move_unit(room: str | None = None, unit: int | None = None, target="pick", offset_mm: float | None = None,
+              rotation: float | None = None, session: int | None = None, mode: str | None = None, progress=None) -> dict:
+    """move_unit (unit-families plan U5): the unit block the user selected in CAD (placed, or a draft of an open loads and
+    units review) moves with the parts of its assembly as one rigid group. target = "pick" (the USER picks the new
+    insertion point in CAD), [x, y] in mm (the insertion point goes there) or a wall side of its room, north | south |
+    east | west, with offset_mm (default 0: the distance from that side of the room's bounding box to the nearest edge of
+    the unit with its parts); rotation = the block rotation in degrees the unit ends with (default: it keeps its own).
+    room / unit name the unit when the selection holds several. Preview + Yes/No in CAD, one undo group."""
+    mode = privacy.effective_mode(mode)
+    sess = _session(session)
+    args: dict = {}
+    if room is not None:
+        if not str(room).strip():
+            raise CadToolError("room must be the room id.")
+        args["room"] = str(room).strip()
+    if unit is not None:
+        try:
+            args["unit"] = int(unit)
+        except (TypeError, ValueError):
+            raise CadToolError("unit must be the unit number in its room (1, 2, ...).") from None
+    problem = 'target must be "pick", [x, y] in mm or a wall side: north, south, east or west.'
+    if isinstance(target, str):
+        text = target.strip().lower()
+        if text == "pick":
+            args["target"] = "pick"
+        elif text in ("north", "south", "east", "west"):
+            args["target"] = "wall"
+            args["wall"] = text
+        else:
+            raise CadToolError(problem)
+    elif target is not None:
+        try:
+            x, y = (float(v) for v in target)
+        except (TypeError, ValueError):
+            raise CadToolError(problem) from None
+        args["target"] = "point"
+        args["point"] = [x, y]
+    if offset_mm is not None:
+        if args.get("target") != "wall":
+            raise CadToolError("offset_mm is only for a wall side target.")
+        args["offset_mm"] = _range("offset_mm", offset_mm, 0, 20000)
+    if rotation is not None:
+        args["rotation"] = _range("rotation", rotation, -360, 360)
+    return _done(sess, mode, _call(sess, "move_unit", args, mode, progress), "move_unit")
+
+
 def get_unit_profiles() -> dict:
     """unit_profiles.json: per room type the family, assembly variant, flexible duct length and wall offset (U5, no CAD)."""
     return units.get_profiles()

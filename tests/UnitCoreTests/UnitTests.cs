@@ -47,6 +47,89 @@ namespace UnitCoreTests
             Check.Case("wall choice", WallChoiceCase);
             Check.Case("wall-backed placement", BackedPlacement);
             Check.Case("ducted placement", DuctedCase);
+            Check.Case("move a unit with its assembly (U5)", UnitMoveCase);
+        }
+
+        // ---- U5: moving a placed unit with the parts of its assembly (UnitMoveCore)
+
+        private static double[] BoxOfPoints(IEnumerable<double[]> points)
+        {
+            double[][] p = points.ToArray();
+            return new[] { p.Min(q => q[0]), p.Min(q => q[1]), p.Max(q => q[0]), p.Max(q => q[1]) };
+        }
+
+        private static void UnitMoveCase()
+        {
+            AssemblyLibrary library = Library();
+            AssemblySample sample = Sample(library, "FCU-2.2 kW", "1");
+            PlacedAssembly placed = AssemblyPlacer.Place(sample, 0, 0, 0, false, 1500);
+            List<DrawnPart> parts = placed.Parts.Select(p => new DrawnPart
+            {
+                Kind = p.Source.Kind, Id = p.Source.Id, TrueName = p.Source.TrueName,
+                Box = BoxOfPoints(p.Vertices != null ? p.Vertices : p.Corners), Vertices = p.Vertices
+            }).ToList();
+            double[] unitBox = BoxOfPoints(placed.UnitCorners);
+            double[] group = unitBox.ToArray();
+            foreach (DrawnPart part in parts)
+            {
+                group[0] = Math.Min(group[0], part.Box[0]); group[1] = Math.Min(group[1], part.Box[1]);
+                group[2] = Math.Max(group[2], part.Box[2]); group[3] = Math.Max(group[3], part.Box[3]);
+            }
+
+            double[][] big = Rect(-20000, -20000, 20000, 20000);
+            double width = group[2] - group[0], height = group[3] - group[1];
+
+            // to a point: the insertion point (0, 0) goes there, the box with it
+            UnitMovePlan toPoint = UnitMoveCore.Plan(new UnitMoveRequest { X = 1000, Y = 500 }, 0, 0, 0, group, big);
+            Check.True("point: ok", toPoint.Ok);
+            Check.Near("point: dx", 1000, toPoint.Dx);
+            Check.Near("point: dy", 500, toPoint.Dy);
+            Check.Near("point: the box moved by the same", group[0] + 1000, toPoint.Box[0]);
+            Check.Near("point: the box keeps its size", height, toPoint.Box[3] - toPoint.Box[1]);
+
+            // against a side of the room at an offset: the nearest edge of the group is offset mm from it, only the perpendicular axis moves
+            foreach (string wall in UnitMoveCore.Walls)
+            {
+                UnitMovePlan p = UnitMoveCore.Plan(new UnitMoveRequest { Mode = UnitMoveRequest.ModeWall, Wall = wall, OffsetMm = 400 }, 0, 0, 0, group, big);
+                Check.True("wall " + wall + ": ok", p.Ok);
+                double[] moved = p.Box;
+                if (wall == "north") { Check.Near("north: 400 below the wall", 20000 - 400, moved[3]); Check.Near("north: x unchanged", 0, p.Dx); }
+                if (wall == "south") { Check.Near("south: 400 above the wall", -20000 + 400, moved[1]); Check.Near("south: x unchanged", 0, p.Dx); }
+                if (wall == "east") { Check.Near("east: 400 inside the wall", 20000 - 400, moved[2]); Check.Near("east: y unchanged", 0, p.Dy); }
+                if (wall == "west") { Check.Near("west: 400 inside the wall", -20000 + 400, moved[0]); Check.Near("west: y unchanged", 0, p.Dy); }
+            }
+
+            Check.False("wall without a room outline is refused", UnitMoveCore.Plan(
+                new UnitMoveRequest { Mode = UnitMoveRequest.ModeWall, Wall = "north" }, 0, 0, 0, group, null).Ok);
+            Check.False("an unknown wall is refused", UnitMoveCore.Plan(
+                new UnitMoveRequest { Mode = UnitMoveRequest.ModeWall, Wall = "up" }, 0, 0, 0, group, big).Ok);
+
+            // a turn of 90 degrees about the insertion point swaps width and height, a unit already at that rotation does not turn
+            UnitMovePlan turn = UnitMoveCore.Plan(new UnitMoveRequest { Mode = UnitMoveRequest.ModePoint, X = 0, Y = 0, RotationDeg = 90 }, 0, 0, 0, group, big);
+            Check.Near("turn: 90 degrees", Math.PI / 2, turn.RotateRad, 1e-9);
+            Check.Near("turn: width and height swap", width, turn.Box[3] - turn.Box[1], 1e-6);
+            Check.Near("turn: height becomes the width", height, turn.Box[2] - turn.Box[0], 1e-6);
+            UnitMovePlan same = UnitMoveCore.Plan(new UnitMoveRequest { X = 5, Y = 5, RotationDeg = 90 }, 0, 0, 90, group, big);
+            Check.Near("no turn when the unit already has the rotation", 0, same.RotateRad, 1e-12);
+            UnitMovePlan wrap = UnitMoveCore.Plan(new UnitMoveRequest { X = 0, Y = 0, RotationDeg = 350 }, 0, 0, 10, group, big);
+            Check.Near("the shortest turn: 10 to 350 is minus 20 degrees", -20.0 * Math.PI / 180.0, wrap.RotateRad, 1e-9);
+            DrawnPart flex = parts.First(p => p.Vertices != null);
+            DrawnPart turnedFlex = UnitMoveCore.Moved(flex, UnitMoveCore.Plan(
+                new UnitMoveRequest { X = 0, Y = 0, RotationDeg = 90 }, 0, 0, 0, group, big));
+            double before = Math.Sqrt(Math.Pow(flex.Vertices[0][0] - flex.Vertices[flex.Vertices.Length - 1][0], 2) + Math.Pow(flex.Vertices[0][1] - flex.Vertices[flex.Vertices.Length - 1][1], 2));
+            double after = Math.Sqrt(Math.Pow(turnedFlex.Vertices[0][0] - turnedFlex.Vertices[turnedFlex.Vertices.Length - 1][0], 2) + Math.Pow(turnedFlex.Vertices[0][1] - turnedFlex.Vertices[turnedFlex.Vertices.Length - 1][1], 2));
+            Check.Near("a rigid turn keeps the flexible duct length", before, after, 1e-6);
+
+            // the checks run again: only what the move adds is reported
+            UnitMovePlan far = UnitMoveCore.Plan(new UnitMoveRequest { X = 3000, Y = 0 }, 0, 0, 0, group, big);
+            Check.Equal("a move inside a big room adds no warning", 0, UnitMoveCore.NewWarnings(parts, unitBox, big, 3000, far).Count);
+            double[][] snug = Rect(group[0] - 200, group[1] - 200, group[2] + 200, group[3] + 200);
+            Check.Equal("the group fits its snug room as it stands", 0, UnitMoveCore.Checks(parts, unitBox, snug, 3000).Where(w => w.StartsWith("Cửa gió", StringComparison.Ordinal)).Count());
+            List<string> out2 = UnitMoveCore.NewWarnings(parts, unitBox, snug, 3000, far);
+            Check.True("moved out of a snug room: the diffusers are outside: " + string.Join(" | ", out2),
+                out2.Count(w => w.StartsWith("Cửa gió", StringComparison.Ordinal)) >= 1);
+            UnitMovePlan back = UnitMoveCore.Plan(new UnitMoveRequest { X = 0, Y = 0 }, 0, 0, 0, group, snug);
+            Check.Equal("not moving adds nothing", 0, UnitMoveCore.NewWarnings(parts, unitBox, snug, 3000, back).Count);
         }
 
         private static double[][] Rect(double x0, double y0, double x1, double y1)

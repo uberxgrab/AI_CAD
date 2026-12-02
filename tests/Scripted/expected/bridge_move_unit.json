@@ -1,0 +1,17 @@
+{
+ "scenario": "bridge_move_unit",
+ "about": "move_unit through the AI bridge (HVACAIBRIDGE _Replay; unit-families plan U5): HVACPLACEUNITS places the ducted unit of units_ducted, it is selected and moved with its assembly to 5000,4000 (target point), Yes to the preview. The parts must stand where the review operation move_unit puts them (loadunits_ducted_move: the unit at 5000,4000, box p1 at 5001,4359, box p2 at 4950,3509.5); the room outlines differ from that scenario (this drawing carries loads already), so no same_as.",
+ "checks": [
+  {"name": "eleven entities", "where": {}, "count": 11},
+  {"name": "[run-derived] return air box p1 moved with it", "where": {"type": "INSERT", "block": "Ra box-500x900x400", "pos": [5001, 4359, 0], "xdata": {"HVACAI_UNITPART": ["R1", 1, "box", "p1"]}}, "count": 1},
+  {"name": "[run-derived] supply air box p2 moved with it", "where": {"type": "INSERT", "block": "Sa box-500x800x400", "pos": [4950, 3509.5, 0], "xdata": {"HVACAI_UNITPART": ["R1", 1, "box", "p2"]}}, "count": 1},
+  {"name": "both flexible ducts are still 1500 mm from end to end", "chord": {"type": "LWPOLYLINE", "layer": "re:^EIA_1 (SUPPLY|RETURN) AIR$"}, "length": 1500},
+  {"name": "the unit at 5000,4000 keeps its tag", "where": {"type": "INSERT", "block": "FCU-7.1 kW", "rot": 180, "pos": [5000, 4000, 0], "xdata": {"HVACAI_PLACED": ["R1", 63, 7.1, 1, 1]}}, "count": 1}
+ ],
+ "reply_checks": [
+  {"name": "pick not needed, only the Yes/No question", "id": "move", "stages": ["waiting_yes_no"]},
+  {"name": "answer yes: the unit and its six parts moved by the delta", "id": "move", "data": {
+   "answer": "yes", "unit": {"room": "R1", "number": 1, "block": "FCU-7.1 kW", "draft": false, "parts": 6},
+   "from": [3988.05, 5372.99], "to": [5000, 4000], "rotation_deg": 180, "target_from": "point", "new_warnings": [], "undo": "U once"}}
+ ]
+}

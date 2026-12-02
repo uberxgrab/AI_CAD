@@ -1,0 +1,2 @@
+# move_unit against the east side of the room: only x changes, the nearest edge of the unit with its parts ends 500 mm from the wall (x = 8000).
+{"v":1,"type":"request","id":"wall","tool":"move_unit","args":{"target":"wall","wall":"east","offset_mm":500},"privacy":"normal"}

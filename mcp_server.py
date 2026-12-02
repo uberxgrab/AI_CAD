@@ -508,6 +508,24 @@ def propose_load_units(safety_factor: float | None = None, max_kw: float | None 
                                         privacy_mode, _progress(ctx), family, rooms)
 
 
+@cad_tool(read_only=False)
+def move_unit(room: str | None = None, unit: int | None = None, target: str | list[float] = "pick",
+              offset_mm: float | None = None, rotation: float | None = None, session: int | None = None,
+              privacy_mode: str | None = None, ctx: Context | None = None) -> CadToolResult:
+    """Moves ONE unit block that the user selected in CAD (a placed indoor unit, HVACAI_PLACED, or a draft unit of an
+    open loads and units review) together with the parts of its assembly (boxes, diffusers, VCDs, flexible ducts of a
+    ducted / packaged unit) as one rigid group; the sample, the variant and the flexible duct lengths stay as they are.
+    target = "pick" (default: the USER PICKS the new position of the unit's insertion point in CAD), [x, y] in mm, or a
+    wall side of its room: "north" | "south" | "east" | "west" (a side of the room's bounding box; offset_mm, default 0,
+    is the distance from that side to the nearest edge of the unit with its parts). rotation = the block rotation in
+    degrees the unit ends with (default: it keeps its own; turned about its insertion point). room (the room id) and
+    unit (the number in the room) name the unit when the selection holds several. The U4b checks run again on the
+    moved parts (flexible duct over 3 m, diffuser outside the room, part crossing the wall, new overlap): the NEW
+    problems come back in new_warnings. CAD previews the group and the user answers Yes/No there (one undo group: U
+    once). The parts' footprints are their extents. Returns `answer`, the unit, from / to, the rotation and the warnings."""
+    return cad_tools.move_unit(room, unit, target, offset_mm, rotation, session, privacy_mode, _progress(ctx))
+
+
 @cad_tool(read_only=True, idempotent=True)
 def get_unit_profiles() -> UnitProfilesResult:
     """unit_profiles.json (no CAD needed): per room type (bedroom, living, office, meeting, corridor, other) the unit

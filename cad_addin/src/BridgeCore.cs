@@ -2108,6 +2108,12 @@ namespace HvacAiCadAddin.Bridge
         /// </summary>
         public const string ProposeWaterSizes = "propose_water_sizes";
 
+        /// <summary>
+        /// Moves one selected placed unit (or a draft unit of an open review) with the parts of its assembly (unit-families plan U5): to a picked or
+        /// given point, or against a side of its room; preview + Yes/No, one undo group.
+        /// </summary>
+        public const string MoveUnit = "move_unit";
+
         /// <summary>Test mode only (HVACAI_TEST=1): a command tool that asks Yes/No in HVACAIRUN and changes nothing.</summary>
         public const string TestConfirm = "test_confirm";
 
@@ -2260,6 +2266,34 @@ namespace HvacAiCadAddin.Bridge
         [DataMember(Name = "cop", EmitDefaultValue = false)] public double? Cop;
         [DataMember(Name = "diversity", EmitDefaultValue = false)] public double? Diversity;
         [DataMember(Name = "min_dn", EmitDefaultValue = false)] public int? MinDn;
+    }
+
+    /// <summary>move_unit (unit-families plan U5): which unit of the selection, and where it goes.</summary>
+    [DataContract]
+    public sealed class BridgeMoveUnitArgs
+    {
+        public const string TargetPick = "pick";
+        public const string TargetPoint = "point";
+        public const string TargetWall = "wall";
+
+        /// <summary>The room id and the unit number in it, when the selection holds more than one unit.</summary>
+        [DataMember(Name = "room", EmitDefaultValue = false)] public string Room;
+        [DataMember(Name = "unit", EmitDefaultValue = false)] public int? Unit;
+
+        /// <summary>pick (default: the user picks the new insertion point in CAD), point or wall.</summary>
+        [DataMember(Name = "target", EmitDefaultValue = false)] public string Target;
+
+        /// <summary>[x, y] in mm when target is point: where the insertion point of the unit goes.</summary>
+        [DataMember(Name = "point", EmitDefaultValue = false)] public double[] Point;
+
+        /// <summary>north, south, east or west (a side of the bounding box of the room) when target is wall.</summary>
+        [DataMember(Name = "wall", EmitDefaultValue = false)] public string Wall;
+
+        /// <summary>wall: the distance from that side to the nearest edge of the unit with its parts (mm, default 0).</summary>
+        [DataMember(Name = "offset_mm", EmitDefaultValue = false)] public double? OffsetMm;
+
+        /// <summary>The block rotation the unit ends with, in degrees (left out: it keeps its rotation).</summary>
+        [DataMember(Name = "rotation", EmitDefaultValue = false)] public double? Rotation;
     }
 
     [DataContract]
@@ -2681,6 +2715,38 @@ namespace HvacAiCadAddin.Bridge
             return CheckUnits(args.ToUnitsArgs());
         }
 
+        public static readonly string[] MoveWalls = { "north", "south", "east", "west" };
+
+        public static string CheckMoveUnit(BridgeMoveUnitArgs args)
+        {
+            if (args.Room != null && (args.Room.Trim().Length == 0 || args.Room.Length > 80))
+                return "room must be the room id.";
+            if (args.Unit.HasValue && (args.Unit.Value < 1 || args.Unit.Value > 50))
+                return "unit must be the unit number in its room (1 to 50).";
+            string target = args.Target ?? BridgeMoveUnitArgs.TargetPick;
+            if (target != BridgeMoveUnitArgs.TargetPick && target != BridgeMoveUnitArgs.TargetPoint && target != BridgeMoveUnitArgs.TargetWall)
+                return "target must be pick, point or wall.";
+            if (target == BridgeMoveUnitArgs.TargetPoint)
+            {
+                if (args.Point == null || args.Point.Length != 2 || !Finite(args.Point[0]) || !Finite(args.Point[1]))
+                    return "target = point needs point = [x, y] (two finite numbers, mm).";
+            }
+            else if (args.Point != null)
+                return "point is only for target = point.";
+            if (target == BridgeMoveUnitArgs.TargetWall)
+            {
+                if (args.Wall == null || Array.IndexOf(MoveWalls, args.Wall) < 0)
+                    return "target = wall needs wall = north, south, east or west.";
+            }
+            else if (args.Wall != null || args.OffsetMm.HasValue)
+                return "wall and offset_mm are only for target = wall.";
+            if (args.OffsetMm.HasValue && !(Finite(args.OffsetMm.Value) && args.OffsetMm.Value >= 0 && args.OffsetMm.Value <= 20000))
+                return "offset_mm must be between 0 and 20000 mm.";
+            if (args.Rotation.HasValue && !(Finite(args.Rotation.Value) && args.Rotation.Value >= -360 && args.Rotation.Value <= 360))
+                return "rotation must be between -360 and 360 degrees.";
+            return null;
+        }
+
         public static readonly string[] RouteKinds = { "refrig", "drain", "power" };
         public static readonly string[] RouteModes = { "corridor", "best", "trunk", "mst" };
         public static readonly string[] PortModes = { "port", "insertion" };
@@ -2815,7 +2881,9 @@ namespace HvacAiCadAddin.Bridge
                 BridgeToolSpec.Create<BridgeLoadUnitsArgs>(BridgeToolNames.ProposeLoadUnits, BridgeToolKind.Command, true,
                     args => BridgeProposalArgs.CheckLoadUnits(args) ?? (units == null ? null : units(args.ToUnitsArgs()))),
                 BridgeToolSpec.Create<BridgeWaterSizesArgs>(BridgeToolNames.ProposeWaterSizes, BridgeToolKind.Command, true,
-                    BridgeProposalArgs.CheckWaterSizes)
+                    BridgeProposalArgs.CheckWaterSizes),
+                BridgeToolSpec.Create<BridgeMoveUnitArgs>(BridgeToolNames.MoveUnit, BridgeToolKind.Command, true,
+                    BridgeProposalArgs.CheckMoveUnit)
             };
             if (includeTestTools)
             {

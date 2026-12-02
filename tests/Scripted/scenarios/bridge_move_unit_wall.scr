@@ -1,0 +1,11 @@
+; move_unit through the AI bridge (HVACAIBRIDGE _Replay; unit-families plan U5): the ducted unit of units_ducted is placed by HVACPLACEUNITS (family FCU-DUCT from
+; units_ducted.settings), selected (pickfirst) and moved with its assembly against the east side of its room at an offset of 500 mm (target wall), Yes to the preview. The group box must end 500 mm inside the east wall (x 7500).
+HVACPLACEUNITS
+Yes
+(setvar "PICKFIRST" 1)
+(sssetfirst nil (ssget "_X" '((0 . "INSERT") (2 . "FCU-7.1 kW"))))
+HVACAIBRIDGE
+_Replay
+%SCENARIOS%\bridge_move_unit_wall.requests.jsonl
+bridge_move_unit_wall.responses.jsonl
+Yes

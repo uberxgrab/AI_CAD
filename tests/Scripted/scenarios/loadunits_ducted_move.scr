@@ -1,0 +1,5 @@
+; HVACLOADUNITS with the operations of loadunits_ducted_move.review.json (family FCU-DUCT, then the draft unit moved to 5000,4000), then commit: the draft parts
+; of the assembly move with the unit (U5: they used to stay behind), so the committed drawing is the units_ducted one shifted as one group.
+HVACLOADUNITS
+ALL
+

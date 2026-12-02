@@ -1980,6 +1980,154 @@ namespace HvacAiCadAddin.Commands
             json.EndArray();
         }
 
+        // ---- move_unit (unit-families plan U5) ---------------------------------------------------------------
+
+        /// <summary>
+        /// Moves ONE placed unit (HVACAI_PLACED) or draft unit of an open loads and units review (HVACAI_UNITDRAFT) from the selection, together with the
+        /// parts of its assembly, as one rigid group: to a picked or given point (the insertion point of the unit), or against a side of its room at an
+        /// offset, optionally turned. The U4b checks run again on the drawn parts and only the NEW problems are listed; preview and Yes/No in CAD,
+        /// one undo group. The unit is told by room / unit when the selection holds several.
+        /// </summary>
+        internal static void MoveUnit(BridgeHub hub, BridgeWork work, Document document, BridgeSelection selection)
+        {
+            BridgeMoveUnitArgs args = work.ArgsAs<BridgeMoveUnitArgs>();
+            Database db = document.Database;
+            Editor editor = document.Editor;
+            Messages log = new Messages(editor);
+
+            List<MovableUnit> found = UnitMover.FindUnits(db, Live(selection));
+            List<MovableUnit> candidates = found.Where(u =>
+                (args.Room == null || string.Equals(u.RoomId, args.Room.Trim(), StringComparison.OrdinalIgnoreCase))
+                && (!args.Unit.HasValue || u.Number == args.Unit.Value)).ToList();
+            if (candidates.Count == 0)
+            {
+                string data = new BridgeJsonWriter().BeginObject()
+                    .Prop("answer", "nothing_to_do")
+                    .Prop("message", string.Format(CultureInfo.InvariantCulture,
+                        "None of the {0} selected objects is a placed unit ({1} data) or a draft unit of an open review ({2}){3}. Ask the user to select the unit " +
+                        "block (and its room outline if you name room / unit). Nothing was moved.", selection.Ids.Length, UnitSettings.PlacedApp,
+                        UnitSettings.DraftApp, found.Count > 0 ? "; the selection holds " + found.Count.ToString(CultureInfo.InvariantCulture) +
+                        " units, none of them matches room / unit" : ""))
+                    .Prop("selected", (long)selection.Ids.Length)
+                    .EndObject().ToString();
+                hub.Succeed(work, data, Outcome("nothing_to_do", new Dictionary<string, double> { { "units", 0 } }));
+                return;
+            }
+
+            if (candidates.Count > 1)
+                throw new BridgeException(BridgeErrorCodes.BadArgs, "The selection holds " + candidates.Count.ToString(CultureInfo.InvariantCulture) +
+                    " units (" + string.Join(", ", candidates.Take(12).Select(u => "room " + u.RoomId + " unit " + u.Number.ToString(CultureInfo.InvariantCulture))) +
+                    "): pass room and unit to name the one to move, or ask the user to select just that unit. Nothing was moved.");
+
+            MovableUnit unit = candidates[0];
+            UnitMover.AttachParts(db, unit);
+            double[] unitBox = UnitMover.UnitBox(db, unit);
+            if (unitBox == null)
+                throw new BridgeException(BridgeErrorCodes.Failed, "The extents of the unit block cannot be measured. Nothing was moved.");
+            List<DrawnPart> parts = UnitMover.DrawnParts(db, unit);
+            double[] group = UnitMover.GroupBox(unitBox, parts);
+            int shafts;
+            double[][] room = UnitOperation.ReadRooms(db, UnitOperation.AllRoomPolylines(editor), out shafts)
+                .Where(r => string.Equals(r.Id, unit.RoomId, StringComparison.OrdinalIgnoreCase)).Select(r => r.Polygon).FirstOrDefault();
+
+            string how = args.Target ?? BridgeMoveUnitArgs.TargetPick;
+            UnitMoveRequest request = new UnitMoveRequest { RotationDeg = args.Rotation };
+            if (how == BridgeMoveUnitArgs.TargetPoint)
+            {
+                request.X = args.Point[0];
+                request.Y = args.Point[1];
+            }
+            else if (how == BridgeMoveUnitArgs.TargetWall)
+            {
+                request.Mode = UnitMoveRequest.ModeWall;
+                request.Wall = args.Wall;
+                request.OffsetMm = args.OffsetMm ?? 0;
+            }
+            else
+            {
+                hub.Progress(work, BridgeStages.WaitingUserPick, "Pick the new position of the insertion point of the unit in CAD.");
+                PromptPointOptions pickOptions = new PromptPointOptions("\nPick the new position of the unit (its insertion point, the parts follow): ")
+                {
+                    UseBasePoint = true,
+                    BasePoint = new Point3d(unit.X, unit.Y, 0).TransformBy(editor.CurrentUserCoordinateSystem.Inverse())
+                };
+                PromptPointResult pick = editor.GetPoint(pickOptions);
+                if (pick.Status != PromptStatus.OK)
+                {
+                    string data = new BridgeJsonWriter().BeginObject()
+                        .Prop("answer", "esc")
+                        .Prop("message", "The user did not pick the new position; nothing was moved.")
+                        .EndObject().ToString();
+                    hub.Succeed(work, data, Outcome("esc", new Dictionary<string, double> { { "units", 1 } }));
+                    return;
+                }
+
+                Point3d wcs = pick.Value.TransformBy(editor.CurrentUserCoordinateSystem);
+                request.X = wcs.X;
+                request.Y = wcs.Y;
+            }
+
+            UnitMovePlan plan = UnitMoveCore.Plan(request, unit.X, unit.Y, unit.RotationDeg, group, room);
+            if (!plan.Ok)
+                throw new BridgeException(BridgeErrorCodes.Failed, plan.Error + " Nothing was moved.");
+            List<string> warnings = UnitMoveCore.NewWarnings(parts, unitBox, room, AssemblyLibrary.MaxFlexMm, plan);
+            log.Add(string.Format(CultureInfo.InvariantCulture, "\nAI bridge, move_unit: room {0} unit {1} ({2}, {3} parts) by {4:0.#}, {5:0.#}{6}.",
+                unit.RoomId, unit.Number, unit.BlockName, unit.Parts.Count, plan.Dx, plan.Dy,
+                Math.Abs(plan.RotateRad) > 1e-9 ? string.Format(CultureInfo.InvariantCulture, ", turned {0:0.#} degrees", plan.RotateRad * 180.0 / Math.PI) : ""));
+            foreach (string warning in warnings)
+                log.Add("\nWarning: " + warning);
+
+            hub.Progress(work, BridgeStages.WaitingYesNo);
+            string question = string.Format(CultureInfo.InvariantCulture, "\nMove unit {0} of room {1} with its {2} parts? [Yes/No] <Yes>: ",
+                unit.Number, unit.RoomId, unit.Parts.Count);
+            short colour = warnings.Count > 0 ? (short)1 : (short)4;
+            ConfirmAnswer answer = ProposalConfirm.Ask(editor, question, preview =>
+            {
+                foreach (double[] box in new[] { UnitMoveCore.Moved(unitBox, plan) }.Concat(parts.Where(p => p.Vertices == null).Select(p => UnitMoveCore.Moved(p, plan).Box)))
+                {
+                    Outline outline = new Outline { Closed = true };
+                    outline.Add(new Vec2(box[0], box[1]));
+                    outline.Add(new Vec2(box[2], box[1]));
+                    outline.Add(new Vec2(box[2], box[3]));
+                    outline.Add(new Vec2(box[0], box[3]));
+                    preview.AddOutline(outline, 0, colour, 0);
+                }
+
+                foreach (DrawnPart flex in parts.Where(p => p.Vertices != null))
+                    preview.AddPolyline(UnitMoveCore.Moved(flex, plan).Vertices.Select(v => new Vec2(v[0], v[1])).ToArray(), 0, 3, 0);
+            });
+            string text = ProposalConfirm.ToText(answer);
+            BridgeJsonWriter json = new BridgeJsonWriter().BeginObject().Prop("answer", text)
+                .Name("unit").BeginObject()
+                .Prop("room", unit.RoomId).Prop("number", (long)unit.Number).Prop("block", unit.BlockName).Prop("draft", unit.Draft)
+                .Prop("parts", (long)unit.Parts.Count)
+                .EndObject()
+                .Name("from").Numbers(Round(unit.X), Round(unit.Y))
+                .Name("to").Numbers(Round(unit.X + plan.Dx), Round(unit.Y + plan.Dy))
+                .Prop("rotation_deg", Math.Round(unit.RotationDeg + plan.RotateRad * 180.0 / Math.PI, 3))
+                .Prop("target_from", how)
+                .Name("group_box").Numbers(Round(plan.Box[0]), Round(plan.Box[1]), Round(plan.Box[2]), Round(plan.Box[3]));
+            if (how == BridgeMoveUnitArgs.TargetWall)
+                json.Prop("wall", args.Wall).Prop("offset_mm", request.OffsetMm);
+            WriteTexts(json, "new_warnings", warnings);
+            Dictionary<string, double> counts = new Dictionary<string, double> { { "units", 1 }, { "parts", unit.Parts.Count } };
+            if (answer != ConfirmAnswer.Yes)
+            {
+                log.Add("\nNothing was moved.");
+                log.Write(json);
+                hub.Succeed(work, json.EndObject().ToString(), Outcome(text, counts));
+                return;
+            }
+
+            UnitMover.Apply(db, unit, plan.Dx, plan.Dy, plan.RotateRad, plan.PivotX, plan.PivotY);
+            if (unit.Draft && LoadUnitsApp.Instance.Session != null)
+                LoadUnitsApp.Instance.Refresh();
+            json.Prop("note", "The unit and its parts moved as one rigid group: the assembly (variant, flexible duct lengths) is not fitted again. The checks above " +
+                "are the ones the move adds; the footprints of the parts are their extents.").Prop("undo", Undo);
+            log.Write(json);
+            hub.Succeed(work, json.EndObject().ToString(), Outcome(text, counts));
+        }
+
         // ---- shared -------------------------------------------------------------------------------------------
 
         private const int MaxRows = 200;

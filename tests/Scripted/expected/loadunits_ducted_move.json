@@ -1,0 +1,12 @@
+{
+ "scenario": "loadunits_ducted_move",
+ "about": "HVACLOADUNITS (U5) on the rooms of loadunits_ducted: the review sets R1 to FCU-DUCT (ducted draft unit with draft assembly parts, as in loadunits_ducted) and then moves the draft unit to 5000,4000 with the op move_unit. The draft parts of its assembly move with it as one rigid group (before U5 they stayed where the unit had been placed); Commit makes the unit HVACAI_PLACED and the parts HVACAI_UNITPART where they stand. [run-derived]: the positions, which are those of units_ducted shifted by (5000 - 3988.05, 4000 - 5372.99).",
+ "checks": [
+  {"name": "the unit at 5000,4000, rotation 180, committed", "where": {"type": "INSERT", "block": "FCU-7.1 kW", "rot": 180, "pos": [5000, 4000, 0], "xdata": {"HVACAI_PLACED": ["R1", 63, 7.1, 1, 1]}}, "count": 1},
+  {"name": "[run-derived] return air box p1 moved with it", "where": {"type": "INSERT", "block": "Ra box-500x900x400", "pos": [5001, 4359, 0], "xdata": {"HVACAI_UNITPART": ["R1", 1, "box", "p1"]}}, "count": 1},
+  {"name": "[run-derived] supply air box p2 moved with it", "where": {"type": "INSERT", "block": "Sa box-500x800x400", "pos": [4950, 3509.5, 0], "xdata": {"HVACAI_UNITPART": ["R1", 1, "box", "p2"]}}, "count": 1},
+  {"name": "both flexible ducts are still 1500 mm from end to end", "chord": {"type": "LWPOLYLINE", "layer": "re:^EIA_1 (SUPPLY|RETURN) AIR$"}, "length": 1500},
+  {"name": "no draft tag is left (unit, parts, rooms)", "where": {"xdata_without": ["HVACAI_LOADDRAFT", "HVACAI_UNITDRAFT", "HVACAI_UNITPARTDRAFT"]}, "count": 11},
+  {"name": "2 outlines, 2 labels, 1 unit, 6 parts", "where": {}, "count": 11}
+ ]
+}

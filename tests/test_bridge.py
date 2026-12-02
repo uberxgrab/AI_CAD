@@ -945,6 +945,26 @@ class Step6Tests(Base):
             cad_tools.propose_routes(power_target=[1, 2, 3])
         self.assertEqual(len(self.cad.requests), sent)
 
+    def test_move_unit_args_u5(self):
+        self.cad.handlers["move_unit"] = lambda a: (["waiting_user_pick", "waiting_yes_no"], {"data": {
+            "answer": "yes", "unit": {"room": "R1", "number": 1, "block": "FCU-7.1 kW", "draft": False, "parts": 6},
+            "from": [100, 200], "to": [300, 200], "new_warnings": [], "undo": "U once"}})
+        out = cad_tools.move_unit()
+        self.assertEqual(self.cad.requests[-1][1], {"target": "pick"})
+        self.assertEqual(out["answer"], "yes")
+        cad_tools.move_unit(room="R1", unit=2, target=[1000, -20.5], rotation=90)
+        self.assertEqual(self.cad.requests[-1][1], {"room": "R1", "unit": 2, "target": "point", "point": [1000.0, -20.5],
+                                                    "rotation": 90.0})
+        cad_tools.move_unit(target="North", offset_mm=400)
+        self.assertEqual(self.cad.requests[-1][1], {"target": "wall", "wall": "north", "offset_mm": 400.0})
+        sent = len(self.cad.requests)
+        for bad in ({"target": "roof"}, {"target": [1, 2, 3]}, {"offset_mm": 100}, {"target": [1, 2], "offset_mm": 5},
+                    {"target": "east", "offset_mm": -1}, {"rotation": 500}, {"unit": "x"}, {"room": " "}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(cad_tools.CadToolError):
+                    cad_tools.move_unit(**bad)
+        self.assertEqual(len(self.cad.requests), sent)
+
     def test_units_family_options_u5(self):
         """U5: the project default family and the per-room family / variant / flex_mm go to the add-in as they are, validated here."""
         self.cad.handlers["propose_units"] = lambda a: (["waiting_yes_no"], {"data": {"answer": "no", "rooms": 1, "units": 1}})

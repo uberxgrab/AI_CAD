@@ -1419,4 +1419,195 @@ namespace HvacAiCadAddin.Units
             assemblies.AddRange(sorted);
         }
     }
+
+    /// <summary>What the user (or the AI) asked for when moving a placed unit with its assembly (unit-families plan U5, tool move_unit).</summary>
+    public sealed class UnitMoveRequest
+    {
+        public const string ModePoint = "point";
+        public const string ModeWall = "wall";
+
+        /// <summary>point (the insertion point of the unit goes to X, Y) or wall (the assembly goes against a side of the room).</summary>
+        public string Mode = ModePoint;
+        public double X;
+        public double Y;
+
+        /// <summary>north, south, east or west: a side of the bounding box of the room (Y up).</summary>
+        public string Wall;
+
+        /// <summary>wall mode: the distance from that side to the nearest edge of the unit with its parts (mm, not negative).</summary>
+        public double OffsetMm;
+
+        /// <summary>The block rotation the unit ends with, in degrees (null: it keeps its rotation).</summary>
+        public double? RotationDeg;
+    }
+
+    /// <summary>The motion that results: a rotation about the insertion point of the unit, then a translation.</summary>
+    public sealed class UnitMovePlan
+    {
+        public bool Ok;
+        public string Error;
+        public double Dx;
+        public double Dy;
+        public double RotateRad;
+
+        /// <summary>The pivot of the rotation (the insertion point of the unit before the move).</summary>
+        public double PivotX;
+        public double PivotY;
+
+        /// <summary>minX, minY, maxX, maxY of the unit with its parts after the move.</summary>
+        public double[] Box;
+    }
+
+    /// <summary>One drawn part of the assembly of a unit (a template copy tagged HVACAI_UNITPART): its kind, id and extents or flexible duct vertices.</summary>
+    public sealed class DrawnPart
+    {
+        public string Kind;
+        public string Id;
+        public string TrueName;
+
+        /// <summary>minX, minY, maxX, maxY.</summary>
+        public double[] Box;
+
+        /// <summary>Flexible ducts: the vertices (x, y); the first and last give the length.</summary>
+        public double[][] Vertices;
+    }
+
+    /// <summary>
+    /// Moves a placed or drafted unit together with its assembly (unit-families plan U5). The assembly is moved rigidly, so the sample, the variant
+    /// and the flexible duct lengths stay as they were; the checks of <see cref="AssemblyChecks"/> run again on the drawn parts (extents as footprints)
+    /// and only what is NEW against the position before is reported, as an overlap the template draws itself is not a problem of the move.
+    /// </summary>
+    public static class UnitMoveCore
+    {
+        public static readonly string[] Walls = { "north", "south", "east", "west" };
+
+        public static UnitMovePlan Plan(UnitMoveRequest request, double unitX, double unitY, double unitRotationDeg, double[] box, double[][] room)
+        {
+            UnitMovePlan plan = new UnitMovePlan { PivotX = unitX, PivotY = unitY };
+            if (request.RotationDeg.HasValue)
+            {
+                double delta = request.RotationDeg.Value - unitRotationDeg;
+                delta -= 360.0 * Math.Floor((delta + 180.0) / 360.0);
+                plan.RotateRad = delta * Math.PI / 180.0;
+            }
+
+            double[] turned = Rotated(box, unitX, unitY, plan.RotateRad);
+            if (request.Mode == UnitMoveRequest.ModePoint)
+            {
+                plan.Dx = request.X - unitX;
+                plan.Dy = request.Y - unitY;
+            }
+            else if (request.Mode == UnitMoveRequest.ModeWall)
+            {
+                if (room == null || room.Length < 3)
+                {
+                    plan.Error = "the room outline of the unit was not found, so there is no wall to put it against.";
+                    return plan;
+                }
+
+                double minX = room.Min(p => p[0]), maxX = room.Max(p => p[0]), minY = room.Min(p => p[1]), maxY = room.Max(p => p[1]);
+                string wall = (request.Wall ?? "").ToLowerInvariant();
+                if (wall == "north")
+                    plan.Dy = maxY - request.OffsetMm - turned[3];
+                else if (wall == "south")
+                    plan.Dy = minY + request.OffsetMm - turned[1];
+                else if (wall == "east")
+                    plan.Dx = maxX - request.OffsetMm - turned[2];
+                else if (wall == "west")
+                    plan.Dx = minX + request.OffsetMm - turned[0];
+                else
+                {
+                    plan.Error = "wall must be north, south, east or west.";
+                    return plan;
+                }
+            }
+            else
+            {
+                plan.Error = "unknown move mode " + request.Mode;
+                return plan;
+            }
+
+            plan.Box = new[] { turned[0] + plan.Dx, turned[1] + plan.Dy, turned[2] + plan.Dx, turned[3] + plan.Dy };
+            plan.Ok = true;
+            return plan;
+        }
+
+        /// <summary>A box (minX, minY, maxX, maxY) turned about a pivot: the box of its four turned corners (exact for multiples of 90 degrees).</summary>
+        public static double[] Rotated(double[] box, double pivotX, double pivotY, double angleRad)
+        {
+            if (Math.Abs(angleRad) < 1e-12)
+                return new[] { box[0], box[1], box[2], box[3] };
+            double c = Math.Cos(angleRad), s = Math.Sin(angleRad);
+            double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+            foreach (double[] p in new[] { new[] { box[0], box[1] }, new[] { box[2], box[1] }, new[] { box[2], box[3] }, new[] { box[0], box[3] } })
+            {
+                double[] q = Turn(p, pivotX, pivotY, c, s);
+                minX = Math.Min(minX, q[0]); maxX = Math.Max(maxX, q[0]);
+                minY = Math.Min(minY, q[1]); maxY = Math.Max(maxY, q[1]);
+            }
+
+            return new[] { minX, minY, maxX, maxY };
+        }
+
+        private static double[] Turn(double[] p, double pivotX, double pivotY, double c, double s)
+        {
+            double x = p[0] - pivotX, y = p[1] - pivotY;
+            return new[] { pivotX + x * c - y * s, pivotY + x * s + y * c };
+        }
+
+        public static double[] Moved(double[] box, UnitMovePlan plan)
+        {
+            double[] turned = Rotated(box, plan.PivotX, plan.PivotY, plan.RotateRad);
+            return new[] { turned[0] + plan.Dx, turned[1] + plan.Dy, turned[2] + plan.Dx, turned[3] + plan.Dy };
+        }
+
+        public static DrawnPart Moved(DrawnPart part, UnitMovePlan plan)
+        {
+            double c = Math.Cos(plan.RotateRad), s = Math.Sin(plan.RotateRad);
+            DrawnPart moved = new DrawnPart { Kind = part.Kind, Id = part.Id, TrueName = part.TrueName, Box = Moved(part.Box, plan) };
+            if (part.Vertices != null)
+            {
+                moved.Vertices = part.Vertices.Select(v =>
+                {
+                    double[] q = Turn(v, plan.PivotX, plan.PivotY, c, s);
+                    return new[] { q[0] + plan.Dx, q[1] + plan.Dy };
+                }).ToArray();
+            }
+
+            return moved;
+        }
+
+        /// <summary>The checks of U4b on drawn parts: flexible ducts over the maximum, diffusers outside the room, parts crossing the boundary, overlaps.</summary>
+        public static List<string> Checks(IList<DrawnPart> parts, double[] unitBox, double[][] room, double maxFlexMm)
+        {
+            PlacedAssembly placed = new PlacedAssembly { UnitCorners = Corners(unitBox) };
+            foreach (DrawnPart part in parts)
+            {
+                placed.Parts.Add(new PlacedPart
+                {
+                    Source = new AssemblyPart { Id = part.Id, Kind = part.Kind, TrueName = part.TrueName },
+                    Corners = Corners(part.Box),
+                    Vertices = part.Vertices
+                });
+            }
+
+            return AssemblyChecks.Run(placed, room, maxFlexMm);
+        }
+
+        /// <summary>The warnings the move adds: those of the moved parts that the parts as they stand do not already have.</summary>
+        public static List<string> NewWarnings(IList<DrawnPart> parts, double[] unitBox, double[][] room, double maxFlexMm, UnitMovePlan plan)
+        {
+            List<string> before = Checks(parts, unitBox, room, maxFlexMm);
+            List<string> after = Checks(parts.Select(p => Moved(p, plan)).ToList(), Moved(unitBox, plan), room, maxFlexMm);
+            return after.Where(w => !before.Contains(w)).ToList();
+        }
+
+        private static double[][] Corners(double[] box)
+        {
+            return new[]
+            {
+                new[] { box[0], box[1] }, new[] { box[2], box[1] }, new[] { box[2], box[3] }, new[] { box[0], box[3] }
+            };
+        }
+    }
 }

@@ -485,12 +485,18 @@ namespace HvacAiCadAddin.Review
                     {
                         if (unit.Number != edit.Unit)
                             continue;
+                        // the unit and the draft parts of its assembly move as one (U5: the parts used to stay behind)
+                        MovableUnit mover;
                         using (Transaction transaction = db.TransactionManager.StartTransaction())
                         {
-                            BlockReference reference = (BlockReference)transaction.GetObject(_units[unit.Key], OpenMode.ForWrite);
-                            reference.Position = new Point3d(edit.X, edit.Y, reference.Position.Z);
+                            mover = UnitMover.Read(transaction, _units[unit.Key]);
                             transaction.Commit();
                         }
+
+                        if (mover == null)
+                            continue;
+                        UnitMover.AttachParts(db, mover);
+                        UnitMover.Apply(db, mover, edit.X - mover.X, edit.Y - mover.Y, 0, mover.X, mover.Y);
                     }
 
                     return null;
