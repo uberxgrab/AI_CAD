@@ -4,7 +4,16 @@
 - **Trục đứng ống gió / nước / nước ngưng `HVACMEPRISER`** (`docs/MEP_RISER_PLAN.md`, R1–R4 xong).
 - **Kế hoạch các loại dàn lạnh / dàn nóng mới** (`docs/UNIT_FAMILIES_PLAN.md`): U1–U5 xong, **U6 chưa làm. Người dùng dặn dừng sau U5, chỉ làm U6 khi được bảo.**
 - **MCP có 27 tool.**
-- **Git:** `main` đi trước `origin/main` (`dbc20b9`) 19 commit, từ `913851a` tới `63e75e8`, cộng commit cập nhật file này. **Người dùng tự push.**
+- **Git:** ~~`main` đi trước `origin/main` 19 commit~~ **đã push hết**: máy `PC` kiểm tra tối 02/12, `main` = `origin/main` = `ce3194a`
+  (trước commit cập nhật file này), cây làm việc sạch. **Người dùng tự push.**
+- **Máy `PC` (kiểm tra tối 02/12, session `54890397`):**
+  - Bản build AutoCAD `cad_addin\bin\x64\Debug\net48` còn là bản 01/12 20:44 (có `47f1524`), **chưa có R1–U5**. Đóng AutoCAD rồi
+    build lại bằng AutoCAD 2021 (lệnh build ở `CLAUDE.md`).
+  - `CAD/MEP_DWT_3.dwg` trong git vẫn là bản 18/11 (commit `73872fa`), **không có `REC-UP` / `c-sec`**. Bản template đã sửa chỉ có
+    trên máy `Admin` và chưa commit. Vì vậy trên máy `PC`, `HVACMEPRISER` và tuỳ chọn `c-sec` của `HVACRISER` sẽ không tìm thấy block
+    cho tới khi người dùng commit template hoặc chép nó sang. Chưa kiểm tra các lệnh khác có cần bản đã sửa không (ví dụ các mẫu cụm
+    dàn lạnh của U2–U4).
+  - Claude Code trên máy `PC` cần khởi động lại để thấy đủ 27 tool (phiên này thấy 21 tool).
 - **Add-in bản ZWCAD tự nạp (`bin\Zw`, build 02/12 08:43) đã cũ:** chưa có R1–U5. Đóng ZWCAD rồi build lại.
 - Chi tiết ở mục 4.0.
 
@@ -320,6 +329,7 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 | 01/12 | máy `Admin` (agent con; mã session không ghi lại) | Bàn giao máy `Admin` (`ac7f3a0`); bỏ `*.dwl` khỏi git (`d60ccca`); cảnh báo cửa sổ duyệt sang tiếng Việt và quyết định Q20 (`ecb6b72`, `0c009cd`). **D1** từ bản dở: lệnh `HVACLOADUNITS`, test, 6 kịch bản; chạy T48 trên ZWCAD (`573b31f`, `214c336`). Rút gọn `CLAUDE.md`, thêm `docs/COMMANDS.md`, `docs/TESTING.md` (`b46186e`); chính sách usage/test. **D2** `propose_load_units` (`ed498fc`–`9c9cfab`, mốc ZWCAD 1 543). **A1** lõi tính cỡ ống gió (`d8e5572`), **A2** chế độ tính cỡ của `HVACDUCTLINE` (`05f3853`), **B1** `WaterSizingCore` (`960fc20`), **B2** `HVACWATERSIZE` (`bd9551d`, mốc 1 588; sửa runner scripted khôi phục `HVACAI_TEST_SETTINGS`). Bảng ống thép của người dùng (`4c7f3f1`). **E** `propose_water_sizes`, `size_mode`, `HVACDUCTCHECK` (`2a3db49`): kế hoạch hoàn tất. Bàn giao `1d92a79`. Người dùng push tới `1d92a79`. |
 | 01/12 tối | `54890397` (máy `PC`, agent con) | Kiểm git sau các việc của máy `Admin` và cập nhật file này (không build, không chạy test theo chính sách usage): bỏ các ghi chép "D1 dở", số test cũ và danh sách việc đã xong (`e7f2ec6`). |
 | 01/12 tối – 02/12 | `54890397` (máy `PC`, agent con) | **Người dùng báo: dòng ống đứng trong dialog `HVACQTO` không xoá được.** Nguyên nhân: grid `EditMode=EditOnEnter` và không có ô đầu dòng, nên Delete chỉ xoá một ký tự; các dòng được nhớ trong `%APPDATA%\HvacAiCadAddin\HVACQTO.settings` (dòng `shaft=`). Sửa `TakeoffSettingsForm.cs`: `EditOnKeystrokeOrF2`, hiện ô đầu dòng, chọn nhiều dòng; bấm ô chữ / ô đầu dòng chọn cả dòng, Delete xoá dòng; nút "Xóa dòng" và "Không có ống đứng"; bảng trống được lưu (không còn dòng `shaft=`) nên lần sau mở ra trống; bấm ô "Loại ống" mở danh sách (Delete không làm gì ở đó). Build AutoCAD 2021 0 lỗi 0 cảnh báo, core `Qto` 19 311; ZWCAD chưa build; T64 (`47f1524`). **Trả lời:** các lệnh vẽ ống gió / ống nước không vẽ trục đứng (mục 4.3). **Yêu cầu mới:** trục đứng ống gió / ống nước bằng block `REC_UP` / `c-sec` của template: kế hoạch nháp `HVACMEPRISER` (chưa duyệt, chưa viết mã), bị chặn vì template đã lưu không có hai block (mục 4.3). `d91e77b`: Copilot tự duyệt PowerShell chỉ đọc khi đọc kết quả lớn của tool MCP. Cập nhật file này. |
+| 02/12 tối | `54890397` (máy `PC`) | Kiểm git sau các việc của máy `Admin` (R1–R4, U1–U5): đã push hết, `main` = `origin/main` = `ce3194a`. Ghi vào đầu file và mục 4.1: bản build AutoCAD trên máy `PC` cũ (01/12), template trong git chưa có `REC-UP` / `c-sec`, khởi động lại Claude Code để thấy 27 tool. Không build, không chạy test. |
 
 ## 4. Việc đang dở
 
@@ -428,8 +438,9 @@ Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_P
 9. ~~Có giữ các bản vẽ trong `CAD/` ở git không~~ **Chốt 29/11: giữ trong git** (mục 1). Không
    `git rm`; vẫn không thêm bản vẽ khách hàng mới.
 10. **Việc người dùng tự làm:**
-    - **Push** 19 commit `913851a`…`63e75e8` (02/12, máy `Admin`) và commit cập nhật file này. Template `CAD/MEP_DWT_3.dwg` đã sửa
-      (có `REC-UP`, `c-sec`), chưa commit: người dùng tự quyết có commit không.
+    - ~~Push 19 commit `913851a`…`63e75e8`~~ đã push (tới `ce3194a`, kiểm tra trên máy `PC` tối 02/12). Template `CAD/MEP_DWT_3.dwg` đã sửa
+      (có `REC-UP`, `c-sec`), chưa commit: người dùng tự quyết có commit không. Máy khác (như `PC`) chỉ có bản cũ cho tới khi template được commit
+      hoặc chép sang (mục đầu file).
     - ~~Push `e7f2ec6`, `47f1524`, `d91e77b`~~ đã push (tới `dbc20b9`). Các commit 29/11–01/12 tới `1d92a79` đã push. Nếu hai tag `hvacstretch-before-*` còn trên máy
       `Admin`: `git push origin --tags` từ đó.
     - **Thử tay** theo `docs/MANUAL_TESTS.md` (T1–T64, có "Lộ trình ngắn đề xuất"), một đợt vào lúc khác. Claude không nhắc
@@ -437,8 +448,8 @@ Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_P
     - **Build lại bản ZWCAD tự nạp trên máy `Admin`** sau khi đóng ZWCAD (mục 4.0, ý 1; gồm cả `47f1524`).
     - **`.vscode/mcp.json`:** người dùng xoá mục `hvac-cad` ở `97a8807`: đây là **quyết định có chủ ý của người dùng ngày 30/11** (thư mục repo là `AI_CAD` trên cả hai máy; server MCP của Claude Code lấy từ `.mcp.json`). **Không** thêm lại mục này, và không đề nghị thêm lại. Lần thêm lại nhầm
       (`5c701e2`) đã hoàn tác ở `42b18b7`.
-    - **Khởi động lại Claude Code** (cho `hvac-cad` trong `.mcp.json`) để server MCP nối lại và thấy đủ 23 tool (01/12 tối, session trên máy `PC` còn thấy 21: chưa có
-      `propose_load_units`, `propose_water_sizes`).
+    - **Khởi động lại Claude Code** (cho `hvac-cad` trong `.mcp.json`) để server MCP nối lại và thấy đủ **27 tool** (tối 02/12, session `54890397` trên máy `PC` còn thấy 21).
+    - **Máy `PC`:** đóng AutoCAD, build lại add-in bằng AutoCAD 2021 (bản `bin\x64` 01/12 20:44 chưa có R1–U5).
     - ~~Chuẩn bị máy `Admin` cho bước 7~~ **Xong 30/11.**
 11. **Kế hoạch `docs/SIZING_REVIEW_PLAN.md`:** ~~duyệt~~ **Đã duyệt 30/11** (mục 5). Mã `SE` / `PE`
     (Q17), ngưỡng cờ, các lựa chọn mở của C1/C2/C3 và ngôn ngữ cảnh báo: người dùng đã chốt 01/12 (Q20).
