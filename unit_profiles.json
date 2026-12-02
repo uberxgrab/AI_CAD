@@ -1,6 +1,6 @@
 {
  "version": 1,
- "note": "Default assembly profile per room type (docs/UNIT_FAMILIES_PLAN.md, assumption B). family = unit family of unit_assemblies.json, variant = id of the sample assembly (number of supply diffusers, 'b' = with the outside-air line), flex_mm = distance between the two ends of a flexible duct (at most max_flex_mm), offset_mm = distance of the unit from the wall behind it. Edit freely; the add-in and the MCP tools read this file.",
+ "note": "Default assembly profile per room type (docs/UNIT_FAMILIES_PLAN.md, assumption B). family = unit family of the sample assemblies in the template, variant = id of the sample assembly (number of supply diffusers, 'b' = with the outside-air line), flex_mm = distance between the two ends of a flexible duct (at most max_flex_mm), offset_mm = distance of the unit from the wall behind it. Edit freely; the add-in and the MCP tools read this file.",
  "max_flex_mm": 3000,
  "profiles": {
   "bedroom": {"label_vi": "Phòng ngủ", "family": "FCU-DUCT", "variant": "1", "flex_mm": 1500, "offset_mm": 400},

@@ -455,14 +455,18 @@ namespace HvacAiCadAddin.Commands
         }
     }
 
-    // The data files of the unit assemblies and the room names: unit_assemblies.json, unit_profiles.json and heat_load_table.json in the
-    // add-in folder or above it (the repository); test mode: the folder of HVACAI_TEST_DATA (the add-in runs from a copy there).
+    // The unit assemblies and the room names. The sample assemblies are read from the template at run time (step U4a: no
+    // unit_assemblies.json; cached per template path and file write time, so saving the template is picked up by the next command);
+    // unit_profiles.json and heat_load_table.json come from the add-in folder or above it (the repository); test mode: the folder of
+    // HVACAI_TEST_DATA (the add-in runs from a copy there).
     internal static class UnitAssets
     {
         private static AssemblyLibrary _library;
         private static LoadTable _table;
         private static string _folder;
         private static string _error;
+        private static string _libraryKey;
+        private static bool _libraryBuilt;
 
         private static string Folder
         {
@@ -480,17 +484,9 @@ namespace HvacAiCadAddin.Commands
                 return;
             _folder = folder;
             _library = null;
+            _libraryBuilt = false;
             _table = null;
             _error = null;
-            try
-            {
-                _library = AssemblyLibrary.LoadFolder(folder);
-            }
-            catch (System.Exception ex)
-            {
-                _error = ex.Message;
-            }
-
             try
             {
                 string path = LoadCore.FindFile(folder, LoadCore.TableName);
@@ -503,13 +499,55 @@ namespace HvacAiCadAddin.Commands
             }
         }
 
-        /// <summary>The assemblies and profiles, or null (a note on the command line) when the files are not there.</summary>
+        // Reads the samples of the template at <path>; sets _library or _error.
+        private static void Build(string path)
+        {
+            _library = null;
+            _error = null;
+            try
+            {
+                string profiles = AssemblyLibrary.FindProfiles(_folder);
+                if (profiles == null)
+                    throw new System.IO.FileNotFoundException(AssemblyLibrary.ProfilesName + " was not found next to the add-in or above it.");
+                string error;
+                using (TemplateSource template = TemplateSource.TryOpen(path, out error))
+                {
+                    if (template == null)
+                        throw new System.IO.IOException(error);
+                    _library = AssemblyLibrary.FromEntities(UnitSampleReader.Read(template.SideDatabase), profiles, System.IO.Path.GetFileName(path));
+                }
+            }
+            catch (System.Exception ex)
+            {
+                _library = null;
+                _error = ex.Message;
+            }
+        }
+
+        /// <summary>The assemblies of the template and the profiles, or null (a note on the command line) when they are not usable.</summary>
         internal static AssemblyLibrary Library(Action<string> log)
         {
             Reset();
+            string path = TemplateLocator.GetTemplatePath(null, false);
+            string key = path != null && System.IO.File.Exists(path) ? path + "|" + System.IO.File.GetLastWriteTimeUtc(path).Ticks : null;
+            if (!_libraryBuilt || key != _libraryKey)
+            {
+                _libraryBuilt = true;
+                _libraryKey = key;
+                if (key == null)
+                {
+                    _library = null;
+                    _error = "template drawing not found";
+                }
+                else
+                {
+                    Build(path);
+                }
+            }
+
             if (_library == null && _error != null && log != null)
             {
-                log("\nNote: unit_assemblies.json / unit_profiles.json not usable (" + _error + "): ducted units are placed without their assembly.");
+                log("\nNote: the sample unit assemblies of the template / unit_profiles.json are not usable (" + _error + "): ducted units are placed without their assembly.");
                 _error = null;
             }
 

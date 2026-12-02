@@ -58,6 +58,7 @@ namespace UnitAcadTests
             Check("template opens", template != null, error);
             if (template == null)
                 return;
+            CheckSampleReader(template, Environment.GetEnvironmentVariable("HVACUNITS_GOLDEN"));
 
             // Rooms from the drawing, each with a fake load (kW = area * 0.15, so some rooms need splitting).
             List<string> ids = new List<string>();
@@ -181,6 +182,44 @@ namespace UnitAcadTests
             // The insertion point puts the body centre where planned.
             CheckInsertionGeometry(db, fake);
             template.Dispose();
+        }
+
+        // Step U4a: the samples the add-in reads from the template at run time match the table of the former Python extractor
+        // (tests/UnitCoreTests/unit_assemblies_golden.txt): same models, variants, unit handles and part handles.
+        private static void CheckSampleReader(TemplateSource template, string goldenPath)
+        {
+            List<SampleEntity> entities = UnitSampleReader.Read(template.SideDatabase);
+            AssemblyFile file = AssemblyExtractor.Extract(entities);
+            Log("sample reader: " + entities.Count + " entities, " + file.Assemblies.Count + " assemblies");
+            if (string.IsNullOrEmpty(goldenPath) || !File.Exists(goldenPath))
+            {
+                Check("sample assemblies found (no golden file)", file.Assemblies.Count > 0, file.Assemblies.Count.ToString());
+                return;
+            }
+
+            int expected = 0;
+            foreach (string line in File.ReadAllLines(goldenPath))
+            {
+                if (line.Length == 0)
+                    continue;
+                expected++;
+                string[] f = line.Split('|');
+                AssemblySample sample = file.Assemblies.Find(a => a.Model == f[1] && a.Variant == f[2]);
+                Check("sample " + f[1] + " " + f[2] + " found", sample != null);
+                if (sample == null)
+                    continue;
+                List<string> want = new List<string>(), have = new List<string>();
+                foreach (string token in f[10].Split(','))
+                    want.Add(token.Substring(token.IndexOf('=') + 1).Split('(')[0]);
+                foreach (AssemblyPart part in sample.Parts)
+                    have.Add(part.Handle);
+                want.Sort(StringComparer.Ordinal);
+                have.Sort(StringComparer.Ordinal);
+                Check("sample " + f[1] + " " + f[2] + " parts", sample.Unit.Handle == f[7] && string.Join(",", want) == string.Join(",", have),
+                    "unit " + sample.Unit.Handle + " want " + f[7] + "; parts " + string.Join(",", have) + " want " + string.Join(",", want));
+            }
+
+            Check("sample count", file.Assemblies.Count == expected, file.Assemblies.Count + " want " + expected);
         }
 
         private static void CheckInsertionGeometry(Database db, PlannedUnit unit)

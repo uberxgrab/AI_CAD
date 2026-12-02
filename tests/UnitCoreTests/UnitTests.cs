@@ -37,6 +37,7 @@ namespace UnitCoreTests
             Check.Case("insertion point", Insertion);
             Check.Case("local outdoor units are plan views", OutdoorPlanViews);
             Check.Case("assembly files load", AssemblyLoad);
+            Check.Case("extractor matches the golden table of the former unit_assemblies.json", AssemblyGolden);
             Check.Case("assembly pick", AssemblyPick);
             Check.Case("assembly place", AssemblyPlace);
             Check.Case("assembly flex length", AssemblyFlex);
@@ -482,9 +483,20 @@ namespace UnitCoreTests
             return Path.Combine(Path.GetDirectoryName(here), "..", "..", name);
         }
 
+        private static string Fixture(string name, [CallerFilePath] string here = "")
+        {
+            return Path.Combine(Path.GetDirectoryName(here), name);
+        }
+
+        // The light entities of the template (tests/UnitCoreTests/template_entities.json: what TemplateSource.ReadSampleEntities gives
+        // for the unit inserts and the air-layer parts of CAD/MEP_DWT_3.dwg) through the C# extractor (step U4a).
+        private static List<SampleEntity> _entities;
+
         private static AssemblyLibrary Library()
         {
-            return AssemblyLibrary.Parse(File.ReadAllText(RepoFile(AssemblyLibrary.AssembliesName)), File.ReadAllText(RepoFile(AssemblyLibrary.ProfilesName)));
+            if (_entities == null)
+                _entities = LoadCore.Read<SampleEntityFile>(File.ReadAllText(Fixture("template_entities.json")), "template_entities.json").Entities;
+            return AssemblyLibrary.FromEntities(_entities, File.ReadAllText(RepoFile(AssemblyLibrary.ProfilesName)), "MEP_DWT_3.dwg");
         }
 
         private static AssemblySample Sample(AssemblyLibrary library, string model, string variant)
@@ -549,7 +561,7 @@ namespace UnitCoreTests
             bool threw = false;
             try
             {
-                AssemblyLibrary.Parse("{\"assemblies\":[]}", "{}");
+                AssemblyLibrary.Create(new AssemblyFile { Assemblies = new List<AssemblySample>() }, "{}");
             }
             catch (FormatException)
             {
@@ -557,8 +569,36 @@ namespace UnitCoreTests
             }
 
             Check.True("an empty assembly file is refused", threw);
-            AssemblyLibrary found = AssemblyLibrary.LoadFolder(Path.Combine(Path.GetDirectoryName(RepoFile("x")), "tests", "UnitCoreTests"));
-            Check.Equal("LoadFolder finds the files above the start folder", 38, found.Assemblies.Assemblies.Count);
+            Check.True("FindProfiles finds the file above the start folder", AssemblyLibrary.FindProfiles(Path.GetDirectoryName(Fixture("x"))) != null);
+            Check.True("FindProfiles answers null when there is none", AssemblyLibrary.FindProfiles(Path.Combine(Path.GetTempPath(), "no_such_folder_u4a")) == null);
+        }
+
+        // unit_assemblies_golden.txt: per sample of the former Python extractor's unit_assemblies.json, model | variant | parts | supply |
+        // return | flex | unit handle | duct outlines | VCDs | part ids with handles and the ends of the flexible ducts. The C# extractor must find the same samples with the same variants.
+        private static void AssemblyGolden()
+        {
+            AssemblyLibrary library = Library();
+            string[] lines = File.ReadAllLines(Fixture("unit_assemblies_golden.txt")).Where(l => l.Length > 0).ToArray();
+            Check.Equal("sample count", lines.Length, library.Assemblies.Assemblies.Count);
+            Check.Equal("no extraction warnings", 0, library.Assemblies.Warnings.Count);
+            for (int i = 0; i < lines.Length && i < library.Assemblies.Assemblies.Count; i++)
+            {
+                string[] f = lines[i].Split('|');
+                AssemblySample s = library.Assemblies.Assemblies[i];
+                string what = f[1] + " " + f[2];
+                Check.Equal(what + " family", f[0], s.Family);
+                Check.Equal(what + " model", f[1], s.Model);
+                Check.Equal(what + " variant", f[2], s.Variant);
+                Check.Equal(what + " parts", int.Parse(f[3]), s.Parts.Count);
+                Check.Equal(what + " supply", int.Parse(f[4]), s.SupplyCount);
+                Check.Equal(what + " return", int.Parse(f[5]), s.ReturnCount);
+                Check.Equal(what + " flex", int.Parse(f[6]), s.Parts.Count(p => p.Kind == "flex"));
+                Check.Equal(what + " unit handle", f[7], s.Unit.Handle);
+                Check.Equal(what + " duct outlines", int.Parse(f[8]), s.Parts.Count(p => p.Kind == "duct"));
+                Check.Equal(what + " VCDs", int.Parse(f[9]), s.Parts.Count(p => p.Kind == "vcd"));
+                Check.Equal(what + " part ids, handles and flexible duct ends", f[10],
+                    string.Join(",", s.Parts.Select(p => p.Id + "=" + p.Handle + (p.Kind == "flex" ? "(" + (p.Start ?? "-") + ">" + (p.End ?? "-") + ")" : ""))));
+            }
         }
 
         private static void AssemblyPick()

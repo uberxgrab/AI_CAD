@@ -56,6 +56,83 @@ namespace HvacAiCadAddin.Units
     // room]. Units a previous run tagged for the same room ids are erased first.
     // HVACLOADUNITS (phase D1 of docs/SIZING_REVIEW_PLAN.md) writes the same blocks as DRAFTS (draft: true): tagged HVACAI_UNITDRAFT
     // instead (see UnitSettings.DraftApp), nothing erased; CommitDrafts later turns them into HVACAI_PLACED units where they stand.
+    // Reads the sample assemblies' source entities from the template's side database (step U4a; the caller owns the database).
+    internal static class UnitSampleReader
+    {
+        // The entities of the template's model space the sample unit assemblies are made of (step U4a), as the light model of
+        // AssemblyExtractor: ducted unit inserts, and inserts / LWPOLYLINEs on the air layers, with extents in world coordinates.
+        // Names are read as a DXF reader sees them (`*U..` for a dynamic block) plus the definition's true name. Nothing is opened for write.
+        internal static List<SampleEntity> Read(Database template)
+        {
+            List<SampleEntity> result = new List<SampleEntity>();
+            using (Transaction transaction = template.TransactionManager.StartTransaction())
+            {
+                BlockTable table = (BlockTable)transaction.GetObject(template.BlockTableId, OpenMode.ForRead);
+                BlockTableRecord space = (BlockTableRecord)transaction.GetObject(table[BlockTableRecord.ModelSpace], OpenMode.ForRead);
+                foreach (ObjectId id in space)
+                {
+                    if (id.IsErased || id.ObjectClass == null)
+                        continue;
+                    string dxf = id.ObjectClass.DxfName;
+                    bool insert = dxf == "INSERT";
+                    if (!insert && dxf != "LWPOLYLINE")
+                        continue;
+                    Entity entity = transaction.GetObject(id, OpenMode.ForRead) as Entity;
+                    BlockReference block = entity as BlockReference;
+                    Autodesk.AutoCAD.DatabaseServices.Polyline line = entity as Autodesk.AutoCAD.DatabaseServices.Polyline;
+                    if (block == null && line == null)
+                        continue;
+                    if (!AssemblyExtractor.Wanted(block != null, block == null ? null : block.Name, entity.Layer))
+                        continue;
+                    Extents3d extents;
+                    try
+                    {
+                        extents = entity.GeometricExtents;
+                    }
+                    catch (System.Exception)
+                    {
+                        continue;
+                    }
+
+                    SampleEntity item = new SampleEntity
+                    {
+                        Handle = entity.Handle.ToString(),
+                        Layer = entity.Layer,
+                        Box = new[] { extents.MinPoint.X, extents.MinPoint.Y, extents.MaxPoint.X, extents.MaxPoint.Y }
+                    };
+                    if (block != null)
+                    {
+                        item.Name = block.Name;
+                        item.TrueName = block.IsDynamicBlock
+                            ? ((BlockTableRecord)transaction.GetObject(block.DynamicBlockTableRecord, OpenMode.ForRead)).Name
+                            : block.Name;
+                        item.X = block.Position.X;
+                        item.Y = block.Position.Y;
+                        item.Rotation = Math.Round(block.Rotation * 180.0 / Math.PI, 6);
+                        item.ScaleX = block.ScaleFactors.X;
+                        item.ScaleY = block.ScaleFactors.Y;
+                    }
+                    else
+                    {
+                        item.Closed = line.Closed;
+                        item.Points = new List<double[]>();
+                        for (int i = 0; i < line.NumberOfVertices; i++)
+                        {
+                            Point2d point = line.GetPoint2dAt(i);
+                            item.Points.Add(new[] { point.X, point.Y, line.GetBulgeAt(i) });
+                        }
+                    }
+
+                    result.Add(item);
+                }
+
+                transaction.Commit();
+            }
+
+            return result;
+        }
+    }
+
     internal static class UnitPlacementWriter
     {
         internal static UnitWriteResult Write(
@@ -99,7 +176,7 @@ namespace HvacAiCadAddin.Units
                 List<string> lost;
                 clones[unit] = template.CloneEntities(db, spaceId, unit.Assembly.Parts.Select(p => p.Source.Handle), out lost);
                 if (lost.Count > 0)
-                    result.Notes.Add("Not in the template (handles changed? run unit_assemblies.py again): " + string.Join(", ", lost));
+                    result.Notes.Add("Not in the template (handles changed? the template changed?): " + string.Join(", ", lost));
             }
 
             using (Transaction transaction = db.TransactionManager.StartTransaction())

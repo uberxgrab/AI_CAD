@@ -1074,7 +1074,7 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 - [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
 - Ghi chú:
 
-- Điều kiện: các phòng đã chọn như T52 (có phòng ngủ giáp WC); bản vẽ có `unit_assemblies.json`, `unit_profiles.json` cạnh add-in hoặc ở thư mục cha.
+- Điều kiện: các phòng đã chọn như T52 (có phòng ngủ giáp WC); bản vẽ có `unit_profiles.json` cạnh add-in hoặc ở thư mục cha.
 - Các bước và mong đợi:
   1. `HVACLOADUNITS`: bảng có thêm ba cột sau "Units": `Family` ("(default)" = họ chung của hộp thoại HVACPLACEUNITS), `Var.` và `Flex mm` (chữ thường = giá trị của hồ sơ loại phòng, chữ đậm = bạn đã sửa; hai cột này chỉ sửa được với họ có cụm hộp gió: FCU-DUCT, IU-DUCT, IDU).
   2. Đổi `Family` của phòng ngủ sang `FCU-DUCT`: cassette nháp bị thay bằng máy giấu trần ở tường giáp WC, kèm hộp gió, miệng gió, VCD, ống mềm nháp (vẽ thật trong bản vẽ, trên layer của bản mẫu); đổi sang `FCU-WALL` / `IU-WALL`: máy treo tường dựa lưng vào tường giáp WC.

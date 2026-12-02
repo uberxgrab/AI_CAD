@@ -4,13 +4,15 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.Serialization;
+using System.Text.RegularExpressions;
 using HvacAiCadAddin.Load;
 
 namespace HvacAiCadAddin.Units
 {
-    // AutoCAD-free core of the unit assemblies (docs/UNIT_FAMILIES_PLAN.md, step U2). unit_assemblies.json (written by
-    // unit_assemblies.py from the template) holds, per ducted unit model and variant, the boxes, diffusers, VCDs and flexible ducts
-    // drawn around the sample unit, in the local frame of the unit insert; unit_profiles.json maps a room type to family, variant,
+    // AutoCAD-free core of the unit assemblies (docs/UNIT_FAMILIES_PLAN.md, steps U2 and U4a). AssemblyExtractor reads, from the light
+    // entities of the template's model space (UnitSampleReader.Read fills them at run time), per ducted unit model and
+    // variant the boxes, diffusers, VCDs and flexible ducts drawn around the sample unit, in the local frame of the unit insert;
+    // unit_profiles.json maps a room type to family, variant,
     // flexible duct length and unit offset. This core loads both, picks the assembly of a model / variant, transforms it to a placed
     // unit (position, rotation, mirror), sets the flexible duct length and checks the result against the room polygon. The writer
     // (step U3) clones the parts from the template by `Handle` (TemplateSource), so the dynamic properties come along.
@@ -130,7 +132,6 @@ namespace HvacAiCadAddin.Units
 
     public sealed class AssemblyLibrary
     {
-        public const string AssembliesName = "unit_assemblies.json";
         public const string ProfilesName = "unit_profiles.json";
 
         /// <summary>The longest flexible duct a drawing may hold (plan section 1, answer 4).</summary>
@@ -141,36 +142,34 @@ namespace HvacAiCadAddin.Units
         public AssemblyFile Assemblies;
         public ProfileFile Profiles;
 
-        public static AssemblyLibrary Parse(string assembliesJson, string profilesJson)
+        /// <summary>The library from sample assemblies (read from the template by <see cref="AssemblyExtractor"/>) and the profiles file.</summary>
+        public static AssemblyLibrary Create(AssemblyFile assemblies, string profilesJson)
         {
             AssemblyLibrary library = new AssemblyLibrary();
-            library.Assemblies = LoadCore.Read<AssemblyFile>(assembliesJson, AssembliesName);
-            if (library.Assemblies.Assemblies == null || library.Assemblies.Assemblies.Count == 0)
-                throw new FormatException(AssembliesName + " has no assemblies.");
-            foreach (AssemblySample sample in library.Assemblies.Assemblies)
-            {
-                if (sample.Parts == null)
-                    sample.Parts = new List<AssemblyPart>();
-                if (sample.Unit == null || sample.Unit.Footprint == null || sample.Unit.Footprint.Length != 4)
-                    throw new FormatException(AssembliesName + ": the assembly " + sample.Model + " " + sample.Variant + " has no unit footprint.");
-            }
-
+            library.Assemblies = assemblies;
+            if (assemblies == null || assemblies.Assemblies == null || assemblies.Assemblies.Count == 0)
+                throw new FormatException("The template holds no sample unit assemblies.");
             library.Profiles = LoadCore.Read<ProfileFile>(profilesJson, ProfilesName);
             if (library.Profiles.Profiles == null || !library.Profiles.Profiles.ContainsKey(RoomProfilesOther))
                 throw new FormatException(ProfilesName + " needs a profile named \"" + RoomProfilesOther + "\".");
             return library;
         }
 
+        /// <summary>The library from the light entities of the template's model space (step U4a: no unit_assemblies.json).</summary>
+        public static AssemblyLibrary FromEntities(IEnumerable<SampleEntity> entities, string profilesJson, string source)
+        {
+            AssemblyFile file = AssemblyExtractor.Extract(entities);
+            file.Source = source;
+            return Create(file, profilesJson);
+        }
+
         private const string RoomProfilesOther = "other";
 
-        /// <summary>Both files from <paramref name="startDir"/> or one of its parents (the add-in folder, the repository).</summary>
-        public static AssemblyLibrary LoadFolder(string startDir)
+        /// <summary>The text of unit_profiles.json from <paramref name="startDir"/> or one of its parents (the add-in folder, the repository); null when it is not there.</summary>
+        public static string FindProfiles(string startDir)
         {
-            string assemblies = LoadCore.FindFile(startDir, AssembliesName);
-            string profiles = LoadCore.FindFile(startDir, ProfilesName);
-            if (assemblies == null || profiles == null)
-                throw new FileNotFoundException((assemblies == null ? AssembliesName : ProfilesName) + " was not found next to the add-in or above it.");
-            return Parse(File.ReadAllText(assemblies), File.ReadAllText(profiles));
+            string path = LoadCore.FindFile(startDir, ProfilesName);
+            return path == null ? null : File.ReadAllText(path);
         }
 
         /// <summary>The profile of a room type (<see cref="RoomProfiles"/>); an unknown type takes "other".</summary>
@@ -662,6 +661,427 @@ namespace HvacAiCadAddin.Units
             }
 
             return result;
+        }
+    }
+
+    /// <summary>
+    /// One entity of the template's model space that can be part of a sample assembly (a ducted unit insert, or an insert / LWPOLYLINE
+    /// on an air layer): the light model <see cref="AssemblyExtractor"/> works on, so it runs without AutoCAD.
+    /// </summary>
+    [DataContract]
+    public sealed class SampleEntity
+    {
+        [DataMember(Name = "handle")] public string Handle;
+
+        /// <summary>Insert: the name of the referenced record (`*U544` for a dynamic block, as a DXF reader sees it).</summary>
+        [DataMember(Name = "name")] public string Name;
+
+        /// <summary>Insert: the name of the dynamic block's definition (the name itself otherwise).</summary>
+        [DataMember(Name = "true_name")] public string TrueName;
+        [DataMember(Name = "layer")] public string Layer;
+        [DataMember(Name = "x")] public double X;
+        [DataMember(Name = "y")] public double Y;
+
+        /// <summary>Degrees.</summary>
+        [DataMember(Name = "rotation")] public double Rotation;
+        [DataMember(Name = "scale_x")] public double ScaleX = 1;
+        [DataMember(Name = "scale_y")] public double ScaleY = 1;
+
+        /// <summary>minX, minY, maxX, maxY of the extents in world coordinates.</summary>
+        [DataMember(Name = "box")] public double[] Box;
+
+        /// <summary>Polyline vertices {x, y, bulge}; null for an insert.</summary>
+        [DataMember(Name = "points")] public List<double[]> Points;
+        [DataMember(Name = "closed")] public bool Closed;
+
+        public bool IsInsert { get { return Points == null; } }
+    }
+
+    [DataContract]
+    public sealed class SampleEntityFile
+    {
+        [DataMember(Name = "version")] public int Version;
+        [DataMember(Name = "entities")] public List<SampleEntity> Entities;
+    }
+
+    /// <summary>
+    /// Finds the sample assembly drawn beside each ducted unit of the template (`FCU-&lt;kW&gt;`, `IU-&lt;kW&gt;`, `IDU-&lt;BTUH&gt;`) by
+    /// connectivity: a part touching the unit, a flexible duct starting at a box or VCD, a diffuser at the end of a flexible duct.
+    /// Port of the former unit_assemblies.py (same rules, same variant ids: the number of supply diffusers, a letter for a second
+    /// sample with the same number).
+    /// </summary>
+    public static class AssemblyExtractor
+    {
+        public const double FlexEndTol = 120;      // the first / last vertex of a flexible duct is drawn up to ~75 mm from what it serves
+        public const double ConnectTol = 10;       // bounding boxes closer than this touch
+        public const double MaxDistance = 9000;    // parts farther than this from the unit box are never searched
+        public const int FlexMinVertices = 8;      // a zigzag flexible-duct symbol has dozens of vertices; fewer is a plain duct outline / transition
+
+        private static readonly double[] FcuDuctKw = { 2.2, 2.8, 3.6, 4.5, 5.6, 7.1, 9.0, 11.2, 14.0, 16.0, 22.4, 28.0 };
+        private const RegexOptions Options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+        private static readonly Regex AirLayer = new Regex(@"(SUPPLY|RETURN|OUTSIDE|EXHAUST|FRESH)\s*AIR", Options);
+        private static readonly Regex BoxName = new Regex(@"^(sa|ra|re\s*turn|air|oa|ea)\s*box", Options);
+        private static readonly Regex FcuName = new Regex(@"^FCU-(\d+(?:\.\d+)?)\s*kW$", Options);
+        private static readonly Regex IuName = new Regex(@"^IU-(\d+(?:\.\d+)?)\s*kW$", Options);
+        private static readonly Regex IduName = new Regex(@"^IDU-(\d+)\s*BTUH$", Options);
+
+        private sealed class UnitInfo
+        {
+            public string Family;
+            public string Model;
+            public double Kw;
+            public int Btuh;
+        }
+
+        private sealed class Part
+        {
+            public SampleEntity Entity;
+            public double[] Box;
+            public string Kind;
+            public List<double[]> Points = new List<double[]>();
+            public HashSet<string> Links = new HashSet<string>();
+        }
+
+        /// <summary>True for an entity the extraction needs (the reader skips every other one without measuring it).</summary>
+        public static bool Wanted(bool insert, string name, string layer)
+        {
+            return (insert && ParseUnit(name) != null) || (layer != null && AirLayer.IsMatch(layer));
+        }
+
+        private static UnitInfo ParseUnit(string name)
+        {
+            if (name == null)
+                return null;
+            name = name.Trim();
+            Match m = FcuName.Match(name);
+            if (m.Success)
+            {
+                double kw = double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+                return FcuDuctKw.Any(k => Math.Abs(k - kw) < 1e-6) ? new UnitInfo { Family = "FCU-DUCT", Model = name, Kw = kw } : null;
+            }
+
+            m = IuName.Match(name);
+            if (m.Success)
+                return new UnitInfo { Family = "IU-DUCT", Model = name, Kw = double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) };
+            m = IduName.Match(name);
+            if (m.Success)
+            {
+                double btuh = double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+                return new UnitInfo { Family = "IDU", Model = name, Kw = Math.Round(btuh / 3412.14, 2), Btuh = (int)btuh };
+            }
+
+            return null;
+        }
+
+        private static bool Near(double[] a, double[] b, double tol)
+        {
+            return a[0] - tol <= b[2] && b[0] - tol <= a[2] && a[1] - tol <= b[3] && b[1] - tol <= a[3];
+        }
+
+        private static bool Inside(double[] point, double[] box, double tol)
+        {
+            return box[0] - tol <= point[0] && point[0] <= box[2] + tol && box[1] - tol <= point[1] && point[1] <= box[3] + tol;
+        }
+
+        private static double Distance(double[] point, double[] box)
+        {
+            double dx = Math.Max(Math.Max(box[0] - point[0], 0.0), point[0] - box[2]);
+            double dy = Math.Max(Math.Max(box[1] - point[1], 0.0), point[1] - box[3]);
+            return Math.Sqrt(dx * dx + dy * dy);
+        }
+
+        private static string Role(string layer)
+        {
+            string upper = layer.ToUpperInvariant();
+            foreach (string word in new[] { "SUPPLY", "RETURN", "OUTSIDE", "EXHAUST", "FRESH" })
+            {
+                if (upper.Contains(word))
+                    return word.ToLowerInvariant();
+            }
+
+            return "other";
+        }
+
+        private static double R1(double value)
+        {
+            return Math.Round(value, 1, MidpointRounding.ToEven);
+        }
+
+        // The local frame of a unit insert: origin at the insert point, X along the rotation, scale (mirror) divided out.
+        private sealed class Frame
+        {
+            public readonly double[] Origin;
+            public readonly double Rotation;
+            public readonly double[] Scale;
+            private readonly double _cos, _sin;
+
+            public Frame(SampleEntity insert)
+            {
+                Origin = new[] { insert.X, insert.Y };
+                Rotation = insert.Rotation;
+                Scale = new[] { insert.ScaleX == 0 ? 1.0 : insert.ScaleX, insert.ScaleY == 0 ? 1.0 : insert.ScaleY };
+                _cos = Math.Cos(Rotation * Math.PI / 180.0);
+                _sin = Math.Sin(Rotation * Math.PI / 180.0);
+            }
+
+            public double[] ToLocal(double x, double y)
+            {
+                double dx = x - Origin[0], dy = y - Origin[1];
+                return new[] { R1((dx * _cos + dy * _sin) / Scale[0]), R1((-dx * _sin + dy * _cos) / Scale[1]) };
+            }
+
+            public double[] Footprint(double[] box)
+            {
+                List<double[]> corners = new List<double[]>();
+                foreach (double x in new[] { box[0], box[2] })
+                {
+                    foreach (double y in new[] { box[1], box[3] })
+                        corners.Add(ToLocal(x, y));
+                }
+
+                return new[] { corners.Min(c => c[0]), corners.Min(c => c[1]), corners.Max(c => c[0]), corners.Max(c => c[1]) };
+            }
+        }
+
+        /// <summary>Every sample assembly of the entities, as the structure unit_assemblies.json had.</summary>
+        public static AssemblyFile Extract(IEnumerable<SampleEntity> entities)
+        {
+            List<KeyValuePair<SampleEntity, UnitInfo>> units = new List<KeyValuePair<SampleEntity, UnitInfo>>();
+            List<Part> parts = new List<Part>();
+            foreach (SampleEntity entity in entities)
+            {
+                if (entity.Box == null || entity.Box.Length != 4)
+                    continue;
+                string kind;
+                if (entity.IsInsert)
+                {
+                    UnitInfo info = ParseUnit(entity.Name);
+                    if (info != null)
+                    {
+                        units.Add(new KeyValuePair<SampleEntity, UnitInfo>(entity, info));
+                        continue;
+                    }
+
+                    if (entity.Layer == null || !AirLayer.IsMatch(entity.Layer))
+                        continue;
+                    string name = entity.Name ?? "";
+                    kind = BoxName.IsMatch(name) ? "box" : name.StartsWith("VCD", StringComparison.OrdinalIgnoreCase) ? "vcd" : "diffuser";
+                }
+                else
+                {
+                    if (entity.Layer == null || !AirLayer.IsMatch(entity.Layer))
+                        continue;
+                    kind = "flex";
+                }
+
+                Part part = new Part { Entity = entity, Box = entity.Box, Kind = kind };
+                if (!entity.IsInsert)
+                {
+                    part.Points = entity.Points;
+                    if (part.Points.Count < FlexMinVertices)
+                        part.Kind = "duct";
+                }
+
+                parts.Add(part);
+            }
+
+            AssemblyFile file = new AssemblyFile { Version = 1, Assemblies = new List<AssemblySample>(), Warnings = new List<string>() };
+            Dictionary<string, List<string>> claimed = new Dictionary<string, List<string>>();
+            foreach (KeyValuePair<SampleEntity, UnitInfo> pair in units)
+            {
+                SampleEntity unit = pair.Key;
+                UnitInfo info = pair.Value;
+                foreach (Part part in parts)
+                    part.Links = new HashSet<string>();
+                List<Part> found = FindAssembly(unit.Box, parts);
+                Frame frame = new Frame(unit);
+                List<Part> ordered = found
+                    .OrderBy(p => p.Kind, StringComparer.Ordinal)
+                    .ThenBy(p => frame.ToLocal(p.Box[0], p.Box[1])[0])
+                    .ThenBy(p => frame.ToLocal(p.Box[0], p.Box[1])[1])
+                    .ToList();
+                List<AssemblyPart> json = new List<AssemblyPart>();
+                for (int i = 0; i < ordered.Count; i++)
+                    json.Add(PartJson(ordered[i], frame, "p" + (i + 1).ToString(CultureInfo.InvariantCulture)));
+                LinkFlexEnds(json, ordered);
+                foreach (Part p in ordered)
+                {
+                    List<string> owners;
+                    if (!claimed.TryGetValue(p.Entity.Handle, out owners))
+                        claimed[p.Entity.Handle] = owners = new List<string>();
+                    owners.Add(unit.Handle);
+                }
+
+                file.Assemblies.Add(new AssemblySample
+                {
+                    Family = info.Family,
+                    Model = info.Model,
+                    Kw = info.Kw,
+                    Btuh = info.Btuh,
+                    Unit = new AssemblyUnit
+                    {
+                        Handle = unit.Handle, Block = unit.Name, Layer = unit.Layer,
+                        World = new[] { R1(frame.Origin[0]), R1(frame.Origin[1]) }, Rotation = frame.Rotation, Scale = frame.Scale,
+                        Footprint = frame.Footprint(unit.Box)
+                    },
+                    SupplyCount = json.Count(p => p.Kind == "diffuser" && p.Role == "supply"),
+                    ReturnCount = json.Count(p => p.Kind == "diffuser" && p.Role == "return"),
+                    HasVcd = json.Any(p => p.Kind == "vcd"),
+                    HasOutsideAir = json.Any(p => p.Role == "outside"),
+                    Parts = json
+                });
+            }
+
+            foreach (KeyValuePair<string, List<string>> pair in claimed)
+            {
+                if (pair.Value.Count > 1)
+                    file.Warnings.Add("part " + pair.Key + " is reached from several units (" + string.Join(", ", pair.Value) + "): check the template");
+            }
+
+            AssignVariants(file.Assemblies);
+            return file;
+        }
+
+        // Breadth-first over touching bounding boxes. A diffuser is a leaf (it is claimed by a flexible duct whose end lies in it, or
+        // by a box / VCD / duct outline touching it, and never searches further, because its long bounding box would reach the next
+        // assembly).
+        private static List<Part> FindAssembly(double[] unitBox, List<Part> parts)
+        {
+            List<Part> near = parts.Where(p => Near(p.Box, unitBox, MaxDistance)).ToList();
+            List<Part> found = new List<Part>();
+            Queue<KeyValuePair<double[], Part>> queue = new Queue<KeyValuePair<double[], Part>>();
+            queue.Enqueue(new KeyValuePair<double[], Part>(unitBox, null));
+            HashSet<string> seen = new HashSet<string>();
+            while (queue.Count > 0)
+            {
+                KeyValuePair<double[], Part> item = queue.Dequeue();
+                double[] box = item.Key;
+                Part source = item.Value;
+                foreach (Part part in near)
+                {
+                    string handle = part.Entity.Handle;
+                    if (source != null && handle == source.Entity.Handle)
+                        continue;
+                    if (!Near(box, part.Box, ConnectTol))
+                        continue;
+                    if (part.Kind == "diffuser")
+                    {
+                        // from a flexible duct only when its end lies in the diffuser; from the unit never
+                        if (source == null || (source.Kind == "flex" && !EndpointHits(source, part, ConnectTol)))
+                            continue;
+                    }
+
+                    if (source != null)
+                    {
+                        part.Links.Add(source.Entity.Handle);
+                        source.Links.Add(handle);
+                    }
+
+                    if (!seen.Add(handle))
+                        continue;
+                    found.Add(part);
+                    if (part.Kind != "diffuser")
+                        queue.Enqueue(new KeyValuePair<double[], Part>(part.Box, part));
+                }
+            }
+
+            return found;
+        }
+
+        private static bool EndpointHits(Part part, Part other, double tol)
+        {
+            return part.Points.Count > 0 && (Inside(part.Points[0], other.Box, tol) || Inside(part.Points[part.Points.Count - 1], other.Box, tol));
+        }
+
+        private static AssemblyPart PartJson(Part part, Frame frame, string id)
+        {
+            SampleEntity e = part.Entity;
+            AssemblyPart item = new AssemblyPart { Id = id, Handle = e.Handle, Kind = part.Kind, Role = Role(e.Layer ?? ""), Layer = e.Layer, Footprint = frame.Footprint(part.Box) };
+            if (e.IsInsert)
+            {
+                item.Block = e.Name;
+                item.TrueName = string.IsNullOrEmpty(e.TrueName) ? e.Name : e.TrueName;
+                item.Offset = frame.ToLocal(e.X, e.Y);
+                double rel = (e.Rotation - frame.Rotation) % 360.0;
+                if (rel < 0)
+                    rel += 360.0;
+                item.Rotation = Math.Round(rel, 3);
+                item.Scale = new[] { Math.Round(e.ScaleX / frame.Scale[0], 4), Math.Round(e.ScaleY / frame.Scale[1], 4) };
+            }
+            else
+            {
+                item.Vertices = part.Points.Select(p => frame.ToLocal(p[0], p[1])).ToList();
+                item.Closed = e.Closed;
+                if (part.Points.Any(p => Math.Abs(p[2]) > 1e-9))
+                    item.Bulges = part.Points.Select(p => Math.Round(p[2], 6)).ToArray();
+                double[] a = part.Points[0], b = part.Points[part.Points.Count - 1];
+                item.ChordMm = Math.Round(Math.Sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1])), 1);
+            }
+
+            return item;
+        }
+
+        // Fills `Start` / `End` of each flexible duct: the id of the part around its first / last vertex (a diffuser at the end away
+        // from the box / VCD).
+        private static void LinkFlexEnds(List<AssemblyPart> json, List<Part> found)
+        {
+            Dictionary<string, AssemblyPart> byHandle = json.ToDictionary(p => p.Handle);
+            Dictionary<string, Part> parts = found.ToDictionary(p => p.Entity.Handle);
+            Dictionary<string, int> order = new Dictionary<string, int> { { "diffuser", 0 }, { "vcd", 1 }, { "box", 2 }, { "flex", 3 }, { "duct", 4 } };
+            foreach (Part part in found)
+            {
+                if (part.Kind != "flex")
+                    continue;
+                AssemblyPart record = byHandle[part.Entity.Handle];
+                double[][] ends = { part.Points[0], part.Points[part.Points.Count - 1] };
+                List<Part> others = part.Links.Where(h => parts.ContainsKey(h) && parts[h].Kind != "flex").Select(h => parts[h]).ToList();
+                List<Part>[] plain = new List<Part>[2];
+                List<Part>[] diffs = new List<Part>[2];
+                double[] plainDistance = new double[2];
+                for (int k = 0; k < 2; k++)
+                {
+                    double[] pt = ends[k];
+                    plain[k] = others.Where(o => o.Kind != "diffuser" && Distance(pt, o.Box) <= FlexEndTol)
+                        .OrderBy(o => Distance(pt, o.Box)).ThenBy(o => order[o.Kind]).ThenBy(o => o.Entity.Handle, StringComparer.Ordinal).ToList();
+                    diffs[k] = others.Where(o => o.Kind == "diffuser" && Inside(pt, o.Box, ConnectTol))
+                        .OrderBy(o => Distance(pt, o.Box)).ThenBy(o => o.Entity.Handle, StringComparer.Ordinal).ToList();
+                    plainDistance[k] = plain[k].Count > 0 ? Distance(pt, plain[k][0].Box) : 1e9;
+                }
+
+                // the end nearer to a box / VCD is the source side; a diffuser belongs to the other end (its bounding box is large and
+                // may also cover the source end)
+                int source = plainDistance[1] < plainDistance[0] ? 1 : 0;
+                for (int k = 0; k < 2; k++)
+                {
+                    string id = null;
+                    if (k != source && diffs[k].Count > 0)
+                        id = byHandle[diffs[k][0].Entity.Handle].Id;
+                    else if (plain[k].Count > 0)
+                        id = byHandle[plain[k][0].Entity.Handle].Id;
+                    else if (diffs[k].Count > 0)
+                        id = byHandle[diffs[k][0].Entity.Handle].Id;
+                    if (k == 0)
+                        record.Start = id;
+                    else
+                        record.End = id;
+                }
+            }
+        }
+
+        // Variant id = the number of supply diffusers; the second and later sample of one model with the same number get a letter
+        // (`2`, `2b`, `2c`), the sample drawn farthest to the right (largest world X) first.
+        private static void AssignVariants(List<AssemblySample> assemblies)
+        {
+            foreach (IGrouping<string, AssemblySample> group in assemblies.GroupBy(a => a.Family + "\n" + a.Model + "\n" + a.SupplyCount.ToString(CultureInfo.InvariantCulture)).ToList())
+            {
+                List<AssemblySample> items = group.OrderByDescending(a => a.Unit.World[0]).ToList();
+                for (int i = 0; i < items.Count; i++)
+                    items[i].Variant = items[i].SupplyCount.ToString(CultureInfo.InvariantCulture) + (i == 0 ? "" : ((char)('a' + i)).ToString());
+            }
+
+            List<AssemblySample> sorted = assemblies.OrderBy(a => a.Family, StringComparer.Ordinal).ThenBy(a => a.Kw).ThenBy(a => a.Variant, StringComparer.Ordinal).ToList();
+            assemblies.Clear();
+            assemblies.AddRange(sorted);
         }
     }
 }

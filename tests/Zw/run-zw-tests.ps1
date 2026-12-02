@@ -291,7 +291,7 @@ foreach ($name in ($suites | Where-Object { $_ -ne 'scripted' -and $_ -ne 'bridg
         }
         'unit' {
             $results += Invoke-ZwSuite -Name 'unit' -Netload @($dlls['smoke'], $dlls['unit']) -Commands @('HVACZWMAKEROOMS', 'UNITTEST') -Log $log -Env @{
-                HVACUNITS_LOG = $log; HVACUNITS_TEMPLATE = $template }
+                HVACUNITS_LOG = $log; HVACUNITS_TEMPLATE = $template; HVACUNITS_GOLDEN = (Join-Path $repo 'tests\UnitCoreTests\unit_assemblies_golden.txt') }
         }
         'oduriser' {
             $results += Invoke-ZwSuite -Name 'oduriser' -Netload @($dlls['smoke'], $dlls['oduriser']) -Commands @('ODURISERTEST') -Log $log -Env @{

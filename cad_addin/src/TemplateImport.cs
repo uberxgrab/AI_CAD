@@ -278,7 +278,7 @@ namespace HvacAiCadAddin.Commands
             return result;
         }
 
-        // Copies entities of the template (found by handle: the sample assemblies of unit_assemblies.json) into <spaceId> of target and
+        // Copies entities of the template (found by handle: the sample assemblies read by UnitSampleReader) into <spaceId> of target and
         // returns handle -> id of the copy; a handle that is not an entity of the template is listed in missing. The copies stay where the
         // template has them: the caller moves them. Blocks (dynamic ones with their anonymous definitions) and layers come along.
         public Dictionary<string, ObjectId> CloneEntities(
@@ -321,6 +321,12 @@ namespace HvacAiCadAddin.Commands
             }
 
             return result;
+        }
+
+        // The side database of the template (read-only use: UnitSampleReader reads the sample assemblies from it).
+        internal Database SideDatabase
+        {
+            get { return _template; }
         }
 
         public void Dispose()
