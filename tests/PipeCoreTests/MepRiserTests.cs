@@ -395,6 +395,16 @@ namespace PipeCoreTests
                 Check.Near("mr gap hot", 100, RiserGaps.Of(RiserSystem.HotWater));
             });
 
+            Check.Case("mr refrigerant c-sec pair touches", () =>
+            {
+                double gx, lx;
+                MepRiserLayout.RefrigPair(15.9, 9.5, 1000, 2000, out gx, out lx);
+                Check.Near("mr pair centre distance = sum of radii", (15.9 + 9.5) / 2.0, lx - gx, 1e-9);
+                Check.True("mr pair gas on the left", gx < lx);
+                Check.Near("mr pair centred", 1000, (gx - 15.9 / 2.0 + lx + 9.5 / 2.0) / 2.0, 1e-9);
+                Check.Near("mr pair gas centre", 1000 - (15.9 + 9.5) / 2.0 + 15.9 / 2.0, gx, 1e-9);
+            });
+
             Check.Case("mr wall clearances", () =>
             {
                 // User decision 02/12: 50 mm for duct, drain and refrigerant, 100 mm for the water pipes.

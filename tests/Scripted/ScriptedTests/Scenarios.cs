@@ -492,6 +492,9 @@ namespace ScriptedTests
             new Scenario { Name = "mepriser_duct", Build = BuildMepRiserDuct },
             new Scenario { Name = "mepriser_water", Build = BuildMepRiserWater },
             new Scenario { Name = "mepriser_drain", Build = BuildMepRiserDrain },
+
+            // HVACRISER (R3): the option that draws gas + liquid as touching c-sec pairs with HVACAI_MEPRISER xdata. Three cassettes on two floor plans.
+            new Scenario { Name = "riser_csec", Build = BuildRiserCsec },
         };
 
         private static void BuildRoomsPlan(ScenarioBuilder b)
@@ -650,6 +653,15 @@ namespace ScriptedTests
             b.Insert("FCU-CAS-2.8 kW", ScenarioBuilder.EquipmentLayer, 4000, 3000);
             b.Insert("FCU-CAS-5.6 kW", ScenarioBuilder.EquipmentLayer, 34000, 3000);
             b.Insert("FCU-CAS-7.1 kW", ScenarioBuilder.EquipmentLayer, 36000, 3000);
+        }
+
+        private static void BuildRiserCsec(ScenarioBuilder b)
+        {
+            b.ImportBlocks("FCU-CAS-5.6 kW", "FCU-CAS-7.1 kW");
+            b.ImportLayers(ScenarioBuilder.EquipmentLayer);
+            b.Insert("FCU-CAS-5.6 kW", ScenarioBuilder.EquipmentLayer, 4000, 3000);
+            b.Insert("FCU-CAS-7.1 kW", ScenarioBuilder.EquipmentLayer, 6000, 3000);
+            b.Insert("FCU-CAS-7.1 kW", ScenarioBuilder.EquipmentLayer, 34000, 3000);
         }
 
         private const string PowerSupplyLayer = "EIA_5 SUPPLY WIRE";

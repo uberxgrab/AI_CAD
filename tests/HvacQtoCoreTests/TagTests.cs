@@ -17,6 +17,7 @@ namespace HvacQtoCoreTests
             DuctTags();
             RefrigerantPairAndUnknownMaterial();
             PlumbingShaft();
+            RiserBlocks();
             Workbook(tempDirectory);
         }
 
@@ -180,6 +181,55 @@ namespace HvacQtoCoreTests
                 ShaftPipeKind kind;
                 Check.True("t riser kind by label", TakeoffOptions.TryParseShaftKind("Ống uPVC thoát nước", out kind));
                 Check.Equal("t riser kind label", ShaftPipeKind.UpvcWaste, kind);
+            });
+        }
+
+        private static TakeoffBlockInput Riser(string block, string code, string size, double lengthMm)
+        {
+            return new TakeoffBlockInput(block) { Riser = new TakeoffRiserInput(code, size, lengthMm) };
+        }
+
+        // R3: blocks with HVACAI_MEPRISER xdata (REC-UP, c-sec) go to the duct, steel, uPVC and copper rows by system code, with the
+        // segment length, in the rows the shaft input uses; they never become equipment rows and are not counted twice.
+        private static void RiserBlocks()
+        {
+            Check.Case("t riser blocks", () =>
+            {
+                TakeoffBlockInput drawnDuct = new TakeoffBlockInput("REC_600x400") { Distance3 = 2000 };
+                TakeoffBlockInput[] blocks =
+                {
+                    drawnDuct,
+                    Riser("REC-UP", "SA", "600x400", 3600),
+                    Riser("REC-UP", "SA", "600x400", 3600),
+                    Riser("REC-UP", "RA", "Ø350", 3000),
+                    Riser("c-sec", "CHWS", "DN80", 3600),
+                    Riser("c-sec", "CHWS", "DN80", 3600),
+                    Riser("c-sec", "CHWR", "DN65", 3600),
+                    Riser("c-sec", "DRAIN", "D27", 3600),
+                    Riser("c-sec", "GAS", "15.9", 3600),
+                    Riser("c-sec", "LIQ", "9.5", 3600),
+                    Riser("c-sec", "GAS", "15.9", 0),
+                };
+                TakeoffOptions options = new TakeoffOptions(DuctGaugeSettings.CreateDefault(), 1.0,
+                    new[] { new ShaftPipeInput(ShaftPipeKind.Steel, "DN80", 3.6, 1) });
+                TakeoffResult result = TakeoffAggregator.Aggregate(blocks, new TakeoffCurveInput[0], options);
+
+                Check.Equal("t riser no equipment rows", 0, result.EquipmentRows.Count);
+                DuctSizeRow rect = result.DuctSizeRows.Single(r => r.SizeText == "600 x 400 mm");
+                Check.Near("t riser duct length with the drawn duct", 2 + 3.6 * 2, rect.LengthMeters, 1e-9);
+                Check.Near("t riser duct area", 2 * (0.6 + 0.4) * rect.LengthMeters, rect.AreaSquareMeters, 1e-9);
+                Check.Near("t riser round duct", 3, result.DuctSizeRows.Single(r => r.SizeText.StartsWith("Ø350")).LengthMeters, 1e-9);
+                Check.Near("t riser steel DN80 joins the shaft row", 3.6 * 2 + 3.6, result.SteelRows.Single(r => r.SizeMm == 80).LengthMeters, 1e-9);
+                Check.Equal("t riser steel rows", 2, result.SteelRows.Count);
+                Check.Near("t riser steel DN65", 3.6, result.SteelRows.Single(r => r.SizeMm == 65).LengthMeters, 1e-9);
+                Check.Near("t riser drain D27", 3.6, result.UpvcRows.Single(r => r.SizeMm == 27).LengthMeters, 1e-9);
+                Check.Near("t riser copper gas, a zero length adds nothing", 3.6, result.CopperRows.Single(r => r.SizeMm == 15.9).LengthMeters, 1e-9);
+                Check.Near("t riser copper liquid", 3.6, result.CopperRows.Single(r => r.SizeMm == 9.5).LengthMeters, 1e-9);
+                Check.True("t riser term is a shaft run", result.CopperRows[0].Terms.All(t => t.FromShaft));
+
+                TakeoffResult unknown = TakeoffAggregator.Aggregate(new[] { Riser("REC-UP", "SA", "garbage", 3600), Riser("c-sec", "DRAIN", "x", 3600) },
+                    new TakeoffCurveInput[0], options);
+                Check.Equal("t riser unreadable size adds nothing", 0, unknown.DuctSizeRows.Count + unknown.UpvcRows.Count);
             });
         }
 

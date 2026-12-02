@@ -408,6 +408,8 @@ namespace OduRiserCoreTests
                 Check.Near("radius", 250, back.MarkerRadius);
                 Check.Near("floor height", 4200, back.FloorHeight);
                 Check.Equal("name", "R7", back.LastName);
+                Check.False("c-sec option off by default", back.CsecPair);
+                Check.True("c-sec option remembered", RiserSettings.Deserialize(new RiserSettings { CsecPair = true }.Serialize()).CsecPair);
                 RiserSettings defaults = RiserSettings.Deserialize("radius=-4\nfloorheight=x\nname=");
                 Check.Near("radius default", 300, defaults.MarkerRadius);
                 Check.Near("floor height default", 3600, defaults.FloorHeight);

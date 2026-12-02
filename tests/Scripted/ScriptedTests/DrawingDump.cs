@@ -226,7 +226,10 @@ namespace ScriptedTests
                         else if (v is Point3d)
                             values.Add(Pt(((Point3d)v).X, ((Point3d)v).Y));
                         else
-                            values.Add(ScrubHandle(Convert.ToString(v, CultureInfo.InvariantCulture)));
+                            // The size text of a riser (HVACAI_MEPRISER: "D27") is hex digits like a handle but is compared as written.
+                            values.Add(current == "HVACAI_MEPRISER"
+                                ? Convert.ToString(v, CultureInfo.InvariantCulture)
+                                : ScrubHandle(Convert.ToString(v, CultureInfo.InvariantCulture)));
                     }
                 }
 

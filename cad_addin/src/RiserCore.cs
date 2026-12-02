@@ -249,6 +249,8 @@ namespace HvacAiCadAddin.Vrv
         /// <summary>Floor-to-floor height (mm), used to estimate the riser's equivalent length.</summary>
         public double FloorHeight = 3600;
         public string LastName = "R1";
+        /// <summary>Option (R3): draw gas and liquid of each floor as touching c-sec blocks (with HVACAI_MEPRISER xdata) instead of a marker circle.</summary>
+        public bool CsecPair;
 
         public bool IsValid(out string error)
         {
@@ -269,6 +271,7 @@ namespace HvacAiCadAddin.Vrv
             text.Append("radius=").Append(MarkerRadius.ToString("R", CultureInfo.InvariantCulture)).Append('\n');
             text.Append("floorheight=").Append(FloorHeight.ToString("R", CultureInfo.InvariantCulture)).Append('\n');
             text.Append("name=").Append((LastName ?? "").Replace('\n', ' ').Replace('\r', ' ')).Append('\n');
+            text.Append("csec=").Append(CsecPair ? "1" : "0").Append('\n');
             return text.ToString();
         }
 
@@ -303,6 +306,9 @@ namespace HvacAiCadAddin.Vrv
                     case "floorheight":
                         if (ok && number >= 0 && number <= 20000)
                             settings.FloorHeight = number;
+                        break;
+                    case "csec":
+                        settings.CsecPair = value == "1" || string.Equals(value, "yes", StringComparison.OrdinalIgnoreCase);
                         break;
                     case "name":
                         if (value.Length > 0 && value.Length <= 40)

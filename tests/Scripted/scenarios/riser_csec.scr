@@ -1,0 +1,24 @@
+; HVACRISER with the c-sec option: name by default, change the settings (defaults kept) and answer Yes to the c-sec pairs; floor 1 = the two cassettes in 0,0-10000,10000 (riser point 1000,1000), floor 2 = the cassette in 30000,0-40000,10000 (31000,1000); Enter ends the floors, the outdoor unit is Auto, schedule point 0,-5000, Yes.
+HVACRISER
+
+Yes
+
+
+
+Yes
+W
+0,0
+10000,10000
+
+1000,1000
+
+W
+30000,0
+40000,10000
+
+31000,1000
+
+
+
+0,-5000
+Yes

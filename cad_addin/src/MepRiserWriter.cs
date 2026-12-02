@@ -260,7 +260,7 @@ namespace HvacAiCadAddin.Commands
             return rows;
         }
 
-        private static bool HasBlock(Database db, string name)
+        internal static bool HasBlock(Database db, string name)
         {
             using (Transaction transaction = db.TransactionManager.StartTransaction())
             {

@@ -496,6 +496,19 @@ namespace HvacAiCadAddin.Risers
         private const int MaxItems = 6;
 
         /// <summary>
+        /// HVACRISER c-sec option: the gas and liquid pipes of one floor as two circles of their outside diameters on one centre line along
+        /// world X (gas on the left), touching (RiserGaps.Of(Refrigerant) = 0 mm edge to edge), the pair centred on (cx, cy). The 50 mm wall
+        /// clearance (RiserGaps.WallOf) applies when a shaft outline places the pair, not here: the picked point is the shaft centre.
+        /// </summary>
+        public static void RefrigPair(double gasOd, double liquidOd, double cx, double cy, out double gasX, out double liquidX)
+        {
+            double gap = RiserGaps.Of(RiserSystem.Refrigerant);
+            double left = cx - (gasOd + gap + liquidOd) / 2.0;
+            gasX = left + gasOd / 2.0;
+            liquidX = left + gasOd + gap + liquidOd / 2.0;
+        }
+
+        /// <summary>
         /// The sides a shaft leaves each of count ducts (1 = one riser, 2 = a pair): the shaft less the 50 mm wall clearance from the
         /// two near walls, a pair sharing one axis with the 50 mm gap. Of the two ways to stand the pair the one that leaves the bigger
         /// section is taken. Both sides are rounded down to the 50 mm grid.

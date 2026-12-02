@@ -23,6 +23,9 @@ namespace HvacAiCadAddin.Takeoff
         public IList<KeyValuePair<string, string>> DynamicProperties { get; }
         public double? Distance3 { get; set; }
 
+        /// <summary>The HVACMEPRISER / HVACRISER csec xdata (HVACAI_MEPRISER) of a riser block, or null.</summary>
+        public TakeoffRiserInput Riser { get; set; }
+
         public TakeoffBlockInput AddAttribute(string tag, string value)
         {
             Attributes.Add(new KeyValuePair<string, string>(tag, value));
@@ -34,6 +37,21 @@ namespace HvacAiCadAddin.Takeoff
             DynamicProperties.Add(new KeyValuePair<string, string>(name, value));
             return this;
         }
+    }
+
+    /// <summary>The quantity data of one riser block: system code (SA, RA, CHWS, DRAIN, GAS, LIQ, ...), size text and segment length.</summary>
+    public sealed class TakeoffRiserInput
+    {
+        public TakeoffRiserInput(string systemCode, string sizeText, double lengthMm)
+        {
+            SystemCode = (systemCode ?? "").Trim();
+            SizeText = (sizeText ?? "").Trim();
+            LengthMm = lengthMm;
+        }
+
+        public string SystemCode { get; }
+        public string SizeText { get; }
+        public double LengthMm { get; }
     }
 
     public sealed class TakeoffCurveInput
@@ -764,6 +782,26 @@ namespace HvacAiCadAddin.Takeoff
             }
         }
 
+        /// <summary>True for the pipe systems of a riser block: CHWS / CHWR / CWS / CWR / HWS / HWR steel, DRAIN uPVC, GAS / LIQ copper.</summary>
+        public static bool TryRiserPipeMaterial(string systemCode, out PipeMaterial material)
+        {
+            material = PipeMaterial.None;
+            switch ((systemCode ?? "").Trim().ToUpperInvariant())
+            {
+                case "CHWS": case "CHWR": case "CWS": case "CWR": case "HWS": case "HWR":
+                    material = PipeMaterial.Steel;
+                    return true;
+                case "DRAIN":
+                    material = PipeMaterial.Upvc;
+                    return true;
+                case "GAS": case "LIQ":
+                    material = PipeMaterial.Copper;
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         public static bool TryParseDuctSize(string blockName, out DuctSize size)
         {
             size = null;
@@ -1118,12 +1156,20 @@ namespace HvacAiCadAddin.Takeoff
 
             var equipment = new Dictionary<string, EquipmentRow>(StringComparer.Ordinal);
             var ducts = new Dictionary<string, DuctSizeRow>(StringComparer.Ordinal);
+            var pipes = new Dictionary<string, PipeRow>(StringComparer.OrdinalIgnoreCase);
             double[] bandAreas = new double[settings.Bands.Count];
             int excludedPumps = 0;
             int belowFirstBand = 0;
 
             foreach (TakeoffBlockInput block in blockList)
             {
+                if (block.Riser != null)
+                {
+                    // A riser block (REC-UP, c-sec) is a run through the shaft: its segment length, never an equipment row.
+                    belowFirstBand += AddRiser(ducts, bandAreas, pipes, settings, block.Riser);
+                    continue;
+                }
+
                 DuctSize size;
                 if (TakeoffClassifier.TryReadDuct(block, out size))
                 {
@@ -1148,7 +1194,6 @@ namespace HvacAiCadAddin.Takeoff
                 row.Count++;
             }
 
-            var pipes = new Dictionary<string, PipeRow>(StringComparer.OrdinalIgnoreCase);
             var notExportedLayers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             int notExported = 0;
             int tagged = 0;
@@ -1243,6 +1288,32 @@ namespace HvacAiCadAddin.Takeoff
                 DuctsBelowFirstBandCount = belowFirstBand,
                 ContingencyFactor = options.ContingencyFactor
             };
+        }
+
+        /// <summary>
+        /// A riser block: water and chilled / hot / condenser pipes (DN) go to the steel rows, DRAIN to the condensate uPVC rows, GAS / LIQ to
+        /// the copper rows, every other code is a duct (size WxH or a diameter). The same rows and descriptions as the shaft input.
+        /// </summary>
+        /// <returns>The number of ducts added below the first band, for the warning count.</returns>
+        private static int AddRiser(Dictionary<string, DuctSizeRow> ducts, double[] bandAreas, Dictionary<string, PipeRow> pipes,
+            DuctGaugeSettings settings, TakeoffRiserInput riser)
+        {
+            if (!(riser.LengthMm > 0))
+                return 0;
+            QuantityTerm term = new QuantityTerm(riser.LengthMm / 1000.0, 1, true);
+            PipeMaterial material;
+            if (TakeoffClassifier.TryRiserPipeMaterial(riser.SystemCode, out material))
+            {
+                double sizeMm;
+                if (TakeoffClassifier.TryParseNominalSize(riser.SizeText, out sizeMm))
+                    AddPipeLength(pipes, material, sizeMm, null, term);
+                return 0;
+            }
+
+            DuctSize size;
+            if (!TakeoffClassifier.TryParseDuctSize(riser.SizeText, out size))
+                return 0;
+            return AddDuct(ducts, bandAreas, settings, size, term);
         }
 
         /// <returns>The number of ducts added below the first band, for the warning count.</returns>

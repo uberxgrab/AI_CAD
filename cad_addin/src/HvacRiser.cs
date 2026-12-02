@@ -137,6 +137,18 @@ namespace HvacAiCadAddin.Commands
                     || !AskNumber(editor, "Marker radius", ref settings.MarkerRadius)
                     || !AskNumber(editor, "Floor-to-floor height", ref settings.FloorHeight))
                     return;
+                PromptKeywordOptions csecOptions = new PromptKeywordOptions(
+                    "\nDraw gas and liquid as touching c-sec pairs (counted by HVACQTO) instead of a marker circle? [Yes/No] <"
+                    + (settings.CsecPair ? "Yes" : "No") + ">: ");
+                csecOptions.Keywords.Add("Yes");
+                csecOptions.Keywords.Add("No");
+                csecOptions.Keywords.Default = settings.CsecPair ? "Yes" : "No";
+                csecOptions.AllowNone = true;
+                PromptResult csecAnswer = editor.GetKeywords(csecOptions);
+                if (csecAnswer.Status == PromptStatus.OK)
+                    settings.CsecPair = csecAnswer.StringResult == "Yes";
+                else if (csecAnswer.Status != PromptStatus.None)
+                    return;
                 string settingsError;
                 if (!settings.IsValid(out settingsError))
                 {
@@ -254,7 +266,18 @@ namespace HvacAiCadAddin.Commands
             {
                 foreach (RiserFloor floor in plan.Floors)
                 {
-                    preview.AddCircle(new Vec2(floor.X, floor.Y), settings.MarkerRadius, 0, 6);
+                    if (settings.CsecPair && floor.HasPair)
+                    {
+                        double gasX, liquidX;
+                        HvacAiCadAddin.Risers.MepRiserLayout.RefrigPair(floor.Pair.Gas, floor.Pair.Liquid, floor.X, floor.Y, out gasX, out liquidX);
+                        preview.AddCircle(new Vec2(gasX, floor.Y), floor.Pair.Gas / 2.0, 0, 6);
+                        preview.AddCircle(new Vec2(liquidX, floor.Y), floor.Pair.Liquid / 2.0, 0, 6);
+                    }
+                    else
+                    {
+                        preview.AddCircle(new Vec2(floor.X, floor.Y), settings.MarkerRadius, 0, 6);
+                    }
+
                     preview.AddText(
                         new Vec2(floor.X + settings.MarkerRadius + settings.TextHeight * 0.5, floor.Y - settings.TextHeight / 2),
                         PreviewText(plan, floor), settings.TextHeight, 6, 0);
@@ -288,7 +311,10 @@ namespace HvacAiCadAddin.Commands
             }
 
             // 6. Write in one undo group.
-            RiserWriteResult result = RiserWriter.Write(db, db.CurrentSpaceId, plan, settings, schedule.X, schedule.Y);
+            RiserWriteResult result;
+            using (HvacAiCadAddin.Pipes.PipeTemplateHolder template = new HvacAiCadAddin.Pipes.PipeTemplateHolder(editor))
+                result = RiserWriter.Write(db, db.CurrentSpaceId, plan, settings, schedule.X, schedule.Y,
+                    settings.CsecPair ? (Func<HvacAiCadAddin.Commands.TemplateSource>)template.Open : null);
             foreach (string note in result.Notes)
                 editor.WriteMessage("\nNote: " + note);
             editor.WriteMessage("\nHVACRISER: riser {0}: {1} markers on {2}, schedule as {3}{4}.",

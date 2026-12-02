@@ -81,6 +81,7 @@ namespace HvacAiCadAddin.Commands
         // Registered xdata application on fittings drawn by the duct commands
         // (see AGENTS.md, "Drafting commands").
         private const string FittingXDataApp = "HVACAI_FITTING";
+        private const string RiserXDataApp = "HVACAI_MEPRISER";
 
         /// <summary>The object types HVACQTO asks for when nothing is preselected.</summary>
         internal static SelectionFilter Filter()
@@ -139,6 +140,7 @@ namespace HvacAiCadAddin.Commands
         private static TakeoffBlockInput ReadBlock(BlockReference block, Transaction transaction)
         {
             TakeoffBlockInput input = new TakeoffBlockInput(GetEffectiveBlockName(block, transaction));
+            input.Riser = ReadRiser(block);
             foreach (ObjectId id in block.AttributeCollection)
             {
                 AttributeReference attribute = transaction.GetObject(id, OpenMode.ForRead) as AttributeReference;
@@ -163,6 +165,20 @@ namespace HvacAiCadAddin.Commands
                 }
             }
             return input;
+        }
+
+        /// <summary>The HVACAI_MEPRISER xdata of a riser block (HVACMEPRISER, HVACRISER c-sec option): code, size text, segment length mm.</summary>
+        private static TakeoffRiserInput ReadRiser(BlockReference block)
+        {
+            using (ResultBuffer data = block.GetXDataForApplication(RiserXDataApp))
+            {
+                if (data == null)
+                    return null;
+                List<TypedValue> values = new List<TypedValue>(data.AsArray());
+                if (values.Count < 4 || !(values[1].Value is string) || !(values[2].Value is string) || !(values[3].Value is double))
+                    return null;
+                return new TakeoffRiserInput((string)values[1].Value, (string)values[2].Value, (double)values[3].Value);
+            }
         }
 
         private static string GetEffectiveBlockName(BlockReference block, Transaction transaction)

@@ -1,0 +1,18 @@
+{
+ "scenario": "riser_csec",
+ "about": "HVACRISER (phase R3 of docs/MEP_RISER_PLAN.md) with the c-sec option answered Yes: two floors (units in 0,0-10000,10000 and 30000,0-40000,10000; riser points 1000,1000 and 31000,1000), index 113 then 176 cumulative, pairs 15.9/9.5 and 19.1/9.5. Per floor gas and liquid are c-sec blocks on one centre line, touching (centre distance = sum of the radii), centred on the riser point, scale = the outside diameter, on the RP layer of the pair; xdata HVACAI_MEPRISER [GAS/LIQ, OD text, floor height 3600, floor order, floor name, R1-GAS/R1-LIQ] is what HVACQTO counts as copper.",
+ "checks": [
+  {"name": "10 entities: 4 c-sec, 2 labels, the schedule, the 3 cassettes", "where": {}, "count": 10},
+  {"name": "four c-sec blocks and no marker circle", "where": {"type": "INSERT", "block": "c-sec"}, "count": 4},
+  {"name": "no circle marker when every floor has a pair", "where": {"type": "CIRCLE"}, "count": 0},
+  {"name": "no c-sec without the HVACAI_MEPRISER xdata", "where": {"type": "INSERT", "block": "c-sec", "xdata_without": ["HVACAI_MEPRISER"]}, "count": 0},
+  {"name": "floor 1 gas: scale 15.9 = the outside diameter, left of the point, layer of the pair", "where": {"type": "INSERT", "block": "c-sec", "layer": "EIA_1 RP 15.9-9.5 (14)", "pos": [995.25, 1000, 0], "scale": [15.9, 15.9, 15.9], "xdata": {"HVACAI_MEPRISER": ["GAS", "15.9", 3600, 0, "Floor 1", "R1-GAS"]}}, "count": 1},
+  {"name": "floor 1 liquid: scale 9.5, touching the gas (centres 12.7 = (15.9 + 9.5) / 2 apart)", "where": {"type": "INSERT", "block": "c-sec", "layer": "EIA_1 RP 15.9-9.5 (14)", "pos": [1007.95, 1000, 0], "scale": [9.5, 9.5, 9.5], "xdata": {"HVACAI_MEPRISER": ["LIQ", "9.5", 3600, 0, "Floor 1", "R1-LIQ"]}}, "count": 1},
+  {"name": "floor 2 gas: 19.1", "where": {"type": "INSERT", "block": "c-sec", "layer": "EIA_1 RP 19.1-9.5 (22.4)", "pos": [30995.25, 1000, 0], "scale": [19.1, 19.1, 19.1], "xdata": {"HVACAI_MEPRISER": ["GAS", "19.1", 3600, 1, "Floor 2", "R1-GAS"]}}, "count": 1},
+  {"name": "floor 2 liquid: 9.5, centres 14.3 apart", "where": {"type": "INSERT", "block": "c-sec", "layer": "EIA_1 RP 19.1-9.5 (22.4)", "pos": [31009.55, 1000, 0], "scale": [9.5, 9.5, 9.5], "xdata": {"HVACAI_MEPRISER": ["LIQ", "9.5", 3600, 1, "Floor 2", "R1-LIQ"]}}, "count": 1},
+  {"name": "the c-sec blocks also carry HVACAI_RISER (a rerun replaces them)", "where": {"type": "INSERT", "block": "c-sec", "xdata_without": ["HVACAI_RISER"]}, "count": 0},
+  {"name": "one label per floor", "where": {"type": "MTEXT", "layer": "HVAC-RISER"}, "count": 2},
+  {"name": "the schedule is one table (or an MText)", "where": {"type": "ACAD_TABLE", "layer": "HVAC-RISER"}, "count": 1},
+  {"name": "the cassettes are untouched", "where": {"layer": "EIA_1 MECHANICAL EQUIPMENT"}, "count": 3}
+ ]
+}
