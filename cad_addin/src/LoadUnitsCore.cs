@@ -73,6 +73,9 @@ namespace HvacAiCadAddin.Load
         public int PinIndex;
         public int PinCount;
 
+        /// <summary>Unit family chosen for this room (a UnitCatalog name); null or unknown = the project default (UnitSettings.Family).</summary>
+        public string Family;
+
         // ---- computed by LoadUnitsModel.Compute
         public bool Cooled;
         public double WPerM2;
@@ -316,6 +319,58 @@ namespace HvacAiCadAddin.Load
         }
     }
 
+    /// <summary>
+    /// Room kinds of the unit-families plan (assumption B), taken from the heat-load type that LoadCore.Classify finds in the room name
+    /// (accent- and case-insensitive, Vietnamese and English keywords of heat_load_table.json), plus the rooms a wall unit goes next to.
+    /// </summary>
+    public static class RoomProfiles
+    {
+        public const string Bedroom = "bedroom";
+        public const string Living = "living";
+        public const string Office = "office";
+        public const string Meeting = "meeting";
+        public const string Corridor = "corridor";
+        public const string Other = "other";
+
+        /// <summary>Profile of a heat-load type: hotel rooms are bedrooms, lobby / reception is the corridor profile, the rest other.</summary>
+        public static string OfType(string loadType)
+        {
+            switch (loadType)
+            {
+                case "bedroom":
+                case "hotel":
+                    return Bedroom;
+                case "living":
+                    return Living;
+                case "office":
+                    return Office;
+                case "meeting":
+                    return Meeting;
+                case "lobby":
+                    return Corridor;
+                default:
+                    return Other;
+            }
+        }
+
+        public static string OfName(string name, LoadTable table)
+        {
+            return OfType(LoadCore.Classify(name, "room", table));
+        }
+
+        /// <summary>
+        /// True for a WC / bathroom / balcony: the heat-load types wc and balcony (wc, toilet, ve sinh, bathroom, ban cong, lo gia,
+        /// balcony, ...) or the abbreviation `VS` / `VSH` (also `VS1`), which the table does not list.
+        /// </summary>
+        public static bool IsWetOrBalcony(string name, LoadTable table)
+        {
+            string type = LoadCore.Classify(name, "room", table);
+            if (type == "wc" || type == "balcony")
+                return true;
+            return System.Text.RegularExpressions.Regex.IsMatch(LoadCore.Normalize(name), "(?<![a-z0-9])vsh?(?![a-z])");
+        }
+    }
+
     /// <summary>The rows of one review, the table and the unit settings they are computed with, and the edits.</summary>
     public sealed class LoadUnitsModel
     {
@@ -385,7 +440,7 @@ namespace HvacAiCadAddin.Load
             row.LoadKw = LoadCore.RoomLoad(Table, row.Type, row.Kind, row.AreaM2, row.WOverride, Safety, out cooled, out w);
             row.Cooled = cooled;
             row.WPerM2 = w;
-            row.Choice = row.Skipped ? null : ChoiceFor(row.LoadKw, cooled, row.PinIndex, row.PinCount);
+            row.Choice = row.Skipped ? null : ChoiceFor(row.LoadKw, cooled, row.PinIndex, row.PinCount, FamilyOf(row));
         }
 
         /// <summary>
@@ -393,15 +448,15 @@ namespace HvacAiCadAddin.Load
         /// model replaces the chosen one; without a pinned number the units are as many as that model needs (at most the settings'
         /// most units per room). Undersized when the units together are smaller than the load, with the tolerance.
         /// </summary>
-        public UnitChoice ChoiceFor(double loadKw, bool cooled, int pinIndex, int pinCount)
+        public UnitChoice ChoiceFor(double loadKw, bool cooled, int pinIndex, int pinCount, UnitFamily family = null)
         {
             if (!cooled || double.IsNaN(loadKw) || loadKw <= 0)
                 return null;
-            UnitFamily family = Family;
+            family = family ?? Family;
             UnitChoice choice = UnitSelector.Choose(loadKw, family, Settings, pinCount);
             if (choice == null || pinIndex <= 0)
                 return choice;
-            UnitModel pinned = ModelOf(pinIndex);
+            UnitModel pinned = ModelOf(pinIndex, family);
             if (pinned == null)
                 return choice;
             double slack = 1 + Settings.Tolerance;
@@ -420,9 +475,15 @@ namespace HvacAiCadAddin.Load
             return choice;
         }
 
-        public UnitModel ModelOf(int index)
+        /// <summary>The family of a room: its own choice, else the project default.</summary>
+        public UnitFamily FamilyOf(LoadUnitsRow row)
         {
-            foreach (UnitModel model in Family.Models)
+            return UnitCatalog.FamilyFor(row == null ? null : row.Family, Settings);
+        }
+
+        public UnitModel ModelOf(int index, UnitFamily family = null)
+        {
+            foreach (UnitModel model in (family ?? Family).Models)
             {
                 if (model.Index == index)
                     return model;

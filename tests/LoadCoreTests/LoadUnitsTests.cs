@@ -60,6 +60,8 @@ namespace LoadCoreTests
             Check.Case("edit: skip, reset, move, safety", EditOthers);
             Check.Case("edit: refused", EditRefused);
             Check.Case("warnings", Warnings);
+            Check.Case("room profiles from the name", RoomProfileNames);
+            Check.Case("room family", RoomFamily);
             Check.Case("moved units", MovedUnits);
         }
 
@@ -408,6 +410,56 @@ namespace LoadCoreTests
             // 188 x 60 x 1.1 / 1000 = 12.408 kW: one 14 kW (125) instead of two: a moved unit exists, so they stay.
             Check.Equal("one unit wanted", 1, edit.Row.Choice.Units);
             Check.Equal("two there, one moved: keep", UnitAction.Keep, LoadUnitsModel.ActionFor(edit.Row));
+        }
+
+        // ---- unit families plan, step U1: room profiles from the room name, per-room family
+
+        private static void RoomProfileNames()
+        {
+            LoadTable table = Table();
+            Check.Equal("bedroom", RoomProfiles.Bedroom, RoomProfiles.OfName("Phòng ngủ 1", table));
+            Check.Equal("master bedroom", RoomProfiles.Bedroom, RoomProfiles.OfName("MASTER BEDROOM", table));
+            Check.Equal("hotel room is a bedroom", RoomProfiles.Bedroom, RoomProfiles.OfName("Studio", table));
+            Check.Equal("living room", RoomProfiles.Living, RoomProfiles.OfName("Phòng khách", table));
+            Check.Equal("living room (English)", RoomProfiles.Living, RoomProfiles.OfName("Living", table));
+            Check.Equal("office", RoomProfiles.Office, RoomProfiles.OfName("VĂN PHÒNG", table));
+            Check.Equal("meeting room", RoomProfiles.Meeting, RoomProfiles.OfName("Phòng họp", table));
+            Check.Equal("meeting room (English)", RoomProfiles.Meeting, RoomProfiles.OfName("Meeting room 2", table));
+            Check.Equal("corridor", RoomProfiles.Corridor, RoomProfiles.OfName("Hành lang", table));
+            Check.Equal("lobby", RoomProfiles.Corridor, RoomProfiles.OfName("Sảnh", table));
+            Check.Equal("kitchen is other", RoomProfiles.Other, RoomProfiles.OfName("Bếp", table));
+            Check.Equal("empty is other", RoomProfiles.Other, RoomProfiles.OfName("", table));
+            Check.Equal("null is other", RoomProfiles.Other, RoomProfiles.OfName(null, table));
+            Check.Equal("no table is other", RoomProfiles.Other, RoomProfiles.OfName("Phòng ngủ", null));
+            Check.Equal("OfType unknown", RoomProfiles.Other, RoomProfiles.OfType("gym"));
+            foreach (string name in new[] { "WC", "WC 2", "Vệ sinh", "NHÀ VỆ SINH", "Toilet", "Bathroom", "VS", "VS1", "Ban công", "Lô gia", "Balcony", "wc-01" })
+                Check.True("wet or balcony: " + name, RoomProfiles.IsWetOrBalcony(name, table));
+            foreach (string name in new[] { "Phòng ngủ", "Văn phòng", "Sảnh", "Visa", "Ngung", "", null })
+                Check.False("not wet or balcony: " + name, RoomProfiles.IsWetOrBalcony(name, table));
+        }
+
+        private static void RoomFamily()
+        {
+            LoadTable table = Table();
+            LoadUnitsModel model = Sample(table, false);
+            LoadUnitsRow r1 = model.Find("R1");
+            Check.True("no room family: the project default", ReferenceEquals(model.FamilyOf(r1), UnitCatalog.Cassette));
+            Check.Equal("cassette choice (8.34 kW)", "FCU-CAS-9.0 kW", r1.Choice.Model.BlockName);
+            r1.Family = "FCU-DUCT";
+            model.Compute(r1);
+            Check.True("room family", ReferenceEquals(model.FamilyOf(r1), UnitCatalog.VrvDucted));
+            Check.Equal("ducted choice (8.34 kW)", "FCU-9.0 kW", r1.Choice.Model.BlockName);
+            r1.Family = "FCU-WALL";
+            model.Compute(r1);
+            Check.Equal("wall choice splits (8.34 kW over 7.1)", 2, r1.Choice.Units);
+            r1.Family = "nope";
+            model.Compute(r1);
+            Check.True("unknown family is the project default", ReferenceEquals(model.FamilyOf(r1), UnitCatalog.Cassette));
+            Check.Equal("back to the cassette", "FCU-CAS-9.0 kW", r1.Choice.Model.BlockName);
+            model.Settings.Family = "FCU-DUCT";
+            model.Compute(r1);
+            Check.Equal("project default family changes the choice", "FCU-9.0 kW", r1.Choice.Model.BlockName);
+            Check.True("a model of the room family by index", model.ModelOf(63, UnitCatalog.VrvWall).BlockName == "FCU - WALL - 7.1 kW");
         }
 
         private static void EditModel()

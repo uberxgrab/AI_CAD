@@ -12,15 +12,36 @@ namespace HvacAiCadAddin.Units
     /// <summary>One block of a unit family: Daikin capacity index, nominal kW and the template block name.</summary>
     public sealed class UnitModel
     {
+        /// <summary>Daikin capacity index; 0 for a family without one (local units).</summary>
         public int Index;
         public double Kw;
         public string BlockName;
+
+        /// <summary>Capacity in BTU/h for the packaged `IDU-` units (0 otherwise).</summary>
+        public int Btuh;
+
+        /// <summary>Visibility state of a dynamic block shared by the models (local wall unit); null when the block name is the model.</summary>
+        public string Visibility;
+
+        /// <summary>
+        /// Own footprint from the block extents (width along block X, depth along block Y, centre in block coordinates); used when
+        /// <see cref="Width"/> is above zero, else the family's body is used (the cassettes).
+        /// </summary>
+        public double Width;
+        public double Depth;
+        public double CentreX;
+        public double CentreY;
     }
+
+    public enum UnitSystem { Vrv, Local }
+
+    public enum UnitMount { Cassette, Wall, Ducted, CeilingSuspended, FloorStanding, Packaged }
 
     /// <summary>
     /// A family of indoor unit blocks. The body is a square of <see cref="Width"/> x <see cref="Height"/>
     /// whose centre is at (0, <see cref="CentreY"/>) in block coordinates (the template cassettes have
-    /// their base point at the middle of one edge).
+    /// their base point at the middle of one edge). Families added for the unit-families plan carry their footprint
+    /// per model (<see cref="UnitModel.Width"/>); read it with <see cref="WidthOf"/> and the other *Of methods.
     /// </summary>
     public sealed class UnitFamily
     {
@@ -29,6 +50,20 @@ namespace HvacAiCadAddin.Units
         public double Height;
         public double CentreY;
         public UnitModel[] Models;
+
+        public UnitSystem System = UnitSystem.Vrv;
+        public UnitMount Mount = UnitMount.Cassette;
+
+        /// <summary>True when UnitSettings.MaxIndex limits the models (the cassettes; the other families offer every model).</summary>
+        public bool UsesMaxIndex;
+
+        /// <summary>The base point convention, in words (block coordinates).</summary>
+        public string BasePoint;
+
+        public double WidthOf(UnitModel model) { return model != null && model.Width > 0 ? model.Width : Width; }
+        public double HeightOf(UnitModel model) { return model != null && model.Width > 0 ? model.Depth : Height; }
+        public double CentreXOf(UnitModel model) { return model != null && model.Width > 0 ? model.CentreX : 0; }
+        public double CentreYOf(UnitModel model) { return model != null && model.Width > 0 ? model.CentreY : CentreY; }
     }
 
     public static class UnitCatalog
@@ -40,6 +75,8 @@ namespace HvacAiCadAddin.Units
         public static readonly UnitFamily Cassette = new UnitFamily
         {
             Name = "FCU-CAS",
+            UsesMaxIndex = true,
+            BasePoint = "middle of one edge, body y = -950..0",
             Width = 950,
             Height = 950,
             CentreY = -475,
@@ -57,17 +94,173 @@ namespace HvacAiCadAddin.Units
             }
         };
 
+        // ---- the other families of docs/UNIT_FAMILIES_PLAN.md (footprints from the block extents of CAD\MEP_DWT_3.dwg)
+
+        private static UnitModel M(int index, double kw, string block, double w, double d, double cx, double cy)
+        {
+            return new UnitModel { Index = index, Kw = kw, BlockName = block, Width = w, Depth = d, CentreX = cx, CentreY = cy };
+        }
+
+        private static string Kw(double kw)
+        {
+            return kw.ToString("0.0", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>`FCU - WALL - n kW`: back at y = 0, front towards -Y, centred on x.</summary>
+        public static readonly UnitFamily VrvWall = new UnitFamily
+        {
+            Name = "FCU-WALL", System = UnitSystem.Vrv, Mount = UnitMount.Wall, Width = 1050, Height = 230, CentreY = -115,
+            BasePoint = "middle of the back edge, body y = -230..0",
+            Models = new[]
+            {
+                M(20, 2.2, "FCU - WALL - 2.2 kW", 795, 230, 0, -115), M(25, 2.8, "FCU - WALL - 2.8 kW", 795, 230, 0, -115),
+                M(32, 3.6, "FCU - WALL - 3.6 kW", 795, 230, 0, -115), M(40, 4.5, "FCU - WALL - 4.5 kW", 1050, 230, 0, -115),
+                M(50, 5.6, "FCU - WALL - 5.6 kW", 1050, 230, 0, -115), M(63, 7.1, "FCU - WALL - 7.1 kW", 1050, 230, 0, -115)
+            }
+        };
+
+        /// <summary>`FCU-n kW` (VRV ducted; the names are not uniform: `FCU-16 kW`, `FCU-14.0 kW`).</summary>
+        public static readonly UnitFamily VrvDucted = new UnitFamily
+        {
+            Name = "FCU-DUCT", System = UnitSystem.Vrv, Mount = UnitMount.Ducted, Width = 1506, Height = 850, CentreY = 66,
+            BasePoint = "near the middle of the body, centre offset in the model",
+            Models = new[]
+            {
+                M(20, 2.2, "FCU-2.2 kW", 656, 849, -12, 58.5), M(25, 2.8, "FCU-2.8 kW", 656, 849, -12, 58.5),
+                M(32, 3.6, "FCU-3.6 kW", 656, 849, -12, 66.5), M(40, 4.5, "FCU-4.5 kW", 806, 850, -12, 59),
+                M(50, 5.6, "FCU-5.6 kW", 1106, 850, -12, 31), M(63, 7.1, "FCU-7.1 kW", 1106, 849, -12, 66),
+                M(80, 9.0, "FCU-9.0 kW", 1106, 850, -12, 66), M(100, 11.2, "FCU-11.2 kW", 1506, 850, -12, 66),
+                M(125, 14.0, "FCU-14.0 kW", 1506, 850, -12, 66), M(140, 16.0, "FCU-16 kW", 1656, 850, -12, 59),
+                M(200, 22.4, "FCU-22.4 kW", 1480, 1260, -50, 0), M(250, 28.0, "FCU-28.0 kW", 1480, 1260, -50, 0)
+            }
+        };
+
+        /// <summary>Capacities of the local `IU-` blocks (the template has no other sizes).</summary>
+        private static readonly double[] LocalKw = { 5.0, 6.0, 7.1, 10.0, 12.5, 14.0 };
+
+        private static UnitModel[] LocalModels(string prefix, string suffix, Func<double, double[]> footprint)
+        {
+            UnitModel[] models = new UnitModel[LocalKw.Length];
+            for (int i = 0; i < LocalKw.Length; i++)
+            {
+                double[] f = footprint(LocalKw[i]);
+                models[i] = M(0, LocalKw[i], prefix + Kw(LocalKw[i]) + suffix, f[0], f[1], f[2], f[3]);
+            }
+
+            return models;
+        }
+
+        /// <summary>Local ducted `IU-n kW` (the bodies of the VRV ducted ones).</summary>
+        public static readonly UnitFamily LocalDucted = new UnitFamily
+        {
+            Name = "IU-DUCT", System = UnitSystem.Local, Mount = UnitMount.Ducted, Width = 1106, Height = 850, CentreY = 66,
+            BasePoint = "near the middle of the body, centre offset in the model",
+            Models = LocalModels("IU-", " kW", kw => new[]
+            {
+                kw < 8 ? 1106.0 : 1506.0, kw == 6.0 || kw == 14.0 ? 849.0 : 850.0, -12, kw == 6.0 || kw == 14.0 ? 59.0 : 66.0
+            })
+        };
+
+        /// <summary>Local cassette `IU-CAS n kW` (same body and base point as `FCU-CAS-n kW`, so the cassette footprint).</summary>
+        public static readonly UnitFamily LocalCassette = new UnitFamily
+        {
+            Name = "IU-CAS", System = UnitSystem.Local, Mount = UnitMount.Cassette, Width = 950, Height = 950, CentreY = -475,
+            BasePoint = "middle of one edge, body y = -950..0",
+            Models = LocalModels("IU-CAS ", " kW", kw => new[] { 0.0, 0, 0, 0 })
+        };
+
+        /// <summary>Local ceiling-suspended `IU-Ap tran n kW`: base point at the left end of the body.</summary>
+        public static readonly UnitFamily LocalCeiling = new UnitFamily
+        {
+            Name = "IU-AP-TRAN", System = UnitSystem.Local, Mount = UnitMount.CeilingSuspended, Width = 1159, Height = 960, CentreY = 0,
+            BasePoint = "middle of the left end, body x = 0..1159",
+            Models = LocalModels("IU-Ap tran ", " kW", kw => new[] { 1159.0, kw < 7 ? 960.0 : kw < 8 ? 1270.0 : 1590.0, 579.5, 0 })
+        };
+
+        /// <summary>Local floor-standing `IU-TU DUNG n KW` (capital KW in the template): base point at the left end.</summary>
+        public static readonly UnitFamily LocalFloor = new UnitFamily
+        {
+            Name = "IU-TU-DUNG", System = UnitSystem.Local, Mount = UnitMount.FloorStanding, Width = 576, Height = 600, CentreY = 0,
+            BasePoint = "middle of the left end, body x = 0..width",
+            Models = LocalModels("IU-TU DUNG ", " KW", kw => kw < 8 ? new[] { 576.0, 600, 288, 0 } : new[] { 656.0, 600, 328, 0 })
+        };
+
+        /// <summary>The dynamic block of the local wall unit and its two visibility states (the model is a state).</summary>
+        public const string LocalWallBlock = "HVAC-WALL MOUNTED UNIT FOR SCHEMATIC";
+        public const string LocalWallSmall = "9000/12000 btu/h";
+        public const string LocalWallLarge = "15000/18000/24000 btu/h";
+
+        private static UnitModel WallModel(double kw)
+        {
+            return new UnitModel
+            {
+                Index = 0, Kw = kw, BlockName = LocalWallBlock, Visibility = kw <= 3.5 ? LocalWallSmall : LocalWallLarge,
+                Width = 1050, Depth = 230, CentreX = -5, CentreY = -115
+            };
+        }
+
+        /// <summary>Local wall unit (assumption A of the plan: 2.5 / 3.5 / 5.0 / 6.0 / 7.1 kW).</summary>
+        public static readonly UnitFamily LocalWall = new UnitFamily
+        {
+            Name = "IU-WALL", System = UnitSystem.Local, Mount = UnitMount.Wall, Width = 1050, Height = 230, CentreY = -115,
+            BasePoint = "middle of the back edge, body y = -230..0",
+            Models = new[] { WallModel(2.5), WallModel(3.5), WallModel(5.0), WallModel(6.0), WallModel(7.1) }
+        };
+
+        public const double BtuhPerKw = 3412.14;
+
+        private static UnitModel Idu(int btuh, double w, double d, double cx, double cy)
+        {
+            return new UnitModel
+            {
+                Index = 0, Btuh = btuh, Kw = btuh / BtuhPerKw, BlockName = "IDU-" + btuh.ToString(CultureInfo.InvariantCulture) + " BTUH",
+                Width = w, Depth = d, CentreX = cx, CentreY = cy
+            };
+        }
+
+        /// <summary>Local packaged ducted `IDU-n BTUH`: base point at the right end of the body.</summary>
+        public static readonly UnitFamily Packaged = new UnitFamily
+        {
+            Name = "IDU", System = UnitSystem.Local, Mount = UnitMount.Packaged, Width = 2080, Height = 944, CentreY = 0,
+            BasePoint = "middle of the right end, body x = -width..0",
+            Models = new[]
+            {
+                Idu(100000, 1430, 977, -715, -16.5), Idu(120000, 2080, 944, -1040, 0), Idu(160000, 2080, 944, -1040, 0),
+                Idu(180000, 2295, 944, -1147.5, 0), Idu(200000, 2295, 944, -1147.5, 0)
+            }
+        };
+
+        /// <summary>The families the dialogs offer: still the cassette only until the placement of step U3 can place the others.</summary>
         public static readonly UnitFamily[] Families = { Cassette };
 
+        /// <summary>Every family of the catalog, VRV first.</summary>
+        public static readonly UnitFamily[] AllFamilies =
+        {
+            Cassette, VrvWall, VrvDucted, LocalCassette, LocalWall, LocalDucted, LocalCeiling, LocalFloor, Packaged
+        };
+
+        /// <summary>The family of a name (case-insensitive); the cassette when unknown.</summary>
         public static UnitFamily Find(string name)
         {
-            foreach (UnitFamily family in Families)
+            return TryFind(name) ?? Cassette;
+        }
+
+        /// <summary>The family chosen for one room (null or unknown name: the project default of the settings).</summary>
+        public static UnitFamily FamilyFor(string roomFamily, UnitSettings settings)
+        {
+            return TryFind(roomFamily) ?? Find(settings == null ? null : settings.Family);
+        }
+
+        /// <summary>The family of a name (case-insensitive), or null.</summary>
+        public static UnitFamily TryFind(string name)
+        {
+            foreach (UnitFamily family in AllFamilies)
             {
                 if (string.Equals(family.Name, name, StringComparison.OrdinalIgnoreCase))
                     return family;
             }
 
-            return Cassette;
+            return null;
         }
     }
 
@@ -286,7 +479,7 @@ namespace HvacAiCadAddin.Units
             List<UnitModel> allowed = new List<UnitModel>();
             foreach (UnitModel model in family.Models)
             {
-                if (model.Index <= settings.MaxIndex)
+                if (!family.UsesMaxIndex || model.Index <= settings.MaxIndex)
                     allowed.Add(model);
             }
 
@@ -322,6 +515,112 @@ namespace HvacAiCadAddin.Units
 
             choice.Model = pick;
             return choice;
+        }
+    }
+
+    /// <summary>The outdoor unit paired with a local indoor unit.</summary>
+    public sealed class OutdoorPair
+    {
+        /// <summary>Template block name, or null when no outdoor unit fits.</summary>
+        public string BlockName;
+        public double Kw;
+
+        /// <summary>Vietnamese warning (empty when the exact pair exists).</summary>
+        public string Warning = "";
+    }
+
+    /// <summary>
+    /// Local pairing of the unit-families plan: IU / IU-CAS / IU-Ap tran / IU-TU DUNG / local wall x kW to `OU-NIV x kW-Plan view`
+    /// (`OU-HP x kW-Plan view` for a heat-pump project), `IDU-x BTUH` to `OU-x BTUH`.
+    /// </summary>
+    public static class LocalOutdoor
+    {
+        private static readonly double[] NivKw = { 2.5, 3.5, 5.0, 6.0, 7.1, 10.0, 12.5, 14.0 };
+        private static readonly double[] HeatPumpKw = { 10.0, 12.5, 14.0 };
+
+        private static string Text(double kw)
+        {
+            return kw.ToString("0.0", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>`OU-NIV 14 kW-Plan view` is the only block of the template without the decimal.</summary>
+        public static string NivBlock(double kw)
+        {
+            return "OU-NIV " + (Math.Abs(kw - 14.0) < 1e-9 ? "14" : Text(kw)) + " kW-Plan view";
+        }
+
+        public static string HeatPumpBlock(double kw)
+        {
+            return "OU-HP " + Text(kw) + " kW-Plan view";
+        }
+
+        private static bool Has(double[] sizes, double kw)
+        {
+            foreach (double size in sizes)
+            {
+                if (Math.Abs(size - kw) < 1e-6)
+                    return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// The outdoor unit of one local indoor model. The same kW when the template has it; a heat pump of a size the template
+        /// lacks (OU-HP exists for 10-14 kW only) falls back to the OU-NIV of that size with a warning; a size above every outdoor unit
+        /// gives the largest one with a warning. A VRV family has no local outdoor unit (null block name and a warning).
+        /// </summary>
+        public static OutdoorPair Pair(UnitFamily family, UnitModel model, bool heatPump)
+        {
+            OutdoorPair pair = new OutdoorPair();
+            if (family == null || model == null)
+            {
+                pair.Warning = "Không có dàn nóng: thiếu cụm lạnh.";
+                return pair;
+            }
+
+            if (family.System != UnitSystem.Local)
+            {
+                pair.Warning = "Cụm " + family.Name + " thuộc hệ VRV, dàn nóng chọn bằng HVACPLACEODU.";
+                return pair;
+            }
+
+            pair.Kw = model.Kw;
+            if (family.Mount == UnitMount.Packaged)
+            {
+                pair.BlockName = "OU-" + model.Btuh.ToString(CultureInfo.InvariantCulture) + " BTUH";
+                return pair;
+            }
+
+            double kw = model.Kw;
+            if (heatPump && Has(HeatPumpKw, kw))
+            {
+                pair.BlockName = HeatPumpBlock(kw);
+                return pair;
+            }
+
+            if (heatPump)
+                pair.Warning = "Dàn nóng bơm nhiệt OU-HP chỉ có 10-14 kW, không có " + Text(kw) + " kW: dùng OU-NIV cùng công suất.";
+            if (Has(NivKw, kw))
+            {
+                pair.BlockName = NivBlock(kw);
+                return pair;
+            }
+
+            double pick = NivKw[NivKw.Length - 1];
+            foreach (double size in NivKw)
+            {
+                if (size >= kw)
+                {
+                    pick = size;
+                    break;
+                }
+            }
+
+            pair.Kw = pick;
+            pair.BlockName = NivBlock(pick);
+            pair.Warning += (pair.Warning.Length > 0 ? " " : "") + "Không có dàn nóng " + Text(kw) + " kW: dùng OU-NIV " + Text(pick) + " kW.";
+            return pair;
         }
     }
 

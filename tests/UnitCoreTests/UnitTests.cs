@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using HvacAiCadAddin.Units;
 using PipeCoreTests;
 
@@ -12,6 +13,9 @@ namespace UnitCoreTests
         public static void Run()
         {
             Check.Case("catalog", CatalogChecks);
+            Check.Case("unit families catalog", FamilyCatalog);
+            Check.Case("unit families choice", FamilyChoose);
+            Check.Case("local outdoor pairing", LocalPairing);
             Check.Case("choose one unit", ChooseOne);
             Check.Case("choose tolerance", ChooseTolerance);
             Check.Case("choose split", ChooseSplit);
@@ -68,6 +72,138 @@ namespace UnitCoreTests
                 Check.True("ascending " + i, f.Models[i].Index > f.Models[i - 1].Index && f.Models[i].Kw > f.Models[i - 1].Kw);
             Check.True("unknown family falls back", ReferenceEquals(UnitCatalog.Find("nope"), UnitCatalog.Cassette));
             Check.True("find case-insensitive", ReferenceEquals(UnitCatalog.Find("fcu-cas"), UnitCatalog.Cassette));
+        }
+
+        // ---- unit families plan, step U1 (docs/UNIT_FAMILIES_PLAN.md): catalog, selection, local outdoor pairing
+
+        private static UnitModel Named(UnitFamily family, string block)
+        {
+            foreach (UnitModel model in family.Models)
+            {
+                if (model.BlockName == block)
+                    return model;
+            }
+
+            return null;
+        }
+
+        private static void FamilyCatalog()
+        {
+            Check.Equal("nine families", 9, UnitCatalog.AllFamilies.Length);
+            Check.Equal("dialogs still offer the cassette only", 1, UnitCatalog.Families.Length);
+            Check.True("every name is found", UnitCatalog.AllFamilies.All(f => ReferenceEquals(UnitCatalog.TryFind(f.Name), f)));
+            Check.True("unknown name has no family", UnitCatalog.TryFind("nope") == null);
+            Check.True("find is case-insensitive", ReferenceEquals(UnitCatalog.Find("iu-wall"), UnitCatalog.LocalWall));
+            Check.Equal("VRV wall models", 6, UnitCatalog.VrvWall.Models.Length);
+            Check.Equal("VRV wall first", "FCU - WALL - 2.2 kW", UnitCatalog.VrvWall.Models[0].BlockName);
+            Check.Equal("VRV wall last", "FCU - WALL - 7.1 kW", UnitCatalog.VrvWall.Models[5].BlockName);
+            Check.Near("VRV wall 2.2 width", 795, UnitCatalog.VrvWall.WidthOf(UnitCatalog.VrvWall.Models[0]));
+            Check.Near("VRV wall 4.5 width", 1050, UnitCatalog.VrvWall.WidthOf(UnitCatalog.VrvWall.Models[3]));
+            Check.Equal("VRV ducted models", 12, UnitCatalog.VrvDucted.Models.Length);
+            Check.Equal("VRV ducted 16 name is not uniform", "FCU-16 kW", UnitCatalog.VrvDucted.Models[9].BlockName);
+            Check.Equal("VRV ducted 14.0 name", "FCU-14.0 kW", UnitCatalog.VrvDucted.Models[8].BlockName);
+            Check.Equal("VRV ducted last", "FCU-28.0 kW", UnitCatalog.VrvDucted.Models[11].BlockName);
+            Check.Near("VRV ducted 28 width", 1480, UnitCatalog.VrvDucted.WidthOf(UnitCatalog.VrvDucted.Models[11]));
+            Check.Near("VRV ducted 28 depth", 1260, UnitCatalog.VrvDucted.HeightOf(UnitCatalog.VrvDucted.Models[11]));
+            Check.Near("VRV ducted 2.2 width", 656, UnitCatalog.VrvDucted.WidthOf(UnitCatalog.VrvDucted.Models[0]));
+            Check.Equal("local ducted", "IU-12.5 kW", UnitCatalog.LocalDucted.Models[4].BlockName);
+            Check.Equal("local cassette", "IU-CAS 7.1 kW", UnitCatalog.LocalCassette.Models[2].BlockName);
+            Check.Equal("local ceiling", "IU-Ap tran 10.0 kW", UnitCatalog.LocalCeiling.Models[3].BlockName);
+            Check.Equal("local floor keeps the capital KW", "IU-TU DUNG 14.0 KW", UnitCatalog.LocalFloor.Models[5].BlockName);
+            Check.Near("ceiling 7.1 depth", 1270, UnitCatalog.LocalCeiling.HeightOf(UnitCatalog.LocalCeiling.Models[2]));
+            Check.Near("ceiling base is the left end", 579.5, UnitCatalog.LocalCeiling.CentreXOf(UnitCatalog.LocalCeiling.Models[0]));
+            Check.Near("local cassette keeps the cassette body", 950, UnitCatalog.LocalCassette.WidthOf(UnitCatalog.LocalCassette.Models[0]));
+            Check.Near("local cassette centre y", -475, UnitCatalog.LocalCassette.CentreYOf(UnitCatalog.LocalCassette.Models[0]));
+            Check.Equal("local wall models", 5, UnitCatalog.LocalWall.Models.Length);
+            Check.True("local wall is one dynamic block", UnitCatalog.LocalWall.Models.All(m => m.BlockName == UnitCatalog.LocalWallBlock));
+            Check.Equal("local wall 2.5 state", "9000/12000 btu/h", UnitCatalog.LocalWall.Models[0].Visibility);
+            Check.Equal("local wall 3.5 state", "9000/12000 btu/h", UnitCatalog.LocalWall.Models[1].Visibility);
+            Check.Equal("local wall 5.0 state", "15000/18000/24000 btu/h", UnitCatalog.LocalWall.Models[2].Visibility);
+            Check.Equal("local wall 7.1 state", "15000/18000/24000 btu/h", UnitCatalog.LocalWall.Models[4].Visibility);
+            Check.Equal("packaged models", 5, UnitCatalog.Packaged.Models.Length);
+            Check.Equal("packaged name", "IDU-100000 BTUH", UnitCatalog.Packaged.Models[0].BlockName);
+            Check.Near("100000 BTUH is 29.31 kW", 29.3071, UnitCatalog.Packaged.Models[0].Kw, 1e-3);
+            Check.Near("200000 BTUH is 58.61 kW", 58.6143, UnitCatalog.Packaged.Models[4].Kw, 1e-3);
+            Check.Equal("systems", UnitSystem.Vrv, UnitCatalog.VrvDucted.System);
+            Check.Equal("local system", UnitSystem.Local, UnitCatalog.Packaged.System);
+            Check.Equal("mounts", UnitMount.FloorStanding, UnitCatalog.LocalFloor.Mount);
+            Check.Equal("wall mount", UnitMount.Wall, UnitCatalog.VrvWall.Mount);
+            foreach (UnitFamily family in UnitCatalog.AllFamilies)
+            {
+                Check.True(family.Name + " has a base point note", !string.IsNullOrEmpty(family.BasePoint));
+                for (int i = 1; i < family.Models.Length; i++)
+                    Check.True(family.Name + " ascending " + i, family.Models[i].Kw > family.Models[i - 1].Kw);
+                foreach (UnitModel model in family.Models)
+                    Check.True(family.Name + " " + model.BlockName + " has a body", family.WidthOf(model) > 0 && family.HeightOf(model) > 0);
+            }
+
+            Check.Equal("the cassette is unchanged", 9, UnitCatalog.Cassette.Models.Length);
+            Check.Near("the cassette body is unchanged", 950, UnitCatalog.Cassette.WidthOf(UnitCatalog.Cassette.Models[0]));
+            Check.Near("the cassette centre is unchanged", -475, UnitCatalog.Cassette.CentreYOf(UnitCatalog.Cassette.Models[0]));
+        }
+
+        private static void FamilyChoose()
+        {
+            UnitSettings s = new UnitSettings();
+            Check.Equal("VRV wall 3.0 kW is 3.6", "FCU - WALL - 3.6 kW", UnitSelector.Choose(3.0, UnitCatalog.VrvWall, s, 0).Model.BlockName);
+            Check.Equal("VRV wall 8 kW needs two", 2, UnitSelector.Choose(8.0, UnitCatalog.VrvWall, s, 0).Units);
+            Check.Equal("VRV ducted 10 kW is 11.2", "FCU-11.2 kW", UnitSelector.Choose(10.0, UnitCatalog.VrvDucted, s, 0).Model.BlockName);
+            // the default MaxIndex 140 limits the cassettes only: ducted 22.4 (index 200) and 28 (index 250) are offered.
+            Check.Equal("VRV ducted 25 kW is 28.0", "FCU-28.0 kW", UnitSelector.Choose(25.0, UnitCatalog.VrvDucted, s, 0).Model.BlockName);
+            Check.Equal("VRV ducted 25 kW is one unit", 1, UnitSelector.Choose(25.0, UnitCatalog.VrvDucted, s, 0).Units);
+            Check.Equal("cassette 25 kW still splits", 2, UnitSelector.Choose(25.0, UnitCatalog.Cassette, s, 0).Units);
+            Check.Equal("local ducted 5.5 kW is 6.0", "IU-6.0 kW", UnitSelector.Choose(5.5, UnitCatalog.LocalDucted, s, 0).Model.BlockName);
+            Check.Equal("local ducted 5.0 kW is 5.0", "IU-5.0 kW", UnitSelector.Choose(5.0, UnitCatalog.LocalDucted, s, 0).Model.BlockName);
+            Check.Equal("local wall 4.0 kW is 5.0", 5.0, UnitSelector.Choose(4.0, UnitCatalog.LocalWall, s, 0).Model.Kw);
+            Check.Equal("local wall 2.0 kW is 2.5", 2.5, UnitSelector.Choose(2.0, UnitCatalog.LocalWall, s, 0).Model.Kw);
+            Check.Equal("local wall 3.5 kW is 3.5", 3.5, UnitSelector.Choose(3.5, UnitCatalog.LocalWall, s, 0).Model.Kw);
+            Check.Equal("local floor 6.5 kW is 7.1", "IU-TU DUNG 7.1 KW", UnitSelector.Choose(6.5, UnitCatalog.LocalFloor, s, 0).Model.BlockName);
+            // 100000 BTUH = 29.31 kW, with the 3 percent tolerance it covers up to 30.19 kW.
+            Check.Equal("packaged 31 kW is 120000", "IDU-120000 BTUH", UnitSelector.Choose(31.0, UnitCatalog.Packaged, s, 0).Model.BlockName);
+            Check.True("packaged 70 kW is undersized", UnitSelector.Choose(70.0, UnitCatalog.Packaged, new UnitSettings { MaxUnitsPerRoom = 1 }, 0).Undersized);
+            UnitSettings wall = new UnitSettings { Family = "FCU-WALL" };
+            Check.True("project default family", ReferenceEquals(UnitCatalog.FamilyFor(null, wall), UnitCatalog.VrvWall));
+            Check.True("room family wins", ReferenceEquals(UnitCatalog.FamilyFor("FCU-DUCT", wall), UnitCatalog.VrvDucted));
+            Check.True("unknown room family is the default", ReferenceEquals(UnitCatalog.FamilyFor("nope", wall), UnitCatalog.VrvWall));
+            Check.True("no settings is the cassette", ReferenceEquals(UnitCatalog.FamilyFor(null, null), UnitCatalog.Cassette));
+            Check.True("settings family survives a round trip", UnitSettings.Deserialize(wall.Serialize()).Family == "FCU-WALL");
+        }
+
+        private static void LocalPairing()
+        {
+            OutdoorPair p = LocalOutdoor.Pair(UnitCatalog.LocalDucted, Named(UnitCatalog.LocalDucted, "IU-5.0 kW"), false);
+            Check.Equal("IU 5.0 to NIV 5.0", "OU-NIV 5.0 kW-Plan view", p.BlockName);
+            Check.Equal("no warning", "", p.Warning);
+            p = LocalOutdoor.Pair(UnitCatalog.LocalCassette, Named(UnitCatalog.LocalCassette, "IU-CAS 14.0 kW"), false);
+            Check.Equal("14 kW is `14 kW` (template name)", "OU-NIV 14 kW-Plan view", p.BlockName);
+            p = LocalOutdoor.Pair(UnitCatalog.LocalCeiling, Named(UnitCatalog.LocalCeiling, "IU-Ap tran 12.5 kW"), false);
+            Check.Equal("ceiling 12.5", "OU-NIV 12.5 kW-Plan view", p.BlockName);
+            p = LocalOutdoor.Pair(UnitCatalog.LocalFloor, Named(UnitCatalog.LocalFloor, "IU-TU DUNG 10.0 KW"), false);
+            Check.Equal("floor 10.0", "OU-NIV 10.0 kW-Plan view", p.BlockName);
+            p = LocalOutdoor.Pair(UnitCatalog.LocalWall, UnitCatalog.LocalWall.Models[0], false);
+            Check.Equal("wall 2.5", "OU-NIV 2.5 kW-Plan view", p.BlockName);
+            p = LocalOutdoor.Pair(UnitCatalog.LocalWall, UnitCatalog.LocalWall.Models[1], false);
+            Check.Equal("wall 3.5", "OU-NIV 3.5 kW-Plan view", p.BlockName);
+            p = LocalOutdoor.Pair(UnitCatalog.LocalDucted, Named(UnitCatalog.LocalDucted, "IU-12.5 kW"), true);
+            Check.Equal("heat pump 12.5", "OU-HP 12.5 kW-Plan view", p.BlockName);
+            Check.Equal("heat pump has no warning at 12.5", "", p.Warning);
+            p = LocalOutdoor.Pair(UnitCatalog.LocalDucted, Named(UnitCatalog.LocalDucted, "IU-5.0 kW"), true);
+            Check.Equal("heat pump 5.0 falls back to NIV", "OU-NIV 5.0 kW-Plan view", p.BlockName);
+            Check.Contains("heat pump 5.0 warns", p.Warning, "OU-HP");
+            Check.Contains("the warning is Vietnamese", p.Warning, "Dàn nóng");
+            p = LocalOutdoor.Pair(UnitCatalog.Packaged, UnitCatalog.Packaged.Models[2], false);
+            Check.Equal("IDU 160000", "OU-160000 BTUH", p.BlockName);
+            p = LocalOutdoor.Pair(UnitCatalog.VrvDucted, UnitCatalog.VrvDucted.Models[0], false);
+            Check.True("VRV has no local pair", p.BlockName == null);
+            Check.True("VRV warns", p.Warning.Length > 0);
+            p = LocalOutdoor.Pair(null, null, false);
+            Check.True("no unit, no pair", p.BlockName == null && p.Warning.Length > 0);
+            p = LocalOutdoor.Pair(UnitCatalog.LocalDucted, new UnitModel { Kw = 4.0, BlockName = "x" }, false);
+            Check.Equal("4.0 kW has no NIV: next size up", "OU-NIV 5.0 kW-Plan view", p.BlockName);
+            Check.True("and warns", p.Warning.Length > 0);
+            p = LocalOutdoor.Pair(UnitCatalog.LocalDucted, new UnitModel { Kw = 20.0, BlockName = "x" }, false);
+            Check.Equal("20 kW: the largest", "OU-NIV 14 kW-Plan view", p.BlockName);
+            Check.True("and warns too", p.Warning.Length > 0);
         }
 
         private static void ChooseOne()

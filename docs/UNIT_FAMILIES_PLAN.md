@@ -75,3 +75,4 @@ Manual tests T68+ (review table, wall choice, assemblies, outdoor line) after U3
 ## 6. Progress
 
 - 02/12: draft written; the user approved assumptions A, B and C (section 3). U1 starts when the user says so.
+- 02/12: U1 done (AutoCAD-free core, no command change): `UnitCatalog.AllFamilies` (VRV wall `FCU-WALL`, VRV ducted `FCU-DUCT`, local `IU-CAS` / `IU-WALL` / `IU-DUCT` / `IU-AP-TRAN` / `IU-TU-DUNG`, packaged `IDU`, with per-model footprints, base points, kW, block names; `Families` still offers the cassette only), `UnitSelector.Choose` unchanged (MaxIndex now limits the cassette family only), `UnitCatalog.FamilyFor` and `LoadUnitsRow.Family` (per-room family, project default), `LocalOutdoor.Pair` (IU/IDU to OU), `RoomProfiles` in `LoadUnitsCore.cs` (room type and WC / balcony from the room name via `LoadCore.Classify`); checks in `UnitCoreTests` / `LoadCoreTests`.
