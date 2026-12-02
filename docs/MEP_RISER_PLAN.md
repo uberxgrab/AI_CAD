@@ -1,0 +1,53 @@
+# HVACMEPRISER plan (duct and water risers)
+
+Approved by the user 02/12/2026, with the answers below. Steps R1-R4; progress in section 5.
+
+## 1. User answers
+
+1. Template blocks are in `CAD/MEP_DWT_3.dwg` near X=4220615.2233, Y=82148.8712.
+2. Typical floor height 3600 mm, editable per floor.
+3. Each floor's demand comes from the drawn network (`HVACAI_FLOW` for ducts, kW / LPM for water); typed when absent.
+4. Supply + return are drawn as a pair when they fit in the shaft; the user may choose the position. Clear gap (edge to edge):
+   duct 50 mm, condensate 50 mm (between adjacent drain risers; drain is a single pipe), refrigerant 0 mm, chilled water 100 mm;
+   condenser and hot water also 100 mm.
+5. `REC-UP` direction = a direction the user picks.
+6. `c-sec` = the true outside diameter.
+7. Size labels on each floor plan and a schedule.
+8. No up/down symbols; the quantity takeoff must be right. One shaft can hold several risers.
+9. No fixed duct edge when the shaft is big enough; a small shaft limits the duct sides (like the A2 max height).
+10. (accepted proposals) Refrigerant: `HVACRISER` gets an option to draw gas + liquid as touching `c-sec` pairs (step R3).
+    `REC-UP` is placed by picking the shaft's inner corner: the duct then stands 100 mm from both walls (the block's own offset).
+    Drain risers are sized by indoor-unit kW like `HVACDRAIN`.
+
+## 2. Template blocks (headless probe on a copy, 02/12)
+
+- `REC-UP` (dynamic, true name with a hyphen; DXF shows `*U1010`): a 200 x 200 square with a cross at x -300..-100,
+  y -100..100 around the base point (0,0); fixed corner (-100,100). `Distance1` = side along local Y (end moves -Y),
+  `Distance2` = side along local X (end moves -X). The template insert uses X scale -1.25 and rotation 270; the command inserts at
+  scale 1 and sets the two distances.
+- `c-sec`: circle of diameter 1 + cross + two arcs + a nested insert, on layer `DH-ong gas`; uniform scale = outside diameter.
+
+## 3. Behaviour
+
+`HVACMEPRISER [Duct/Water/Drain]`: pick a point per floor (as `HVACRISER`), floor heights (3600 default, editable), demand per floor
+from the drawn network or typed, cumulative demand from the farthest floor to the source, sizes by the existing duct / water
+sizing cores, optional shaft outline + position + direction with pair layout and fit check (warn and pick a second position when
+it does not fit; a small shaft caps the duct sides), editable preview table, Apply writes one block per riser per floor on the
+system layer, a label per floor, a schedule, and xdata `HVACAI_MEPRISER` (system, size, segment length, floor) that `HVACQTO`
+reads into its shaft rows. Overlap with existing risers in the shaft gives a warning.
+
+## 4. Steps
+
+| Step | Content | Checks |
+| --- | --- | --- |
+| R1 | AutoCAD-free `MepRiserCore.cs`: floors, cumulative demand, sizing via the duct / water cores with a shaft cap, pair layout, fit and overlap check | C# core tests |
+| R2 | `HvacMepRiser.cs`, `MepRiserWriter.cs`: command, table, writer | headless writer + scripted scenario, AutoCAD and ZWCAD |
+| R3 | `HVACQTO` reads riser xdata; `HVACRISER` c-sec pair option | QTO core + scenario; milestone full run on both CADs |
+| R4 (later) | bridge tool `propose_risers` | bridge suites |
+
+Manual tests T65-T67 (dialog, picks, shaft fit) after R2/R3.
+
+## 5. Progress
+
+- 02/12: plan approved; R1 started.
+- 02/12: R1 done. `cad_addin/src/MepRiserCore.cs` (namespace `HvacAiCadAddin.Risers`, no CAD references): `MepRiserFloors` (floors farthest first, 3600 mm default, per-floor height), `MepRiserSizer.SizeDuct / SizeWater / SizeDrain` (chain `FlowTree`, every segment a main; `DuctSizer`, `WaterSizer`, `DrainSizing.TableSize` do the maths; water demand in kW or LPM), `MepRiserLayout.DuctCap / ApplyDuctCap` (shaft cap on the duct sides) and `Place` (pair along the width or the depth, rectangles turned either way, gaps 50 / 50 / 0 / 100 mm, 100 mm duct corner offset, fit result with a reason, largest segment via `MepRiserSizing.LargestFootprint`), `RiserOverlap.Check`. Warning texts are Vietnamese. Tests: `tests/PipeCoreTests/MepRiserTests.cs` (297 checks x 3 cultures; the project now also links `DuctLineCore.cs`, `DuctSizingCore.cs`, `MepRiserCore.cs`). Pipe 23,955 and Duct 5,100 core checks pass; the add-in builds.
