@@ -1,0 +1,16 @@
+{
+ "scenario": "bridge_loadunits_family",
+ "about": "propose_load_units with per-room options through the AI bridge with the review window (unit-families plan U5) on the rooms of loadunits_ducted (no loads yet): rooms = R1 family FCU-DUCT, variant 2, flexible duct 2000 mm (R9 does not exist: listed in rooms_not_found). The add-in applies them as the review's own operations, the request answers review_open with the row already ducted, the add-in's test answer commits, cad_result says committed. The drawing must be identical to loadunits_ducted (the same operations typed in its review script).",
+ "same_as": "loadunits_ducted",
+ "checks": [
+  {"name": "the committed ducted unit has no draft tag left", "where": {"type": "INSERT", "block": "FCU-7.1 kW", "xdata_without": ["HVACAI_LOADDRAFT", "HVACAI_UNITDRAFT"]}, "count": 1}
+ ],
+ "reply_checks": [
+  {"name": "review_open: R1 is a ducted row with variant 2 and a 2000 mm flexible duct", "id": "loadunits", "data": {
+   "answer": "review_open", "kind": "load_units",
+   "settings": {"family": "FCU-CAS"},
+   "items": [{"id": "R1", "units": 1, "model": "FCU-7.1 kW", "family": "FCU-DUCT", "variant": "2", "flex_mm": 2000}, {"id": "R2", "units": 0, "family": "FCU-CAS"}],
+   "rooms_not_found": ["R9"]}},
+  {"name": "cad_result: committed", "id": "result", "data": {"state": "committed", "answer": "committed", "kind": "load_units"}}
+ ]
+}

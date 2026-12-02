@@ -1,0 +1,2 @@
+# propose_units: R1 gets the ducted family, assembly variant 1 and a 1500 mm flexible duct (the numbers the bedroom profile gives, so the dump equals units_ducted); R9 does not exist and is listed.
+{"v":1,"type":"request","id":"family","tool":"propose_units","args":{"rooms":[{"room":"R1","family":"FCU-DUCT","variant":"1","flex_mm":1500},{"room":"R9","family":"IU-WALL"}]},"privacy":"normal"}

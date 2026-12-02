@@ -27,7 +27,7 @@ from mcp_types import ToolAnnotations  # noqa: E402
 from aitools import cad_tools, config, drawings, load, overview, privacy, profile, render, rooms  # noqa: E402
 from aitools.schemas import (  # noqa: E402,F401  (names used by the return annotations)
     CadResultResult, CadSessionsResult, CadToolResult, ConvertResult, DrawingRow, LoadResult, MepMapResult,
-    NormProposalResult, OverviewResult, PrivacyResult, ProfileResult, RoomsResult)
+    NormProposalResult, OverviewResult, PrivacyResult, ProfileResult, RoomsResult, UnitProfileEditResult, UnitProfilesResult)
 
 log = logging.getLogger("hvac-cad")
 _LOOP: contextvars.ContextVar = contextvars.ContextVar("hvac_cad_loop", default=None)
@@ -465,21 +465,28 @@ def propose_loads(type_overrides: dict[str, str] | None = None, w_per_m2: dict[s
 @cad_tool(read_only=False)
 def propose_units(max_kw: float | None = None, max_units: int | None = None, clearance: float | None = None,
                   tolerance_pct: float | None = None, session: int | None = None, privacy_mode: str | None = None,
-                  ctx: Context | None = None) -> CadToolResult:
+                  ctx: Context | None = None, family: str | None = None,
+                  rooms: list[dict] | None = None) -> CadToolResult:
     """HVACPLACEUNITS on the room outlines the user selected in CAD (rooms with a load from propose_loads; others are
     listed in rooms_without_load): per room the smallest Daikin cassette (FCU-CAS-n kW of the template) covering the
     load within tolerance_pct (default 3), split into equal units above max_kw (default 16 kW, index 140) up to
     max_units (default 6), placed clearance mm (default 600) from the walls; CAD previews them and the user answers
     Yes/No there (one undo group; earlier units of the same rooms are replaced). Values not passed keep the dialog's
-    remembered ones. Returns per room the model and count, and `answer`."""
-    return cad_tools.propose_units(max_kw, max_units, clearance, tolerance_pct, session, privacy_mode, _progress(ctx))
+    remembered ones. family = the project default unit family (FCU-CAS cassette, FCU-WALL, FCU-DUCT, IU-CAS, IU-WALL,
+    IU-DUCT, IU-AP-TRAN, IU-TU-DUNG, IDU; default the dialog's, the cassette); rooms = [{room: id, family, variant,
+    flex_mm}] gives a room its own family, and for a ducted / packaged unit the assembly variant (1, 2, ...; default the
+    room type's profile) and the flexible duct length (300-3000 mm); ids not found are listed in rooms_not_found.
+    The user still decides in CAD (Yes/No). Returns per room the family, model and count, and `answer`."""
+    return cad_tools.propose_units(max_kw, max_units, clearance, tolerance_pct, session, privacy_mode, _progress(ctx),
+                                   family, rooms)
 
 
 @cad_tool(read_only=False)
 def propose_load_units(safety_factor: float | None = None, max_kw: float | None = None, max_units: int | None = None,
                        clearance: float | None = None, tolerance_pct: float | None = None, review: bool = True,
                        session: int | None = None, privacy_mode: str | None = None,
-                       ctx: Context | None = None) -> CadToolResult:
+                       ctx: Context | None = None, family: str | None = None,
+                       rooms: list[dict] | None = None) -> CadToolResult:
     """HVACLOADUNITS on the room outlines (HVAC-ROOM, from propose_rooms / HVACROOMS) the user selected in CAD: ONE
     review window for the loads AND the indoor units. heat_load runs in the add-in (room type from the name, load = area
     x W/m2 x safety factor; the W/m2 table holds PLACEHOLDER values: always say so), the Daikin cassettes are chosen and
@@ -493,9 +500,32 @@ def propose_load_units(safety_factor: float | None = None, max_kw: float | None 
     (written: rooms, units, total_kw, csv_file) | cancelled | abandoned (drafts erased / undone, the drawing closed).
     A second review is refused while one is open in the drawing. safety_factor 0.5-3, max_kw, max_units, clearance,
     tolerance_pct as in propose_loads / propose_units (not passed = the dialogs' remembered values; nothing is saved).
+    family and rooms = [{room: id, family, variant, flex_mm}] as in propose_units (project default family, per-room
+    family, assembly variant and flexible duct length); they fill the review's Family / Var. / Flex columns, the user
+    changes them in the window; room_options_refused / rooms_not_found list what could not be applied.
     review=false is refused: propose_loads then propose_units stay as the Yes/No flow."""
     return cad_tools.propose_load_units(safety_factor, max_kw, max_units, clearance, tolerance_pct, review, session,
-                                        privacy_mode, _progress(ctx))
+                                        privacy_mode, _progress(ctx), family, rooms)
+
+
+@cad_tool(read_only=True, idempotent=True)
+def get_unit_profiles() -> UnitProfilesResult:
+    """unit_profiles.json (no CAD needed): per room type (bedroom, living, office, meeting, corridor, other) the unit
+    family, the assembly variant (id = number of supply diffusers, 1, 2, ...), the flexible duct length flex_mm
+    (300-3000) and the unit offset from the wall offset_mm that ducted / packaged units use when placed by
+    propose_units / propose_load_units. Also lists the catalog family names."""
+    return cad_tools.get_unit_profiles()
+
+
+@cad_tool(read_only=False, idempotent=True)
+def set_unit_profile(room_type: str, family: str | None = None, variant: str | None = None,
+                     flex_mm: float | None = None, offset_mm: float | None = None) -> UnitProfileEditResult:
+    """Edits one room type of unit_profiles.json (no CAD needed; this writes the file in the repository, say so):
+    room_type bedroom | living | office | meeting | corridor | other; family a catalog name (see get_unit_profiles),
+    variant the assembly id (1, 2, 4, 1b), flex_mm 300-3000, offset_mm 0-5000 (distance of the unit from the wall).
+    Only the fields passed change; a refused value changes nothing. The new values apply to the NEXT placement (units
+    already placed or drafted are not redone). Returns before / after and the changed fields."""
+    return cad_tools.set_unit_profile(room_type, family, variant, flex_mm, offset_mm)
 
 
 @cad_tool(read_only=False)

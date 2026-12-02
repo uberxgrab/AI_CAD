@@ -945,6 +945,27 @@ class Step6Tests(Base):
             cad_tools.propose_routes(power_target=[1, 2, 3])
         self.assertEqual(len(self.cad.requests), sent)
 
+    def test_units_family_options_u5(self):
+        """U5: the project default family and the per-room family / variant / flex_mm go to the add-in as they are, validated here."""
+        self.cad.handlers["propose_units"] = lambda a: (["waiting_yes_no"], {"data": {"answer": "no", "rooms": 1, "units": 1}})
+        rooms = [{"room": "R1", "family": "fcu-duct", "variant": "2", "flex_mm": 1800}, {"room": "R2", "flex_mm": 3000}]
+        cad_tools.propose_units(family="IU-WALL", rooms=rooms)
+        self.assertEqual(self.cad.requests[-1][1], {"family": "IU-WALL", "rooms": [
+            {"room": "R1", "family": "FCU-DUCT", "variant": "2", "flex_mm": 1800.0}, {"room": "R2", "flex_mm": 3000.0}]})
+        self.cad.handlers["propose_load_units"] = self.load_units_handler()
+        cad_tools.propose_load_units(family="FCU-DUCT", rooms=[{"room": "R3", "variant": "1b"}])
+        self.assertEqual(self.cad.requests[-1][1], {"family": "FCU-DUCT", "rooms": [{"room": "R3", "variant": "1b"}]})
+        sent = len(self.cad.requests)
+        for bad in ({"family": "FCU-ROUND"}, {"rooms": [{"room": "R1"}]}, {"rooms": [{"family": "IDU"}]},
+                    {"rooms": [{"room": "R1", "flex_mm": 3500}]}, {"rooms": [{"room": "R1", "flex_mm": 200}]},
+                    {"rooms": [{"room": "R1", "variant": "abc"}]},
+                    {"rooms": [{"room": "R1", "flex_mm": 900}, {"room": "r1", "flex_mm": 900}]}, {"rooms": "R1"}):
+            for call in (cad_tools.propose_units, cad_tools.propose_load_units):
+                with self.subTest(bad=bad, tool=call.__name__):
+                    with self.assertRaises(cad_tools.CadToolError):
+                        call(**bad)
+        self.assertEqual(len(self.cad.requests), sent)
+
 
 @unittest.skipUnless(FAKE_EXE.is_file(), "tests/BridgeCoreTests not built (run tests\\run-core-tests.ps1)")
 class CSharpFakeServerTests(Base):

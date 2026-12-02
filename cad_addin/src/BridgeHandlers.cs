@@ -60,7 +60,9 @@ namespace HvacAiCadAddin.Commands
                 Units = args =>
                 {
                     string error;
-                    return UnitSettingsFor(new UnitSettings(), args, out error) == null ? error : null;
+                    if (UnitSettingsFor(new UnitSettings(), args, out error) == null)
+                        return error;
+                    return RoomOverridesFor(args.Rooms, out error) == null ? error : null;
                 },
                 Routes = args =>
                 {
@@ -934,6 +936,9 @@ namespace HvacAiCadAddin.Commands
             if (unitSettings == null)
                 throw new BridgeException(BridgeErrorCodes.BadArgs, error);
             environment.Units = unitSettings;
+            Dictionary<string, RoomUnitOverride> overrides = RoomOverridesFor(args.Rooms, out error);
+            if (overrides == null)
+                throw new BridgeException(BridgeErrorCodes.BadArgs, error);
 
             List<ObjectId> draftRooms;
             List<ObjectId> draftUnits;
@@ -979,6 +984,14 @@ namespace HvacAiCadAddin.Commands
 
             LoadUnitsApp app = LoadUnitsApp.Instance;
             LoadUnitsModel model = app.Session == null ? null : app.Session.Model;
+            List<string> notFound = new List<string>();
+            List<string> refused = new List<string>();
+            if (model != null && overrides.Count > 0)
+            {
+                ApplyRoomOverrides(app, overrides, log.Add, notFound, refused);
+                model = app.Session == null ? null : app.Session.Model;
+            }
+
             string id = work.Id;
             string tool = work.Tool.Name;
             app.Watch(document, end => ReportLoadUnitsEnd(hub, id, tool, end));
@@ -1004,6 +1017,7 @@ namespace HvacAiCadAddin.Commands
                 "(and may move units), then presses Commit or Cancel there. Nothing is written as loads or placed units until Commit; the W/m2 " +
                 "values are PLACEHOLDERS. Do not call propose_routes or another step; ask the user, then read the end with cad_result(" + id + ").");
             json.Name("settings").BeginObject()
+                .Prop("family", UnitCatalog.Find(environment.Units.Family).Name)
                 .Prop("max_units", (long)environment.Units.MaxUnitsPerRoom)
                 .Prop("clearance", environment.Units.Clearance)
                 .Prop("tolerance_pct", Math.Round(environment.Units.Tolerance * 100.0, 3))
@@ -1018,6 +1032,11 @@ namespace HvacAiCadAddin.Commands
                         .Prop("units", (long)row.Units.Count);
                     if (row.Choice != null)
                         json.Prop("model", row.Choice.Model.BlockName);
+                    json.Prop("family", model.FamilyOf(row).Name);
+                    if (!string.IsNullOrEmpty(row.Variant))
+                        json.Prop("variant", row.Variant);
+                    if (row.FlexMm > 0)
+                        json.Prop("flex_mm", row.FlexMm);
                     string flags = model.FlagTextOf(row);
                     if (flags.Length > 0)
                         json.Prop("flags", flags);
@@ -1028,6 +1047,8 @@ namespace HvacAiCadAddin.Commands
             }
 
             json.EndArray();
+            WriteTexts(json, "rooms_not_found", notFound);
+            WriteTexts(json, "room_options_refused", refused);
             log.Write(json);
             Dictionary<string, double> counts = new Dictionary<string, double>
             {
@@ -1035,6 +1056,44 @@ namespace HvacAiCadAddin.Commands
             };
             hub.SucceedReview(work, json.EndObject().ToString(), Outcome(BridgeReviewStates.Open, counts));
             LoadUnitsTestDriver.Run(document, log.Add);
+        }
+
+        /// <summary>U5: the AI's family / variant / flexible duct length per room, as the review's own operations (set_family, set_variant, set_flex), in command context.</summary>
+        private static void ApplyRoomOverrides(LoadUnitsApp app, Dictionary<string, RoomUnitOverride> overrides, Action<string> log,
+            List<string> notFound, List<string> refused)
+        {
+            foreach (KeyValuePair<string, RoomUnitOverride> pair in overrides)
+            {
+                LoadUnitsRow row = app.Session.Model.Rows.FirstOrDefault(r => string.Equals(r.Id, pair.Key, StringComparison.OrdinalIgnoreCase));
+                if (row == null)
+                {
+                    notFound.Add(pair.Key);
+                    continue;
+                }
+
+                List<LoadUnitsOp> ops = new List<LoadUnitsOp>();
+                if (pair.Value.Family != null)
+                    ops.Add(new LoadUnitsOp { Op = "set_family", Id = row.Key, Family = pair.Value.Family });
+                if (pair.Value.Variant != null)
+                    ops.Add(new LoadUnitsOp { Op = "set_variant", Id = row.Key, Variant = pair.Value.Variant });
+                if (pair.Value.FlexMm > 0)
+                    ops.Add(new LoadUnitsOp { Op = "set_flex", Id = row.Key, Value = pair.Value.FlexMm });
+                foreach (LoadUnitsOp op in ops)
+                {
+                    string error;
+                    LoadUnitsEdit edit = app.Session.Model.Plan(op, out error);
+                    if (edit == null)
+                    {
+                        refused.Add(pair.Key + ": " + error);
+                        continue;
+                    }
+
+                    string problem = app.Session.Apply(edit, log);
+                    if (problem != null)
+                        refused.Add(pair.Key + ": " + problem);
+                    app.Refresh();   // the next operation of the room reads the row as the drawing now holds it (family first, then variant / flex)
+                }
+            }
         }
 
         /// <summary>The late end of a loads and units review that a request opened: what cad_result reads and the request log gets (event review_end).</summary>
@@ -1359,6 +1418,18 @@ namespace HvacAiCadAddin.Commands
         internal static UnitSettings UnitSettingsFor(UnitSettings baseSettings, BridgeUnitsArgs args, out string error)
         {
             UnitSettings settings = UnitSettings.Deserialize(baseSettings.Serialize());
+            if (args.Family != null)
+            {
+                UnitFamily chosen = UnitCatalog.TryFind(args.Family.Trim());
+                if (chosen == null)
+                {
+                    error = FamilyNamesText("family");
+                    return null;
+                }
+
+                settings.Family = chosen.Name;
+            }
+
             UnitFamily family = UnitCatalog.Find(settings.Family);
             if (args.MaxKw.HasValue)
             {
@@ -1382,6 +1453,42 @@ namespace HvacAiCadAddin.Commands
             return settings.IsValid(out error) ? settings : null;
         }
 
+        private static string FamilyNamesText(string what)
+        {
+            return what + " must be one of " + string.Join(", ", UnitCatalog.AllFamilies.Select(f => f.Name)) + ".";
+        }
+
+        /// <summary>U5: the per-room choices by room id (family names checked against the catalog, flexible duct length against the profile limits), or null + error.</summary>
+        internal static Dictionary<string, RoomUnitOverride> RoomOverridesFor(BridgeRoomUnitArgs[] rooms, out string error)
+        {
+            error = null;
+            Dictionary<string, RoomUnitOverride> result = new Dictionary<string, RoomUnitOverride>(StringComparer.OrdinalIgnoreCase);
+            if (rooms == null)
+                return result;
+            foreach (BridgeRoomUnitArgs item in rooms)
+            {
+                string room = item.Room.Trim();
+                UnitFamily family = item.Family == null ? null : UnitCatalog.TryFind(item.Family.Trim());
+                if (item.Family != null && family == null)
+                {
+                    error = "room " + room + ": " + FamilyNamesText("family");
+                    return null;
+                }
+
+                double flex = item.FlexMm ?? 0;
+                if (flex != 0 && (flex < AssemblyLibrary.MinFlexMm || flex > AssemblyLibrary.MaxFlexMm))
+                {
+                    error = string.Format(CultureInfo.InvariantCulture, "room {0}: flex_mm must be between {1:0} and {2:0} mm.",
+                        room, AssemblyLibrary.MinFlexMm, AssemblyLibrary.MaxFlexMm);
+                    return null;
+                }
+
+                result[room] = new RoomUnitOverride { Family = family == null ? null : family.Name, Variant = item.Variant == null ? null : item.Variant.Trim(), FlexMm = flex };
+            }
+
+            return result;
+        }
+
         internal static void ProposeUnits(BridgeHub hub, BridgeWork work, Document document, BridgeSelection selection)
         {
             BridgeUnitsArgs args = work.ArgsAs<BridgeUnitsArgs>();
@@ -1391,6 +1498,9 @@ namespace HvacAiCadAddin.Commands
             string error;
             UnitSettings settings = UnitSettingsFor(UnitSettingsStore.Load(), args, out error);
             if (settings == null)
+                throw new BridgeException(BridgeErrorCodes.BadArgs, error);
+            Dictionary<string, RoomUnitOverride> overrides = RoomOverridesFor(args.Rooms, out error);
+            if (overrides == null)
                 throw new BridgeException(BridgeErrorCodes.BadArgs, error);
 
             int shafts;
@@ -1411,7 +1521,8 @@ namespace HvacAiCadAddin.Commands
 
             log.Add("\nAI bridge, propose_units:");
             log.Add(UnitOperation.RoomsReadMessage(rooms.Count, shafts));
-            List<RoomUnitPlan> plans = UnitOperation.DefaultPlans(rooms, settings);
+            List<RoomUnitPlan> plans = UnitOperation.DefaultPlans(rooms, settings, overrides);
+            List<string> notFound = overrides.Keys.Where(k => !rooms.Any(r => string.Equals(r.Id, k, StringComparison.OrdinalIgnoreCase))).ToList();
             List<RoomUnitInput> noLoad = rooms.Where(r => double.IsNaN(r.LoadKw) || r.LoadKw <= 0).ToList();
             BridgeJsonWriter json = new BridgeJsonWriter().BeginObject();
             if (plans.Count == 0)
@@ -1425,12 +1536,13 @@ namespace HvacAiCadAddin.Commands
 
             UnitFamily family;
             List<string> roomIds;
-            List<PlannedUnit> units = UnitOperation.Place(plans, settings, log.Add, out family, out roomIds);
+            List<PlannedUnit> units = UnitOperation.Place(plans, settings, log.Add, out family, out roomIds, rooms);
             hub.Progress(work, BridgeStages.WaitingYesNo);
             ConfirmAnswer answer = UnitOperation.Confirm(editor, units, family, plans.Count);
             string text = ProposalConfirm.ToText(answer);
             json.Prop("answer", text);
             WriteUnitsPlan(json, settings, plans, units, noLoad, shafts, keepText);
+            WriteTexts(json, "rooms_not_found", notFound);
             Dictionary<string, double> counts = new Dictionary<string, double> { { "rooms", plans.Count }, { "units", units.Count } };
             if (answer != ConfirmAnswer.Yes)
             {
@@ -1476,11 +1588,15 @@ namespace HvacAiCadAddin.Commands
                     .Prop("room", plan.Room.Id)
                     .Prop("load_kw", Math.Round(plan.Room.LoadKw, 3))
                     .Prop("units", (long)plan.Choice.Units)
+                    .Prop("family", UnitCatalog.FamilyFor(plan.Family, settings).Name)
                     .Prop("model", plan.Choice.Model.BlockName)
                     .Prop("index", (long)plan.Choice.Model.Index)
                     .Prop("unit_kw", plan.Choice.Model.Kw)
                     .Prop("undersized", plan.Choice.Undersized)
                     .Prop("not_fitting", (long)units.Count(u => u.RoomId == plan.Room.Id && !u.Pose.Fits));
+                PlannedUnit first = units.FirstOrDefault(u => u.RoomId == plan.Room.Id && u.Assembly != null);
+                if (first != null)
+                    json.Prop("variant", first.Variant).Prop("flex_mm", first.FlexMm);
                 if (keepText && !string.IsNullOrWhiteSpace(plan.Room.Name))
                     json.Prop("name", plan.Room.Name);
                 json.EndObject();

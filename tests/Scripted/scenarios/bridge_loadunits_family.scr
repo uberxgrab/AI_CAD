@@ -1,0 +1,8 @@
+; propose_load_units with a per-room family, variant and flexible duct length through the AI bridge WITH the review window (unit-families plan U5) on the
+; rooms of "loadunits_ducted" (no loads yet): the add-in applies set_family / set_variant / set_flex to R1 as the review's own operations, then the test answer
+; (HVACAI_TEST_ANSWER=yes) commits. The dump must equal the loadunits_ducted dump (the same operations typed in the review script).
+(setvar "PICKFIRST" 1)
+(sssetfirst nil (ssget "_X" '((0 . "LWPOLYLINE") (8 . "HVAC-ROOM"))))
+HVACAIBRIDGE
+_Serve
+120

@@ -1,0 +1,2 @@
+[{"id": "loadunits", "tool": "propose_load_units", "args": {"rooms": [{"room": "R1", "family": "FCU-DUCT", "variant": "2", "flex_mm": 2000}, {"room": "R9", "flex_mm": 900}]}},
+ {"id": "result", "tool": "cad_result", "args": {"request_id": "@loadunits.review_id"}, "until": ["committed", "cancelled", "abandoned"]}]

@@ -177,7 +177,8 @@ namespace HvacAiCadAddin.Commands
         /// What the dialog settles on when it is accepted as it opens: every room with a load is ticked and gets
         /// UnitSelector.Choose with the settings and no fixed number of units; rooms without a load are left out.
         /// </summary>
-        internal static List<RoomUnitPlan> DefaultPlans(IList<RoomUnitInput> rooms, UnitSettings settings)
+        internal static List<RoomUnitPlan> DefaultPlans(IList<RoomUnitInput> rooms, UnitSettings settings,
+            IDictionary<string, RoomUnitOverride> overrides = null)
         {
             UnitFamily family = UnitCatalog.Find(settings.Family);
             List<RoomUnitPlan> plans = new List<RoomUnitPlan>();
@@ -185,9 +186,22 @@ namespace HvacAiCadAddin.Commands
             {
                 if (double.IsNaN(room.LoadKw) || room.LoadKw <= 0)
                     continue;
-                UnitChoice choice = UnitSelector.Choose(room.LoadKw, family, settings, 0);
-                if (choice != null)
-                    plans.Add(new RoomUnitPlan { Room = room, Choice = choice });
+                RoomUnitOverride own = null;
+                if (overrides != null)
+                    overrides.TryGetValue(room.Id, out own);
+                UnitFamily roomFamily = own != null && UnitCatalog.TryFind(own.Family) != null ? UnitCatalog.TryFind(own.Family) : family;
+                UnitChoice choice = UnitSelector.Choose(room.LoadKw, roomFamily, settings, 0);
+                if (choice == null)
+                    continue;
+                RoomUnitPlan plan = new RoomUnitPlan { Room = room, Choice = choice };
+                if (own != null)
+                {
+                    plan.Family = UnitCatalog.TryFind(own.Family) == null ? null : roomFamily.Name;
+                    plan.Variant = string.IsNullOrEmpty(own.Variant) ? null : own.Variant;
+                    plan.FlexMm = own.FlexMm;
+                }
+
+                plans.Add(plan);
             }
 
             return plans;

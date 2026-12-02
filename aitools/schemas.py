@@ -176,6 +176,22 @@ class CadSessionsResult(TypedDict):
 
 
 @with_config(_OPEN)
+class UnitProfilesResult(TypedDict):
+    file: str
+    max_flex_mm: float
+    families: list[str]
+    room_types: list[dict[str, Any]]
+
+
+@with_config(_OPEN)
+class UnitProfileEditResult(TypedDict):
+    file: str
+    before: dict[str, Any]
+    after: dict[str, Any]
+    changed: list[str]
+
+
+@with_config(_OPEN)
 class CadToolResult(TypedDict):
     session: int
     cad: str | None

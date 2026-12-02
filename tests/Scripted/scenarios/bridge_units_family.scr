@@ -1,0 +1,10 @@
+; propose_units with a per-room family through the AI bridge (HVACAIBRIDGE _Replay; unit-families plan U5) on the drawing of "units_ducted": the room
+; outlines selected first (pickfirst), the project default family stays the dialog's (the cassette) and room R1 asks for the ducted FCU with its assembly
+; (variant 1, flexible duct 1500 mm = the bedroom profile), Yes to the preview. The dump must equal the units_ducted dump.
+(setvar "PICKFIRST" 1)
+(sssetfirst nil (ssget "_X" '((8 . "HVAC-ROOM"))))
+HVACAIBRIDGE
+_Replay
+%SCENARIOS%\bridge_units_family.requests.jsonl
+bridge_units_family.responses.jsonl
+Yes

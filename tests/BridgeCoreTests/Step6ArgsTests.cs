@@ -230,7 +230,38 @@ namespace BridgeCoreTests
             Check.Equal("tolerance 51 %", "bad_args", Code(hub, "propose_units", "{\"tolerance_pct\":51}"));
             Check.Equal("full", "ack", Answer(hub, "propose_units", "{\"max_kw\":14,\"max_units\":4,\"clearance\":500,\"tolerance_pct\":5}"));
             BridgeUnitsArgs a = BridgeJson.FromJson<BridgeUnitsArgs>("{\"max_kw\":14}");
-            Check.True("fields left out stay unset", !a.MaxUnits.HasValue && !a.Clearance.HasValue && !a.TolerancePct.HasValue);
+            Check.True("fields left out stay unset", !a.MaxUnits.HasValue && !a.Clearance.HasValue && !a.TolerancePct.HasValue
+                && a.Family == null && a.Rooms == null);
+
+            // U5: the project default family and the per-room choices (family names are the add-in's check, shapes and ranges are here).
+            Check.Equal("family", "ack", Answer(hub, "propose_units", "{\"family\":\"FCU-DUCT\"}"));
+            Check.Equal("family empty", "bad_args", Code(hub, "propose_units", "{\"family\":\" \"}"));
+            Check.Equal("rooms", "ack", Answer(hub, "propose_units",
+                "{\"rooms\":[{\"room\":\"R1\",\"family\":\"FCU-DUCT\",\"variant\":\"2\",\"flex_mm\":1800},{\"room\":\"R2\",\"flex_mm\":3000}]}"));
+            Check.Equal("room without an id", "bad_args", Code(hub, "propose_units", "{\"rooms\":[{\"family\":\"IDU\"}]}"));
+            Check.Equal("room without any choice", "bad_args", Code(hub, "propose_units", "{\"rooms\":[{\"room\":\"R1\"}]}"));
+            Check.Equal("room named twice", "bad_args", Code(hub, "propose_units",
+                "{\"rooms\":[{\"room\":\"R1\",\"flex_mm\":900},{\"room\":\"r1\",\"flex_mm\":900}]}"));
+            Check.Equal("flex 299", "bad_args", Code(hub, "propose_units", "{\"rooms\":[{\"room\":\"R1\",\"flex_mm\":299}]}"));
+            Check.Equal("flex 3001", "bad_args", Code(hub, "propose_units", "{\"rooms\":[{\"room\":\"R1\",\"flex_mm\":3001}]}"));
+            Check.Equal("variant empty", "bad_args", Code(hub, "propose_units", "{\"rooms\":[{\"room\":\"R1\",\"variant\":\" \"}]}"));
+            BridgeWork work;
+            BridgeUnitsArgs kept = null;
+            while ((work = hub.TakeNext()) != null)
+            {
+                BridgeUnitsArgs got = work.ArgsAs<BridgeUnitsArgs>();
+                if (got.Rooms != null && got.Rooms.Length == 2)
+                    kept = got;
+                hub.Succeed(work, "{}");
+            }
+
+            Check.True("U5 fields kept", kept != null && kept.Rooms[0].Room == "R1" && kept.Rooms[0].Family == "FCU-DUCT"
+                && kept.Rooms[0].Variant == "2" && kept.Rooms[0].FlexMm == 1800 && kept.Rooms[1].FlexMm == 3000 && kept.Rooms[1].Family == null);
+            BridgeLoadUnitsArgs lu = BridgeJson.FromJson<BridgeLoadUnitsArgs>("{\"family\":\"IU-WALL\",\"rooms\":[{\"room\":\"R3\",\"variant\":\"1b\"}]}");
+            BridgeUnitsArgs viaUnits = lu.ToUnitsArgs();
+            Check.True("propose_load_units passes them through ToUnitsArgs", viaUnits.Family == "IU-WALL" && viaUnits.Rooms[0].Variant == "1b");
+            Check.Equal("load units: rooms checked as for units", "bad_args", Code(hub, "propose_load_units",
+                "{\"rooms\":[{\"room\":\"R1\",\"flex_mm\":10}]}"));
         }
 
         private static void LoadUnitsArgs()

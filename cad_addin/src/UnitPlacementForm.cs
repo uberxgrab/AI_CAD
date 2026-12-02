@@ -38,6 +38,14 @@ namespace HvacAiCadAddin.Commands
         public string ProfileKey;
     }
 
+    /// <summary>One room's own family / variant / flexible duct length (unit-families plan U5: the AI bridge); null / 0 = not given.</summary>
+    internal sealed class RoomUnitOverride
+    {
+        public string Family;
+        public string Variant;
+        public double FlexMm;
+    }
+
     /// <summary>Reads and writes the HVACPLACEUNITS values in %APPDATA%\HvacAiCadAddin\HVACPLACEUNITS.settings.</summary>
     internal static class UnitSettingsStore
     {

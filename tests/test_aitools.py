@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -12,7 +13,7 @@ from unittest import mock
 
 import ezdxf
 
-from aitools import config, drawings, load, overview, privacy, profile, render, rooms
+from aitools import cad_tools, config, drawings, load, overview, privacy, profile, render, rooms, units
 from tests.test_arch_rooms import build_plan
 
 REPO = Path(__file__).resolve().parents[1]
@@ -78,6 +79,65 @@ class ProfileTests(Base):
         result = profile.layer_profile(self.dxf, max_layers=2)
         self.assertEqual(result["layers_shown"], 2)
         self.assertGreater(result["layers_total"], 2)
+
+
+class UnitProfileTests(Base):
+    """Step U5 (docs/UNIT_FAMILIES_PLAN.md): get_unit_profiles / set_unit_profile on a copy of unit_profiles.json."""
+
+    def setUp(self):
+        super().setUp()
+        self.file = self.tmp / "unit_profiles.json"
+        shutil.copyfile(REPO / "unit_profiles.json", self.file)
+        patch = mock.patch.object(units, "PROFILES_PATH", self.file)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_family_names_match_the_add_in_catalog(self):
+        source = (REPO / "cad_addin" / "src" / "UnitPlacementCore.cs").read_text(encoding="utf-8")
+        start = source.index("AllFamilies =")
+        listed = [n.strip() for n in source[source.index("{", start) + 1:source.index("};", start)].split(",") if n.strip()]
+        names = {}
+        for ident in listed:
+            match = re.search(r"\b" + ident + r"\s*=\s*new UnitFamily\s*\{\s*Name = \"([^\"]+)\"", source)
+            if match is None:
+                match = re.search(r"\b" + ident + r"\b[^;]*?Name = \"([^\"]+)\"", source, re.S)
+            names[ident] = match.group(1)
+        self.assertEqual(tuple(names.values()), units.FAMILY_NAMES)
+
+    def test_file_layout_is_stable_and_read(self):
+        text = self.file.read_text(encoding="utf-8")
+        self.assertEqual(units.serialize(json.loads(text)), text)
+        out = cad_tools.get_unit_profiles()
+        self.assertEqual([r["room_type"] for r in out["room_types"]],
+                         ["bedroom", "living", "office", "meeting", "corridor", "other"])
+        self.assertEqual(out["max_flex_mm"], 3000)
+        self.assertEqual(out["room_types"][0]["flex_mm"], 1500)
+        self.assertIn("IU-TU-DUNG", out["families"])
+
+    def test_set_profile_changes_only_the_given_fields_and_the_layout(self):
+        before = self.file.read_text(encoding="utf-8")
+        out = cad_tools.set_unit_profile("Bedroom", variant="2", flex_mm=1200)
+        self.assertEqual(out["changed"], ["variant", "flex_mm"])
+        self.assertEqual((out["before"]["variant"], out["after"]["variant"], out["after"]["flex_mm"]), ("1", "2", 1200))
+        after = self.file.read_text(encoding="utf-8")
+        old_lines, new_lines = before.splitlines(), after.splitlines()
+        self.assertEqual(len(old_lines), len(new_lines))
+        self.assertEqual([i for i, (a, b) in enumerate(zip(old_lines, new_lines)) if a != b], [5])
+        self.assertIn('"variant": "2", "flex_mm": 1200, "offset_mm": 400', new_lines[5])
+        self.assertEqual(json.loads(after)["profiles"]["office"], json.loads(before)["profiles"]["office"])
+        cad_tools.set_unit_profile("other", family="idu", offset_mm=0)
+        self.assertEqual(json.loads(self.file.read_text(encoding="utf-8"))["profiles"]["other"]["family"], "IDU")
+
+    def test_set_profile_refuses_bad_values_and_writes_nothing(self):
+        before = self.file.read_bytes()
+        for bad in ({"room_type": "kitchen", "flex_mm": 900}, {"room_type": "bedroom"},
+                    {"room_type": "bedroom", "family": "FCU-ROUND"}, {"room_type": "bedroom", "flex_mm": 299},
+                    {"room_type": "bedroom", "flex_mm": 3001}, {"room_type": "bedroom", "offset_mm": -1},
+                    {"room_type": "bedroom", "variant": "x"}, {"room_type": "bedroom", "flex_mm": "long"}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(cad_tools.CadToolError):
+                    cad_tools.set_unit_profile(**bad)
+        self.assertEqual(self.file.read_bytes(), before)
 
 
 class PrivacyTests(Base):
@@ -282,7 +342,8 @@ class McpEndToEndTests(Base):
                                  "render_region", "find_rooms", "cooling_load", "mep_map", "get_privacy_mode",
                                  "cad_sessions", "cad_drawing_info", "cad_selection", "cad_tagged", "cad_result",
                                  "propose_norm", "propose_ductline", "export_boq", "propose_rooms", "propose_loads",
-                                 "propose_units", "propose_load_units", "propose_routes", "propose_water_sizes"})
+                                 "propose_units", "propose_load_units", "propose_routes", "propose_water_sizes",
+                                 "get_unit_profiles", "set_unit_profile"})
         # the CAD bridge over stdio: no session in the (empty) bridge home -> the model is told to start HVACAIBRIDGE
         self.assertEqual(sessions.structured_content["count"], 0)
         self.assertTrue(no_cad.is_error)
@@ -324,9 +385,9 @@ class McpEndToEndTests(Base):
 
         tools, prompts, prompt, bare_prompt, with_token, no_token, conv, privacy_mode, listed = asyncio.run(go())
 
-        self.assertEqual(len(tools), 23)
+        self.assertEqual(len(tools), 25)
         proposals = {"propose_norm", "propose_ductline", "export_boq", "propose_rooms", "propose_loads", "propose_units",
-                     "propose_load_units", "propose_routes", "propose_water_sizes"}
+                     "propose_load_units", "propose_routes", "propose_water_sizes", "set_unit_profile"}
         for name, t in tools.items():
             a = t.annotations
             self.assertIsNotNone(a, name)

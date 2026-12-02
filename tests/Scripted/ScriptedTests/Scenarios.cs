@@ -498,6 +498,9 @@ namespace ScriptedTests
             new Scenario { Name = "bridge_loadunits_cancel", Build = b => BuildTaggedRooms(b, false) },
             new Scenario { Name = "bridge_loadunits_edits", Build = b => BuildTaggedRooms(b, false) },
             new Scenario { Name = "bridge_units", Build = b => BuildTaggedRooms(b, true) },
+            // The unit families through the bridge (unit-families plan U5): the drawings of units_ducted and loadunits_ducted; the dumps equal theirs.
+            new Scenario { Name = "bridge_units_family", Build = BuildDuctedRoom },
+            new Scenario { Name = "bridge_loadunits_family", Build = BuildLoadUnitsDucted },
             new Scenario { Name = "bridge_routes", Build = BuildRouteDraft },
 
             // HVACMEPRISER (docs/MEP_RISER_PLAN.md, step R2): three floor plans side by side (reference points 0,0 / 30000,0 / 60000,0). The demand of

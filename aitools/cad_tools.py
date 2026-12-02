@@ -21,7 +21,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import bridge, mep, privacy
+from . import bridge, mep, privacy, units
 
 NOTHING_SELECTED = ("Chưa có đối tượng nào được chọn trong {cad}. Hãy nhờ người dùng chọn vùng cần xử lý trong {cad} "
                     "(quét chọn: window hoặc crossing), rồi gọi lại tool. Không tự gọi lại khi người dùng chưa trả lời. "
@@ -800,11 +800,24 @@ def propose_loads(type_overrides: dict | None = None, w_per_m2: dict | None = No
     return _apply(sess, mode, "apply_loads", {"snapshot": folder.name, "result": "loads.json"}, progress, out)
 
 
+def _family_args(args: dict, family, rooms) -> None:
+    """U5: the project default family and the per-room family / variant / flex_mm, validated against the catalog names."""
+    try:
+        if family is not None:
+            args["family"] = units.family_name(family)
+        rows = units.room_options(rooms)
+    except units.UnitsError as exc:
+        raise CadToolError(str(exc)) from None
+    if rows is not None:
+        args["rooms"] = rows
+
+
 def propose_units(max_kw: float | None = None, max_units: int | None = None, clearance: float | None = None,
                   tolerance_pct: float | None = None, session: int | None = None, mode: str | None = None,
-                  progress=None) -> dict:
-    """HVACPLACEUNITS on the room outlines the user selected (rooms with an HVACAI_LOAD load): cassettes chosen and
-    placed in the add-in, preview + Yes/No in CAD (one undo group)."""
+                  progress=None, family: str | None = None, rooms: list[dict] | None = None) -> dict:
+    """HVACPLACEUNITS on the room outlines the user selected (rooms with an HVACAI_LOAD load): units chosen and
+    placed in the add-in (family = the project default, rooms = [{room, family, variant, flex_mm}] per room),
+    preview + Yes/No in CAD (one undo group)."""
     mode = privacy.effective_mode(mode)
     sess = _session(session)
     args: dict = {}
@@ -813,12 +826,14 @@ def propose_units(max_kw: float | None = None, max_units: int | None = None, cle
             args[key] = float(value)
     if max_units is not None:
         args["max_units"] = int(max_units)
+    _family_args(args, family, rooms)
     return _done(sess, mode, _call(sess, "propose_units", args, mode, progress), "propose_units")
 
 
 def propose_load_units(safety_factor: float | None = None, max_kw: float | None = None, max_units: int | None = None,
                        clearance: float | None = None, tolerance_pct: float | None = None, review: bool = True,
-                       session: int | None = None, mode: str | None = None, progress=None) -> dict:
+                       session: int | None = None, mode: str | None = None, progress=None,
+                       family: str | None = None, rooms: list[dict] | None = None) -> dict:
     """HVACLOADUNITS on the room outlines the user selected (HVAC-ROOM from propose_rooms / HVACROOMS): heat_load runs in the
     add-in (room type from the name, area x W/m2 x safety factor; the W/m2 table is a PLACEHOLDER), the cassettes are chosen
     and placed as DRAFTS, ONE review window opens in CAD (type, W/m2, kW, model, units per room; the user edits, moves units,
@@ -842,6 +857,7 @@ def propose_load_units(safety_factor: float | None = None, max_kw: float | None 
             args[key] = float(value)
     if max_units is not None:
         args["max_units"] = int(max_units)
+    _family_args(args, family, rooms)
     out = _done(sess, mode, _call(sess, LOAD_UNITS_TOOL, args, mode, progress), LOAD_UNITS_TOOL)
     if out.get("answer") == "review_open":
         # The request is finished, the review is not: the status says so and the meaning tells the model to wait.
@@ -850,6 +866,21 @@ def propose_load_units(safety_factor: float | None = None, max_kw: float | None 
         out["answer_meaning"] = LOAD_UNITS_MEANINGS["review_open"]
         out["table_note"] = PLACEHOLDER_NOTE
     return out
+
+
+def get_unit_profiles() -> dict:
+    """unit_profiles.json: per room type the family, assembly variant, flexible duct length and wall offset (U5, no CAD)."""
+    return units.get_profiles()
+
+
+def set_unit_profile(room_type: str, family: str | None = None, variant: str | None = None, flex_mm: float | None = None,
+                     offset_mm: float | None = None) -> dict:
+    """Edits one room type of unit_profiles.json (the given fields only; refused values change nothing). The add-in uses
+    the new values from its next placement; units already placed or drafted are not redone."""
+    try:
+        return units.set_profile(room_type, family, variant, flex_mm, offset_mm)
+    except units.UnitsError as exc:
+        raise CadToolError(str(exc)) from None
 
 
 def _target_args(name: str, value, out: dict) -> None:

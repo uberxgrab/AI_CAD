@@ -2375,6 +2375,26 @@ namespace HvacAiCadAddin.Bridge
 
         /// <summary>A unit may be this many percent smaller than its share of the load (0-50).</summary>
         [DataMember(Name = "tolerance_pct", EmitDefaultValue = false)] public double? TolerancePct;
+
+        /// <summary>U5: the project default unit family (a UnitCatalog name such as FCU-CAS, FCU-DUCT, IU-WALL); the dialog's remembered one when left out.</summary>
+        [DataMember(Name = "family", EmitDefaultValue = false)] public string Family;
+
+        /// <summary>U5: per-room family / assembly variant / flexible duct length, by room id (the user still decides in CAD).</summary>
+        [DataMember(Name = "rooms", EmitDefaultValue = false)] public BridgeRoomUnitArgs[] Rooms;
+    }
+
+    /// <summary>One room's own choice (unit-families plan U5): a family, an assembly variant of a ducted / packaged unit and a flexible duct length.</summary>
+    [DataContract]
+    public sealed class BridgeRoomUnitArgs
+    {
+        public const double MinFlexMm = 300;
+        public const double MaxFlexMm = 3000;
+
+        /// <summary>The room id (the HVAC-ROOM label, as the earlier steps list it).</summary>
+        [DataMember(Name = "room", EmitDefaultValue = false)] public string Room;
+        [DataMember(Name = "family", EmitDefaultValue = false)] public string Family;
+        [DataMember(Name = "variant", EmitDefaultValue = false)] public string Variant;
+        [DataMember(Name = "flex_mm", EmitDefaultValue = false)] public double? FlexMm;
     }
 
     /// <summary>
@@ -2394,9 +2414,16 @@ namespace HvacAiCadAddin.Bridge
         [DataMember(Name = "clearance", EmitDefaultValue = false)] public double? Clearance;
         [DataMember(Name = "tolerance_pct", EmitDefaultValue = false)] public double? TolerancePct;
 
+        /// <summary>U5: as <see cref="BridgeUnitsArgs.Family"/> and <see cref="BridgeUnitsArgs.Rooms"/>.</summary>
+        [DataMember(Name = "family", EmitDefaultValue = false)] public string Family;
+        [DataMember(Name = "rooms", EmitDefaultValue = false)] public BridgeRoomUnitArgs[] Rooms;
+
         public BridgeUnitsArgs ToUnitsArgs()
         {
-            return new BridgeUnitsArgs { MaxKw = MaxKw, MaxUnits = MaxUnits, Clearance = Clearance, TolerancePct = TolerancePct };
+            return new BridgeUnitsArgs
+            {
+                MaxKw = MaxKw, MaxUnits = MaxUnits, Clearance = Clearance, TolerancePct = TolerancePct, Family = Family, Rooms = Rooms
+            };
         }
     }
 
@@ -2612,6 +2639,38 @@ namespace HvacAiCadAddin.Bridge
                 return "clearance must be between 0 and 5000 mm.";
             if (args.TolerancePct.HasValue && !(Finite(args.TolerancePct.Value) && args.TolerancePct.Value >= 0 && args.TolerancePct.Value <= 50))
                 return "tolerance_pct must be between 0 and 50.";
+            if (args.Family != null && args.Family.Trim().Length == 0)
+                return "family must be a unit family name such as FCU-CAS or FCU-DUCT.";
+            return CheckRoomUnits(args.Rooms);
+        }
+
+        /// <summary>The per-room choices of U5: a room id each, at most one entry per room, a flexible duct length of 300 to 3000 mm. The family names are checked by the add-in (UnitCatalog).</summary>
+        public static string CheckRoomUnits(BridgeRoomUnitArgs[] rooms)
+        {
+            if (rooms == null)
+                return null;
+            if (rooms.Length > 500)
+                return "rooms holds at most 500 entries.";
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < rooms.Length; i++)
+            {
+                BridgeRoomUnitArgs item = rooms[i];
+                string at = "rooms[" + i.ToString(CultureInfo.InvariantCulture) + "]";
+                if (item == null || string.IsNullOrWhiteSpace(item.Room) || item.Room.Length > 80)
+                    return at + " needs room: the room id.";
+                if (!seen.Add(item.Room.Trim()))
+                    return at + ": the room " + item.Room.Trim() + " is named twice.";
+                if (item.Family == null && item.Variant == null && !item.FlexMm.HasValue)
+                    return at + " needs family, variant or flex_mm.";
+                if (item.Family != null && item.Family.Trim().Length == 0)
+                    return at + ": family must be a unit family name.";
+                if (item.Variant != null && (item.Variant.Trim().Length == 0 || item.Variant.Length > 8))
+                    return at + ": variant must be the id of an assembly such as 1, 2 or 1b.";
+                if (item.FlexMm.HasValue && !(Finite(item.FlexMm.Value) && item.FlexMm.Value >= BridgeRoomUnitArgs.MinFlexMm
+                    && item.FlexMm.Value <= BridgeRoomUnitArgs.MaxFlexMm))
+                    return at + ": flex_mm must be between 300 and 3000 mm.";
+            }
+
             return null;
         }
 

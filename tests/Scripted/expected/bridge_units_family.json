@@ -1,0 +1,16 @@
+{
+ "scenario": "bridge_units_family",
+ "about": "propose_units with a per-room family through the AI bridge (HVACAIBRIDGE _Replay; unit-families plan U5) on the units_ducted drawing, room outlines selected, the project default family stays the dialog's (the cassette); R1 asks for family FCU-DUCT, assembly variant 1 and a 1500 mm flexible duct (the bedroom profile). The drawing must be identical to the one HVACPLACEUNITS writes with family FCU-DUCT (same_as units_ducted). R9 does not exist: listed in rooms_not_found.",
+ "same_as": "units_ducted",
+ "checks": [
+  {"name": "eleven entities, as units_ducted", "where": {}, "count": 11}
+ ],
+ "reply_checks": [
+  {"name": "the Yes/No question only", "id": "family", "stages": ["waiting_yes_no"]},
+  {"name": "answer yes: the ducted unit of R1 with its assembly, R9 not found", "id": "family", "data": {
+   "answer": "yes", "rooms": 1, "units": 1,
+   "settings": {"family": "FCU-CAS"},
+   "items": [{"room": "R1", "family": "FCU-DUCT", "model": "FCU-7.1 kW", "units": 1, "variant": "1", "flex_mm": 1500}],
+   "rooms_not_found": ["R9"], "written": {"inserted": 1}, "undo": "U once"}}
+ ]
+}
