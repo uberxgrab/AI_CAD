@@ -23,7 +23,8 @@ namespace HvacAiCadAddin.Commands
     // and an MText label "ODU-n HP / sigma index / ratio" are written in one undo group, tagged
     // HVACAI_ODU. The Replace keyword replaces an outdoor unit this command wrote earlier. A total above
     // the largest outdoor unit is reported with a proposal for splitting the units into several
-    // systems; nothing is split automatically. Nothing is changed before Yes.
+    // systems; nothing is split automatically. Nothing is changed before Yes. Local indoor units (IU-CAS, IU-, IDU-...) take the local
+    // mode instead (LocalOduRun below): one outdoor unit each, by picks or along a line.
     public class HvacPlaceOduCommand
     {
         [CommandMethod("HVACPLACEODU", CommandFlags.UsePickSet)]
