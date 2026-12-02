@@ -89,10 +89,9 @@ namespace HvacQtoCoreTests
 
         private static void NotMappedOnPurpose()
         {
+            // FCU-2.2 kW and IDU-160000 BTUH were here until step U6 of docs/UNIT_FAMILIES_PLAN.md mapped the unit families (UnitFamilyTests).
             foreach (string name in new[]
             {
-                "FCU-2.2 kW",
-                "IDU-160000 BTUH",
                 "AHU-01",
                 "TRANE_Celing ducted FCU_120000 BTUH",
                 "Sa box-500x400x500",

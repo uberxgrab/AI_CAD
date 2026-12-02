@@ -519,7 +519,7 @@ namespace HvacAiCadAddin.Commands
 
             TakeoffResult result = TakeoffAggregator.Aggregate(reading.Blocks, reading.Curves, options);
             int rows = result.EquipmentRows.Count + result.DuctSizeRows.Count + result.CopperRows.Count
-                + result.UpvcRows.Count + result.SteelRows.Count + result.OtherRows.Count;
+                + result.UpvcRows.Count + result.SteelRows.Count + result.OtherRows.Count + result.FlexRows.Count;
             if (rows == 0 && options.ShaftPipes.Count == 0)
             {
                 BridgeJsonWriter none = new BridgeJsonWriter().BeginObject()
@@ -547,7 +547,7 @@ namespace HvacAiCadAddin.Commands
                 throw new BridgeException(BridgeErrorCodes.Failed, "The workbook could not be written to " + Path.GetFileName(path) + ": " + error +
                     " If it is open in Excel, ask the user to close it there, then call export_boq again.");
 
-            TakeoffRun.Report(path, result, options, reading.SkippedFittings, log.Add);
+            TakeoffRun.Report(path, result, options, reading.SkippedFittings, log.Add, reading.SkippedDrafts);
             BridgeJsonWriter json = new BridgeJsonWriter().BeginObject().Prop("answer", "saved");
             if (BridgeReadJson.KeepsText(work.Privacy))
                 json.Prop("path", path);
@@ -579,6 +579,7 @@ namespace HvacAiCadAddin.Commands
                 .Prop("upvc", (long)result.UpvcRows.Count)
                 .Prop("steel", (long)result.SteelRows.Count)
                 .Prop("other_pipes", (long)result.OtherRows.Count)
+                .Prop("flex_ducts", (long)result.FlexRows.Count)
                 .EndObject()
                 .Prop("shaft_rows", (long)options.ShaftPipes.Count)
                 .Prop("contingency_factor", options.ContingencyFactor)
@@ -589,6 +590,8 @@ namespace HvacAiCadAddin.Commands
                 json.String(layer);
             json.EndArray()
                 .Prop("skipped_fittings", (long)reading.SkippedFittings)
+                .Prop("skipped_drafts", (long)reading.SkippedDrafts)
+                .Prop("skipped_assembly_outlines", (long)result.SkippedAssemblyOutlineCount)
                 .Prop("excluded_pump_blocks", (long)result.ExcludedPumpBlockCount)
                 .Prop("ducts_below_first_band", (long)result.DuctsBelowFirstBandCount);
         }
@@ -599,7 +602,8 @@ namespace HvacAiCadAddin.Commands
             {
                 { "equipment", result.EquipmentRows.Count }, { "duct_sizes", result.DuctSizeRows.Count },
                 { "copper", result.CopperRows.Count }, { "upvc", result.UpvcRows.Count }, { "steel", result.SteelRows.Count },
-                { "other_pipes", result.OtherRows.Count }, { "not_exported_curves", result.NotExportedCurveCount }
+                { "other_pipes", result.OtherRows.Count }, { "flex_ducts", result.FlexRows.Count },
+                { "not_exported_curves", result.NotExportedCurveCount }
             };
         }
 

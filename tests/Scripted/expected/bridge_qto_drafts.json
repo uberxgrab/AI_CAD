@@ -1,0 +1,13 @@
+{
+ "scenario": "bridge_qto_drafts",
+ "about": "export_boq through the AI bridge on an open HVACLOADUNITS review (unit-families plan U6): the review of the loadunits_ducted rooms sets R1 to FCU-DUCT, so the drawing holds a draft FCU-7.1 kW (HVACAI_UNITDRAFT) and the six draft parts of its assembly (HVACAI_UNITPARTDRAFT, variant 1 of the bedroom profile), and the script ends without commit. Only committed units and parts are taken off: nothing is left, the answer is nothing_to_do (no file) and skipped_drafts counts the unit and its six parts; the two room outlines on HVAC-ROOM are the unexported curves.",
+ "checks": [
+  {"name": "the draft unit is still there", "where": {"type": "INSERT", "block": "FCU-7.1 kW", "xdata_without": ["HVACAI_PLACED"]}, "count": 1}
+ ],
+ "reply_checks": [
+  {"name": "nothing to take off: the drafts are skipped", "id": "boq", "data": {
+   "answer": "nothing_to_do",
+   "rows_by_group": {"equipment": 0, "duct_sizes": 0, "flex_ducts": 0},
+   "skipped_drafts": 7, "skipped_assembly_outlines": 0, "not_exported_curves": 2}}
+ ]
+}

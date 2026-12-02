@@ -125,7 +125,7 @@ namespace HvacQtoCoreTests
                     DuctGaugeSettings.CreateDefault());
                 Check.Equal("s3 no duct rows", 0, result.DuctSizeRows.Count);
                 Check.Sequence("s3 equipment rows",
-                    new[] { "Dàn nóng ODU 6 HP", "Duct 600x300", "FCU-2.8 kW" },
+                    new[] { "Dàn nóng ODU 6 HP", "Dàn lạnh VRV giấu trần nối ống gió Inverter 2.8 kW", "Duct 600x300" },
                     result.EquipmentRows.Select(row => row.Description));
             });
         }

@@ -420,7 +420,10 @@ def export_boq(contingency_factor: float | None = None, gauge_bands: list[dict] 
     suggested name. Cancel gives answer cancelled (no file). contingency_factor (e.g. 1.05), gauge_bands =
     [{from, to, thickness}] mm (last band without to), shaft_pipes = [{kind: duct|steel|condensate|ppr|hdpe|
     upvc_waste, size, height_m, count}]; not passed values keep the HVACQTO dialog's remembered ones. The drawing
-    is not changed. Returns answer saved / cancelled / nothing_to_do, the file name and the row counts per group."""
+    is not changed. Indoor units of every family, local outdoor units, the air boxes / grilles / VCDs of committed ducted
+    assemblies and their flexible duct length (rows_by_group.flex_ducts) are counted; the drafts of an open loads and
+    units review are not (skipped_drafts). Returns answer saved / cancelled / nothing_to_do, the file name and the row
+    counts per group."""
     return cad_tools.export_boq(contingency_factor, gauge_bands, shaft_pipes, file_name, session, privacy_mode,
                                 _progress(ctx))
 

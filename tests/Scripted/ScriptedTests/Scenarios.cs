@@ -518,6 +518,13 @@ namespace ScriptedTests
 
             // HVACRISER (R3): the option that draws gas + liquid as touching c-sec pairs with HVACAI_MEPRISER xdata. Three cassettes on two floor plans.
             new Scenario { Name = "riser_csec", Build = BuildRiserCsec },
+
+            // HVACQTO counts the unit families (unit-families plan U6): HVACLOADUNITS commits a VRV ducted unit with its assembly (variant 2,
+            // flexible ducts 2000 mm) in the bedroom of loadunits_ducted and a local wall unit in a second bedroom, HVACPLACEODU (local mode)
+            // gives the wall unit its outdoor unit, then HVACQTO counts units, boxes, grilles, VCDs and the flexible duct length.
+            new Scenario { Name = "qto_units", Build = BuildQtoUnits },
+            // export_boq on an open HVACLOADUNITS review (drafts only): the draft unit and its draft parts are not taken off.
+            new Scenario { Name = "bridge_qto_drafts", Build = BuildLoadUnitsDucted },
         };
 
         private static void BuildRoomsPlan(ScenarioBuilder b)
@@ -620,6 +627,13 @@ namespace ScriptedTests
             b.RoomLayers();
             b.Room("R1", "room", "PHONG NGU", 36.0, 4000, 4500, new double[] { 0, 0, 8000, 0, 8000, 9000, 0, 9000 });
             b.Room("R2", "room", "WC", 4.5, 1250, 10100, new double[] { 0, 9200, 2500, 9200, 2500, 11000, 0, 11000 });
+        }
+
+        // The rooms of loadunits_ducted and a second bedroom R3 10000..15000 x 0..4000 (20 m2 on its label: 3.3 kW) away from the others.
+        private static void BuildQtoUnits(ScenarioBuilder b)
+        {
+            BuildLoadUnitsDucted(b);
+            b.Room("R3", "room", "PHONG NGU 2", 20.0, 12500, 2000, new double[] { 10000, 0, 15000, 0, 15000, 4000, 10000, 4000 });
         }
 
         private static void BuildRouteDraft(ScenarioBuilder b)
