@@ -1,0 +1,4 @@
+; HVACLOADUNITS with the operations of loadunits_ducted_cancel.review.json (family FCU-DUCT, flexible duct 2500 mm), then cancel: the draft unit and its draft parts are erased.
+HVACLOADUNITS
+ALL
+

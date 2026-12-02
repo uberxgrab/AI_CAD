@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.IO;
 using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.DatabaseServices;
@@ -30,6 +31,15 @@ namespace HvacAiCadAddin.Review
         internal string UnitsText;
         internal string Flags;
         internal bool Skipped;
+
+        /// <summary>The unit family chosen for the room (null: the project default), its assembly variant and flexible duct length (null / 0:
+        /// the room type's profile, shown as <see cref="ProfileVariant"/> / <see cref="ProfileFlexMm"/>), and whether the family has an assembly.</summary>
+        internal string Family;
+        internal string Variant;
+        internal double FlexMm;
+        internal string ProfileVariant;
+        internal double ProfileFlexMm;
+        internal bool HasAssembly;
     }
 
     /// <summary>What HVACLOADUNITS needs from outside the drawing: heat_load.py, python.exe, the W/m2 table and the remembered settings.</summary>
@@ -93,6 +103,9 @@ namespace HvacAiCadAddin.Review
         private readonly List<Entity> _highlight = new List<Entity>();
         private readonly Dictionary<string, ObjectId> _rooms = new Dictionary<string, ObjectId>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, ObjectId> _units = new Dictionary<string, ObjectId>(StringComparer.OrdinalIgnoreCase);
+
+        // the draft parts of the ducted units' assemblies (HVACAI_UNITPARTDRAFT), by the handle of their room outline
+        private readonly Dictionary<string, List<ObjectId>> _parts = new Dictionary<string, List<ObjectId>>(StringComparer.OrdinalIgnoreCase);
 
         internal readonly LoadUnitsModel Model = new LoadUnitsModel();
         internal readonly LoadUnitsEnvironment Environment;
@@ -159,6 +172,7 @@ namespace HvacAiCadAddin.Review
             List<LoadUnitsUnit> units = new List<LoadUnitsUnit>();
             Dictionary<string, ObjectId> rooms = new Dictionary<string, ObjectId>(StringComparer.OrdinalIgnoreCase);
             Dictionary<string, ObjectId> unitIds = new Dictionary<string, ObjectId>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, List<ObjectId>> partIds = new Dictionary<string, List<ObjectId>>(StringComparer.OrdinalIgnoreCase);
             double safety = 0;
             using (_document.LockDocument())
             using (Transaction transaction = _document.TransactionManager.StartOpenCloseTransaction())
@@ -174,7 +188,11 @@ namespace HvacAiCadAddin.Review
                     {
                         List<object> values = Values(entity, LoadUnitsTags.RoomDraftApp);
                         if (values == null)
+                        {
+                            AddPart(entity, id, partIds);
                             continue;
+                        }
+
                         LoadRoomRef room = LoadWriter.ReadRoom(transaction, id);
                         if (room == null)
                             continue;
@@ -200,8 +218,16 @@ namespace HvacAiCadAddin.Review
                         List<object> values = Values(entity, LoadUnitsTags.UnitDraftApp);
                         LoadUnitsUnit unit = values == null ? null : LoadUnitsTags.ReadUnit(values);
                         if (unit == null)
+                        {
+                            if (values == null)
+                                AddPart(entity, id, partIds);
                             continue;
+                        }
+
                         BlockReference reference = (BlockReference)entity;
+                        unit.BlockName = reference.Name;
+                        if (reference.IsDynamicBlock)
+                            unit.BlockName = ((BlockTableRecord)transaction.GetObject(reference.DynamicBlockTableRecord, OpenMode.ForRead)).Name;
                         unit.Key = entity.Handle.ToString();
                         unit.X = reference.Position.X;
                         unit.Y = reference.Position.Y;
@@ -223,7 +249,46 @@ namespace HvacAiCadAddin.Review
             _units.Clear();
             foreach (KeyValuePair<string, ObjectId> pair in unitIds)
                 _units[pair.Key] = pair.Value;
+            _parts.Clear();
+            foreach (KeyValuePair<string, List<ObjectId>> pair in partIds)
+                _parts[pair.Key] = pair.Value;
             Dirty = false;
+        }
+
+        // A cloned part of an assembly draft: [app][room id][unit number][kind][part id][handle of the room outline].
+        private static void AddPart(Entity entity, ObjectId id, Dictionary<string, List<ObjectId>> parts)
+        {
+            List<object> values = Values(entity, UnitSettings.PartDraftApp);
+            if (values == null || values.Count < 6)
+                return;
+            string roomKey = values[5] as string ?? "";
+            List<ObjectId> list;
+            if (!parts.TryGetValue(roomKey, out list))
+                parts[roomKey] = list = new List<ObjectId>();
+            list.Add(id);
+        }
+
+        /// <summary>The draft assembly parts of these rooms (by outline handle) and of the units whose room is not under review.</summary>
+        private List<ObjectId> PartsOf(IEnumerable<LoadUnitsRow> rows, IEnumerable<LoadUnitsUnit> orphans)
+        {
+            List<ObjectId> ids = new List<ObjectId>();
+            List<string> keys = new List<string>();
+            foreach (LoadUnitsRow row in rows)
+                keys.Add(row.Key);
+            if (orphans != null)
+            {
+                foreach (LoadUnitsUnit unit in orphans)
+                    keys.Add(unit.RoomKey);
+            }
+
+            foreach (string key in keys)
+            {
+                List<ObjectId> list;
+                if (key != null && _parts.TryGetValue(key, out list))
+                    ids.AddRange(list);
+            }
+
+            return ids;
         }
 
         private static List<object> Values(Entity entity, string app)
@@ -244,8 +309,14 @@ namespace HvacAiCadAddin.Review
             List<LoadUnitsRowView> rows = new List<LoadUnitsRowView>();
             foreach (LoadUnitsRow row in Model.Rows)
             {
+                UnitFamily rowFamily = Model.FamilyOf(row);
+                bool assembly = LoadUnitsModel.IsAssemblyFamily(rowFamily);
+                AssemblyLibrary library = assembly ? UnitAssets.Library(null) : null;
+                RoomAssemblyProfile profile = library == null ? null : library.ProfileFor(RoomProfiles.OfType(row.Type));
                 rows.Add(new LoadUnitsRowView
                 {
+                    Family = row.Family, Variant = row.Variant, FlexMm = row.FlexMm, HasAssembly = assembly,
+                    ProfileVariant = profile == null ? null : profile.Variant, ProfileFlexMm = profile == null ? 0 : profile.FlexMm,
                     Key = row.Key, Id = row.Id, Name = row.Name, Type = row.Type, AreaM2 = row.AreaM2, Cooled = row.Cooled,
                     WPerM2 = row.WPerM2, WByUser = row.WOverride.HasValue, LoadKw = row.LoadKw, PinIndex = row.PinIndex, PinCount = row.PinCount,
                     UnitsText = LoadUnitsModel.UnitsText(row), Flags = Model.FlagTextOf(row), Skipped = row.Skipped
@@ -298,10 +369,11 @@ namespace HvacAiCadAddin.Review
             outline.ConstantWidth = width;
             RoomsReviewSession.AddTransient(outline, _highlight);
 
-            UnitFamily family = Model.Family;
+            UnitFamily family = Model.FamilyOf(row);
             foreach (LoadUnitsUnit unit in row.Units)
             {
-                double[][] corners = UnitPlacer.Corners(CentreOf(unit, family), family.Width, family.Height);
+                UnitModel unitModel = ModelOf(family, unit);
+                double[][] corners = UnitPlacer.Corners(CentreOf(unit, family, unitModel), family.WidthOf(unitModel), family.HeightOf(unitModel));
                 Polyline body = new Polyline();
                 for (int i = 0; i < corners.Length; i++)
                     body.AddVertexAt(i, new Point2d(corners[i][0], corners[i][1]), 0, 0, 0);
@@ -313,10 +385,27 @@ namespace HvacAiCadAddin.Review
         }
 
         /// <summary>The body pose of a unit from its insertion (the base point is the middle of the top edge, see UnitPlacer.InsertionPoint).</summary>
-        internal static PlacedUnitPose CentreOf(LoadUnitsUnit unit, UnitFamily family)
+        internal static PlacedUnitPose CentreOf(LoadUnitsUnit unit, UnitFamily family, UnitModel model = null)
         {
+            double cx = family.CentreXOf(model), cy = family.CentreYOf(model);
             double cos = Math.Cos(unit.Rotation), sin = Math.Sin(unit.Rotation);
-            return new PlacedUnitPose { X = unit.X - sin * family.CentreY, Y = unit.Y + cos * family.CentreY, Rotation = unit.Rotation };
+            return new PlacedUnitPose { X = unit.X + cx * cos - cy * sin, Y = unit.Y + cx * sin + cy * cos, Rotation = unit.Rotation };
+        }
+
+        /// <summary>The model of a draft unit in its family: the block and the kW it was written with (null: not found, the family's body is used).</summary>
+        internal static UnitModel ModelOf(UnitFamily family, LoadUnitsUnit unit)
+        {
+            UnitModel byBlock = null;
+            foreach (UnitModel model in family.Models)
+            {
+                if (unit.BlockName == null || !string.Equals(model.BlockName, unit.BlockName, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (Math.Abs(model.Kw - unit.Kw) < 1e-6)
+                    return model;
+                byBlock = byBlock ?? model;
+            }
+
+            return byBlock;
         }
 
         internal void ClearHighlight()
@@ -419,6 +508,8 @@ namespace HvacAiCadAddin.Review
             }
 
             UnitAction action = LoadUnitsModel.ActionFor(next);
+            if (edit.Kind == LoadUnitsEditKind.Assembly && (action == UnitAction.None || action == UnitAction.Swap))
+                action = UnitAction.Swap;
             if (action == UnitAction.Keep)
                 log(string.Format(CultureInfo.InvariantCulture,
                     "\nHVACLOADUNITS: room {0} asks for {1}, but its units were moved by hand: they stay. Reset units places them again.",
@@ -440,7 +531,7 @@ namespace HvacAiCadAddin.Review
         internal static ResultBuffer RoomTag(LoadUnitsRow row, double safety)
         {
             object[] values = LoadUnitsTags.RoomValues(row, safety);
-            return new ResultBuffer(
+            ResultBuffer tag = new ResultBuffer(
                 new TypedValue((int)DxfCode.ExtendedDataRegAppName, LoadUnitsTags.RoomDraftApp),
                 new TypedValue((int)DxfCode.ExtendedDataAsciiString, (string)values[0]),
                 new TypedValue((int)DxfCode.ExtendedDataReal, (double)values[1]),
@@ -448,6 +539,18 @@ namespace HvacAiCadAddin.Review
                 new TypedValue((int)DxfCode.ExtendedDataInteger16, (short)values[3]),
                 new TypedValue((int)DxfCode.ExtendedDataInteger32, (int)values[4]),
                 new TypedValue((int)DxfCode.ExtendedDataInteger16, (short)values[5]));
+            return values.Length < 9 ? tag : WithAssembly(tag, values);
+        }
+
+        // The family, assembly variant and flexible duct length follow the six values when the room has them (see LoadUnitsTags.RoomValues).
+        private static ResultBuffer WithAssembly(ResultBuffer six, object[] values)
+        {
+            List<TypedValue> all = new List<TypedValue>(six.AsArray());
+            six.Dispose();
+            all.Add(new TypedValue((int)DxfCode.ExtendedDataAsciiString, (string)values[6]));
+            all.Add(new TypedValue((int)DxfCode.ExtendedDataAsciiString, (string)values[7]));
+            all.Add(new TypedValue((int)DxfCode.ExtendedDataReal, (double)values[8]));
+            return new ResultBuffer(all.ToArray());
         }
 
         // What an edit does to the row's draft units: erase them, swap the model where they stand, or place them again.
@@ -457,17 +560,26 @@ namespace HvacAiCadAddin.Review
                 return;
             Database db = _document.Database;
             List<ObjectId> old = UnitsOf(row.Units);
+            List<ObjectId> oldParts = PartsOf(new[] { row }, null);
             List<PlannedUnit> planned = new List<PlannedUnit>();
             if (action == UnitAction.Swap)
             {
-                UnitFamily family = Model.Family;
+                UnitFamily family = Model.FamilyOf(row);
                 foreach (LoadUnitsUnit unit in row.Units)
                 {
-                    planned.Add(new PlannedUnit
+                    PlannedUnit swapped = new PlannedUnit
                     {
                         RoomId = row.Id, RoomKey = row.Key, Family = family, Model = row.Choice.Model, Number = unit.Number, OfCount = unit.Of,
-                        Pose = CentreOf(unit, family), Original = new[] { unit.OrigX, unit.OrigY, unit.OrigRotation }
-                    });
+                        Pose = CentreOf(unit, family, row.Choice.Model), Original = new[] { unit.OrigX, unit.OrigY, unit.OrigRotation }
+                    };
+                    if (LoadUnitsModel.IsAssemblyFamily(family))
+                    {
+                        UnitOperation.Assemble(swapped, row.Polygon, RoomProfiles.OfType(row.Type), row.Variant, row.FlexMm, log);
+                        foreach (string warning in swapped.Warnings)
+                            log(string.Format(CultureInfo.CurrentCulture, "\nWarning: room {0}: {1}", row.Id, warning));
+                    }
+
+                    planned.Add(swapped);
                 }
             }
             else if (action == UnitAction.Replace)
@@ -475,8 +587,8 @@ namespace HvacAiCadAddin.Review
                 planned = LoadUnitsOperation.PlanUnits(row, Model, log);
             }
 
-            if (old.Count > 0)
-                RoomsReviewSession.EraseObjects(_document, old);
+            if (old.Count > 0 || oldParts.Count > 0)
+                RoomsReviewSession.EraseObjects(_document, new List<ObjectId>(old.Union(oldParts)));
             if (planned.Count > 0)
                 UnitOperation.WriteWithTemplate(db, _document.Editor, planned, new List<string>(), log, true);
         }
@@ -507,12 +619,14 @@ namespace HvacAiCadAddin.Review
             List<LoadUnitsRow> committed = new List<LoadUnitsRow>();
             List<LoadUnitsUnit> keep = new List<LoadUnitsUnit>();
             List<LoadUnitsUnit> drop = new List<LoadUnitsUnit>(Model.Orphans);
+            List<LoadUnitsRow> skippedRows = new List<LoadUnitsRow>();
             List<string> roomIds = new List<string>();
             foreach (LoadUnitsRow row in Model.Rows)
             {
                 if (row.Skipped)
                 {
                     drop.AddRange(row.Units);
+                    skippedRows.Add(row);
                     continue;
                 }
 
@@ -557,7 +671,8 @@ namespace HvacAiCadAddin.Review
             }
 
             int erasedEarlier;
-            result.Units = UnitPlacementWriter.CommitDrafts(db, db.CurrentSpaceId, UnitsOf(keep), UnitsOf(drop), roomIds, out erasedEarlier);
+            result.Units = UnitPlacementWriter.CommitDrafts(db, db.CurrentSpaceId, UnitsOf(keep), UnitsOf(drop), roomIds, out erasedEarlier,
+                PartsOf(committed, null), PartsOf(skippedRows, Model.Orphans));
             result.ErasedEarlier = erasedEarlier;
             result.Skipped = Model.Rows.Count - committed.Count;
             ClearRoomTags(Model.Rows);
@@ -580,6 +695,7 @@ namespace HvacAiCadAddin.Review
             foreach (LoadUnitsRow row in Model.Rows)
                 all.AddRange(row.Units);
             List<ObjectId> ids = UnitsOf(all);
+            List<ObjectId> parts = PartsOf(Model.Rows, Model.Orphans);
             List<ObjectId> rooms = new List<ObjectId>();
             foreach (LoadUnitsRow row in Model.Rows)
             {
@@ -588,6 +704,8 @@ namespace HvacAiCadAddin.Review
                     rooms.Add(id);
             }
 
+            if (parts.Count > 0)
+                RoomsReviewSession.EraseObjects(_document, parts);
             return Discard(_document, rooms, ids);
         }
 
@@ -791,17 +909,29 @@ namespace HvacAiCadAddin.Review
             List<PlannedUnit> units = new List<PlannedUnit>();
             if (row.Choice == null || row.Polygon.Length < 3)
                 return units;
-            UnitFamily family = model.Family;
-            List<PlacedUnitPose> poses = UnitPlacer.Place(row.Polygon, row.Choice.Units, family.Width, family.Height, model.Settings.Clearance);
-            int tight = 0;
-            for (int i = 0; i < poses.Count; i++)
+            UnitFamily family = model.FamilyOf(row);
+            RoomUnitPlan plan = new RoomUnitPlan
             {
-                if (!poses[i].Fits)
+                Room = new RoomUnitInput { Id = row.Id, Name = row.Name, AreaM2 = row.AreaM2, Polygon = row.Polygon },
+                Choice = row.Choice, Family = row.Family, Variant = row.Variant, FlexMm = row.FlexMm, ProfileKey = RoomProfiles.OfType(row.Type)
+            };
+            List<RoomUnitInput> neighbours = new List<RoomUnitInput>();
+            foreach (LoadUnitsRow other in model.Rows)
+            {
+                neighbours.Add(ReferenceEquals(other, row)
+                    ? plan.Room
+                    : new RoomUnitInput { Id = other.Id, Name = other.Name, AreaM2 = other.AreaM2, Polygon = other.Polygon });
+            }
+
+            units = UnitOperation.PlaceRoom(plan, family, model.Settings, neighbours, log);
+            int tight = 0;
+            foreach (PlannedUnit unit in units)
+            {
+                unit.RoomKey = row.Key;
+                if (!unit.Pose.Fits)
                     tight++;
-                units.Add(new PlannedUnit
-                {
-                    RoomId = row.Id, RoomKey = row.Key, Family = family, Model = row.Choice.Model, Number = i + 1, OfCount = poses.Count, Pose = poses[i]
-                });
+                foreach (string warning in unit.Warnings)
+                    log(string.Format(CultureInfo.CurrentCulture, "\nWarning: room {0}: {1}", row.Id, warning));
             }
 
             if (tight > 0)
@@ -995,6 +1125,7 @@ namespace HvacAiCadAddin.Review
             foreach (UnitModel model in Session.Model.Family.Models)
                 models.Add(new KeyValuePair<int, string>(model.Index, model.Kw.ToString("0.0##", CultureInfo.InvariantCulture) + " kW"));
             Palette.SetChoices(Session.Model.TypeKeys(), models);
+            Palette.SetFamilies(new List<string>(UnitCatalog.Families.Select(f => f.Name)));
             Palette.SetRows(Session.Rows());
             Palette.SetSummary(Session.Model.Summary(), Session.PlaceholderNote(), Session.Model.MovedText(), Session.Model.Safety);
         }
@@ -1197,6 +1328,21 @@ namespace HvacAiCadAddin.Review
         public void SetModel(string key, int index, int count)
         {
             Edit(new LoadUnitsOp { Op = "set_model", Id = key, Index = index, Count = count });
+        }
+
+        public void SetFamily(string key, string family)
+        {
+            Edit(new LoadUnitsOp { Op = "set_family", Id = key, Family = family ?? "" });
+        }
+
+        public void SetVariant(string key, string variant)
+        {
+            Edit(new LoadUnitsOp { Op = "set_variant", Id = key, Variant = variant ?? "" });
+        }
+
+        public void SetFlex(string key, double mm)
+        {
+            Edit(new LoadUnitsOp { Op = "set_flex", Id = key, Value = mm });
         }
 
         public void AutoModel(string key)
@@ -1463,6 +1609,25 @@ namespace HvacAiCadAddin.Review
                     palette.SetRows(app.Session.Rows());
                     row = palette.IndexOf(op.Id);
                     palette.SimulateEdit(row, LoadUnitsPalette.CountColumn, op.Count > 0 ? op.Count.ToString(CultureInfo.InvariantCulture) : "");
+                    return;
+                }
+
+                if (op.IsOp("set_family"))
+                {
+                    palette.SimulateEdit(row, LoadUnitsPalette.FamilyColumn, string.IsNullOrEmpty(op.Family) ? LoadUnitsPalette.DefaultFamily : op.Family);
+                    return;
+                }
+
+                if (op.IsOp("set_variant"))
+                {
+                    palette.SimulateEdit(row, LoadUnitsPalette.VariantColumn, op.Variant ?? "");
+                    return;
+                }
+
+                if (op.IsOp("set_flex"))
+                {
+                    palette.SimulateEdit(row, LoadUnitsPalette.FlexColumn,
+                        op.Value.HasValue && op.Value.Value > 0 ? op.Value.Value.ToString("R", CultureInfo.InvariantCulture) : "");
                     return;
                 }
 

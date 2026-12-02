@@ -276,7 +276,7 @@ namespace HvacAiCadAddin.Commands
 
             // ducted: the profile of the room type gives the variant, the flexible duct length and the wall offset
             AssemblyLibrary library = UnitAssets.Library(log);
-            RoomAssemblyProfile profile = library == null ? null : library.ProfileFor(RoomProfiles.OfName(plan.Room.Name, table));
+            RoomAssemblyProfile profile = library == null ? null : library.ProfileFor(plan.ProfileKey ?? RoomProfiles.OfName(plan.Room.Name, table));
             string variant = !string.IsNullOrEmpty(plan.Variant) ? plan.Variant : profile == null ? "1" : profile.Variant;
             double flex = plan.FlexMm > 0 ? plan.FlexMm : profile == null ? 0 : profile.FlexMm;
             double offset = profile == null ? 500 : profile.OffsetMm;
@@ -302,6 +302,31 @@ namespace HvacAiCadAddin.Commands
             }
 
             return units;
+        }
+
+        /// <summary>
+        /// The assembly of a ducted unit that stands where it is (HVACLOADUNITS: a model, variant or flexible duct length changed): the
+        /// sample of its model and <paramref name="variant"/> (null: the profile's) at its insertion, flexible ducts at <paramref name="flexMm"/>
+        /// (0: the profile's); the warnings of the pick and the checks go to the unit.
+        /// </summary>
+        internal static void Assemble(PlannedUnit unit, double[][] room, string profileKey, string variant, double flexMm, Action<string> log)
+        {
+            AssemblyLibrary library = UnitAssets.Library(log);
+            if (library == null)
+                return;
+            RoomAssemblyProfile profile = library.ProfileFor(profileKey);
+            string wanted = string.IsNullOrEmpty(variant) ? profile.Variant : variant;
+            double flex = flexMm > 0 ? flexMm : profile.FlexMm;
+            AssemblyPick pick = library.Pick(unit.Family, unit.Model, wanted);
+            unit.Warnings.AddRange(pick.Warnings);
+            if (pick.Sample == null)
+                return;
+            double[] at = UnitPlacer.InsertionPoint(unit.Pose, unit.Family, unit.Model);
+            unit.Assembly = AssemblyPlacer.Place(pick.Sample, at[0], at[1], unit.Pose.Rotation, false, flex, library.MaxFlex);
+            unit.Variant = pick.Sample.Variant;
+            unit.FlexMm = flex;
+            unit.Warnings.AddRange(unit.Assembly.Warnings);
+            unit.Warnings.AddRange(AssemblyChecks.Run(unit.Assembly, room, library.MaxFlex));
         }
 
         private static PlannedUnit NewUnit(RoomUnitPlan plan, UnitFamily family, UnitModel model, int index, int of, PlacedUnitPose pose)

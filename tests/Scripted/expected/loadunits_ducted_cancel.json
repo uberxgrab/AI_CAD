@@ -1,0 +1,10 @@
+{
+ "scenario": "loadunits_ducted_cancel",
+ "about": "HVACLOADUNITS (unit-families plan U3b) on the rooms of loadunits_ducted: the review sets R1 to FCU-DUCT (a ducted draft unit with draft assembly parts) and its flexible ducts to 2500 mm, then Cancel: the draft unit, every draft part and the draft tags are erased; nothing is written as loads or placed units.",
+ "checks": [
+  {"name": "no unit is left", "where": {"type": "INSERT"}, "count": 0},
+  {"name": "no flexible duct is left (only the two room outlines)", "where": {"type": "LWPOLYLINE"}, "count": 2},
+  {"name": "no outline has a load or a draft tag", "where": {"type": "LWPOLYLINE", "xdata_without": ["HVACAI_LOAD", "HVACAI_LOADDRAFT"]}, "count": 2},
+  {"name": "only the two outlines and the two labels", "where": {}, "count": 4}
+ ]
+}

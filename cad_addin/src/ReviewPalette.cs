@@ -444,6 +444,15 @@ namespace HvacAiCadAddin.Review
 
         void ResetUnits(string key);
 
+        /// <summary>The unit family of the room (null: the project default); a ducted family also has a variant and a flexible duct length.</summary>
+        void SetFamily(string key, string family);
+
+        /// <summary>The assembly variant (null: the room type's profile).</summary>
+        void SetVariant(string key, string variant);
+
+        /// <summary>The flexible duct length in mm (0: the profile's).</summary>
+        void SetFlex(string key, double mm);
+
         void Refresh();
 
         void Commit();
@@ -467,14 +476,21 @@ namespace HvacAiCadAddin.Review
         internal const int ModelColumn = 6;
         internal const int CountColumn = 7;
         internal const int UnitsColumn = 8;
-        internal const int FlagsColumn = 9;
+        internal const int FamilyColumn = 9;
+        internal const int VariantColumn = 10;
+        internal const int FlexColumn = 11;
+        internal const int FlagsColumn = 12;
 
         internal const string Auto = "auto";
+
+        /// <summary>The Family list entry for "the project default family".</summary>
+        internal const string DefaultFamily = "(default)";
 
         private readonly ILoadUnitsPaletteActions _actions;
         private readonly DataGridView _grid;
         private readonly DataGridViewComboBoxColumn _type;
         private readonly DataGridViewComboBoxColumn _model;
+        private readonly DataGridViewComboBoxColumn _family;
         private readonly Label _note;
         private readonly Label _summary;
         private readonly TextBox _safety;
@@ -535,9 +551,13 @@ namespace HvacAiCadAddin.Review
             _grid.Columns.Add(_model);
             _grid.Columns.Add("count", "n");
             _grid.Columns.Add("units", "Units");
+            _family = new DataGridViewComboBoxColumn { Name = "family", HeaderText = "Family", FlatStyle = FlatStyle.Flat };
+            _grid.Columns.Add(_family);
+            _grid.Columns.Add("variant", "Var.");
+            _grid.Columns.Add("flex", "Flex mm");
             _grid.Columns.Add("flags", "Warnings");
             _grid.Columns[KeyColumn].Visible = false;
-            float[] weights = { 1, 34, 30, 14, 14, 14, 22, 9, 22, 50 };
+            float[] weights = { 1, 34, 30, 14, 14, 14, 22, 9, 22, 22, 9, 12, 50 };
             for (int i = 0; i < weights.Length; i++)
                 _grid.Columns[i].FillWeight = weights[i];
             foreach (int index in new[] { KeyColumn, RoomColumn, AreaColumn, KwColumn, UnitsColumn, FlagsColumn })
@@ -559,7 +579,7 @@ namespace HvacAiCadAddin.Review
             edits.Controls.Add(_reset);
             edits.Controls.Add(_refresh);
             FlowLayoutPanel ends = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.LeftToRight };
-            ends.Controls.Add(new Label { AutoSize = true, Text = "Edit Type, W/m2, Model and n in the list; move or rotate units in the drawing.", Margin = new Padding(3, 8, 12, 3), MaximumSize = new Size(280, 0) });
+            ends.Controls.Add(new Label { AutoSize = true, Text = "Edit Type, W/m2, Model, n, Family, Var. and Flex in the list; move or rotate units in the drawing.", Margin = new Padding(3, 8, 12, 3), MaximumSize = new Size(280, 0) });
             ends.Controls.Add(_commit);
             ends.Controls.Add(_cancel);
             Controls.Add(_grid);
@@ -588,7 +608,7 @@ namespace HvacAiCadAddin.Review
             };
             _grid.CellDoubleClick += (sender, args) =>
             {
-                if (args.RowIndex >= 0 && args.ColumnIndex != TypeColumn && args.ColumnIndex != ModelColumn)
+                if (args.RowIndex >= 0 && args.ColumnIndex != TypeColumn && args.ColumnIndex != ModelColumn && args.ColumnIndex != FamilyColumn)
                     _actions.Zoom(KeyOf(args.RowIndex));
             };
             _grid.CellClick += (sender, args) => BeginComboEdit(args.RowIndex, args.ColumnIndex);
@@ -596,7 +616,8 @@ namespace HvacAiCadAddin.Review
             {
                 // A pick in a drop-down list counts at once (not when the cell is left).
                 if (_grid.IsCurrentCellDirty && _grid.CurrentCell != null
-                    && (_grid.CurrentCell.ColumnIndex == TypeColumn || _grid.CurrentCell.ColumnIndex == ModelColumn))
+                    && (_grid.CurrentCell.ColumnIndex == TypeColumn || _grid.CurrentCell.ColumnIndex == ModelColumn
+                        || _grid.CurrentCell.ColumnIndex == FamilyColumn))
                     _grid.CommitEdit(DataGridViewDataErrorContexts.Commit);
             };
             _grid.CellValueChanged += (sender, args) => OnCellChanged(args.RowIndex, args.ColumnIndex);
@@ -631,9 +652,18 @@ namespace HvacAiCadAddin.Review
                 _model.Items.Add(model.Value);
         }
 
+        /// <summary>The unit families of the Family list (every family of the catalog); "(default)" is the project default.</summary>
+        internal void SetFamilies(IList<string> families)
+        {
+            _family.Items.Clear();
+            _family.Items.Add(DefaultFamily);
+            foreach (string family in families)
+                _family.Items.Add(family);
+        }
+
         private void BeginComboEdit(int row, int column)
         {
-            if (row < 0 || (column != TypeColumn && column != ModelColumn) || _grid.Rows[row].Cells[column].ReadOnly)
+            if (row < 0 || (column != TypeColumn && column != ModelColumn && column != FamilyColumn) || _grid.Rows[row].Cells[column].ReadOnly)
                 return;
             _armed = true;
             _grid.CurrentCell = _grid.Rows[row].Cells[column];
@@ -691,6 +721,23 @@ namespace HvacAiCadAddin.Review
                 case ModelColumn:
                     _actions.SetModel(key, IndexOfLabel(text), row.PinCount);
                     break;
+                case FamilyColumn:
+                    _actions.SetFamily(key, text == DefaultFamily ? null : text);
+                    break;
+                case VariantColumn:
+                    _actions.SetVariant(key, text.Length == 0 || string.Equals(text, Auto, StringComparison.OrdinalIgnoreCase) ? null : text);
+                    break;
+                case FlexColumn:
+                {
+                    double value;
+                    if (text.Length == 0 || string.Equals(text, Auto, StringComparison.OrdinalIgnoreCase))
+                        _actions.SetFlex(key, 0);
+                    else if (TryNumber(text, out value) && value >= 0)
+                        _actions.SetFlex(key, value);
+                    else
+                        SetStatus("Flex mm: type a length in mm (300 to 3000; empty: the room type's profile).");
+                    break;
+                }
                 case CountColumn:
                 {
                     double value;
@@ -896,6 +943,10 @@ namespace HvacAiCadAddin.Review
                         row.PinIndex > 0 ? LabelOfIndex(row.PinIndex) : Auto,
                         row.PinCount > 0 ? row.PinCount.ToString(CultureInfo.InvariantCulture) : "",
                         row.UnitsText,
+                        string.IsNullOrEmpty(row.Family) || !_family.Items.Contains(row.Family) ? DefaultFamily : row.Family,
+                        row.Variant ?? row.ProfileVariant ?? "",
+                        row.FlexMm > 0 ? row.FlexMm.ToString("0.##", CultureInfo.InvariantCulture)
+                            : row.ProfileFlexMm > 0 ? row.ProfileFlexMm.ToString("0.##", CultureInfo.InvariantCulture) : "",
                         row.Flags);
                     DataGridViewRow gridRow = _grid.Rows[index];
                     bool unitsEditable = row.Cooled && !row.Skipped && row.LoadKw > 0;
@@ -903,6 +954,13 @@ namespace HvacAiCadAddin.Review
                     gridRow.Cells[ModelColumn].ReadOnly = !unitsEditable;
                     gridRow.Cells[CountColumn].ReadOnly = !unitsEditable;
                     gridRow.Cells[TypeColumn].ReadOnly = row.Skipped;
+                    gridRow.Cells[FamilyColumn].ReadOnly = row.Skipped;
+                    gridRow.Cells[VariantColumn].ReadOnly = !row.HasAssembly || !unitsEditable;
+                    gridRow.Cells[FlexColumn].ReadOnly = !row.HasAssembly || !unitsEditable;
+                    if (row.Variant != null)
+                        gridRow.Cells[VariantColumn].Style.Font = new Font(_grid.Font, FontStyle.Bold);
+                    if (row.FlexMm > 0)
+                        gridRow.Cells[FlexColumn].Style.Font = new Font(_grid.Font, FontStyle.Bold);
                     if (row.WByUser)
                         gridRow.Cells[WColumn].Style.Font = new Font(_grid.Font, FontStyle.Bold);
                     if (row.Skipped)

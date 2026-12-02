@@ -33,6 +33,9 @@ namespace HvacAiCadAddin.Commands
         /// <summary>Ducted units: the assembly variant (null: the room type's profile) and the flexible duct length in mm (0: the profile's).</summary>
         public string Variant;
         public double FlexMm;
+
+        /// <summary>The room-type key of unit_profiles.json (null: from the room name).</summary>
+        public string ProfileKey;
     }
 
     /// <summary>Reads and writes the HVACPLACEUNITS values in %APPDATA%\HvacAiCadAddin\HVACPLACEUNITS.settings.</summary>

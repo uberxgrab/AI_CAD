@@ -62,6 +62,7 @@ namespace LoadCoreTests
             Check.Case("warnings", Warnings);
             Check.Case("room profiles from the name", RoomProfileNames);
             Check.Case("room family", RoomFamily);
+            Check.Case("assembly edits: family, variant, flexible duct", AssemblyEdits);
             Check.Case("moved units", MovedUnits);
         }
 
@@ -645,6 +646,66 @@ namespace LoadCoreTests
             Check.Equal("one moved", 1, model.MovedCount);
             Check.Equal("the row counts it", 1, model.Find("R2").MovedUnits);
             Check.Contains("the line for the window", model.MovedText(), "moved by hand: 1");
+        }
+
+        private static void AssemblyEdits()
+        {
+            LoadTable table = Table();
+            // the tag keeps family, variant and flexible duct length only when the room has them (the plain tag is unchanged)
+            LoadUnitsRow row = new LoadUnitsRow { Type = "bedroom", Family = "FCU-DUCT", Variant = "2", FlexMm = 1800 };
+            object[] values = LoadUnitsTags.RoomValues(row, 1.1);
+            Check.Equal("nine values with an assembly", 9, values.Length);
+            List<object> list = new List<object> { LoadUnitsTags.RoomDraftApp };
+            list.AddRange(values);
+            LoadUnitsRow back = new LoadUnitsRow();
+            double safety;
+            Check.True("read", LoadUnitsTags.ReadRoom(list, back, out safety));
+            Check.Equal("family", "FCU-DUCT", back.Family);
+            Check.Equal("variant", "2", back.Variant);
+            Check.Near("flexible duct", 1800, back.FlexMm);
+            Check.Equal("six values without", 6, LoadUnitsTags.RoomValues(new LoadUnitsRow { Type = "office" }, 1.1).Length);
+            Check.Equal("nine values for the family alone", 9, LoadUnitsTags.RoomValues(new LoadUnitsRow { Type = "office", Family = "IU-WALL" }, 1.1).Length);
+
+            LoadUnitsModel model = Sample(table, false);
+            LoadUnitsEdit edit = PlanOk(model, new LoadUnitsOp { Op = "set_family", Id = "R1", Family = "FCU-DUCT" });
+            Check.Equal("family set", "FCU-DUCT", edit.Row.Family);
+            Check.Equal("the choice follows the family", "FCU-9.0 kW", edit.Row.Choice.Model.BlockName);
+            Check.Equal("empty family: the project default", null, PlanOk(model, new LoadUnitsOp { Op = "set_family", Id = "R1", Family = "" }).Row.Family);
+            string error;
+            Check.True("an unknown family is refused", model.Plan(new LoadUnitsOp { Op = "set_family", Id = "R1", Family = "nope" }, out error) == null);
+
+            // variant and flexible duct only for a ducted / packaged family
+            Check.True("variant of a cassette is refused", model.Plan(new LoadUnitsOp { Op = "set_variant", Id = "R1", Variant = "2" }, out error) == null);
+            Check.True("flex of a cassette is refused", model.Plan(new LoadUnitsOp { Op = "set_flex", Id = "R1", Value = 1500 }, out error) == null);
+            LoadUnitsRow r1 = model.Find("R1");
+            r1.Family = "FCU-DUCT";
+            model.Compute(r1);
+            edit = PlanOk(model, new LoadUnitsOp { Op = "set_variant", Id = "R1", Variant = "2" });
+            Check.Equal("variant set", "2", edit.Row.Variant);
+            Check.True("it is an assembly edit", edit.Kind == LoadUnitsEditKind.Assembly);
+            edit = PlanOk(model, new LoadUnitsOp { Op = "set_flex", Id = "R1", Value = 2200 });
+            Check.Near("flex set", 2200, edit.Row.FlexMm);
+            Check.Near("flex 0 is the profile's", 0, PlanOk(model, new LoadUnitsOp { Op = "set_flex", Id = "R1", Value = 0 }).Row.FlexMm);
+            Check.True("flex above 3 m is refused", model.Plan(new LoadUnitsOp { Op = "set_flex", Id = "R1", Value = 3500 }, out error) == null);
+            Check.True("flex under 300 mm is refused", model.Plan(new LoadUnitsOp { Op = "set_flex", Id = "R1", Value = 100 }, out error) == null);
+            Check.True("the packaged family has an assembly", LoadUnitsModel.IsAssemblyFamily(UnitCatalog.Packaged));
+            Check.False("the wall family has none", LoadUnitsModel.IsAssemblyFamily(UnitCatalog.VrvWall));
+
+            // units of another family or another block are swapped / placed again
+            LoadUnitsRow plan = model.Find("R1");
+            plan.Units = new List<LoadUnitsUnit>
+            {
+                new LoadUnitsUnit { Index = plan.Choice.Model.Index, Kw = plan.Choice.Model.Kw, Number = 1, Of = 1, BlockName = plan.Choice.Model.BlockName }
+            };
+            plan.Choice = new UnitChoice { Units = 1, Model = plan.Choice.Model };
+            Check.True("same block, same kW: nothing to do", LoadUnitsModel.ActionFor(plan) == UnitAction.None);
+            plan.Units[0].BlockName = "FCU-CAS-9.0 kW";
+            Check.True("a cassette where a ducted unit is wanted: placed again", LoadUnitsModel.ActionFor(plan) == UnitAction.Replace);
+            plan.Units[0].BlockName = "FCU-7.1 kW";
+            plan.Units[0].Kw = 7.1;
+            Check.True("same family, another model: swapped in place", LoadUnitsModel.ActionFor(plan) == UnitAction.Swap);
+            Check.True("block of the local wall unit", ReferenceEquals(UnitCatalog.FamilyOfBlock(UnitCatalog.LocalWallBlock), UnitCatalog.LocalWall));
+            Check.True("unknown block", UnitCatalog.FamilyOfBlock("nope") == null);
         }
     }
 }

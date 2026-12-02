@@ -1069,3 +1069,16 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
   3. Chạy `HVACPLACEUNITS` lần nữa cho cùng phòng: máy và mọi chi tiết cũ (xdata `HVACAI_UNITPART`) bị thay, không nhân đôi. `Ctrl+Z` một lần hủy hết.
   4. Đổi `unit_profiles.json` (variant 2, flex 2000...) rồi chạy lại: cụm đổi theo.
 - Tự động: kịch bản `units_ducted` (AutoCAD và ZWCAD: nhân bản theo handle, vị trí, xdata, ống mềm 1500 mm giữ bulge, chạy lại thì thay), `UnitCoreTests`; cần người: hình dáng thực tế, preview, các cảnh báo trên bản vẽ thật.
+
+### T70. `HVACLOADUNITS`: cột Family / Var. / Flex mm, cụm hộp gió nháp (AutoCAD 2023 và ZWCAD 2026; U3b 02/12)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: các phòng đã chọn như T52 (có phòng ngủ giáp WC); bản vẽ có `unit_assemblies.json`, `unit_profiles.json` cạnh add-in hoặc ở thư mục cha.
+- Các bước và mong đợi:
+  1. `HVACLOADUNITS`: bảng có thêm ba cột sau "Units": `Family` ("(default)" = họ chung của hộp thoại HVACPLACEUNITS), `Var.` và `Flex mm` (chữ thường = giá trị của hồ sơ loại phòng, chữ đậm = bạn đã sửa; hai cột này chỉ sửa được với họ có cụm hộp gió: FCU-DUCT, IU-DUCT, IDU).
+  2. Đổi `Family` của phòng ngủ sang `FCU-DUCT`: cassette nháp bị thay bằng máy giấu trần ở tường giáp WC, kèm hộp gió, miệng gió, VCD, ống mềm nháp (vẽ thật trong bản vẽ, trên layer của bản mẫu); đổi sang `FCU-WALL` / `IU-WALL`: máy treo tường dựa lưng vào tường giáp WC.
+  3. Đổi `Var.` (ví dụ 2) hoặc `Flex mm` (ví dụ 2000): máy đứng yên, cụm được vẽ lại; `MOVE` máy rồi đổi `Flex mm`: cụm vẽ lại theo vị trí mới của máy. Dòng lệnh báo cảnh báo (miệng gió ngoài phòng, ống mềm quá 3 m...). Ô `Flex mm` ngoài 300-3000 hoặc ô `Var.` của họ không có cụm bị từ chối.
+  4. Commit: máy thành `HVACAI_PLACED`, mọi chi tiết thành `HVACAI_UNITPART`, không còn bản nháp; chạy lại cho cùng phòng thì thay cả cụm cũ. Cancel: máy nháp và chi tiết nháp bị xóa hết. `Ctrl+Z` một lần hủy cả Commit.
+  5. Cột `Model` chỉ liệt kê model của họ chung; model ghim (pin) theo chỉ số Daikin nên chỉ dùng cho họ có chỉ số (cassette, FCU-WALL, FCU-DUCT).
+- Tự động: kịch bản `loadunits_ducted`, `loadunits_ducted_cancel` (AutoCAD và ZWCAD, ZWCAD đi qua các ô của palette), `LoadUnitsTests` (tag, lệnh set_family / set_variant / set_flex, hành động Swap / Replace); cần người: chuột thật, combo, bố cục cột, preview.

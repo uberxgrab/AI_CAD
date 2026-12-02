@@ -1,0 +1,6 @@
+{"ops": [
+  {"op": "set_family", "id": "R1", "family": "FCU-DUCT"},
+  {"op": "set_variant", "id": "R1", "variant": "2"},
+  {"op": "set_flex", "id": "R1", "value": 2000},
+  {"op": "commit"}
+]}

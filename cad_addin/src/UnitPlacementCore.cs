@@ -251,6 +251,23 @@ namespace HvacAiCadAddin.Units
             return TryFind(roomFamily) ?? Find(settings == null ? null : settings.Family);
         }
 
+        /// <summary>The family that has a model drawn with this block (the local wall units share one block), or null.</summary>
+        public static UnitFamily FamilyOfBlock(string blockName)
+        {
+            if (string.IsNullOrEmpty(blockName))
+                return null;
+            foreach (UnitFamily family in AllFamilies)
+            {
+                foreach (UnitModel model in family.Models)
+                {
+                    if (string.Equals(model.BlockName, blockName, StringComparison.OrdinalIgnoreCase))
+                        return family;
+                }
+            }
+
+            return null;
+        }
+
         /// <summary>The family of a name (case-insensitive), or null.</summary>
         public static UnitFamily TryFind(string name)
         {
@@ -287,6 +304,9 @@ namespace HvacAiCadAddin.Units
         /// [room id][1070 unit number][kind][part id]. A rerun for the same room replaces them; HVACQTO counts them by kind.
         /// </summary>
         public const string PartApp = "HVACAI_UNITPART";
+
+        /// <summary>The same parts as drafts of the HVACLOADUNITS review: [room id][unit number][kind][part id][handle of the room outline].</summary>
+        public const string PartDraftApp = "HVACAI_UNITPARTDRAFT";
 
         /// <summary>Extended-data application of the room polylines (HVACROOMS).</summary>
         public const string RoomApp = "HVACAI_ROOM";

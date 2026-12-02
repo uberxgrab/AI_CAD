@@ -86,30 +86,27 @@ namespace HvacAiCadAddin.Units
 
             // The assembly parts are copied from the template by their handle (own transactions again), before ours.
             Dictionary<PlannedUnit, Dictionary<string, ObjectId>> clones = new Dictionary<PlannedUnit, Dictionary<string, ObjectId>>();
-            if (!draft)
+            foreach (PlannedUnit unit in units)
             {
-                foreach (PlannedUnit unit in units)
+                if (unit.Assembly == null || unit.Assembly.Parts.Count == 0)
+                    continue;
+                if (template == null)
                 {
-                    if (unit.Assembly == null || unit.Assembly.Parts.Count == 0)
-                        continue;
-                    if (template == null)
-                    {
-                        result.Notes.Add("Template drawing not available: the assembly of " + unit.RoomId + " is not drawn.");
-                        break;
-                    }
-
-                    List<string> lost;
-                    clones[unit] = template.CloneEntities(db, spaceId, unit.Assembly.Parts.Select(p => p.Source.Handle), out lost);
-                    if (lost.Count > 0)
-                        result.Notes.Add("Not in the template (handles changed? run unit_assemblies.py again): " + string.Join(", ", lost));
+                    result.Notes.Add("Template drawing not available: the assembly of " + unit.RoomId + " is not drawn.");
+                    break;
                 }
+
+                List<string> lost;
+                clones[unit] = template.CloneEntities(db, spaceId, unit.Assembly.Parts.Select(p => p.Source.Handle), out lost);
+                if (lost.Count > 0)
+                    result.Notes.Add("Not in the template (handles changed? run unit_assemblies.py again): " + string.Join(", ", lost));
             }
 
             using (Transaction transaction = db.TransactionManager.StartTransaction())
             {
                 EnsureLayer(transaction, db);
                 EnsureRegApp(transaction, db, draft ? UnitSettings.DraftApp : UnitSettings.PlacedApp);
-                EnsureRegApp(transaction, db, UnitSettings.PartApp);
+                EnsureRegApp(transaction, db, draft ? UnitSettings.PartDraftApp : UnitSettings.PartApp);
 
                 BlockTable blockTable = (BlockTable)transaction.GetObject(db.BlockTableId, OpenMode.ForRead);
                 BlockTableRecord space = (BlockTableRecord)transaction.GetObject(spaceId, OpenMode.ForWrite);
@@ -159,7 +156,7 @@ namespace HvacAiCadAddin.Units
                             ObjectId id;
                             if (!parts.TryGetValue(part.Source.Handle, out id))
                                 continue;
-                            if (PlacePart(transaction, id, part, unit))
+                            if (PlacePart(transaction, id, part, unit, draft))
                                 result.PartIds.Add(id);
                             else
                                 result.Notes.Add("Part " + part.Source.Id + " of " + unit.RoomId + " does not match the template drawing and was removed.");
@@ -178,7 +175,7 @@ namespace HvacAiCadAddin.Units
 
         // Moves a template copy to its place in the assembly (insert: position, rotation, scale; flexible duct: vertices, bulges kept) and
         // tags it HVACAI_UNITPART. Returns false (the copy is erased) when it is not what the assembly says (another entity or vertex count).
-        private static bool PlacePart(Transaction transaction, ObjectId id, PlacedPart part, PlannedUnit unit)
+        private static bool PlacePart(Transaction transaction, ObjectId id, PlacedPart part, PlannedUnit unit, bool draft)
         {
             Entity entity = (Entity)transaction.GetObject(id, OpenMode.ForWrite);
             bool ok = false;
@@ -206,12 +203,17 @@ namespace HvacAiCadAddin.Units
                 return false;
             }
 
-            using (ResultBuffer tag = new ResultBuffer(
-                new TypedValue((int)DxfCode.ExtendedDataRegAppName, UnitSettings.PartApp),
+            List<TypedValue> values = new List<TypedValue>
+            {
+                new TypedValue((int)DxfCode.ExtendedDataRegAppName, draft ? UnitSettings.PartDraftApp : UnitSettings.PartApp),
                 new TypedValue((int)DxfCode.ExtendedDataAsciiString, unit.RoomId ?? ""),
                 new TypedValue((int)DxfCode.ExtendedDataInteger16, (short)unit.Number),
                 new TypedValue((int)DxfCode.ExtendedDataAsciiString, part.Source.Kind ?? ""),
-                new TypedValue((int)DxfCode.ExtendedDataAsciiString, part.Source.Id ?? "")))
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, part.Source.Id ?? "")
+            };
+            if (draft)
+                values.Add(new TypedValue((int)DxfCode.ExtendedDataAsciiString, unit.RoomKey ?? ""));
+            using (ResultBuffer tag = new ResultBuffer(values.ToArray()))
             {
                 entity.XData = tag;
             }
@@ -263,7 +265,7 @@ namespace HvacAiCadAddin.Units
         /// [room id][index][kW][n][of] of its draft tag where it stands, its HVACAI_UNITDRAFT tag removed. Returns the units committed.
         /// </summary>
         internal static int CommitDrafts(Database db, ObjectId spaceId, IList<ObjectId> drafts, IList<ObjectId> erase,
-            ICollection<string> roomIds, out int erasedEarlier)
+            ICollection<string> roomIds, out int erasedEarlier, IList<ObjectId> draftParts = null, IList<ObjectId> eraseParts = null)
         {
             int committed = 0;
             using (Transaction transaction = db.TransactionManager.StartTransaction())
@@ -276,6 +278,43 @@ namespace HvacAiCadAddin.Units
                     DBObject old = transaction.GetObject(id, OpenMode.ForWrite, true);
                     if (!old.IsErased)
                         old.Erase();
+                }
+
+                if (draftParts != null || eraseParts != null)
+                    EnsureRegApp(transaction, db, UnitSettings.PartApp);
+                foreach (ObjectId id in eraseParts ?? new ObjectId[0])
+                {
+                    DBObject old = transaction.GetObject(id, OpenMode.ForWrite, true);
+                    if (!old.IsErased)
+                        old.Erase();
+                }
+
+                // the draft parts of the committed units become HVACAI_UNITPART parts where they stand
+                foreach (ObjectId id in draftParts ?? new ObjectId[0])
+                {
+                    Entity part = transaction.GetObject(id, OpenMode.ForWrite) as Entity;
+                    if (part == null || part.IsErased)
+                        continue;
+                    TypedValue[] values;
+                    using (ResultBuffer buffer = part.GetXDataForApplication(UnitSettings.PartDraftApp))
+                    {
+                        if (buffer == null)
+                            continue;
+                        values = buffer.AsArray();
+                    }
+
+                    if (values.Length < 5)
+                        continue;
+                    using (ResultBuffer clear = new ResultBuffer(new TypedValue((int)DxfCode.ExtendedDataRegAppName, UnitSettings.PartDraftApp)))
+                    {
+                        part.XData = clear;
+                    }
+
+                    using (ResultBuffer tag = new ResultBuffer(
+                        new TypedValue((int)DxfCode.ExtendedDataRegAppName, UnitSettings.PartApp), values[1], values[2], values[3], values[4]))
+                    {
+                        part.XData = tag;
+                    }
                 }
 
                 foreach (ObjectId id in drafts)

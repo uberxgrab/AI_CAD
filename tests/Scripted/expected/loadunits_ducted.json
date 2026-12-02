@@ -1,0 +1,157 @@
+{
+ "scenario": "loadunits_ducted",
+ "about": "HVACLOADUNITS with the operations of loadunits_ducted.review.json on the bedroom R1 (36 m2, 5.94 kW) and the WC R2 behind 2500 mm of its north wall (unit-families plan U3b). Baseline: a FCU-CAS-7.1 kW cassette draft in R1. (1) set_family FCU-DUCT: the cassette draft is replaced by a ducted FCU-7.1 kW placed as HVACPLACEUNITS does (north wall next to the WC, supply side south, profile bedroom: variant 1, flexible duct 1500, 400 mm from the wall) with its assembly as draft parts (HVACAI_UNITPARTDRAFT). (2) set_variant 2 and (3) set_flex 2000: the unit stays where it stands and its draft parts are erased and cloned again from the template (variant 2 of FCU-7.1 kW: 2 boxes, 4 grilles, 4 VCDs, 4 flexible ducts). Commit: the unit becomes HVACAI_PLACED, the draft parts HVACAI_UNITPART [room][1][kind][part id], no draft tag is left, HVACAI_LOAD written (bedroom 5.94 kW, the WC 0). [run-derived]: the unit position (the same as units_ducted).",
+ "checks": [
+  {
+   "name": "the ducted unit FCU-7.1 kW committed as HVACAI_PLACED, supply side facing south",
+   "where": {
+    "type": "INSERT",
+    "block": "FCU-7.1 kW",
+    "layer": "EIA_1 MECHANICAL EQUIPMENT",
+    "rot": 180,
+    "xdata": {
+     "HVACAI_PLACED": [
+      "R1",
+      63,
+      7.1,
+      1,
+      1
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "[run-derived] the unit stands where HVACPLACEUNITS puts it (units_ducted)",
+   "where": {
+    "type": "INSERT",
+    "block": "FCU-7.1 kW",
+    "pos": [
+     3988.05,
+     5372.99,
+     0
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "no cassette left",
+   "where": {
+    "type": "INSERT",
+    "block": "FCU-CAS-7.1 kW"
+   },
+   "count": 0
+  },
+  {
+   "name": "2 boxes (Ra box and Sa box) as HVACAI_UNITPART parts",
+   "where": {
+    "type": "INSERT",
+    "xdata": {
+     "HVACAI_UNITPART": [
+      "R1",
+      1,
+      "box",
+      "p1"
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "supply box p2",
+   "where": {
+    "type": "INSERT",
+    "xdata": {
+     "HVACAI_UNITPART": [
+      "R1",
+      1,
+      "box",
+      "p2"
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "four grilles (variant 2): two return, two supply",
+   "where": {
+    "type": "INSERT",
+    "block": "Return Air Grill"
+   },
+   "count": 2
+  },
+  {
+   "name": "two supply diffusers",
+   "where": {
+    "type": "INSERT",
+    "block": "Supply Air Diffuser"
+   },
+   "count": 2
+  },
+  {
+   "name": "four VCDs",
+   "where": {
+    "type": "INSERT",
+    "block": "VCD D300"
+   },
+   "count": 4
+  },
+  {
+   "name": "four flexible ducts",
+   "where": {
+    "type": "LWPOLYLINE",
+    "xdata_without": [
+     "HVACAI_ROOM"
+    ]
+   },
+   "count": 4
+  },
+  {
+   "name": "every flexible duct is 2000 mm from end to end",
+   "chord": {
+    "type": "LWPOLYLINE",
+    "xdata_without": [
+     "HVACAI_ROOM"
+    ]
+   },
+   "length": 2000
+  },
+  {
+   "name": "no draft tag is left (unit, parts, rooms)",
+   "where": {
+    "xdata_without": [
+     "HVACAI_LOADDRAFT",
+     "HVACAI_UNITDRAFT",
+     "HVACAI_UNITPARTDRAFT"
+    ]
+   },
+   "count": 19
+  },
+  {
+   "name": "R1 load written: bedroom 5.94 kW",
+   "where": {
+    "type": "LWPOLYLINE",
+    "xdata": {
+     "HVACAI_LOAD": [
+      "bedroom",
+      150,
+      5.94,
+      1.1
+     ],
+     "HVACAI_ROOM": [
+      "R1",
+      "room",
+      "PHONG NGU",
+      36
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "2 outlines, 2 labels, 1 unit, 14 parts",
+   "where": {},
+   "count": 19
+  }
+ ]
+}

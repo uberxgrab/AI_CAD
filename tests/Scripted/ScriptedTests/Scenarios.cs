@@ -467,6 +467,12 @@ namespace ScriptedTests
             new Scenario { Name = "loadunits_cancel", Build = b => BuildTaggedRooms(b, false) },
             new Scenario { Name = "loadunits_drafts", Build = b => BuildTaggedRooms(b, false) },
 
+            // HVACLOADUNITS with the unit families (U3b): the bedroom of units_ducted without loads. The review script sets its family to FCU-DUCT
+            // (the cassette draft is replaced by a ducted unit with draft assembly parts), then variant 2 and a flexible duct of 2000 mm (the
+            // assembly is drawn again where the unit stands), and commits (the draft parts become HVACAI_UNITPART parts).
+            new Scenario { Name = "loadunits_ducted", Build = BuildLoadUnitsDucted },
+            new Scenario { Name = "loadunits_ducted_cancel", Build = BuildLoadUnitsDucted },
+
             // HVACROUTEDRAFT: the loaded rooms with one cassette in each room; the target is the shaft.
             new Scenario { Name = "routedraft", Build = BuildRouteDraft },
 
@@ -571,6 +577,14 @@ namespace ScriptedTests
         {
             b.RoomLayers();
             b.Room("R1", "room", "PHONG NGU", 72.0, 4000, 4500, new double[] { 0, 0, 8000, 0, 8000, 9000, 0, 9000 }, "bedroom", 150, 5.94, 1.1);
+            b.Room("R2", "room", "WC", 4.5, 1250, 10100, new double[] { 0, 9200, 2500, 9200, 2500, 11000, 0, 11000 });
+        }
+
+        // The rooms of units_ducted without loads (the review computes them): the bedroom (36 m2 on its label: 5.94 kW) and the WC behind its north wall.
+        private static void BuildLoadUnitsDucted(ScenarioBuilder b)
+        {
+            b.RoomLayers();
+            b.Room("R1", "room", "PHONG NGU", 36.0, 4000, 4500, new double[] { 0, 0, 8000, 0, 8000, 9000, 0, 9000 });
             b.Room("R2", "room", "WC", 4.5, 1250, 10100, new double[] { 0, 9200, 2500, 9200, 2500, 11000, 0, 11000 });
         }
 

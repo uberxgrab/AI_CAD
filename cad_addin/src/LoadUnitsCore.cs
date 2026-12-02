@@ -39,6 +39,9 @@ namespace HvacAiCadAddin.Load
         public int Number;
         public int Of;
 
+        /// <summary>The block the draft unit is (set from the drawing; null: not known): tells the family and model of units of families without a Daikin index.</summary>
+        public string BlockName;
+
         /// <summary>The insertion point and rotation now, and when the command placed the unit.</summary>
         public double X, Y, Rotation;
         public double OrigX, OrigY, OrigRotation;
@@ -76,6 +79,10 @@ namespace HvacAiCadAddin.Load
         /// <summary>Unit family chosen for this room (a UnitCatalog name); null or unknown = the project default (UnitSettings.Family).</summary>
         public string Family;
 
+        /// <summary>Ducted families: the assembly variant (null: the room type's profile) and the flexible duct length in mm (0: the profile's).</summary>
+        public string Variant;
+        public double FlexMm;
+
         // ---- computed by LoadUnitsModel.Compute
         public bool Cooled;
         public double WPerM2;
@@ -112,7 +119,7 @@ namespace HvacAiCadAddin.Load
             {
                 Key = Key, Id = Id, Name = Name, Kind = Kind, AreaM2 = AreaM2, Polygon = Polygon,
                 Type = Type, TypeByUser = TypeByUser, WOverride = WOverride, Skipped = Skipped, PinIndex = PinIndex, PinCount = PinCount,
-                Units = Units
+                Family = Family, Variant = Variant, FlexMm = FlexMm, Units = Units
             };
         }
     }
@@ -143,6 +150,9 @@ namespace HvacAiCadAddin.Load
 
         /// <summary>The safety factor of every row.</summary>
         Safety,
+
+        /// <summary>Assembly variant or flexible duct length: the assemblies of the row's units are drawn again where the units stand.</summary>
+        Assembly,
 
         /// <summary>"Reset units": the row's units are placed again by the program, moved ones too.</summary>
         ResetUnits,
@@ -188,6 +198,8 @@ namespace HvacAiCadAddin.Load
         [DataMember(Name = "value")] public double? Value;
         [DataMember(Name = "index")] public int Index;
         [DataMember(Name = "count")] public int Count;
+        [DataMember(Name = "family")] public string Family;
+        [DataMember(Name = "variant")] public string Variant;
         [DataMember(Name = "x")] public double X;
         [DataMember(Name = "y")] public double Y;
 
@@ -208,7 +220,8 @@ namespace HvacAiCadAddin.Load
         /// {"ops": [{"op":"set_type","id":"R3","type":"meeting"} ("auto": the type by the name), {"op":"set_wm2","id":"R2","value":200}
         /// (no value or a negative one: the table's), {"op":"set_safety","value":1.2}, {"op":"set_model","id":"R3","index":50,"count":2}
         /// (index 0 / count 0: chosen by the program), {"op":"auto_model","id":"R3"}, {"op":"skip","id":"R1"} (again: included),
-        /// {"op":"reset_units","id":"R2"}, {"op":"move_unit","id":"R2","index":1,"x":2000,"y":3475} (the user's MOVE of unit 1),
+        /// {"op":"reset_units","id":"R2"}, {"op":"set_family","id":"R2","family":"FCU-DUCT"} (empty: the project default), {"op":"set_variant","id":"R2",
+        /// "variant":"2"} (empty: the profile's), {"op":"set_flex","id":"R2","value":2000} (0: the profile's, mm), {"op":"move_unit","id":"R2","index":1,"x":2000,"y":3475} (the user's MOVE of unit 1),
         /// {"op":"commit"}]}. Without a final commit or cancel the review stays open.
         /// </summary>
         public static LoadUnitsScript Parse(string json)
@@ -242,10 +255,30 @@ namespace HvacAiCadAddin.Load
         public const int FlagTypeByUser = 1;
         public const int FlagSkipped = 2;
 
-        /// <summary>The values after the application name: type, W/m2 override (-1 none), safety, flags, pinned index, pinned count.</summary>
+        /// <summary>
+        /// The values after the application name: type, W/m2 override (-1 none), safety, flags, pinned index, pinned count; then, only when
+        /// the room has them (unit-families plan U3b), family name ("" = the project default), assembly variant ("" = the profile's) and flexible
+        /// duct length (0 = the profile's).
+        /// </summary>
         public static object[] RoomValues(LoadUnitsRow row, double safety)
         {
             int flags = (row.TypeByUser ? FlagTypeByUser : 0) | (row.Skipped ? FlagSkipped : 0);
+            if (!string.IsNullOrEmpty(row.Family) || !string.IsNullOrEmpty(row.Variant) || row.FlexMm > 0)
+            {
+                return new object[]
+                {
+                    row.Type ?? LoadCore.OtherType,
+                    row.WOverride.HasValue ? row.WOverride.Value : -1.0,
+                    safety,
+                    (short)flags,
+                    row.PinIndex,
+                    (short)row.PinCount,
+                    row.Family ?? "",
+                    row.Variant ?? "",
+                    row.FlexMm
+                };
+            }
+
             return new object[]
             {
                 row.Type ?? LoadCore.OtherType,
@@ -274,6 +307,18 @@ namespace HvacAiCadAddin.Load
             row.Skipped = (flags & FlagSkipped) != 0;
             row.PinIndex = Math.Max(0, AsInt(values[5]));
             row.PinCount = Math.Max(0, AsInt(values[6]));
+            row.Family = null;
+            row.Variant = null;
+            row.FlexMm = 0;
+            if (values.Count >= 10)
+            {
+                string family = values[7] as string, variant = values[8] as string;
+                double flex;
+                row.Family = string.IsNullOrEmpty(family) ? null : family;
+                row.Variant = string.IsNullOrEmpty(variant) ? null : variant;
+                row.FlexMm = AsDouble(values[9], out flex) && flex > 0 ? flex : 0;
+            }
+
             safety = s;
             return true;
         }
@@ -383,6 +428,12 @@ namespace HvacAiCadAddin.Load
         public readonly List<LoadUnitsUnit> Orphans = new List<LoadUnitsUnit>();
 
         public UnitFamily Family { get { return UnitCatalog.Find(Settings.Family); } }
+
+        /// <summary>True for the families that have an assembly (boxes, diffusers, flexible ducts): ducted and packaged.</summary>
+        public static bool IsAssemblyFamily(UnitFamily family)
+        {
+            return family != null && (family.Mount == UnitMount.Ducted || family.Mount == UnitMount.Packaged);
+        }
 
         /// <summary>True when the W/m2 table says its values are placeholders (the window says so in red).</summary>
         public bool Placeholder
@@ -521,9 +572,20 @@ namespace HvacAiCadAddin.Load
                 return have == 0 ? UnitAction.None : UnitAction.Erase;
             if (have == wanted)
             {
+                // another family: the units are placed again, wherever the old ones stand (the mount decides where they go)
+                UnitFamily wantedFamily = UnitCatalog.FamilyOfBlock(row.Choice.Model.BlockName);
                 foreach (LoadUnitsUnit unit in row.Units)
                 {
-                    if (unit.Index != row.Choice.Model.Index)
+                    UnitFamily was = UnitCatalog.FamilyOfBlock(unit.BlockName);
+                    if (was != null && wantedFamily != null && !ReferenceEquals(was, wantedFamily))
+                        return UnitAction.Replace;
+                }
+
+                foreach (LoadUnitsUnit unit in row.Units)
+                {
+                    UnitModel model = row.Choice.Model;
+                    if (unit.Index != model.Index || Math.Abs(unit.Kw - model.Kw) > 1e-6
+                        || (unit.BlockName != null && !string.Equals(unit.BlockName, model.BlockName, StringComparison.OrdinalIgnoreCase)))
                         return UnitAction.Swap;
                 }
 
@@ -706,9 +768,9 @@ namespace HvacAiCadAddin.Load
                 }
                 case "set_model":
                 {
-                    if (op.Index < 0 || (op.Index > 0 && ModelOf(op.Index) == null))
+                    if (op.Index < 0 || (op.Index > 0 && ModelOf(op.Index, FamilyOf(row)) == null))
                     {
-                        error = "no " + Family.Name + " model with the index " + op.Index.ToString(CultureInfo.InvariantCulture);
+                        error = "no " + FamilyOf(row).Name + " model with the index " + op.Index.ToString(CultureInfo.InvariantCulture);
                         return null;
                     }
 
@@ -732,6 +794,54 @@ namespace HvacAiCadAddin.Load
                     next.PinIndex = 0;
                     next.PinCount = 0;
                     break;
+                case "set_family":
+                {
+                    string familyName = (op.Family ?? op.Type ?? "").Trim();
+                    if (familyName.Length == 0 || string.Equals(familyName, "auto", StringComparison.OrdinalIgnoreCase) || familyName == "(default)")
+                        next.Family = null;
+                    else if (UnitCatalog.TryFind(familyName) == null)
+                    {
+                        error = "unknown unit family " + familyName;
+                        return null;
+                    }
+                    else
+                        next.Family = UnitCatalog.TryFind(familyName).Name;
+                    next.PinIndex = 0;
+                    break;
+                }
+                case "set_variant":
+                {
+                    string variant = (op.Variant ?? op.Type ?? "").Trim();
+                    if (!IsAssemblyFamily(FamilyOf(row)))
+                    {
+                        error = "the family " + FamilyOf(row).Name + " has no assembly (ducted and packaged units only)";
+                        return null;
+                    }
+
+                    next.Variant = variant.Length == 0 || string.Equals(variant, "auto", StringComparison.OrdinalIgnoreCase) ? null : variant;
+                    edit.Kind = LoadUnitsEditKind.Assembly;
+                    break;
+                }
+                case "set_flex":
+                {
+                    double value = op.Value.HasValue ? op.Value.Value : 0;
+                    if (!IsAssemblyFamily(FamilyOf(row)))
+                    {
+                        error = "the family " + FamilyOf(row).Name + " has no flexible ducts (ducted and packaged units only)";
+                        return null;
+                    }
+
+                    if (double.IsNaN(value) || value < 0 || (value > 0 && (value < AssemblyLibrary.MinFlexMm || value > AssemblyLibrary.MaxFlexMm)))
+                    {
+                        error = "the flexible duct length must be " + AssemblyLibrary.MinFlexMm.ToString("0", CultureInfo.InvariantCulture) + " to "
+                            + AssemblyLibrary.MaxFlexMm.ToString("0", CultureInfo.InvariantCulture) + " mm (0: the profile's)";
+                        return null;
+                    }
+
+                    next.FlexMm = value;
+                    edit.Kind = LoadUnitsEditKind.Assembly;
+                    break;
+                }
                 case "skip":
                     next.Skipped = !row.Skipped;
                     break;

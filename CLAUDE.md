@@ -121,7 +121,7 @@ The add-in registers these commands in `cad_addin/src/`:
 | `HVACPLACEODU` | Picks and places the outdoor unit for selected indoor units (`VrvTables`). |
 | `HVACRISER` | Multi-floor refrigerant riser: cumulative index, sizes, refnets, markers and schedule; option (R3, default off) draws gas + liquid as touching `c-sec` pairs that `HVACQTO` counts. |
 | `HVACREVIEW` | Room review window (drafts on `HVAC-ROOM-DRAFT`, palette is only a view; Commit/Cancel; phase C1-C3). Headless + ZWCAD verified; real mouse/grips need manual tests (T41-T44). |
-| `HVACLOADUNITS` | Loads and indoor units in one review window (phase D1; drafts `HVACAI_LOADDRAFT` / `HVACAI_UNITDRAFT`; Commit equals `HVACLOAD` + `HVACPLACEUNITS`). Verified headless on both CADs; manual tests T52-T54. |
+| `HVACLOADUNITS` | Loads and indoor units in one review window (phase D1; drafts `HVACAI_LOADDRAFT` / `HVACAI_UNITDRAFT`; Commit equals `HVACLOAD` + `HVACPLACEUNITS`). Verified headless on both CADs; manual tests T52-T54. Since U3b (02/12): Family / Var. / Flex mm columns, ducted drafts with `HVACAI_UNITPARTDRAFT` parts (`loadunits_ducted`; T70). |
 | `HVACAIBRIDGE` | `[Start/Stop/Status/Autostart]` the named-pipe AI bridge `\\.\pipe\HvacAiCad-<pid>` (current user only); dispatcher on Idle + 250 ms timer; read tools and command tools. Headless on both CADs; Idle path needs manual tests. |
 | `HVACAIRUN` | Hidden: runs a bridge command tool (`apply_norm`, `propose_ductline`, `propose_water_sizes`, `export_boq`, `apply_rooms`, `apply_loads`, `propose_units`, `propose_routes`) in command context, one undo group. Does nothing when typed. |
 

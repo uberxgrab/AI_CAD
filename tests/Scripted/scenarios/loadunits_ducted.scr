@@ -1,0 +1,4 @@
+; HVACLOADUNITS with the operations of loadunits_ducted.review.json (family FCU-DUCT, assembly variant 2, flexible duct 2000 mm), then commit.
+HVACLOADUNITS
+ALL
+
