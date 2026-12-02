@@ -1,0 +1,181 @@
+{
+ "scenario": "odu_local",
+ "about": "HVACPLACEODU local mode (unit-families plan U4c). Run 1: the 5.0 kW and the 7.1 kW local cassettes picked one by one, mode Picks (Enter): one centre pick per unit in the order of the selection; run 2: the 10.0 kW cassette, the 12.5 kW cassette and the 7.1 kW ducted unit, mode Line along 0,20000-10000,20000 with the default clearance (300 mm): the units stand one after the other from the start of the line, each a block width + 300 mm after the previous (the block's bounding box centre on the line). Each outdoor unit is the plan view OU-NIV of the same kW (LocalOutdoor.Pair) with the VRV writer: HVACAI_ODU [HP 0, index 0, 0, ratio 0, 1 unit, handle of the indoor unit], label MText tagged HVACAI_ODULABEL. [run-derived]: the positions.",
+ "checks": [
+  {
+   "name": "the 5.0 kW cassette got an OU-NIV 5.0 kW plan view, HP 0 and its indoor unit's handle in HVACAI_ODU",
+   "where": {
+    "type": "INSERT",
+    "block": "OU-NIV 5.0 kW-Plan view",
+    "layer": "EIA_1 MECHANICAL EQUIPMENT",
+    "xdata": {
+     "HVACAI_ODU": [
+      0,
+      0,
+      0,
+      0,
+      1,
+      "<handle>"
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "the 7.1 kW cassette and the 7.1 kW ducted unit each got an OU-NIV 7.1 kW plan view",
+   "where": {
+    "type": "INSERT",
+    "block": "OU-NIV 7.1 kW-Plan view",
+    "layer": "EIA_1 MECHANICAL EQUIPMENT",
+    "xdata": {
+     "HVACAI_ODU": [
+      0,
+      0,
+      0,
+      0,
+      1,
+      "<handle>"
+     ]
+    }
+   },
+   "count": 2
+  },
+  {
+   "name": "the 10.0 kW cassette got an OU-NIV 10.0 kW plan view",
+   "where": {
+    "type": "INSERT",
+    "block": "OU-NIV 10.0 kW-Plan view",
+    "layer": "EIA_1 MECHANICAL EQUIPMENT",
+    "xdata": {
+     "HVACAI_ODU": [
+      0,
+      0,
+      0,
+      0,
+      1,
+      "<handle>"
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "the 12.5 kW cassette got an OU-NIV 12.5 kW plan view",
+   "where": {
+    "type": "INSERT",
+    "block": "OU-NIV 12.5 kW-Plan view",
+    "layer": "EIA_1 MECHANICAL EQUIPMENT",
+    "xdata": {
+     "HVACAI_ODU": [
+      0,
+      0,
+      0,
+      0,
+      1,
+      "<handle>"
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "five outdoor labels on the annotation layer, tagged with the handle of their outdoor unit",
+   "where": {
+    "type": "MTEXT",
+    "layer": "EIA_1 MECHANICAL EQUIPMENT ANNOTATIONS",
+    "xdata": {
+     "HVACAI_ODULABEL": [
+      "<handle>"
+     ]
+    }
+   },
+   "count": 5
+  },
+  {
+   "name": "the five indoor units are unchanged",
+   "where": {
+    "type": "INSERT",
+    "layer": "EIA_1 MECHANICAL EQUIPMENT",
+    "xdata_without": [
+     "HVACAI_ODU"
+    ]
+   },
+   "count": 5
+  },
+  {
+   "name": "[run-derived] picks run: the first pick (2000,6000) is the first unit selected, the 5.0 kW cassette",
+   "where": {
+    "type": "INSERT",
+    "block": "OU-NIV 5.0 kW-Plan view",
+    "pos": [
+     2039.05,
+     5849.8,
+     0
+    ],
+    "rot": 0
+   },
+   "count": 1
+  },
+  {
+   "name": "[run-derived] picks run: the second pick (5000,6000) is the 7.1 kW cassette",
+   "where": {
+    "type": "INSERT",
+    "block": "OU-NIV 7.1 kW-Plan view",
+    "pos": [
+     4998.63,
+     5851.86,
+     0
+    ],
+    "rot": 0
+   },
+   "count": 1
+  },
+  {
+   "name": "[run-derived] line run: the 10.0 kW unit stands first, at the start of the line",
+   "where": {
+    "type": "INSERT",
+    "block": "OU-NIV 10.0 kW-Plan view",
+    "pos": [
+     468.61,
+     19814.23,
+     0
+    ],
+    "rot": 0
+   },
+   "count": 1
+  },
+  {
+   "name": "[run-derived] line run: the 12.5 kW unit one width + 300 mm further",
+   "where": {
+    "type": "INSERT",
+    "block": "OU-NIV 12.5 kW-Plan view",
+    "pos": [
+     1758.1,
+     19841.03,
+     0
+    ],
+    "rot": 0
+   },
+   "count": 1
+  },
+  {
+   "name": "[run-derived] line run: the 7.1 kW unit after it",
+   "where": {
+    "type": "INSERT",
+    "block": "OU-NIV 7.1 kW-Plan view",
+    "pos": [
+     2959.55,
+     19851.86,
+     0
+    ],
+    "rot": 0
+   },
+   "count": 1
+  },
+  {
+   "name": "everything: 5 indoor units, 5 outdoor units, 5 labels, the line",
+   "where": {},
+   "count": 16
+  }
+ ]
+}

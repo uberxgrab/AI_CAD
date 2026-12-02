@@ -140,10 +140,18 @@ namespace HvacAiCadAddin.Vrv
 
         public bool WriteLabel = true;
 
+        /// <summary>Local mode (local indoor units, step U4c): the gap between two outdoor units placed along a line, mm.</summary>
+        public double LocalClearance = 300;
+
+        /// <summary>Local mode: pair the units with the OU-HP heat-pump outdoor units where the template has them.</summary>
+        public bool HeatPump;
+
         public bool IsValid(out string error)
         {
             error = null;
-            if (double.IsNaN(TextHeight) || TextHeight < 20 || TextHeight > 2000)
+            if (double.IsNaN(LocalClearance) || LocalClearance < 0 || LocalClearance > 5000)
+                error = "The clearance between local outdoor units must be between 0 and 5000 mm.";
+            else if (double.IsNaN(TextHeight) || TextHeight < 20 || TextHeight > 2000)
                 error = "The text height must be between 20 and 2000 mm.";
             else if (ModelText != null && ModelText.Length > 80)
                 error = "The model text is longer than 80 characters.";
@@ -156,6 +164,8 @@ namespace HvacAiCadAddin.Vrv
             text.Append("textheight=").Append(TextHeight.ToString("R", CultureInfo.InvariantCulture)).Append('\n');
             text.Append("model=").Append(Clean(ModelText)).Append('\n');
             text.Append("label=").Append(WriteLabel ? "1" : "0").Append('\n');
+            text.Append("clearance=").Append(LocalClearance.ToString("R", CultureInfo.InvariantCulture)).Append('\n');
+            text.Append("heatpump=").Append(HeatPump ? "1" : "0").Append('\n');
             return text.ToString();
         }
 
@@ -188,6 +198,14 @@ namespace HvacAiCadAddin.Vrv
                         break;
                     case "label":
                         settings.WriteLabel = value != "0";
+                        break;
+                    case "clearance":
+                        if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out number)
+                            && !double.IsNaN(number) && !double.IsInfinity(number) && number >= 0 && number <= 5000)
+                            settings.LocalClearance = number;
+                        break;
+                    case "heatpump":
+                        settings.HeatPump = value == "1";
                         break;
                 }
             }

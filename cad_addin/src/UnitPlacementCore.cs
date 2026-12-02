@@ -650,6 +650,99 @@ namespace HvacAiCadAddin.Units
         }
     }
 
+    /// <summary>One outdoor unit position of <see cref="LocalOutdoorLayout"/>: centre and the rotation (radians) of the block's X axis.</summary>
+    public sealed class OutdoorSpot
+    {
+        public double X;
+        public double Y;
+        public double Angle;
+
+        /// <summary>True when the spot lies beyond the end of the path (the last segment was extended).</summary>
+        public bool Beyond;
+    }
+
+    /// <summary>Where the outdoor units of the local mode of HVACPLACEODU stand (AutoCAD-free; HVACPLACEODU step U4c).</summary>
+    public static class LocalOutdoorLayout
+    {
+        /// <summary>The clearance between two outdoor units along a line (the setting's default), mm.</summary>
+        public const double DefaultClearance = 300;
+
+        /// <summary>
+        /// The local indoor unit a block stands for: the model whose block is named <paramref name="blockName"/> (the shared local wall block
+        /// by the kW of its HVACAI_PLACED tag, <paramref name="tagKw"/>, 0 when there is none). Null for every other block (the VRV families too).
+        /// </summary>
+        public static UnitModel Identify(string blockName, double tagKw, out UnitFamily family)
+        {
+            family = null;
+            if (string.IsNullOrEmpty(blockName))
+                return null;
+            foreach (UnitFamily candidate in UnitCatalog.AllFamilies)
+            {
+                if (candidate.System != UnitSystem.Local)
+                    continue;
+                foreach (UnitModel model in candidate.Models)
+                {
+                    if (!string.Equals(model.BlockName, blockName, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (model.Visibility != null && Math.Abs(model.Kw - tagKw) > 1e-6)
+                        continue;
+                    family = candidate;
+                    return model;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Positions along a path (a line or a polyline, at least two points) for units of the given widths, in order: the first starts at the
+        /// path's start, each next one a <paramref name="clearance"/> after the previous; the angle is the direction of the segment under the
+        /// centre. Spots past the end continue along the last segment (Beyond).
+        /// </summary>
+        public static List<OutdoorSpot> AlongPath(IList<double[]> path, IList<double> widths, double clearance)
+        {
+            List<OutdoorSpot> spots = new List<OutdoorSpot>();
+            List<double[]> segments = new List<double[]>();   // x1, y1, x2, y2, start distance, length
+            double total = 0;
+            for (int i = 0; path != null && i + 1 < path.Count; i++)
+            {
+                double dx = path[i + 1][0] - path[i][0], dy = path[i + 1][1] - path[i][1];
+                double length = Math.Sqrt(dx * dx + dy * dy);
+                if (length < 1e-9)
+                    continue;
+                segments.Add(new[] { path[i][0], path[i][1], path[i + 1][0], path[i + 1][1], total, length });
+                total += length;
+            }
+
+            if (segments.Count == 0)
+                return spots;
+            double at = 0;
+            for (int k = 0; k < widths.Count; k++)
+            {
+                double centre = at + widths[k] / 2;
+                double[] seg = segments[segments.Count - 1];
+                foreach (double[] candidate in segments)
+                {
+                    if (centre <= candidate[4] + candidate[5] + 1e-9)
+                    {
+                        seg = candidate;
+                        break;
+                    }
+                }
+
+                double ux = (seg[2] - seg[0]) / seg[5], uy = (seg[3] - seg[1]) / seg[5];
+                double along = centre - seg[4];
+                spots.Add(new OutdoorSpot
+                {
+                    X = seg[0] + ux * along, Y = seg[1] + uy * along, Angle = Math.Atan2(uy, ux), Beyond = centre > total + 1e-9
+                });
+                at += widths[k] + clearance;
+            }
+
+            return spots;
+        }
+    }
+
     public sealed class PlacedUnitPose
     {
         /// <summary>Centre of the unit body.</summary>

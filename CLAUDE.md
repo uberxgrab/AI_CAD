@@ -118,7 +118,7 @@ The add-in registers these commands in `cad_addin/src/`:
 | `HVACLOAD` | Area x W/m² x safety factor per room (user decision, PLACEHOLDER table); writes `HVACAI_LOAD` xdata and a CSV. Not yet hand-tested. |
 | `HVACPLACEUNITS` | Chooses indoor units per room from the load and places them: cassettes as before, since U3a (02/12) any of 9 families per room (wall units on the WC / exterior wall, ducted units with the assembly cloned from the template, `HVACAI_UNITPART`). Verified headless on both CADs (`units`, `units_wall`, `units_ducted`); T68-T69. |
 | `HVACROUTEDRAFT` | Rough orthogonal trees from units to a target or shaft (unit port offsets are ASSUMPTIONS). |
-| `HVACPLACEODU` | Picks and places the outdoor unit for selected indoor units (`VrvTables`). |
+| `HVACPLACEODU` | Picks and places the outdoor unit for selected indoor units (`VrvTables`); local indoor units (U4c) get one `OU-NIV` / `OU-HP` plan view each, by picks or spaced along a picked line (clearance setting, 300 mm). |
 | `HVACRISER` | Multi-floor refrigerant riser: cumulative index, sizes, refnets, markers and schedule; option (R3, default off) draws gas + liquid as touching `c-sec` pairs that `HVACQTO` counts. |
 | `HVACREVIEW` | Room review window (drafts on `HVAC-ROOM-DRAFT`, palette is only a view; Commit/Cancel; phase C1-C3). Headless + ZWCAD verified; real mouse/grips need manual tests (T41-T44). |
 | `HVACLOADUNITS` | Loads and indoor units in one review window (phase D1; drafts `HVACAI_LOADDRAFT` / `HVACAI_UNITDRAFT`; Commit equals `HVACLOAD` + `HVACPLACEUNITS`). Verified headless on both CADs; manual tests T52-T54. Since U3b (02/12): Family / Var. / Flex mm columns, ducted drafts with `HVACAI_UNITPARTDRAFT` parts (`loadunits_ducted`; T70). |

@@ -457,6 +457,7 @@ namespace ScriptedTests
             new Scenario { Name = "units_wall", Build = BuildUnitFamilies },
             new Scenario { Name = "units_ducted", Build = BuildDuctedRoom },
             new Scenario { Name = "units_ducted_shallow", Build = BuildDuctedShallowRoom },
+            new Scenario { Name = "odu_local", Build = BuildOduLocal },
 
             // HVACLOADUNITS (phase D1 of docs/SIZING_REVIEW_PLAN.md): the rooms of "load" (no loads yet). load_then_units runs HVACLOAD and
             // HVACPLACEUNITS with their defaults; loadunits (the review answered yes, no edit) must dump the same. The others edit the
@@ -588,6 +589,20 @@ namespace ScriptedTests
             b.RoomLayers();
             b.Room("R1", "room", "PHONG NGU", 48.8, 4000, 5950, new double[] { 0, 2900, 8000, 2900, 8000, 9000, 0, 9000 }, "bedroom", 150, 5.94, 1.1);
             b.Room("R2", "room", "WC", 4.5, 1250, 10100, new double[] { 0, 9200, 2500, 9200, 2500, 11000, 0, 11000 });
+        }
+
+        // HVACPLACEODU local mode (step U4c): two local cassettes (5.0 and 7.1 kW) in 0,0-10000,5000 for the picks run; a 10.0 kW cassette, a 12.5 kW
+        // cassette and a 7.1 kW ducted unit in 0,10000-10000,15000 for the line run, and the line 0,20000-10000,20000.
+        private static void BuildOduLocal(ScenarioBuilder b)
+        {
+            b.ImportBlocks("IU-CAS 5.0 kW", "IU-CAS 7.1 kW", "IU-CAS 10.0 kW", "IU-CAS 12.5 kW", "IU-7.1 kW");
+            b.ImportLayers(ScenarioBuilder.EquipmentLayer);
+            b.Insert("IU-CAS 5.0 kW", ScenarioBuilder.EquipmentLayer, 2000, 2000);
+            b.Insert("IU-CAS 7.1 kW", ScenarioBuilder.EquipmentLayer, 5000, 2000);
+            b.Insert("IU-CAS 10.0 kW", ScenarioBuilder.EquipmentLayer, 2000, 12000);
+            b.Insert("IU-CAS 12.5 kW", ScenarioBuilder.EquipmentLayer, 5000, 12000);
+            b.Insert("IU-7.1 kW", ScenarioBuilder.EquipmentLayer, 8000, 12000);
+            b.Line("0", 0, 20000, 10000, 20000);
         }
 
         // The rooms of units_ducted without loads (the review computes them): the bedroom (36 m2 on its label: 5.94 kW) and the WC behind its north wall.

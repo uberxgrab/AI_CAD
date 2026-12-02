@@ -283,6 +283,17 @@ namespace OduRiserCoreTests
                 Check.True("valid", new OduSettings().IsValid(out error));
                 Check.False("invalid", new OduSettings { TextHeight = 1 }.IsValid(out error));
                 Check.Contains("error text", error, "text height");
+
+                // local mode settings (U4c): clearance 300 mm and heat pump off by default, remembered, bad values ignored
+                OduSettings local = new OduSettings();
+                Check.Near("default clearance", 300, local.LocalClearance);
+                Check.False("heat pump off by default", local.HeatPump);
+                OduSettings localBack = OduSettings.Deserialize(new OduSettings { LocalClearance = 450, HeatPump = true }.Serialize());
+                Check.Near("clearance remembered", 450, localBack.LocalClearance);
+                Check.True("heat pump remembered", localBack.HeatPump);
+                Check.Near("negative clearance ignored", 300, OduSettings.Deserialize("clearance=-5").LocalClearance);
+                Check.False("invalid clearance", new OduSettings { LocalClearance = 9000 }.IsValid(out error));
+                Check.Contains("clearance error text", error, "clearance");
             });
         }
 

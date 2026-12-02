@@ -1082,3 +1082,17 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
   4. Commit: máy thành `HVACAI_PLACED`, mọi chi tiết thành `HVACAI_UNITPART`, không còn bản nháp; chạy lại cho cùng phòng thì thay cả cụm cũ. Cancel: máy nháp và chi tiết nháp bị xóa hết. `Ctrl+Z` một lần hủy cả Commit.
   5. Cột `Model` chỉ liệt kê model của họ chung; model ghim (pin) theo chỉ số Daikin nên chỉ dùng cho họ có chỉ số (cassette, FCU-WALL, FCU-DUCT).
 - Tự động: kịch bản `loadunits_ducted`, `loadunits_ducted_cancel` (AutoCAD và ZWCAD, ZWCAD đi qua các ô của palette), `LoadUnitsTests` (tag, lệnh set_family / set_variant / set_flex, hành động Swap / Replace); cần người: chuột thật, combo, bố cục cột, preview.
+
+### T71. `HVACPLACEODU` chế độ cục bộ (dàn lạnh local) và cụm nằm trong phòng nông (AutoCAD 2023 và ZWCAD 2026; U4 02/12)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: bản vẽ có vài dàn lạnh local (`IU-CAS`, `IU-`, `IU-WALL`... từ `HVACPLACEUNITS`), một đường LINE / polyline sát tường ngoài.
+- Các bước và mong đợi:
+  1. Chọn các dàn lạnh local rồi `HVACPLACEODU`: dòng lệnh báo "local indoor units"; hỏi `[Picks/Line/HeatPump]`. `HeatPump` đổi giữa OU-NIV và OU-HP (OU-HP chỉ có 10-14 kW, cỡ khác thì báo và dùng OU-NIV).
+  2. `Picks`: bấm tâm dàn nóng cho từng dàn lạnh (`Rotate90` xoay); xem khung xem trước, `Yes`: mỗi dàn lạnh có một dàn nóng `OU-NIV x kW-Plan view` (chỉ mặt bằng) kèm nhãn, cùng một `Ctrl+Z`.
+  3. `Line`: chọn đường, nhập khoảng hở (mặc định 300 mm): dàn nóng nối nhau dọc đường, theo thứ tự chọn, cách nhau bề rộng dàn nóng + khoảng hở, xoay theo đường (đường ngắn thì báo "beyond the end"); đường polyline gấp khúc thì dàn nóng xoay theo từng đoạn.
+  4. Chọn dàn lạnh VRV như cũ: hộp thoại và đề xuất HP như trước (không đổi).
+  5. Phòng nông: chạy `HVACPLACEUNITS` / `HVACLOADUNITS` với họ `FCU-DUCT` vào phòng sâu chỉ ~6 m: ống mềm phía cấp ngắn lại (tối thiểu 300 mm) để miệng gió nằm trong phòng, cảnh báo "Phòng nông: rút ngắn ống mềm..."; mẫu có côn thu (FCU-9.0 / 11.2 / 14.0 / 16 kW, IDU-120000...200000 BTUH, biến thể 1) thì bỏ hộp gió cấp. Phòng quá nông vẫn giữ phương án ngắn nhất kèm cảnh báo "không vừa phòng".
+- Tự động: kịch bản `odu_local` (picks và line), `units_ducted_shallow`, `UnitCoreTests` (cả hai CAD); cần người: khung xem trước, hướng dàn nóng thật, đường polyline, nhập khoảng hở.
+

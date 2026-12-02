@@ -170,6 +170,8 @@ namespace HvacAiCadAddin.Vrv
         public double TextHeight;
         /// <summary>An earlier tagged outdoor unit to replace (with its label), or ObjectId.Null.</summary>
         public ObjectId ReplaceId;
+        /// <summary>Local mode (step U4c): the handle of the local indoor unit this outdoor unit serves; added as a last 1000 value of HVACAI_ODU (null: VRV).</summary>
+        public string LinkedHandle;
     }
 
     internal sealed class OduWriteResult
@@ -247,6 +249,8 @@ namespace HvacAiCadAddin.Vrv
                     new TypedValue((int)DxfCode.ExtendedDataReal, plan.Ratio),
                     new TypedValue((int)DxfCode.ExtendedDataInteger16, (short)plan.UnitCount)))
                 {
+                    if (request.LinkedHandle != null)
+                        tag.Add(new TypedValue((int)DxfCode.ExtendedDataAsciiString, request.LinkedHandle));
                     reference.XData = tag;
                 }
 

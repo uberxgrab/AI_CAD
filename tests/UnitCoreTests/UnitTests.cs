@@ -39,6 +39,7 @@ namespace UnitCoreTests
             Check.Case("assembly files load", AssemblyLoad);
             Check.Case("extractor matches the golden table of the former unit_assemblies.json", AssemblyGolden);
             Check.Case("assembly fit: rigid, reducer, flex last, too deep (U4b)", AssemblyFitting);
+            Check.Case("local outdoor units: identify, line layout (U4c)", LocalOutdoorCase);
             Check.Case("assembly pick", AssemblyPick);
             Check.Case("assembly place", AssemblyPlace);
             Check.Case("assembly flex length", AssemblyFlex);
@@ -773,6 +774,43 @@ namespace UnitCoreTests
             PlacedAssembly east = AssemblyFit.Place(plain, 1000, 2000, -Math.PI / 2, false, 0, 3000, eastRoom);
             Check.Near("rotated: the supply side ends at the east wall", 2200, east.Parts.Where(p => p.Source.Role == "supply").Max(p => p.Corners.Max(c => c[0])), 1e-6);
             Check.Near("rotated: the duct block is 200 mm shorter", 200, east.Sample.Part("p3").LengthMm);
+        }
+
+        // ---- HVACPLACEODU local mode (step U4c)
+
+        private static void LocalOutdoorCase()
+        {
+            UnitFamily family;
+            UnitModel cas = LocalOutdoorLayout.Identify("IU-CAS 5.0 kW", 0, out family);
+            Check.True("IU-CAS 5.0 kW is a local cassette", cas != null && family.Name == "IU-CAS" && Math.Abs(cas.Kw - 5.0) < 1e-9);
+            UnitModel duct = LocalOutdoorLayout.Identify("iu-7.1 kw", 0, out family);
+            Check.True("IU-7.1 kW is a local ducted unit (any case)", duct != null && family.Name == "IU-DUCT");
+            UnitModel idu = LocalOutdoorLayout.Identify("IDU-120000 BTUH", 0, out family);
+            Check.True("IDU-120000 BTUH is a packaged unit", idu != null && family.Name == "IDU" && idu.Btuh == 120000);
+            UnitModel wall = LocalOutdoorLayout.Identify(UnitCatalog.LocalWallBlock, 5.0, out family);
+            Check.True("the shared wall block is told by the kW of its tag", wall != null && family.Name == "IU-WALL" && Math.Abs(wall.Kw - 5.0) < 1e-9);
+            Check.True("the shared wall block without a kW is not identified", LocalOutdoorLayout.Identify(UnitCatalog.LocalWallBlock, 0, out family) == null);
+            Check.True("a VRV block is not local", LocalOutdoorLayout.Identify("FCU-CAS-7.1 kW", 0, out family) == null && family == null);
+            Check.True("no name, no unit", LocalOutdoorLayout.Identify(null, 0, out family) == null);
+
+            // along a straight line: the first unit starts at the start of the line, the next one a clearance after it
+            List<double[]> line = new List<double[]> { new[] { 1000.0, 5000.0 }, new[] { 11000.0, 5000.0 } };
+            List<OutdoorSpot> spots = LocalOutdoorLayout.AlongPath(line, new[] { 930.0, 930.0, 1240.0 }, LocalOutdoorLayout.DefaultClearance);
+            Check.Equal("three spots", 3, spots.Count);
+            Check.Near("first centre", 1000 + 465, spots[0].X, 1e-6);
+            Check.Near("second centre: width + clearance", 1000 + 465 + 930 + 300, spots[1].X, 1e-6);
+            Check.Near("third centre: its own width", 1000 + 930 + 300 + 930 + 300 + 620, spots[2].X, 1e-6);
+            Check.True("on the line, along it", spots.All(s => Math.Abs(s.Y - 5000) < 1e-9 && Math.Abs(s.Angle) < 1e-9 && !s.Beyond));
+
+            // a line that is too short continues along its last segment; a polyline turns with its segments
+            List<OutdoorSpot> beyond = LocalOutdoorLayout.AlongPath(new List<double[]> { new[] { 0.0, 0.0 }, new[] { 0.0, 1500.0 } }, new[] { 900.0, 900.0 }, 300);
+            Check.True("the first unit fits, the second lies beyond", !beyond[0].Beyond && beyond[1].Beyond);
+            Check.Near("it goes on along the line", 1650, beyond[1].Y, 1e-6);
+            Check.Near("vertical line: angle 90 degrees", Math.PI / 2, beyond[0].Angle, 1e-9);
+            List<OutdoorSpot> bend = LocalOutdoorLayout.AlongPath(new List<double[]> { new[] { 0.0, 0.0 }, new[] { 1000.0, 0.0 }, new[] { 1000.0, 3000.0 } }, new[] { 900.0, 900.0, 900.0 }, 300);
+            Check.Near("on the first segment: angle 0", 0, bend[0].Angle, 1e-9);
+            Check.Near("past the bend: angle 90 degrees", Math.PI / 2, bend[2].Angle, 1e-9);
+            Check.True("a path without length gives no spot", LocalOutdoorLayout.AlongPath(new List<double[]> { new[] { 1.0, 1.0 }, new[] { 1.0, 1.0 } }, new[] { 900.0 }, 300).Count == 0);
         }
 
         private static void AssemblyPick()
