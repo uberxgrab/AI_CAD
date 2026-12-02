@@ -168,6 +168,38 @@ cần **vùng chọn riêng** trong CAD; chọn trước rồi mới hỏi Copil
 
 Gõ `U` một lần sau mỗi bước là bỏ đúng bước đó (ví dụ sau bước 4: mất tuyến nháp, dàn lạnh vẫn còn).
 
+### 3.5b Họ dàn lạnh theo phòng, hồ sơ máy, dời dàn, ống đứng (U5 và R4, 02/12)
+
+**Họ dàn lạnh theo phòng** (chọn các phòng như bước 3.5 rồi nói):
+
+> "Đặt dàn cho các phòng đã chọn; phòng ngủ R1 dùng máy giấu trần FCU-DUCT, cụm 2 miệng gió, ống mềm 1,5 m; còn lại cassette."
+
+Copilot gọi `propose_units` hoặc `propose_load_units` với `family` (họ chung, mặc định cassette `FCU-CAS`) và `rooms` = id phòng + họ
+(`FCU-CAS`, `FCU-WALL`, `FCU-DUCT`, `IU-CAS`, `IU-WALL`, `IU-DUCT`, `IU-AP-TRAN`, `IU-TU-DUNG`, `IDU`), `variant` (số miệng gió cấp của cụm
+mẫu) và `flex_mm` (ống mềm 300-3000 mm). Không nêu thì lấy hồ sơ của loại phòng. Bạn vẫn quyết định trong CAD: Yes/No (`propose_units`) hoặc cửa sổ
+duyệt (`propose_load_units`, các cột Family / Var. / Flex đã điền sẵn).
+
+**Hồ sơ máy** (không cần CAD): "xem hồ sơ máy giấu trần" (`get_unit_profiles`) và "phòng họp dùng cụm 2 miệng gió, ống mềm 2 m, cách tường 600 mm"
+(`set_unit_profile`). Tool ghi file `unit_profiles.json` trong thư mục dự án (Copilot sẽ nói rõ); lần đặt kế tiếp dùng giá trị mới, dàn đã đặt không bị
+làm lại. Giá trị ngoài giới hạn (ống mềm ngoài 300-3000 mm, họ lạ, loại phòng lạ) bị từ chối.
+
+**Dời một dàn cùng cụm của nó**: chọn ĐÚNG dàn đó (hoặc chọn cả phòng rồi nói "dàn số 1 của phòng R1") và nói:
+
+> "Dời dàn này sát tường phía đông, cách 500 mm." / "Dời dàn này tới điểm tôi bấm." / "Dời dàn tới 5000, 4000 và xoay 90 độ."
+
+Copilot gọi `move_unit` (`target` = `pick` hoặc `[x, y]` hoặc `north` / `south` / `east` / `west` kèm `offset_mm`; `rotation` tùy chọn). Dàn và mọi chi tiết
+của cụm (hộp gió, miệng gió, VCD, ống mềm) dời như một khối cứng, rồi các kiểm tra cũ (miệng gió ngoài phòng, ống mềm quá 3 m, đè nhau) chạy lại và chỉ báo
+cảnh báo MỚI. CAD hiện preview, bạn bấm Yes/No (một nhóm Undo). Cụm không được co lại cho vừa phòng nữa: nếu cảnh báo, hãy đổi `flex_mm` / `variant`
+qua `propose_load_units` hoặc dời tiếp.
+
+**Ống đứng** (`HVACMEPRISER`; không cần chọn trước):
+
+> "Vẽ ống đứng gió cấp + hồi cho 3 tầng: tầng 1 và 2 đọc lưu lượng từ bản vẽ, tầng 3 cao 4,2 m lưu lượng 600 CMH."
+
+Copilot gọi `propose_risers` với loại (`duct` / `water` / `drain`), cặp hay đơn, cài đặt và tên / chiều cao / lưu lượng từng tầng (tầng XA nguồn nhất đứng
+đầu). Trong CAD **bạn** bấm điểm chuẩn từng tầng, hộc kỹ thuật (đường bao, góc trong, hướng) và điểm đặt bảng thống kê; bảng cỡ mở ra cho bạn sửa, bấm Apply,
+rồi trả lời Yes/No cuối. AI không chọn cỡ; kết quả `applied` / `cancelled` / `no` / `esc`.
+
 ### 3.6 Khi bạn trả lời chậm
 
 Nếu bạn để preview hoặc hộp Save mở quá 240 s, tool trả `pending` để Copilot khỏi bị ngắt. Trả lời trong CAD

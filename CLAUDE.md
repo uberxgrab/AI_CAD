@@ -31,8 +31,8 @@ User decision 01/12, to cut usage:
 Python pipeline (repo root): `main.py` (CLI), `parser.py`, `geometry.py`, `rules.py`, `models.py`, `reporting.py`, `config.json`.
 Tầng 0 (no AI; ezdxf + shapely): `tcvn3.py`, `arch_extract.py`, `unit_profiles.json` (room-type defaults of the unit assemblies; the sample assemblies themselves are read from the template at run time by `UnitAssemblyCore.cs` / `UnitSampleReader`), `arch_rooms.py` (`HVACROOMS` back end). `heat_load.py` +
 `heat_load_table.json` (`HVACLOAD` back end; W/m² values are PLACEHOLDERS). `mep_normalize.py` (back end of `mep_map` and `HVACNORM`).
-`mcp_server.py` + `aitools/` (MCP server, mcp 2.x `MCPServer`, stdio, never print to stdout; 23 tools: Phase 1 DXF tools and
-`cad_*` / `propose_*` / `export_boq` over the named-pipe bridge; privacy modes in `aitools_config.json`; failures raised as
+`mcp_server.py` + `aitools/` (MCP server, mcp 2.x `MCPServer`, stdio, never print to stdout; 27 tools: Phase 1 DXF tools,
+`cad_*` / `propose_*` / `move_unit` / `export_boq` over the named-pipe bridge (15 add-in tools), Python-only `get_unit_profiles` / `set_unit_profile`; privacy modes in `aitools_config.json`; failures raised as
 `ToolError`). Host: VS Code + Copilot via `.vscode/mcp.json` (the user removed its `hvac-cad` entry on 30/11 on purpose, commit
 `97a8807`: the Claude Code server comes from `.mcp.json`; do not restore it or suggest restoring it). Details: `docs/COMMANDS.md`.
 
@@ -122,8 +122,8 @@ The add-in registers these commands in `cad_addin/src/`:
 | `HVACRISER` | Multi-floor refrigerant riser: cumulative index, sizes, refnets, markers and schedule; option (R3, default off) draws gas + liquid as touching `c-sec` pairs that `HVACQTO` counts. |
 | `HVACREVIEW` | Room review window (drafts on `HVAC-ROOM-DRAFT`, palette is only a view; Commit/Cancel; phase C1-C3). Headless + ZWCAD verified; real mouse/grips need manual tests (T41-T44). |
 | `HVACLOADUNITS` | Loads and indoor units in one review window (phase D1; drafts `HVACAI_LOADDRAFT` / `HVACAI_UNITDRAFT`; Commit equals `HVACLOAD` + `HVACPLACEUNITS`). Verified headless on both CADs; manual tests T52-T54. Since U3b (02/12): Family / Var. / Flex mm columns, ducted drafts with `HVACAI_UNITPARTDRAFT` parts (`loadunits_ducted`; T70). |
-| `HVACAIBRIDGE` | `[Start/Stop/Status/Autostart]` the named-pipe AI bridge `\\.\pipe\HvacAiCad-<pid>` (current user only); dispatcher on Idle + 250 ms timer; read tools and command tools. Headless on both CADs; Idle path needs manual tests. |
-| `HVACAIRUN` | Hidden: runs a bridge command tool (`apply_norm`, `propose_ductline`, `propose_water_sizes`, `export_boq`, `apply_rooms`, `apply_loads`, `propose_units`, `propose_routes`) in command context, one undo group. Does nothing when typed. |
+| `HVACAIBRIDGE` | `[Start/Stop/Status/Autostart]` the named-pipe AI bridge `\\.\pipe\HvacAiCad-<pid>` (current user only); dispatcher on Idle + 250 ms timer; read tools and command tools (U5 02/12: `move_unit`, `propose_risers`, per-room family options, unit profile tools). Headless on both CADs; Idle path needs manual tests. |
+| `HVACAIRUN` | Hidden: runs a bridge command tool (`apply_norm`, `propose_ductline`, `propose_water_sizes`, `export_boq`, `apply_rooms`, `apply_loads`, `propose_units`, `propose_routes`, `move_unit`, `propose_risers`) in command context, one undo group. Does nothing when typed. |
 
 Phase C2 rule worth knowing: `apply_rooms` with `review: true` answers `review_open` at once, the queue is free, and the end
 (`committed` / `cancelled` / `abandoned`) is read with `cad_result(review_id)`.
