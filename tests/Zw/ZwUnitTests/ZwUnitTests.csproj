@@ -13,6 +13,8 @@
   <ItemGroup>
     <ZwMapInput Include="..\..\UnitCoreTests\Acad\UnitAcadTests.cs" Link="t\%(Filename)%(Extension)" />
     <ZwMapInput Include="..\..\..\cad_addin\src\UnitPlacementCore.cs" Link="UnitPlacementCore.cs" />
+    <ZwMapInput Include="..\..\..\cad_addin\src\UnitAssemblyCore.cs" Link="UnitAssemblyCore.cs" />
+    <ZwMapInput Include="..\..\..\cad_addin\src\LoadCore.cs" Link="LoadCore.cs" />
     <ZwMapInput Include="..\..\..\cad_addin\src\UnitPlacementWriter.cs" Link="UnitPlacementWriter.cs" />
     <ZwMapInput Include="..\..\..\cad_addin\src\TemplateImport.cs" Link="TemplateImport.cs" />
     <ZwMapInput Include="..\..\..\cad_addin\src\TestMode.cs" Link="TestMode.cs" />

@@ -116,7 +116,7 @@ The add-in registers these commands in `cad_addin/src/`:
 | `HVACCTRLWIRE` | Control wires from a thermostat to many units, parallel offsets from one template route. Needs in-CAD tests. |
 | `HVACROOMS` | Rooms from a selected floor plan and ticked wall layers (separate python.exe); default is the review window. Pipeline verified headless. |
 | `HVACLOAD` | Area x W/m² x safety factor per room (user decision, PLACEHOLDER table); writes `HVACAI_LOAD` xdata and a CSV. Not yet hand-tested. |
-| `HVACPLACEUNITS` | Chooses Daikin VRV cassettes per room from the load and places them. Writer verified headless. |
+| `HVACPLACEUNITS` | Chooses indoor units per room from the load and places them: cassettes as before, since U3a (02/12) any of 9 families per room (wall units on the WC / exterior wall, ducted units with the assembly cloned from the template, `HVACAI_UNITPART`). Verified headless on both CADs (`units`, `units_wall`, `units_ducted`); T68-T69. |
 | `HVACROUTEDRAFT` | Rough orthogonal trees from units to a target or shaft (unit port offsets are ASSUMPTIONS). |
 | `HVACPLACEODU` | Picks and places the outdoor unit for selected indoor units (`VrvTables`). |
 | `HVACRISER` | Multi-floor refrigerant riser: cumulative index, sizes, refnets, markers and schedule; option (R3, default off) draws gas + liquid as touching `c-sec` pairs that `HVACQTO` counts. |

@@ -230,8 +230,8 @@ namespace HvacAiCadAddin.Units
             }
         };
 
-        /// <summary>The families the dialogs offer: still the cassette only until the placement of step U3 can place the others.</summary>
-        public static readonly UnitFamily[] Families = { Cassette };
+        /// <summary>The families the dialogs offer (step U3 of the unit-families plan places all of them; the cassette stays the default).</summary>
+        public static UnitFamily[] Families { get { return AllFamilies; } }
 
         /// <summary>Every family of the catalog, VRV first.</summary>
         public static readonly UnitFamily[] AllFamilies =
@@ -281,6 +281,12 @@ namespace HvacAiCadAddin.Units
         /// [1040 x][1040 y][1040 rotation] of the insertion when placed and [1000 handle of the room outline].
         /// </summary>
         public const string DraftApp = "HVACAI_UNITDRAFT";
+
+        /// <summary>
+        /// Extended-data application of the parts of a ducted unit's assembly (boxes, diffusers, VCDs, flexible ducts; unit-families plan U3):
+        /// [room id][1070 unit number][kind][part id]. A rerun for the same room replaces them; HVACQTO counts them by kind.
+        /// </summary>
+        public const string PartApp = "HVACAI_UNITPART";
 
         /// <summary>Extended-data application of the room polylines (HVACROOMS).</summary>
         public const string RoomApp = "HVACAI_ROOM";
@@ -774,9 +780,18 @@ namespace HvacAiCadAddin.Units
         /// <summary>The block insertion point for a unit body centre, given where the base point is.</summary>
         public static double[] InsertionPoint(PlacedUnitPose pose, UnitFamily family)
         {
-            // The body centre is at (0, CentreY) in block coordinates: insertion = centre - R * (0, CentreY).
+            return InsertionPoint(pose, family, null);
+        }
+
+        /// <summary>
+        /// The block insertion point for a unit body centre; the model's own body centre (its footprint, U1) when it has one, else the
+        /// family's (0, CentreY). The body centre is at (cx, cy) in block coordinates: insertion = centre - R * (cx, cy).
+        /// </summary>
+        public static double[] InsertionPoint(PlacedUnitPose pose, UnitFamily family, UnitModel model)
+        {
+            double cx = family.CentreXOf(model), cy = family.CentreYOf(model);
             double cos = Math.Cos(pose.Rotation), sin = Math.Sin(pose.Rotation);
-            return new[] { pose.X + sin * family.CentreY, pose.Y - cos * family.CentreY };
+            return new[] { pose.X - (cx * cos - cy * sin), pose.Y - (cx * sin + cy * cos) };
         }
 
         /// <summary>The four corners of the unit body in drawing coordinates.</summary>
@@ -972,6 +987,169 @@ namespace HvacAiCadAddin.Units
             }
 
             return t0 <= t1;
+        }
+    }
+
+    /// <summary>A room next to the one being placed: its outline and whether it is a WC / bathroom / balcony.</summary>
+    public sealed class RoomNeighbour
+    {
+        public double[][] Polygon;
+        public bool Wet;
+    }
+
+    /// <summary>The wall (a polygon edge) a wall or ducted unit goes against.</summary>
+    public sealed class WallChoice
+    {
+        public int Edge;
+        public double[] A;
+        public double[] B;
+        public double Length;
+
+        /// <summary>Unit vector along the edge, A to B.</summary>
+        public double[] Tangent;
+
+        /// <summary>Unit vector perpendicular to the edge, into the room.</summary>
+        public double[] Normal;
+
+        /// <summary>wet (next to a WC / bathroom / balcony), exterior (no room behind it) or longest.</summary>
+        public string Reason;
+
+        /// <summary>Block rotation that turns the local -Y axis (the front of a wall unit) into the room.</summary>
+        public double FrontRotation { get { return Math.Atan2(Normal[0], -Normal[1]); } }
+
+        /// <summary>Block rotation that turns the local +Y axis (the supply side of a ducted unit) into the room.</summary>
+        public double SupplyRotation { get { return Math.Atan2(-Normal[0], Normal[1]); } }
+
+        /// <summary>The point at <paramref name="along"/> mm from A on the edge.</summary>
+        public double[] PointAt(double along)
+        {
+            return new[] { A[0] + Tangent[0] * along, A[1] + Tangent[1] * along };
+        }
+    }
+
+    /// <summary>Which wall of a room a wall or ducted unit goes on, and wall-backed placement (docs/UNIT_FAMILIES_PLAN.md answers 2-3).</summary>
+    public static class UnitWalls
+    {
+        /// <summary>The widest wall between two rooms (the room outlines of HVACROOMS are separated by the wall thickness), mm.</summary>
+        public const double MaxWallGap = 500;
+
+        /// <summary>The shortest common length that makes a neighbour count, mm.</summary>
+        public const double MinShared = 300;
+
+        /// <summary>
+        /// The best wall: the edge shared with / next to a WC, bathroom or balcony (most common length first), else an exterior edge
+        /// (at least half of it has no room behind; the longest), else the longest edge. Null for a polygon without edges.
+        /// </summary>
+        public static WallChoice Choose(double[][] polygon, IList<RoomNeighbour> neighbours)
+        {
+            if (polygon == null || polygon.Length < 3)
+                return null;
+            double area = 0;
+            for (int i = 0; i < polygon.Length; i++)
+            {
+                double[] p = polygon[i], q = polygon[(i + 1) % polygon.Length];
+                area += p[0] * q[1] - q[0] * p[1];
+            }
+
+            double sign = area >= 0 ? 1 : -1;
+            WallChoice wetBest = null, exteriorBest = null, longest = null;
+            double wetLength = 0;
+            for (int i = 0; i < polygon.Length; i++)
+            {
+                double[] a = polygon[i], b = polygon[(i + 1) % polygon.Length];
+                double dx = b[0] - a[0], dy = b[1] - a[1];
+                double length = Math.Sqrt(dx * dx + dy * dy);
+                if (length < 1)
+                    continue;
+                double[] t = { dx / length, dy / length };
+                WallChoice wall = new WallChoice
+                {
+                    Edge = i, A = a, B = b, Length = length, Tangent = t, Normal = new[] { -sign * t[1], sign * t[0] }
+                };
+                double wet = 0, covered = 0;
+                if (neighbours != null)
+                {
+                    foreach (RoomNeighbour other in neighbours)
+                    {
+                        double shared = SharedLength(wall, other.Polygon);
+                        covered += shared;
+                        if (other.Wet)
+                            wet += shared;
+                    }
+                }
+
+                if (longest == null || length > longest.Length)
+                    longest = Copy(wall, "longest");
+                if (wet >= MinShared && (wetBest == null || wet > wetLength + 1e-6 || (Math.Abs(wet - wetLength) <= 1e-6 && length > wetBest.Length)))
+                {
+                    wetBest = Copy(wall, "wet");
+                    wetLength = wet;
+                }
+
+                if (covered < length / 2 && (exteriorBest == null || length > exteriorBest.Length))
+                    exteriorBest = Copy(wall, "exterior");
+            }
+
+            return wetBest ?? exteriorBest ?? longest;
+        }
+
+        private static WallChoice Copy(WallChoice wall, string reason)
+        {
+            return new WallChoice
+            {
+                Edge = wall.Edge, A = wall.A, B = wall.B, Length = wall.Length, Tangent = wall.Tangent, Normal = wall.Normal, Reason = reason
+            };
+        }
+
+        // The length of the wall that edges of the other room run along, at most MaxWallGap behind it.
+        private static double SharedLength(WallChoice wall, double[][] other)
+        {
+            if (other == null)
+                return 0;
+            double total = 0;
+            for (int i = 0; i < other.Length; i++)
+            {
+                double[] c = other[i], d = other[(i + 1) % other.Length];
+                double cdx = d[0] - c[0], cdy = d[1] - c[1];
+                double len = Math.Sqrt(cdx * cdx + cdy * cdy);
+                if (len < 1 || Math.Abs(wall.Tangent[0] * cdy - wall.Tangent[1] * cdx) / len > 0.02)
+                    continue;
+                double dc = wall.Normal[0] * (c[0] - wall.A[0]) + wall.Normal[1] * (c[1] - wall.A[1]);
+                double dd = wall.Normal[0] * (d[0] - wall.A[0]) + wall.Normal[1] * (d[1] - wall.A[1]);
+                if (dc > 50 || dd > 50 || dc < -MaxWallGap || dd < -MaxWallGap)
+                    continue;
+                double s1 = wall.Tangent[0] * (c[0] - wall.A[0]) + wall.Tangent[1] * (c[1] - wall.A[1]);
+                double s2 = wall.Tangent[0] * (d[0] - wall.A[0]) + wall.Tangent[1] * (d[1] - wall.A[1]);
+                double lo = Math.Max(0, Math.Min(s1, s2)), hi = Math.Min(wall.Length, Math.Max(s1, s2));
+                if (hi > lo)
+                    total += hi - lo;
+            }
+
+            return total;
+        }
+
+        /// <summary>
+        /// Units of a wall, ceiling-suspended or floor-standing family with their back on the wall, front into the room (block -Y is the
+        /// front), spread at equal spacing along the edge: the first of one is centred on it. Fits is false when they do not all
+        /// fit along the edge.
+        /// </summary>
+        public static List<PlacedUnitPose> PlaceBacked(WallChoice wall, UnitFamily family, UnitModel model, int count)
+        {
+            List<PlacedUnitPose> poses = new List<PlacedUnitPose>();
+            if (wall == null || count < 1)
+                return poses;
+            double width = family.WidthOf(model), depth = family.HeightOf(model);
+            bool fits = count * width + (count - 1) * UnitPlacer.UnitGap <= wall.Length + 1e-6;
+            for (int k = 0; k < count; k++)
+            {
+                double[] on = wall.PointAt((k + 0.5) / count * wall.Length);
+                poses.Add(new PlacedUnitPose
+                {
+                    X = on[0] + wall.Normal[0] * depth / 2, Y = on[1] + wall.Normal[1] * depth / 2, Rotation = wall.FrontRotation, Fits = fits
+                });
+            }
+
+            return poses;
         }
     }
 }

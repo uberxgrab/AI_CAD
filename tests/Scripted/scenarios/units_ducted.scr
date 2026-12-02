@@ -1,0 +1,6 @@
+; HVACPLACEUNITS with family FCU-DUCT (units_ducted.settings): a ducted unit with its assembly cloned from the template. The command runs
+; twice: the second run replaces the unit and every part of its assembly (HVACAI_UNITPART of the same room), so the dump holds one set.
+HVACPLACEUNITS
+Yes
+HVACPLACEUNITS
+Yes

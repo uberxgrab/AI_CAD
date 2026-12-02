@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Autodesk.AutoCAD.Colors;
 using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.Geometry;
@@ -22,6 +23,16 @@ namespace HvacAiCadAddin.Units
 
         /// <summary>Draft units only: {x, y, rotation} of the insertion when the unit was first placed (null: this placement).</summary>
         public double[] Original;
+
+        /// <summary>The assembly of a ducted unit (boxes, diffusers, VCDs, flexible ducts) at the placed pose; null for the other families.</summary>
+        public PlacedAssembly Assembly;
+
+        /// <summary>Warnings of the placement (assembly pick, flexible duct length, checks), Vietnamese; shown on the command line / in the table.</summary>
+        public List<string> Warnings = new List<string>();
+
+        /// <summary>The assembly variant and the flexible duct length (mm) it was placed with (0 / null: the profile's).</summary>
+        public string Variant;
+        public double FlexMm;
     }
 
     internal sealed class UnitWriteResult
@@ -32,6 +43,9 @@ namespace HvacAiCadAddin.Units
 
         /// <summary>The block references written, in the order of the units.</summary>
         public List<ObjectId> Ids = new List<ObjectId>();
+
+        /// <summary>Assembly parts cloned from the template (tagged HVACAI_UNITPART), in the order of the units.</summary>
+        public List<ObjectId> PartIds = new List<ObjectId>();
     }
 
     // Writes the HVACPLACEUNITS result in one transaction (one undo group). Missing blocks are imported from
@@ -70,10 +84,32 @@ namespace HvacAiCadAddin.Units
                 result.Notes.Add("Template drawing not available: simple fallback blocks are used for missing unit blocks.");
             }
 
+            // The assembly parts are copied from the template by their handle (own transactions again), before ours.
+            Dictionary<PlannedUnit, Dictionary<string, ObjectId>> clones = new Dictionary<PlannedUnit, Dictionary<string, ObjectId>>();
+            if (!draft)
+            {
+                foreach (PlannedUnit unit in units)
+                {
+                    if (unit.Assembly == null || unit.Assembly.Parts.Count == 0)
+                        continue;
+                    if (template == null)
+                    {
+                        result.Notes.Add("Template drawing not available: the assembly of " + unit.RoomId + " is not drawn.");
+                        break;
+                    }
+
+                    List<string> lost;
+                    clones[unit] = template.CloneEntities(db, spaceId, unit.Assembly.Parts.Select(p => p.Source.Handle), out lost);
+                    if (lost.Count > 0)
+                        result.Notes.Add("Not in the template (handles changed? run unit_assemblies.py again): " + string.Join(", ", lost));
+                }
+            }
+
             using (Transaction transaction = db.TransactionManager.StartTransaction())
             {
                 EnsureLayer(transaction, db);
                 EnsureRegApp(transaction, db, draft ? UnitSettings.DraftApp : UnitSettings.PlacedApp);
+                EnsureRegApp(transaction, db, UnitSettings.PartApp);
 
                 BlockTable blockTable = (BlockTable)transaction.GetObject(db.BlockTableId, OpenMode.ForRead);
                 BlockTableRecord space = (BlockTableRecord)transaction.GetObject(spaceId, OpenMode.ForWrite);
@@ -94,7 +130,7 @@ namespace HvacAiCadAddin.Units
                         }
                     }
 
-                    double[] at = UnitPlacer.InsertionPoint(unit.Pose, unit.Family);
+                    double[] at = UnitPlacer.InsertionPoint(unit.Pose, unit.Family, unit.Model);
                     BlockReference reference = new BlockReference(new Point3d(at[0], at[1], 0), definitions[name]);
                     reference.SetDatabaseDefaults(db);
                     reference.Layer = UnitSettings.UnitLayer;
@@ -112,6 +148,24 @@ namespace HvacAiCadAddin.Units
                         reference.XData = tag;
                     }
 
+                    if (unit.Model.Visibility != null)
+                        SetVisibility(reference, unit.Model.Visibility);
+
+                    Dictionary<string, ObjectId> parts;
+                    if (clones.TryGetValue(unit, out parts))
+                    {
+                        foreach (PlacedPart part in unit.Assembly.Parts)
+                        {
+                            ObjectId id;
+                            if (!parts.TryGetValue(part.Source.Handle, out id))
+                                continue;
+                            if (PlacePart(transaction, id, part, unit))
+                                result.PartIds.Add(id);
+                            else
+                                result.Notes.Add("Part " + part.Source.Id + " of " + unit.RoomId + " does not match the template drawing and was removed.");
+                        }
+                    }
+
                     result.Ids.Add(reference.ObjectId);
                     result.Inserted++;
                 }
@@ -120,6 +174,70 @@ namespace HvacAiCadAddin.Units
             }
 
             return result;
+        }
+
+        // Moves a template copy to its place in the assembly (insert: position, rotation, scale; flexible duct: vertices, bulges kept) and
+        // tags it HVACAI_UNITPART. Returns false (the copy is erased) when it is not what the assembly says (another entity or vertex count).
+        private static bool PlacePart(Transaction transaction, ObjectId id, PlacedPart part, PlannedUnit unit)
+        {
+            Entity entity = (Entity)transaction.GetObject(id, OpenMode.ForWrite);
+            bool ok = false;
+            BlockReference block = entity as BlockReference;
+            Polyline polyline = entity as Polyline;
+            if (part.Source.IsInsert && block != null)
+            {
+                Point3d old = block.Position;
+                Scale3d scale = block.ScaleFactors;
+                block.Position = new Point3d(part.X, part.Y, old.Z);
+                block.Rotation = part.Rotation;
+                block.ScaleFactors = new Scale3d(part.ScaleX, part.ScaleY, scale.Z);
+                ok = true;
+            }
+            else if (!part.Source.IsInsert && polyline != null && polyline.NumberOfVertices == part.Vertices.Length)
+            {
+                for (int i = 0; i < part.Vertices.Length; i++)
+                    polyline.SetPointAt(i, new Point2d(part.Vertices[i][0], part.Vertices[i][1]));
+                ok = true;
+            }
+
+            if (!ok)
+            {
+                entity.Erase();
+                return false;
+            }
+
+            using (ResultBuffer tag = new ResultBuffer(
+                new TypedValue((int)DxfCode.ExtendedDataRegAppName, UnitSettings.PartApp),
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, unit.RoomId ?? ""),
+                new TypedValue((int)DxfCode.ExtendedDataInteger16, (short)unit.Number),
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, part.Source.Kind ?? ""),
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, part.Source.Id ?? "")))
+            {
+                entity.XData = tag;
+            }
+
+            return true;
+        }
+
+        // The visibility state of the local wall unit's dynamic block (set after AppendEntity, like every dynamic property).
+        private static void SetVisibility(BlockReference reference, string state)
+        {
+            if (!reference.IsDynamicBlock)
+                return;
+            foreach (DynamicBlockReferenceProperty property in reference.DynamicBlockReferencePropertyCollection)
+            {
+                if (property.ReadOnly || property.PropertyName.IndexOf("Visibility", StringComparison.OrdinalIgnoreCase) < 0)
+                    continue;
+                foreach (object allowed in property.GetAllowedValues())
+                {
+                    string text = allowed as string;
+                    if (text != null && string.Equals(text.Trim(), state, StringComparison.OrdinalIgnoreCase))
+                    {
+                        property.Value = text;
+                        return;
+                    }
+                }
+            }
         }
 
         // [room id][index][kW][n][of] as HVACAI_PLACED, the first insertion {x, y, rotation}, the room outline's handle.
@@ -228,17 +346,23 @@ namespace HvacAiCadAddin.Units
             int erased = 0;
             foreach (ObjectId id in space)
             {
-                if (id.ObjectClass.DxfName != "INSERT")
+                string dxf = id.ObjectClass.DxfName;
+                if (dxf != "INSERT" && dxf != "LWPOLYLINE")
                     continue;
-                BlockReference reference = transaction.GetObject(id, OpenMode.ForRead) as BlockReference;
-                if (reference == null || reference.IsErased)
+                Entity entity = transaction.GetObject(id, OpenMode.ForRead) as Entity;
+                if (entity == null || entity.IsErased)
                     continue;
-                string roomId = PlacedRoomId(reference);
+                // the units (HVACAI_PLACED) and the parts of their assemblies (HVACAI_UNITPART) of a room being redone
+                string roomId = PlacedRoomId(entity, UnitSettings.PlacedApp);
+                bool unit = roomId != null;
+                if (roomId == null)
+                    roomId = PlacedRoomId(entity, UnitSettings.PartApp);
                 if (roomId == null || !roomIds.Contains(roomId))
                     continue;
-                reference.UpgradeOpen();
-                reference.Erase();
-                erased++;
+                entity.UpgradeOpen();
+                entity.Erase();
+                if (unit)
+                    erased++;
             }
 
             return erased;
@@ -247,7 +371,13 @@ namespace HvacAiCadAddin.Units
         /// <summary>The room id of an HVACAI_PLACED tag on an entity, or null when it has none.</summary>
         internal static string PlacedRoomId(Entity entity)
         {
-            using (ResultBuffer buffer = entity.GetXDataForApplication(UnitSettings.PlacedApp))
+            return PlacedRoomId(entity, UnitSettings.PlacedApp);
+        }
+
+        /// <summary>The room id of the tag of application <paramref name="app"/> (HVACAI_PLACED or HVACAI_UNITPART), or null when it has none.</summary>
+        internal static string PlacedRoomId(Entity entity, string app)
+        {
+            using (ResultBuffer buffer = entity.GetXDataForApplication(app))
             {
                 if (buffer == null)
                     return null;

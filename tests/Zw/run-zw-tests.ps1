@@ -314,7 +314,7 @@ if ($suites -contains 'scripted') {
     New-Item -ItemType Directory -Force $sWork, $dumpDir | Out-Null
     $sLog = Join-Path $sWork 'scripted.log'
     $testEnv = @{
-        HVACAI_TEST = '1'; HVACAI_TEST_TEMPLATE = $template; HVACAI_TEST_LOG = $sLog; HVACAI_TEST_WORK = $sWork
+        HVACAI_TEST = '1'; HVACAI_TEST_TEMPLATE = $template; HVACAI_TEST_LOG = $sLog; HVACAI_TEST_WORK = $sWork; HVACAI_TEST_DATA = $repo
         HVACTEST_WORK = $sWork; HVACTEST_LOG = $sLog; HVACTEST_CAD = 'zwcad'; HVACTEST_CAD_VERSION = 'ZWCAD 2026'
         HVACTEST_ONLY = ($names -join ','); HVACAI_TEST_SETTINGS = (New-ScenarioSettings -Repo $repo -Work $sWork) }
     # Instance 1 builds the scenario drawings; then one instance per scenario.

@@ -1,0 +1,72 @@
+{
+ "scenario": "units_wall",
+ "about": "HVACPLACEUNITS with family IU-WALL (units_wall.settings; unit-families plan U3). R1 bedroom 5.94 kW, R2 WC without load (a neighbour only, 200 mm of wall behind R1's east edge), R3 office 3 kW. Dialog defaults: rooms with a load ticked. R1: 6.0 kW (5.0 x 1.03 < 5.94), visibility state 15000/18000/24000 btu/h, the east wall (shared with the WC), back on the wall x=5000, centred on y=2000, front to the west (block rotation 270); the base point is 5 mm off the body centre (model centre x = -5) so the insertion is at y=1995. R3: 3.5 kW (3 kW; 2.5 x 1.03 < 3), small state 9000/12000 btu/h, no WC neighbour: the longest exterior wall is the north one (y=8200), centred on x=2500 (insertion x 2505), rotation 0. Blocks on EIA_1 MECHANICAL EQUIPMENT, HVACAI_PLACED [room][0][kW][1][1].",
+ "checks": [
+  {
+   "name": "R1: one wall unit on the WC (east) wall, large visibility state, facing west",
+   "where": {
+    "type": "INSERT",
+    "block": "HVAC-WALL MOUNTED UNIT FOR SCHEMATIC",
+    "layer": "EIA_1 MECHANICAL EQUIPMENT",
+    "pos": [
+     5000,
+     1995,
+     0
+    ],
+    "rot": 270,
+    "dyn": {
+     "Visibility1": "15000/18000/24000 btu/h"
+    },
+    "xdata": {
+     "HVACAI_PLACED": [
+      "R1",
+      0,
+      6.0,
+      1,
+      1
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "R3: one wall unit on the longest exterior (north) wall, small visibility state",
+   "where": {
+    "type": "INSERT",
+    "block": "HVAC-WALL MOUNTED UNIT FOR SCHEMATIC",
+    "layer": "EIA_1 MECHANICAL EQUIPMENT",
+    "pos": [
+     2505,
+     8200,
+     0
+    ],
+    "rot": 0,
+    "dyn": {
+     "Visibility1": "9000/12000 btu/h"
+    },
+    "xdata": {
+     "HVACAI_PLACED": [
+      "R3",
+      0,
+      3.5,
+      1,
+      1
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "the WC (R2, no load) got no unit: only two INSERTs",
+   "where": {
+    "type": "INSERT"
+   },
+   "count": 2
+  },
+  {
+   "name": "rooms unchanged: 3 outlines, 3 labels, 2 units",
+   "where": {},
+   "count": 8
+  }
+ ]
+}

@@ -9,6 +9,7 @@
      element by element, strings exactly, or as a regular expression when they start with "re:". A check needs
      at least one match unless it gives count, min or max. Other check kinds: {"name", "xml": {"row": [cells...]}}
      for a workbook dump <scenario>.<cad>.xml (see check_xml).
+     {"name", "chord": {where}, "length": mm} checks the first-to-last-vertex distance of the matching polylines.
      `where` also accepts "xdata_without": [app names]: the entity must carry none of those applications.
 (ii) with two or more CADs, the dumps of the same scenario are compared entity by entity (tolerance 0.01 mm) and
      every difference is reported.
@@ -21,6 +22,7 @@ Output: PASS / FAIL / DIFF lines and a SUMMARY line; exit code 0 when nothing fa
 """
 import argparse
 import json
+import math
 import re
 import sys
 import xml.etree.ElementTree as ET
@@ -125,6 +127,16 @@ def run_checks(results, label, entities, expected, tol):
                 results.ok("%s (%d polylines checked)" % (name, len(polys)))
             else:
                 results.fail("%s: %s" % (name, "no polylines match" if not polys else "off-axis segments %s" % bad[:3]))
+            continue
+        if "chord" in check:
+            # the straight distance between the first and the last vertex of every matching polyline (flexible ducts) equals "length"
+            polys = [e for e in entities if "vertices" in e and matches(e, check["chord"], tol)]
+            lengths = [round(math.hypot(e["vertices"][-1][0] - e["vertices"][0][0], e["vertices"][-1][1] - e["vertices"][0][1]), 2) for e in polys]
+            want = check["length"]
+            if polys and all(abs(n - want) <= check.get("tol", 0.5) for n in lengths):
+                results.ok("%s (%d polylines, chord %s)" % (name, len(polys), want))
+            else:
+                results.fail("%s: %s" % (name, "no polylines match" if not polys else "chords %s, wanted %s" % (lengths[:6], want)))
             continue
         if "where" not in check:
             continue

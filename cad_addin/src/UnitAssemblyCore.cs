@@ -596,4 +596,72 @@ namespace HvacAiCadAddin.Units
             }
         }
     }
+
+    /// <summary>One ducted unit placed against a wall with its assembly.</summary>
+    public sealed class DuctedPlacement
+    {
+        public PlacedUnitPose Pose;
+
+        /// <summary>The assembly at the pose; null when the family has no sample assembly.</summary>
+        public PlacedAssembly Assembly;
+
+        /// <summary>The unit's insertion point (the origin of the assembly's local frame).</summary>
+        public double[] Origin;
+
+        /// <summary>
+        /// Ducted units (VRV FCU, local IU, packaged IDU) inside a room: the supply side (block +Y) faces into the room, the rear of the
+        /// assembly (the unit body, the boxes and the grilles behind it) is <paramref name="offsetMm"/> from the wall, spread at equal spacing along the
+        /// edge, each with the assembly of <paramref name="sample"/> at <paramref name="flexMm"/>.
+        /// </summary>
+        public static List<DuctedPlacement> Place(WallChoice wall, UnitFamily family, UnitModel model, AssemblySample sample, int count,
+            double offsetMm, double flexMm, double maxFlexMm = AssemblyLibrary.MaxFlexMm)
+        {
+            List<DuctedPlacement> result = new List<DuctedPlacement>();
+            if (wall == null || count < 1)
+                return result;
+
+            // local frame: the unit body and the boxes give the rear (smallest local y) and the body centre
+            double mcx = family.CentreXOf(model), mcy = family.CentreYOf(model);
+            double width = family.WidthOf(model), depth = family.HeightOf(model);
+            double rear = mcy - depth / 2, cx = mcx, cy = mcy;
+            if (sample != null)
+            {
+                double[] f = sample.Unit.Footprint;
+                width = f[2] - f[0];
+                cx = (f[0] + f[2]) / 2;
+                cy = (f[1] + f[3]) / 2;
+                // the rear is the rearmost solid part of the assembly as stretched (the return grille is behind the return box): nothing
+                // of it may end up behind the wall
+                PlacedAssembly flat = AssemblyPlacer.Place(sample, 0, 0, 0, false, flexMm, maxFlexMm);
+                rear = flat.UnitCorners.Min(c => c[1]);
+                foreach (PlacedPart part in flat.Parts)
+                {
+                    if (part.Source.Kind != "flex" && part.Source.Kind != "duct")
+                        rear = Math.Min(rear, part.Corners.Min(c => c[1]));
+                }
+            }
+
+            double theta = wall.SupplyRotation, cos = Math.Cos(theta), sin = Math.Sin(theta);
+            double[] t = wall.Tangent, n = wall.Normal;
+            // the body centre of the sample on the wall's middle: origin = on + n * (offset - rear) - t * ((R c) . t)
+            double along = (cx * cos - cy * sin) * t[0] + (cx * sin + cy * cos) * t[1];
+            bool fits = count * width + (count - 1) * UnitPlacer.UnitGap <= wall.Length + 1e-6;
+            for (int k = 0; k < count; k++)
+            {
+                double[] on = wall.PointAt((k + 0.5) / count * wall.Length);
+                double ox = on[0] + n[0] * (offsetMm - rear) - t[0] * along;
+                double oy = on[1] + n[1] * (offsetMm - rear) - t[1] * along;
+                DuctedPlacement item = new DuctedPlacement { Origin = new[] { ox, oy } };
+                item.Pose = new PlacedUnitPose
+                {
+                    X = ox + mcx * cos - mcy * sin, Y = oy + mcx * sin + mcy * cos, Rotation = theta, Fits = fits
+                };
+                if (sample != null)
+                    item.Assembly = AssemblyPlacer.Place(sample, ox, oy, theta, false, flexMm, maxFlexMm);
+                result.Add(item);
+            }
+
+            return result;
+        }
+    }
 }

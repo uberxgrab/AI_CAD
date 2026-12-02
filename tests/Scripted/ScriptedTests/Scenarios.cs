@@ -451,6 +451,12 @@ namespace ScriptedTests
             // HVACPLACEUNITS: the same rooms with HVACAI_LOAD loads (5.94 kW, and 20 kW that is split into two units).
             new Scenario { Name = "units", Build = b => BuildTaggedRooms(b, true) },
 
+            // HVACPLACEUNITS with the other families (unit-families plan U3): a bedroom with a WC behind its east wall and an office north of
+            // it. units_wall (HVACPLACEUNITS.settings family=IU-WALL) puts the local wall units on the WC wall and on the longest exterior
+            // wall; units_ducted (family=FCU-DUCT) places a ducted unit with its assembly cloned from the template, in a bigger bedroom.
+            new Scenario { Name = "units_wall", Build = BuildUnitFamilies },
+            new Scenario { Name = "units_ducted", Build = BuildDuctedRoom },
+
             // HVACLOADUNITS (phase D1 of docs/SIZING_REVIEW_PLAN.md): the rooms of "load" (no loads yet). load_then_units runs HVACLOAD and
             // HVACPLACEUNITS with their defaults; loadunits (the review answered yes, no edit) must dump the same. The others edit the
             // review (loadunits_*.review.json) and commit, keep a moved unit, cancel, or leave drafts in the drawing.
@@ -548,6 +554,24 @@ namespace ScriptedTests
             b.Room("R3", "room", "VAN PHONG", 22.04, 8000, 2300,
                 new double[] { 6000, 0, 10000, 0, 10000, 6000, 7400, 6000, 7400, 4600, 6000, 4600 },
                 loads ? "meeting" : null, 250, 20.0, 1.1);
+        }
+
+        // R1 bedroom 0..5000 x 0..4000 (5.94 kW) with the WC R2 behind its east wall (200 mm wall, no load); R3 an office 0..5000 x 4200..8200
+        // (3 kW) north of it (also 200 mm of wall): R3 has no WC neighbour, its longest exterior wall is the north one.
+        private static void BuildUnitFamilies(ScenarioBuilder b)
+        {
+            b.RoomLayers();
+            b.Room("R1", "room", "PHONG NGU", 20.0, 2500, 2000, new double[] { 0, 0, 5000, 0, 5000, 4000, 0, 4000 }, "bedroom", 150, 5.94, 1.1);
+            b.Room("R2", "room", "WC", 3.6, 6100, 1000, new double[] { 5200, 0, 7000, 0, 7000, 2000, 5200, 2000 });
+            b.Room("R3", "room", "VAN PHONG", 20.0, 2500, 6200, new double[] { 0, 4200, 5000, 4200, 5000, 8200, 0, 8200 }, "office", 150, 3.0, 1.1);
+        }
+
+        // R1 bedroom 0..8000 x 0..9000 (5.94 kW) with a WC R2 behind 2500 mm of its north wall: the ducted unit goes against that wall.
+        private static void BuildDuctedRoom(ScenarioBuilder b)
+        {
+            b.RoomLayers();
+            b.Room("R1", "room", "PHONG NGU", 72.0, 4000, 4500, new double[] { 0, 0, 8000, 0, 8000, 9000, 0, 9000 }, "bedroom", 150, 5.94, 1.1);
+            b.Room("R2", "room", "WC", 4.5, 1250, 10100, new double[] { 0, 9200, 2500, 9200, 2500, 11000, 0, 11000 });
         }
 
         private static void BuildRouteDraft(ScenarioBuilder b)

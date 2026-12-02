@@ -1,0 +1,195 @@
+{
+ "scenario": "units_ducted",
+ "about": "HVACPLACEUNITS with family FCU-DUCT (units_ducted.settings; unit-families plan U3). R1 bedroom 8000 x 9000, 5.94 kW: FCU-7.1 kW (index 63); R2 WC (no load) behind 2500 mm of its north wall, so the unit goes against the north wall, supply side to the south (block rotation 180). The room type bedroom of unit_profiles.json gives variant 1 (2 diffusers), flexible duct 1500 mm, 400 mm from the wall to the rearmost part. The assembly is cloned from the template by handle (sample FCU-7.1 kW, variant 1: Ra box, Sa box, return and supply grille, two flexible ducts), each part tagged HVACAI_UNITPART [room][unit][kind][part id] on its template layer. The flexible ducts are stretched so that the first-to-last-vertex distance is 1500 mm (bulges kept). [run-derived]: the positions. The command runs twice: the rerun replaces the unit and its parts (still 11 entities).",
+ "checks": [
+  {
+   "name": "the ducted unit FCU-7.1 kW in R1, supply side facing south",
+   "where": {
+    "type": "INSERT",
+    "block": "FCU-7.1 kW",
+    "layer": "EIA_1 MECHANICAL EQUIPMENT",
+    "rot": 180,
+    "xdata": {
+     "HVACAI_PLACED": [
+      "R1",
+      63,
+      7.1,
+      1,
+      1
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "return air box (p1) cloned on the return layer",
+   "where": {
+    "type": "INSERT",
+    "block": "Ra box-500x900x400",
+    "layer": "EIA_1 RETURN AIR",
+    "xdata": {
+     "HVACAI_UNITPART": [
+      "R1",
+      1,
+      "box",
+      "p1"
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "supply air box (p2) cloned on the supply layer",
+   "where": {
+    "type": "INSERT",
+    "block": "Sa box-500x800x400",
+    "layer": "EIA_1 SUPPLY AIR",
+    "xdata": {
+     "HVACAI_UNITPART": [
+      "R1",
+      1,
+      "box",
+      "p2"
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "return grille (p3), dynamic block",
+   "where": {
+    "type": "INSERT",
+    "block": "Return Air Grill",
+    "layer": "EIA_1 RETURN AIR",
+    "xdata": {
+     "HVACAI_UNITPART": [
+      "R1",
+      1,
+      "diffuser",
+      "p3"
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "supply diffuser (p4), dynamic block",
+   "where": {
+    "type": "INSERT",
+    "block": "Supply Air Diffuser",
+    "layer": "EIA_1 SUPPLY AIR",
+    "xdata": {
+     "HVACAI_UNITPART": [
+      "R1",
+      1,
+      "diffuser",
+      "p4"
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "return flexible duct (p5), bulges kept",
+   "where": {
+    "type": "LWPOLYLINE",
+    "layer": "EIA_1 RETURN AIR",
+    "xdata": {
+     "HVACAI_UNITPART": [
+      "R1",
+      1,
+      "flex",
+      "p5"
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "supply flexible duct (p6), bulges kept",
+   "where": {
+    "type": "LWPOLYLINE",
+    "layer": "EIA_1 SUPPLY AIR",
+    "xdata": {
+     "HVACAI_UNITPART": [
+      "R1",
+      1,
+      "flex",
+      "p6"
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "both flexible ducts are 1500 mm from end to end",
+   "chord": {
+    "type": "LWPOLYLINE",
+    "xdata_without": [
+     "HVACAI_ROOM"
+    ]
+   },
+   "length": 1500
+  },
+  {
+   "name": "[run-derived] the unit",
+   "where": {
+    "type": "INSERT",
+    "block": "FCU-7.1 kW",
+    "pos": [
+     3988.05,
+     5372.99,
+     0
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "[run-derived] the supply box",
+   "where": {
+    "type": "INSERT",
+    "block": "Sa box-500x800x400",
+    "pos": [
+     3938.05,
+     4882.49,
+     0
+    ],
+    "rot": 180
+   },
+   "count": 1
+  },
+  {
+   "name": "[run-derived] the return grille is inside the room (y 7800, wall at 9000)",
+   "where": {
+    "type": "INSERT",
+    "block": "Return Air Grill",
+    "pos": [
+     4310.64,
+     7800,
+     0
+    ],
+    "rot": 270
+   },
+   "count": 1
+  },
+  {
+   "name": "[run-derived] the supply diffuser",
+   "where": {
+    "type": "INSERT",
+    "block": "Supply Air Diffuser",
+    "pos": [
+     4366.26,
+     3007.49,
+     0
+    ],
+    "rot": 270
+   },
+   "count": 1
+  },
+  {
+   "name": "rooms unchanged: 2 outlines, 2 labels, 1 unit, 6 parts (after two runs)",
+   "where": {},
+   "count": 11
+  }
+ ]
+}

@@ -7,6 +7,7 @@ using Autodesk.AutoCAD.EditorInput;
 using Autodesk.AutoCAD.Geometry;
 using Autodesk.AutoCAD.Runtime;
 using HvacAiCadAddin.Ducts;
+using HvacAiCadAddin.Load;
 using HvacAiCadAddin.Pipes;
 using HvacAiCadAddin.Units;
 
@@ -78,7 +79,7 @@ namespace HvacAiCadAddin.Commands
             // 3. Place inside each polygon.
             UnitFamily family;
             List<string> roomIds;
-            List<PlannedUnit> units = UnitOperation.Place(plans, settings, log, out family, out roomIds);
+            List<PlannedUnit> units = UnitOperation.Place(plans, settings, log, out family, out roomIds, rooms);
 
             // 4. Preview and confirm.
             if (UnitOperation.Confirm(editor, units, family, plans.Count) != ConfirmAnswer.Yes)
@@ -192,34 +193,41 @@ namespace HvacAiCadAddin.Commands
             return plans;
         }
 
-        /// <summary>The units of each plan placed inside its room polygon (warnings for tight and undersized rooms).</summary>
+        /// <summary>
+        /// The units of each plan placed in its room (warnings for tight and undersized rooms). A plan's own family (null: the project
+        /// default of the settings) decides how: cassettes at the roomiest point of the polygon as before; wall, ceiling-suspended and
+        /// floor-standing units with their back on the best wall; ducted and packaged units inside the room at the profile's wall offset
+        /// with the assembly of their model (UNIT_FAMILIES_PLAN U3). <paramref name="allRooms"/> are the rooms next to them (their
+        /// names tell the WC / balcony walls); null: the rooms of the plans.
+        /// </summary>
         internal static List<PlannedUnit> Place(List<RoomUnitPlan> plans, UnitSettings settings, Action<string> log,
-            out UnitFamily family, out List<string> roomIds)
+            out UnitFamily family, out List<string> roomIds, IList<RoomUnitInput> allRooms = null)
         {
             family = UnitCatalog.Find(settings.Family);
             List<PlannedUnit> units = new List<PlannedUnit>();
             roomIds = new List<string>();
+            if (allRooms == null)
+            {
+                allRooms = new List<RoomUnitInput>();
+                foreach (RoomUnitPlan plan in plans)
+                    allRooms.Add(plan.Room);
+            }
+
             foreach (RoomUnitPlan plan in plans)
             {
                 roomIds.Add(plan.Room.Id);
-                List<PlacedUnitPose> poses = UnitPlacer.Place(
-                    plan.Room.Polygon, plan.Choice.Units, family.Width, family.Height, settings.Clearance);
+                UnitFamily roomFamily = UnitCatalog.FamilyFor(plan.Family, settings);
+                List<PlannedUnit> placed = PlaceRoom(plan, roomFamily, settings, allRooms, log);
                 int tight = 0;
-                for (int i = 0; i < poses.Count; i++)
+                foreach (PlannedUnit unit in placed)
                 {
-                    if (!poses[i].Fits)
+                    if (!unit.Pose.Fits)
                         tight++;
-                    units.Add(new PlannedUnit
-                    {
-                        RoomId = plan.Room.Id,
-                        Family = family,
-                        Model = plan.Choice.Model,
-                        Number = i + 1,
-                        OfCount = poses.Count,
-                        Pose = poses[i]
-                    });
+                    foreach (string warning in unit.Warnings)
+                        log(string.Format(CultureInfo.CurrentCulture, "\nWarning: room {0}: {1}", plan.Room.Id, warning));
                 }
 
+                units.AddRange(placed);
                 if (tight > 0)
                     log(string.Format(CultureInfo.CurrentCulture,
                         "\nWarning: room {0}: {1} unit(s) do not fit with the {2:0} mm clearance (placed anyway).",
@@ -229,6 +237,76 @@ namespace HvacAiCadAddin.Commands
             }
 
             return units;
+        }
+
+        /// <summary>The units of one plan in its room (see <see cref="Place"/>); the assembly of a ducted unit is in PlannedUnit.Assembly.</summary>
+        internal static List<PlannedUnit> PlaceRoom(RoomUnitPlan plan, UnitFamily family, UnitSettings settings,
+            IList<RoomUnitInput> allRooms, Action<string> log)
+        {
+            List<PlannedUnit> units = new List<PlannedUnit>();
+            UnitModel model = plan.Choice.Model;
+            int count = plan.Choice.Units;
+            if (family.Mount == UnitMount.Cassette)
+            {
+                List<PlacedUnitPose> poses = UnitPlacer.Place(
+                    plan.Room.Polygon, count, family.WidthOf(model), family.HeightOf(model), settings.Clearance);
+                for (int i = 0; i < poses.Count; i++)
+                    units.Add(NewUnit(plan, family, model, i, poses.Count, poses[i]));
+                return units;
+            }
+
+            LoadTable table = UnitAssets.Table();
+            List<RoomNeighbour> neighbours = new List<RoomNeighbour>();
+            foreach (RoomUnitInput other in allRooms)
+            {
+                if (!ReferenceEquals(other, plan.Room))
+                    neighbours.Add(new RoomNeighbour { Polygon = other.Polygon, Wet = RoomProfiles.IsWetOrBalcony(other.Name, table) });
+            }
+
+            WallChoice wall = UnitWalls.Choose(plan.Room.Polygon, neighbours);
+            if (wall == null)
+                return units;
+            if (family.Mount != UnitMount.Ducted && family.Mount != UnitMount.Packaged)
+            {
+                List<PlacedUnitPose> poses = UnitWalls.PlaceBacked(wall, family, model, count);
+                for (int i = 0; i < poses.Count; i++)
+                    units.Add(NewUnit(plan, family, model, i, poses.Count, poses[i]));
+                return units;
+            }
+
+            // ducted: the profile of the room type gives the variant, the flexible duct length and the wall offset
+            AssemblyLibrary library = UnitAssets.Library(log);
+            RoomAssemblyProfile profile = library == null ? null : library.ProfileFor(RoomProfiles.OfName(plan.Room.Name, table));
+            string variant = !string.IsNullOrEmpty(plan.Variant) ? plan.Variant : profile == null ? "1" : profile.Variant;
+            double flex = plan.FlexMm > 0 ? plan.FlexMm : profile == null ? 0 : profile.FlexMm;
+            double offset = profile == null ? 500 : profile.OffsetMm;
+            AssemblyPick pick = library == null ? null : library.Pick(family, model, variant);
+            double maxFlex = library == null ? AssemblyLibrary.MaxFlexMm : library.MaxFlex;
+            List<DuctedPlacement> ducted = DuctedPlacement.Place(
+                wall, family, model, pick == null ? null : pick.Sample, count, offset, flex, maxFlex);
+            for (int i = 0; i < ducted.Count; i++)
+            {
+                PlannedUnit unit = NewUnit(plan, family, model, i, ducted.Count, ducted[i].Pose);
+                unit.Assembly = ducted[i].Assembly;
+                unit.Variant = pick != null && pick.Sample != null ? pick.Sample.Variant : variant;
+                unit.FlexMm = flex;
+                if (i == 0 && pick != null)
+                    unit.Warnings.AddRange(pick.Warnings);
+                if (unit.Assembly != null)
+                {
+                    unit.Warnings.AddRange(unit.Assembly.Warnings);
+                    unit.Warnings.AddRange(AssemblyChecks.Run(unit.Assembly, plan.Room.Polygon, maxFlex));
+                }
+
+                units.Add(unit);
+            }
+
+            return units;
+        }
+
+        private static PlannedUnit NewUnit(RoomUnitPlan plan, UnitFamily family, UnitModel model, int index, int of, PlacedUnitPose pose)
+        {
+            return new PlannedUnit { RoomId = plan.Room.Id, Family = family, Model = model, Number = index + 1, OfCount = of, Pose = pose };
         }
 
         /// <summary>The preview (unit outlines with their diagonals and kW, red when a unit does not fit) and Yes/No.</summary>
@@ -241,7 +319,8 @@ namespace HvacAiCadAddin.Commands
             {
                 foreach (PlannedUnit unit in units)
                 {
-                    double[][] corners = UnitPlacer.Corners(unit.Pose, family.Width, family.Height);
+                    UnitFamily shape = unit.Family ?? family;
+                    double[][] corners = UnitPlacer.Corners(unit.Pose, shape.WidthOf(unit.Model), shape.HeightOf(unit.Model));
                     Outline outline = new Outline { Closed = true };
                     foreach (double[] corner in corners)
                         outline.Add(new Vec2(corner[0], corner[1]));
@@ -249,8 +328,28 @@ namespace HvacAiCadAddin.Commands
                     preview.AddOutline(outline, 0, colour, 0);
                     preview.AddPolyline(new[] { new Vec2(corners[0][0], corners[0][1]), new Vec2(corners[2][0], corners[2][1]) }, 0, colour, 0);
                     preview.AddPolyline(new[] { new Vec2(corners[1][0], corners[1][1]), new Vec2(corners[3][0], corners[3][1]) }, 0, colour, 0);
-                    preview.AddText(new Vec2(unit.Pose.X - family.Width / 2 + 40, unit.Pose.Y - 60),
+                    preview.AddText(new Vec2(corners[0][0] + 40, unit.Pose.Y - 60),
                         unit.Model.Kw.ToString("0.0", CultureInfo.InvariantCulture) + " kW", 120, colour, 0);
+                    if (unit.Assembly != null)
+                    {
+                        foreach (PlacedPart part in unit.Assembly.Parts)
+                        {
+                            if (part.Vertices != null)
+                            {
+                                Vec2[] line = new Vec2[part.Vertices.Length];
+                                for (int i = 0; i < line.Length; i++)
+                                    line[i] = new Vec2(part.Vertices[i][0], part.Vertices[i][1]);
+                                preview.AddPolyline(line, 0, 3, 0);
+                            }
+                            else
+                            {
+                                Outline box = new Outline { Closed = true };
+                                foreach (double[] corner in part.Corners)
+                                    box.Add(new Vec2(corner[0], corner[1]));
+                                preview.AddOutline(box, 0, 3, 0);
+                            }
+                        }
+                    }
                 }
             });
         }
@@ -328,6 +427,75 @@ namespace HvacAiCadAddin.Commands
             }
 
             return points.ToArray();
+        }
+    }
+
+    // The data files of the unit assemblies and the room names: unit_assemblies.json, unit_profiles.json and heat_load_table.json in the
+    // add-in folder or above it (the repository); test mode: the folder of HVACAI_TEST_DATA (the add-in runs from a copy there).
+    internal static class UnitAssets
+    {
+        private static AssemblyLibrary _library;
+        private static LoadTable _table;
+        private static string _folder;
+        private static string _error;
+
+        private static string Folder
+        {
+            get
+            {
+                string test = TestMode.Enabled ? Environment.GetEnvironmentVariable("HVACAI_TEST_DATA") : null;
+                return !string.IsNullOrEmpty(test) ? test : System.IO.Path.GetDirectoryName(typeof(UnitAssets).Assembly.Location);
+            }
+        }
+
+        private static void Reset()
+        {
+            string folder = Folder;
+            if (folder == _folder)
+                return;
+            _folder = folder;
+            _library = null;
+            _table = null;
+            _error = null;
+            try
+            {
+                _library = AssemblyLibrary.LoadFolder(folder);
+            }
+            catch (System.Exception ex)
+            {
+                _error = ex.Message;
+            }
+
+            try
+            {
+                string path = LoadCore.FindFile(folder, LoadCore.TableName);
+                if (path != null)
+                    _table = LoadCore.ParseTable(System.IO.File.ReadAllText(path));
+            }
+            catch (System.Exception)
+            {
+                _table = null;
+            }
+        }
+
+        /// <summary>The assemblies and profiles, or null (a note on the command line) when the files are not there.</summary>
+        internal static AssemblyLibrary Library(Action<string> log)
+        {
+            Reset();
+            if (_library == null && _error != null && log != null)
+            {
+                log("\nNote: unit_assemblies.json / unit_profiles.json not usable (" + _error + "): ducted units are placed without their assembly.");
+                _error = null;
+            }
+
+            return _library;
+        }
+
+        /// <summary>The heat-load table whose keywords tell the room types (null: only the VS / VSH names count as wet).</summary>
+        internal static LoadTable Table()
+        {
+            Reset();
+            return _table;
         }
     }
 }

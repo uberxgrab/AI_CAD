@@ -41,6 +41,9 @@ namespace UnitCoreTests
             Check.Case("assembly place", AssemblyPlace);
             Check.Case("assembly flex length", AssemblyFlex);
             Check.Case("assembly checks", AssemblyChecksCase);
+            Check.Case("wall choice", WallChoiceCase);
+            Check.Case("wall-backed placement", BackedPlacement);
+            Check.Case("ducted placement", DuctedCase);
         }
 
         private static double[][] Rect(double x0, double y0, double x1, double y1)
@@ -99,7 +102,8 @@ namespace UnitCoreTests
         private static void FamilyCatalog()
         {
             Check.Equal("nine families", 9, UnitCatalog.AllFamilies.Length);
-            Check.Equal("dialogs still offer the cassette only", 1, UnitCatalog.Families.Length);
+            Check.Equal("dialogs offer every family", 9, UnitCatalog.Families.Length);
+            Check.True("the cassette is the first (default) family", ReferenceEquals(UnitCatalog.Families[0], UnitCatalog.Cassette));
             Check.True("every name is found", UnitCatalog.AllFamilies.All(f => ReferenceEquals(UnitCatalog.TryFind(f.Name), f)));
             Check.True("unknown name has no family", UnitCatalog.TryFind("nope") == null);
             Check.True("find is case-insensitive", ReferenceEquals(UnitCatalog.Find("iu-wall"), UnitCatalog.LocalWall));
@@ -725,6 +729,128 @@ namespace UnitCoreTests
                 overlap.Any(w => w.Contains("đè lên")));
             Check.Equal("the drawn contacts are not reported", 0, AssemblyChecks.Run(AssemblyPlacer.Place(s, 0, 0, 0.4, true, 0), big).Count);
             Check.Equal("no polygon: the flex and overlap checks only", 0, AssemblyChecks.Run(AssemblyPlacer.Place(s, 0, 0, 0, false, 0), null).Count);
+        }
+
+        // ---- U3: walls and placement of the wall / ducted units
+
+        private static RoomNeighbour Next(double x0, double y0, double x1, double y1, bool wet)
+        {
+            return new RoomNeighbour { Polygon = Rect(x0, y0, x1, y1), Wet = wet };
+        }
+
+        private static void WallChoiceCase()
+        {
+            double[][] room = Rect(0, 0, 5000, 4000);
+            // a WC behind the east wall (a 200 mm wall between the outlines), covering 2000 of its 4000 mm
+            WallChoice wet = UnitWalls.Choose(room, new[] { Next(5200, 0, 7000, 2000, true), Next(0, 4200, 5000, 8000, false) });
+            Check.Equal("wet neighbour: reason", "wet", wet.Reason);
+            Check.Near("wet: the east edge starts at (5000,0)", 5000, wet.A[0]);
+            Check.Near("wet: normal points west (into the room)", -1, wet.Normal[0], 1e-9);
+            Check.Near("wet: normal y", 0, wet.Normal[1], 1e-9);
+            Check.Near("wet: front rotation faces -X", 3 * Math.PI / 2, (wet.FrontRotation + 2 * Math.PI) % (2 * Math.PI), 1e-9);
+            // the same neighbour not wet: the room has rooms on the east (half) and north; the west and south edges are exterior, the longest wins
+            WallChoice dry = UnitWalls.Choose(room, new[] { Next(5200, 0, 7000, 2000, false), Next(0, 4200, 5000, 8000, false) });
+            Check.Equal("no wet room: exterior wall", "exterior", dry.Reason);
+            Check.Near("exterior: the 5000 mm south edge (longest exterior)", 5000, dry.Length);
+            Check.Near("exterior: south edge, normal up", 1, dry.Normal[1], 1e-9);
+            Check.Near("exterior: front rotation 180 deg (front -Y turned to +Y)", Math.PI, Math.Abs(dry.FrontRotation), 1e-9);
+            // rooms all around: the longest edge, 5000 mm
+            WallChoice all = UnitWalls.Choose(room, new[]
+            {
+                Next(5200, 0, 7000, 4000, false), Next(0, 4200, 5000, 8000, false), Next(-2000, 0, -200, 4000, false), Next(0, -2000, 5000, -200, false)
+            });
+            Check.Equal("rooms on every side: the longest edge", "longest", all.Reason);
+            Check.Near("longest length", 5000, all.Length);
+            // a wet room farther than the wall gap is not next to it
+            WallChoice far = UnitWalls.Choose(room, new[] { Next(6000, 0, 7000, 2000, true) });
+            Check.True("a wet room 1000 mm away does not count", far.Reason != "wet");
+            // clockwise polygon: the normals still point into the room
+            double[][] cw = { new[] { 0.0, 0 }, new[] { 0.0, 4000 }, new[] { 5000.0, 4000 }, new[] { 5000.0, 0 } };
+            WallChoice cwWet = UnitWalls.Choose(cw, new[] { Next(5200, 0, 7000, 2000, true) });
+            Check.Near("clockwise room: normal points west", -1, cwWet.Normal[0], 1e-9);
+            // a wet room that is part of the same list as a neighbour on the same wall adds up
+            WallChoice sum = UnitWalls.Choose(room, new[] { Next(5200, 0, 7000, 1000, true), Next(5200, 1000, 7000, 3000, true) });
+            Check.Near("two wet neighbours behind one wall: that wall", 5000, sum.A[0]);
+            Check.True("no polygon, no wall", UnitWalls.Choose(null, null) == null);
+        }
+
+        private static void BackedPlacement()
+        {
+            double[][] room = Rect(0, 0, 5000, 4000);
+            WallChoice south = UnitWalls.Choose(room, new RoomNeighbour[0]);
+            // no neighbours: every edge is exterior, the longest is the south one (first of equal length)
+            UnitFamily wall = UnitCatalog.VrvWall;
+            UnitModel model = wall.Models[3];
+            List<PlacedUnitPose> poses = UnitWalls.PlaceBacked(south, wall, model, 1);
+            Check.Equal("one pose", 1, poses.Count);
+            double[] at = UnitPlacer.InsertionPoint(poses[0], wall, model);
+            Check.Near("wall unit centred on the edge", 2500, at[0], 1e-6);
+            Check.Near("back on the wall: insertion y is the wall", 0, at[1], 1e-6);
+            Check.Near("body centre is half the depth in front", 115, poses[0].Y, 1e-6);
+            Check.True("fits", poses[0].Fits);
+            // the front (block -Y) faces into the room: rotation 180 on the south wall
+            double[][] corners = UnitPlacer.Corners(poses[0], wall.WidthOf(model), wall.HeightOf(model));
+            Check.True("the whole body is inside the room", corners.All(c => UnitPlacer.Inside(room, c[0], c[1]) || UnitPlacer.DistanceToBoundary(room, c[0], c[1]) < 1e-6));
+            // west wall: block rotation turns -Y to +X
+            WallChoice west = new WallChoice { A = new[] { 0.0, 4000 }, B = new[] { 0.0, 0 }, Length = 4000, Tangent = new[] { 0.0, -1 }, Normal = new[] { 1.0, 0 } };
+            PlacedUnitPose onWest = UnitWalls.PlaceBacked(west, wall, model, 1)[0];
+            double[] westAt = UnitPlacer.InsertionPoint(onWest, wall, model);
+            Check.Near("west wall: insertion x on the wall", 0, westAt[0], 1e-6);
+            Check.Near("west wall: centred (y)", 2000, westAt[1], 1e-6);
+            Check.Near("west wall: body centre x", 115, onWest.X, 1e-6);
+            // two units spread along the edge, too many do not fit
+            List<PlacedUnitPose> two = UnitWalls.PlaceBacked(south, wall, model, 2);
+            Check.Near("two units: the first body centre at a quarter of the edge", 1250, two[0].X, 1e-6);
+            Check.Near("two units: the second at three quarters", 3750, two[1].X, 1e-6);
+            Check.False("six units of 1050 on 5000 mm do not fit", UnitWalls.PlaceBacked(south, wall, model, 6)[0].Fits);
+            // the local wall unit: its model keeps the visibility state, the footprint centre is (-5, -115)
+            UnitFamily local = UnitCatalog.LocalWall;
+            PlacedUnitPose lp = UnitWalls.PlaceBacked(south, local, local.Models[0], 1)[0];
+            double[] lat = UnitPlacer.InsertionPoint(lp, local, local.Models[0]);
+            Check.Near("local wall unit: the body centre (not the base point) is on the middle", 2500, lp.X, 1e-6);
+            Check.Near("local wall unit: base point offset by the centre x (rotated 180)", 2495, lat[0], 1e-6);
+            // a ceiling / floor family is backed the same way
+            PlacedUnitPose floor = UnitWalls.PlaceBacked(south, UnitCatalog.LocalFloor, UnitCatalog.LocalFloor.Models[0], 1)[0];
+            Check.Near("floor-standing unit: half its depth in front of the wall", 300, floor.Y, 1e-6);
+        }
+
+        private static void DuctedCase()
+        {
+            AssemblyLibrary library = Library();
+            double[][] room = Rect(0, 0, 8000, 9000);
+            WallChoice north = new WallChoice { A = new[] { 8000.0, 9000 }, B = new[] { 0.0, 9000 }, Length = 8000, Tangent = new[] { -1.0, 0 }, Normal = new[] { 0.0, -1 } };
+            UnitFamily family = UnitCatalog.VrvDucted;
+            UnitModel model = family.Models.First(m => m.BlockName == "FCU-2.2 kW");
+            AssemblySample sample = library.Pick(family, model, "1").Sample;
+            Check.True("sample picked", sample != null);
+            List<DuctedPlacement> list = DuctedPlacement.Place(north, family, model, sample, 1, 400, 1500);
+            Check.Equal("one ducted unit", 1, list.Count);
+            DuctedPlacement one = list[0];
+            Check.Near("supply side faces down: block rotation 180", Math.PI, Math.Abs(one.Pose.Rotation), 1e-9);
+            // the rear (the return box) is the offset from the wall; nothing crosses the wall
+            double top = one.Assembly.Parts.Where(p => p.Source.Kind != "flex" && p.Source.Kind != "duct").SelectMany(p => p.Corners).Max(c => c[1]);
+            top = Math.Max(top, one.Assembly.UnitCorners.Max(c => c[1]));
+            Check.Near("the rear of the unit, boxes and grilles is 400 mm from the wall", 9000 - 400, top, 1e-6);
+            Check.Near("the body centre is on the middle of the wall (x)", 4000, one.Assembly.UnitCorners.Average(c => c[0]), 1);
+            // the pose gives the same insertion point as the origin of the assembly
+            double[] insertion = UnitPlacer.InsertionPoint(one.Pose, family, model);
+            Check.Near("insertion x = assembly origin x", one.Origin[0], insertion[0], 1e-6);
+            Check.Near("insertion y = assembly origin y", one.Origin[1], insertion[1], 1e-6);
+            Check.True("no warnings in a big room: " + string.Join(" | ", AssemblyChecks.Run(one.Assembly, room)), AssemblyChecks.Run(one.Assembly, room).Count == 0);
+            // the flexible duct has the profile length
+            PlacedPart flex = one.Assembly.Parts.First(p => p.Source.Kind == "flex");
+            double[] a = flex.Vertices[0], b = flex.Vertices[flex.Vertices.Length - 1];
+            Check.Near("flexible duct chord = 1500", 1500, Math.Sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1])), 1e-6);
+            // two units share the wall, a family without a sample is placed as a body only
+            Check.Equal("two ducted units", 2, DuctedPlacement.Place(north, family, model, sample, 2, 400, 1500).Count);
+            List<DuctedPlacement> bare = DuctedPlacement.Place(north, family, model, null, 1, 400, 0);
+            Check.True("no sample: no assembly", bare[0].Assembly == null);
+            Check.Near("no sample: the body rear is 400 from the wall", 9000 - 400, UnitPlacer.Corners(bare[0].Pose, family.WidthOf(model), family.HeightOf(model)).Max(c => c[1]), 1e-6);
+            // packaged IDU: the sample has an air box on the supply side
+            UnitFamily idu = UnitCatalog.Packaged;
+            UnitModel iduModel = idu.Models[0];
+            DuctedPlacement packaged = DuctedPlacement.Place(north, idu, iduModel, library.Pick(idu, iduModel, "1").Sample, 1, 500, 1500)[0];
+            Check.True("IDU assembly placed", packaged.Assembly != null && packaged.Assembly.Parts.Count == 2);
         }
     }
 }

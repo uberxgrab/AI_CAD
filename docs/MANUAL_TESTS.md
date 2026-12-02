@@ -1046,3 +1046,26 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
   2. `HVACRISER`, trả lời Yes ở "Change them?", đi hết các số, rồi Yes ở câu "c-sec pairs": mỗi tầng có hai `c-sec` (gas, lỏng) chạm nhau, đường kính đúng cỡ ống đồng, nằm trên layer `EIA_1 RP ...` của cặp; chạy lại cùng tên riser thì thay thế, không nhân đôi. Trả lời No: kết quả cũ (vòng tròn marker).
   3. `HVACQTO` trên các `c-sec` này: dòng ống đồng D15.9 / D9.5... có chiều dài = chiều cao tầng x số tầng.
 - Tự động: `HvacQtoCoreTests` (đếm theo mã hệ), `PipeCoreTests` (cặp chạm nhau), kịch bản `riser_csec` (AutoCAD và ZWCAD); phần đọc xdata trong CAD và workbook thật chưa có.
+
+### T68. `HVACPLACEUNITS`: chọn họ máy cho từng phòng, máy treo tường (AutoCAD 2023 và ZWCAD 2026; U3a 02/12)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: mặt bằng đã có phòng (`HVACROOMS`) và tải (`HVACLOAD`), trong đó một phòng ngủ giáp phòng WC / vệ sinh / ban công (tên phòng có "WC", "VS", "ban công"...), một phòng khác chỉ có tường ngoài.
+- Các bước và mong đợi:
+  1. `HVACPLACEUNITS`: hộp thoại liệt kê 9 họ máy (FCU-CAS mặc định) và có cột "Family" cho từng phòng ("(default)" = họ chung); ô "Largest unit" chỉ có tác dụng với FCU-CAS.
+  2. Chọn họ `FCU-WALL` (VRV) hoặc `IU-WALL` (local) cho phòng ngủ, OK, xem preview, Yes: máy dựa lưng vào tường chung với WC, đặt giữa cạnh đó, mặt máy quay vào phòng; phòng chỉ có tường ngoài: máy ở tường ngoài dài nhất. `IU-WALL`: ô trạng thái hiển thị đúng (≤ 3,5 kW: 9000/12000 btu/h; lớn hơn: 15000/18000/24000 btu/h).
+  3. Họ `IU-AP-TRAN` / `IU-TU-DUNG`: dựa lưng vào cùng bức tường như máy treo tường; `IU-CAS`: như cassette. `Ctrl+Z` một lần hủy hết.
+- Tự động: kịch bản `units_wall` (AutoCAD và ZWCAD), `UnitCoreTests` (chọn tường, đặt dựa lưng); cần người: hộp thoại, cột Family, preview, hướng nhìn thực tế.
+
+### T69. `HVACPLACEUNITS`: máy giấu trần (FCU / IU / IDU) cùng cụm hộp gió, miệng gió, ống mềm (AutoCAD 2023 và ZWCAD 2026; U3a 02/12)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: một phòng ngủ đủ sâu (cụm mẫu dài khoảng 6-7 m theo hướng gió), giáp WC ở một tường.
+- Các bước và mong đợi:
+  1. `HVACPLACEUNITS`, họ `FCU-DUCT` (hoặc `IU-DUCT`, `IDU`), Yes: máy nằm trong phòng, phía gió cấp quay vào phòng, cách tường (phần sau cùng của cụm, gồm miệng gió hồi) đúng `offset_mm` của `unit_profiles.json`; có hộp gió, miệng gió, VCD, ống mềm lấy từ bản mẫu của dàn lạnh đó, đúng layer `EIA_1 SUPPLY AIR` / `EIA_1 RETURN AIR`; hai đầu mỗi ống mềm cách nhau đúng `flex_mm` (phòng ngủ: 1500), miệng gió đi theo ống.
+  2. Dòng lệnh báo cảnh báo (tiếng Việt) khi miệng gió nằm ngoài phòng, ống mềm quá 3 m hoặc chi tiết chồng nhau; phòng nhỏ sẽ có cảnh báo, cụm vẫn được vẽ.
+  3. Chạy `HVACPLACEUNITS` lần nữa cho cùng phòng: máy và mọi chi tiết cũ (xdata `HVACAI_UNITPART`) bị thay, không nhân đôi. `Ctrl+Z` một lần hủy hết.
+  4. Đổi `unit_profiles.json` (variant 2, flex 2000...) rồi chạy lại: cụm đổi theo.
+- Tự động: kịch bản `units_ducted` (AutoCAD và ZWCAD: nhân bản theo handle, vị trí, xdata, ống mềm 1500 mm giữ bulge, chạy lại thì thay), `UnitCoreTests`; cần người: hình dáng thực tế, preview, các cảnh báo trên bản vẽ thật.

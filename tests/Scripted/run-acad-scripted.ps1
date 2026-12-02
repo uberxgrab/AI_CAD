@@ -63,6 +63,7 @@ $log = Join-Path $Work 'scripted.log'
 Remove-Item $log -ErrorAction SilentlyContinue
 $env:HVACAI_TEST = '1'
 $env:HVACAI_TEST_TEMPLATE = $template
+$env:HVACAI_TEST_DATA = $repo   # unit_assemblies.json, unit_profiles.json, heat_load_table.json (the add-in runs from a copy)
 $env:HVACAI_TEST_LOG = $log
 $env:HVACAI_TEST_WORK = $Work
 $env:HVACTEST_WORK = $Work

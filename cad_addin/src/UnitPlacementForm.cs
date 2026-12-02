@@ -26,6 +26,13 @@ namespace HvacAiCadAddin.Commands
     {
         public RoomUnitInput Room;
         public UnitChoice Choice;
+
+        /// <summary>Unit family of this room (a UnitCatalog name); null = the project default of the settings.</summary>
+        public string Family;
+
+        /// <summary>Ducted units: the assembly variant (null: the room type's profile) and the flexible duct length in mm (0: the profile's).</summary>
+        public string Variant;
+        public double FlexMm;
     }
 
     /// <summary>Reads and writes the HVACPLACEUNITS values in %APPDATA%\HvacAiCadAddin\HVACPLACEUNITS.settings.</summary>
@@ -89,7 +96,9 @@ namespace HvacAiCadAddin.Commands
     /// </summary>
     internal sealed class UnitPlacementForm : Form
     {
-        private const int ColUse = 0, ColId = 1, ColName = 2, ColArea = 3, ColLoad = 4, ColUnits = 5, ColChosen = 6, ColNote = 7;
+        private const int ColUse = 0, ColId = 1, ColName = 2, ColArea = 3, ColLoad = 4, ColFamily = 5, ColUnits = 6, ColChosen = 7, ColNote = 8;
+
+        private const string DefaultFamilyText = "(default)";
 
         private readonly DataGridView grid = new DataGridView
         {
@@ -112,6 +121,7 @@ namespace HvacAiCadAddin.Commands
         private readonly IList<RoomUnitInput> rooms;
         private readonly UnitChoice[] choices;
         private bool updating;
+        private readonly int lastMaxIndex;
 
         internal UnitSettings Settings { get; private set; }
 
@@ -123,6 +133,7 @@ namespace HvacAiCadAddin.Commands
             this.rooms = rooms;
             choices = new UnitChoice[rooms.Count];
             UnitSettings last = UnitSettingsStore.Load();
+            lastMaxIndex = last.MaxIndex;
 
             Text = "HVACPLACEUNITS: indoor units in rooms";
             AutoScaleDimensions = new SizeF(96F, 96F);
@@ -166,13 +177,19 @@ namespace HvacAiCadAddin.Commands
             grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Name", Width = 170, ReadOnly = true });
             grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Area m2", Width = 70, ReadOnly = true });
             grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Load kW", Width = 70 });
+            DataGridViewComboBoxColumn familyColumn = new DataGridViewComboBoxColumn { HeaderText = "Family", Width = 100, FlatStyle = FlatStyle.Flat };
+            familyColumn.Items.Add(DefaultFamilyText);
+            foreach (UnitFamily family in UnitCatalog.Families)
+                familyColumn.Items.Add(family.Name);
+            grid.Columns.Add(familyColumn);
             grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Units", Width = 50 });
             grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Chosen", Width = 220, ReadOnly = true });
             grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Note", Width = 200, ReadOnly = true });
             grid.CellValueChanged += OnCellValueChanged;
+            grid.DataError += (sender, e) => e.ThrowException = false;
             grid.CurrentCellDirtyStateChanged += (sender, e) =>
             {
-                if (grid.IsCurrentCellDirty && grid.CurrentCell is DataGridViewCheckBoxCell)
+                if (grid.IsCurrentCellDirty && (grid.CurrentCell is DataGridViewCheckBoxCell || grid.CurrentCell is DataGridViewComboBoxCell))
                     grid.CommitEdit(DataGridViewDataErrorContexts.Commit);
             };
 
@@ -187,6 +204,7 @@ namespace HvacAiCadAddin.Commands
                     room.Name,
                     room.AreaM2.ToString("0.0", CultureInfo.InvariantCulture),
                     hasLoad ? room.LoadKw.ToString("0.##", CultureInfo.InvariantCulture) : "",
+                    DefaultFamilyText,
                     "",
                     "",
                     "");
@@ -244,18 +262,21 @@ namespace HvacAiCadAddin.Commands
             for (int i = 0; i < family.Models.Length; i++)
             {
                 UnitModel model = family.Models[i];
-                maxIndexBox.Items.Add(model.Index.ToString(CultureInfo.InvariantCulture) + "  -  "
+                maxIndexBox.Items.Add((model.Index > 0 ? model.Index.ToString(CultureInfo.InvariantCulture) + "  -  " : "")
                     + model.Kw.ToString("0.0", CultureInfo.InvariantCulture) + " kW");
                 if (model.Index <= wanted)
                     pick = i;
             }
 
             maxIndexBox.SelectedIndex = Math.Max(0, Math.Min(pick, maxIndexBox.Items.Count - 1));
+            maxIndexBox.Enabled = family.UsesMaxIndex;
         }
 
         private int SelectedMaxIndex()
         {
             UnitFamily family = SelectedFamily();
+            if (!family.UsesMaxIndex)
+                return lastMaxIndex;
             int at = maxIndexBox.SelectedIndex;
             if (at < 0 || at >= family.Models.Length)
                 return family.Models[family.Models.Length - 1].Index;
@@ -302,7 +323,7 @@ namespace HvacAiCadAddin.Commands
                 }
             }
 
-            if (e.ColumnIndex == ColLoad || e.ColumnIndex == ColUnits || e.ColumnIndex == ColUse)
+            if (e.ColumnIndex == ColLoad || e.ColumnIndex == ColUnits || e.ColumnIndex == ColUse || e.ColumnIndex == ColFamily)
                 RecomputeRow(e.RowIndex, CurrentSelectionSettings());
             UpdateSummary();
         }
@@ -340,7 +361,7 @@ namespace HvacAiCadAddin.Commands
             }
             else
             {
-                choice = UnitSelector.Choose(load, SelectedFamily(), settings, units);
+                choice = UnitSelector.Choose(load, RowFamily(index), settings, units);
             }
 
             choices[index] = choice;
@@ -349,8 +370,8 @@ namespace HvacAiCadAddin.Commands
                 row.Cells[ColChosen].Value = "";
             else
             {
-                row.Cells[ColChosen].Value = choice.Units.ToString(CultureInfo.InvariantCulture) + " x "
-                    + choice.Model.BlockName + " (index " + choice.Model.Index.ToString(CultureInfo.InvariantCulture) + ")";
+                row.Cells[ColChosen].Value = choice.Units.ToString(CultureInfo.InvariantCulture) + " x " + choice.Model.BlockName
+                    + (choice.Model.Index > 0 ? " (index " + choice.Model.Index.ToString(CultureInfo.InvariantCulture) + ")" : "");
                 if (choice.Undersized)
                     note = "Units too small for the load: raise the units or the largest unit.";
                 else if (units == 0 && choice.Units > 1)
@@ -359,6 +380,19 @@ namespace HvacAiCadAddin.Commands
 
             row.Cells[ColNote].Value = note;
             updating = false;
+        }
+
+        /// <summary>The family typed in a row: its own, or null for the project default.</summary>
+        private string RowFamilyName(int index)
+        {
+            string text = Convert.ToString(grid.Rows[index].Cells[ColFamily].Value, CultureInfo.InvariantCulture);
+            return string.IsNullOrEmpty(text) || text == DefaultFamilyText ? null : UnitCatalog.Find(text).Name;
+        }
+
+        private UnitFamily RowFamily(int index)
+        {
+            string own = RowFamilyName(index);
+            return own == null ? SelectedFamily() : UnitCatalog.Find(own);
         }
 
         private void UpdateSummary()
@@ -411,7 +445,7 @@ namespace HvacAiCadAddin.Commands
             for (int i = 0; i < rooms.Count; i++)
             {
                 if (IsUsed(i))
-                    plans.Add(new RoomUnitPlan { Room = rooms[i], Choice = choices[i] });
+                    plans.Add(new RoomUnitPlan { Room = rooms[i], Choice = choices[i], Family = RowFamilyName(i) });
             }
 
             if (plans.Count == 0)

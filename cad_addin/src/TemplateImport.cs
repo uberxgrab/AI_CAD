@@ -278,6 +278,51 @@ namespace HvacAiCadAddin.Commands
             return result;
         }
 
+        // Copies entities of the template (found by handle: the sample assemblies of unit_assemblies.json) into <spaceId> of target and
+        // returns handle -> id of the copy; a handle that is not an entity of the template is listed in missing. The copies stay where the
+        // template has them: the caller moves them. Blocks (dynamic ones with their anonymous definitions) and layers come along.
+        public Dictionary<string, ObjectId> CloneEntities(
+            Database target,
+            ObjectId spaceId,
+            IEnumerable<string> handles,
+            out List<string> missing)
+        {
+            missing = new List<string>();
+            Dictionary<string, ObjectId> sources = new Dictionary<string, ObjectId>(StringComparer.OrdinalIgnoreCase);
+            ObjectIdCollection ids = new ObjectIdCollection();
+            foreach (string text in handles)
+            {
+                long value;
+                ObjectId id;
+                if (string.IsNullOrEmpty(text)
+                    || !long.TryParse(text, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out value)
+                    || !_template.TryGetObjectId(new Handle(value), out id)
+                    || id.IsNull || id.IsErased || sources.ContainsKey(text))
+                {
+                    missing.Add(text);
+                    continue;
+                }
+
+                sources[text] = id;
+                ids.Add(id);
+            }
+
+            Dictionary<string, ObjectId> result = new Dictionary<string, ObjectId>(StringComparer.OrdinalIgnoreCase);
+            if (ids.Count == 0)
+                return result;
+            IdMapping mapping = new IdMapping();
+            _template.WblockCloneObjects(ids, spaceId, mapping, DuplicateRecordCloning.Ignore, false);
+            foreach (KeyValuePair<string, ObjectId> pair in sources)
+            {
+                if (mapping.Contains(pair.Value))
+                    result[pair.Key] = mapping[pair.Value].Value;
+                else
+                    missing.Add(pair.Key);
+            }
+
+            return result;
+        }
+
         public void Dispose()
         {
             _template.Dispose();
