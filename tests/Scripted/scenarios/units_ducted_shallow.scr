@@ -1,0 +1,5 @@
+; units_ducted in a room too shallow for the whole assembly (U4b): the supply flexible duct is shortened to fit, the return side is untouched.
+HVACPLACEUNITS
+Yes
+HVACPLACEUNITS
+Yes

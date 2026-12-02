@@ -1,0 +1,213 @@
+{
+ "scenario": "units_ducted_shallow",
+ "about": "units_ducted in a room too shallow for the whole assembly (unit-families plan U4b): R1 8000 x 6100 (y 2900..9000), same bedroom, unit on the north wall, supply side to the south. The drawn supply side of the sample (FCU-7.1 kW, variant 1) ends about 690 mm beyond the south wall, so the fit shortens the supply flexible duct (no rigid duct or reducer in this sample) from 1500 mm to about 775 mm and the supply diffuser moves with it to the south wall; the return side is untouched (1500 mm). [run-derived]: the positions. The command runs twice (still 11 entities).",
+ "checks": [
+  {
+   "name": "the ducted unit FCU-7.1 kW in R1, supply side facing south",
+   "where": {
+    "type": "INSERT",
+    "block": "FCU-7.1 kW",
+    "layer": "EIA_1 MECHANICAL EQUIPMENT",
+    "rot": 180,
+    "xdata": {
+     "HVACAI_PLACED": [
+      "R1",
+      63,
+      7.1,
+      1,
+      1
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "return air box (p1) cloned on the return layer",
+   "where": {
+    "type": "INSERT",
+    "block": "Ra box-500x900x400",
+    "layer": "EIA_1 RETURN AIR",
+    "xdata": {
+     "HVACAI_UNITPART": [
+      "R1",
+      1,
+      "box",
+      "p1"
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "supply air box (p2) cloned on the supply layer",
+   "where": {
+    "type": "INSERT",
+    "block": "Sa box-500x800x400",
+    "layer": "EIA_1 SUPPLY AIR",
+    "xdata": {
+     "HVACAI_UNITPART": [
+      "R1",
+      1,
+      "box",
+      "p2"
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "return grille (p3), dynamic block",
+   "where": {
+    "type": "INSERT",
+    "block": "Return Air Grill",
+    "layer": "EIA_1 RETURN AIR",
+    "xdata": {
+     "HVACAI_UNITPART": [
+      "R1",
+      1,
+      "diffuser",
+      "p3"
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "supply diffuser (p4), dynamic block",
+   "where": {
+    "type": "INSERT",
+    "block": "Supply Air Diffuser",
+    "layer": "EIA_1 SUPPLY AIR",
+    "xdata": {
+     "HVACAI_UNITPART": [
+      "R1",
+      1,
+      "diffuser",
+      "p4"
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "return flexible duct (p5), bulges kept",
+   "where": {
+    "type": "LWPOLYLINE",
+    "layer": "EIA_1 RETURN AIR",
+    "xdata": {
+     "HVACAI_UNITPART": [
+      "R1",
+      1,
+      "flex",
+      "p5"
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "supply flexible duct (p6), bulges kept",
+   "where": {
+    "type": "LWPOLYLINE",
+    "layer": "EIA_1 SUPPLY AIR",
+    "xdata": {
+     "HVACAI_UNITPART": [
+      "R1",
+      1,
+      "flex",
+      "p6"
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "the return flexible duct is still 1500 mm from end to end",
+   "chord": {
+    "type": "LWPOLYLINE",
+    "layer": "EIA_1 RETURN AIR",
+    "xdata_without": [
+     "HVACAI_ROOM"
+    ]
+   },
+   "length": 1500
+  },
+  {
+   "name": "[run-derived] the supply flexible duct is shortened to fit the room (from 1500 mm)",
+   "chord": {
+    "type": "LWPOLYLINE",
+    "layer": "EIA_1 SUPPLY AIR",
+    "xdata_without": [
+     "HVACAI_ROOM"
+    ]
+   },
+   "length": 774.85
+  },
+  {
+   "name": "rooms unchanged: 2 outlines, 2 labels, 1 unit, 6 parts (after two runs)",
+   "where": {},
+   "count": 11
+  },
+  {
+   "name": "[run-derived] the unit",
+   "where": {
+    "type": "INSERT",
+    "block": "FCU-7.1 kW",
+    "pos": [
+     3988.05,
+     5372.99,
+     0
+    ],
+    "rot": 180
+   },
+   "count": 1
+  },
+  {
+   "name": "[run-derived] the supply box",
+   "where": {
+    "type": "INSERT",
+    "block": "Sa box-500x800x400",
+    "pos": [
+     3938.05,
+     4882.49,
+     0
+    ],
+    "rot": 180
+   },
+   "count": 1
+  },
+  {
+   "name": "[run-derived] the return grille is inside the room (wall at 9000)",
+   "where": {
+    "type": "INSERT",
+    "block": "Return Air Grill",
+    "pos": [
+     4310.64,
+     7800,
+     0
+    ],
+    "rot": 270
+   },
+   "count": 1
+  },
+  {
+   "name": "[run-derived] the supply diffuser sits at the south wall (y 2900 + half of its 1600 mm length)",
+   "where": {
+    "type": "INSERT",
+    "block": "Supply Air Diffuser",
+    "pos": [
+     4146.24,
+     3698.46,
+     0
+    ],
+    "rot": 270
+   },
+   "count": 1
+  },
+  {
+   "name": "rooms unchanged: 2 outlines, 2 labels, 1 unit, 6 parts (after two runs)",
+   "where": {},
+   "count": 11
+  }
+ ]
+}

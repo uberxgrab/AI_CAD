@@ -111,6 +111,8 @@ namespace HvacAiCadAddin.Units
                         item.Rotation = Math.Round(block.Rotation * 180.0 / Math.PI, 6);
                         item.ScaleX = block.ScaleFactors.X;
                         item.ScaleY = block.ScaleFactors.Y;
+                        if (block.IsDynamicBlock && item.TrueName.StartsWith("REC_", StringComparison.OrdinalIgnoreCase))
+                            item.LengthMm = UnitPlacementWriter.DuctLength(block);
                     }
                     else
                     {
@@ -265,6 +267,8 @@ namespace HvacAiCadAddin.Units
                 block.Position = new Point3d(part.X, part.Y, old.Z);
                 block.Rotation = part.Rotation;
                 block.ScaleFactors = new Scale3d(part.ScaleX, part.ScaleY, scale.Z);
+                if (part.Source.CutMm > 0)
+                    SetDuctLength(block, part.Source.LengthMm);
                 ok = true;
             }
             else if (!part.Source.IsInsert && polyline != null && polyline.NumberOfVertices == part.Vertices.Length)
@@ -296,6 +300,41 @@ namespace HvacAiCadAddin.Units
             }
 
             return true;
+        }
+
+        // The drawn length of a REC_ duct block: its dynamic parameter Distance3 (0 when it has none).
+        internal static double DuctLength(BlockReference reference)
+        {
+            foreach (DynamicBlockReferenceProperty property in reference.DynamicBlockReferencePropertyCollection)
+            {
+                if (!string.Equals(property.PropertyName, "Distance3", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                try
+                {
+                    return Convert.ToDouble(property.Value, System.Globalization.CultureInfo.InvariantCulture);
+                }
+                catch (System.Exception)
+                {
+                    return 0;
+                }
+            }
+
+            return 0;
+        }
+
+        // A REC_ duct block that the fit shortened (AssemblyFit): its Distance3 becomes the shortened length.
+        private static void SetDuctLength(BlockReference reference, double length)
+        {
+            if (!reference.IsDynamicBlock)
+                return;
+            foreach (DynamicBlockReferenceProperty property in reference.DynamicBlockReferencePropertyCollection)
+            {
+                if (!property.ReadOnly && string.Equals(property.PropertyName, "Distance3", StringComparison.OrdinalIgnoreCase))
+                {
+                    property.Value = length;
+                    return;
+                }
+            }
         }
 
         // The visibility state of the local wall unit's dynamic block (set after AppendEntity, like every dynamic property).

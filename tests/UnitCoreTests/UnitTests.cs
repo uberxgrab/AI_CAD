@@ -38,6 +38,7 @@ namespace UnitCoreTests
             Check.Case("local outdoor units are plan views", OutdoorPlanViews);
             Check.Case("assembly files load", AssemblyLoad);
             Check.Case("extractor matches the golden table of the former unit_assemblies.json", AssemblyGolden);
+            Check.Case("assembly fit: rigid, reducer, flex last, too deep (U4b)", AssemblyFitting);
             Check.Case("assembly pick", AssemblyPick);
             Check.Case("assembly place", AssemblyPlace);
             Check.Case("assembly flex length", AssemblyFlex);
@@ -599,6 +600,179 @@ namespace UnitCoreTests
                 Check.Equal(what + " part ids, handles and flexible duct ends", f[10],
                     string.Join(",", s.Parts.Select(p => p.Id + "=" + p.Handle + (p.Kind == "flex" ? "(" + (p.Start ?? "-") + ">" + (p.End ?? "-") + ")" : ""))));
             }
+        }
+
+        // ---- fitting the assembly into a shallow room (step U4b)
+
+        private static AssemblyPart Insert(string id, string kind, string role, string trueName, double[] offset, double rotation, double[] footprint, double length = 0)
+        {
+            return new AssemblyPart
+            {
+                Id = id, Handle = "H" + id, Kind = kind, Role = role, Layer = "L", TrueName = trueName, Block = trueName,
+                Offset = offset, Rotation = rotation, Scale = new[] { 1.0, 1.0 }, Footprint = footprint, LengthMm = length
+            };
+        }
+
+        private static AssemblyPart Outline(string id, string role, double[][] points)
+        {
+            return new AssemblyPart
+            {
+                Id = id, Handle = "H" + id, Kind = "duct", Role = role, Layer = "L", Closed = true,
+                Vertices = points.Select(p => new[] { p[0], p[1] }).ToList(),
+                Footprint = new[] { points.Min(p => p[0]), points.Min(p => p[1]), points.Max(p => p[0]), points.Max(p => p[1]) }
+            };
+        }
+
+        // unit [-400,-300,400,300]; supply: box 300..700, optional reducer 700..1000 (400 wide at the box, 200 at the far end),
+        // a REC_ duct block of the given drawn length, optionally a flexible duct of 1000 mm with its diffuser behind the duct
+        private static AssemblySample SyntheticSample(bool reducer, double recLength, bool flex)
+        {
+            List<AssemblyPart> parts = new List<AssemblyPart>
+            {
+                Insert("p1", "box", "supply", "Sa box-500x400x300", new[] { 0.0, 300.0 }, 0, new[] { -200.0, 300.0, 200.0, 700.0 })
+            };
+            double top = 700;
+            if (reducer)
+            {
+                parts.Add(Outline("p2", "supply", new[] { new[] { 200.0, 700.0 }, new[] { -200.0, 700.0 }, new[] { -100.0, 1000.0 }, new[] { 100.0, 1000.0 } }));
+                top = 1000;
+            }
+
+            parts.Add(Insert("p3", "diffuser", "supply", "REC_400x300", new[] { 0.0, top }, 90, new[] { -200.0, top, 200.0, top + recLength }, recLength));
+            top += recLength;
+            if (flex)
+            {
+                parts.Add(new AssemblyPart
+                {
+                    Id = "p4", Handle = "Hp4", Kind = "flex", Role = "supply", Layer = "L", Closed = false, End = "p5", Start = "p3",
+                    Vertices = new List<double[]> { new[] { 0.0, top }, new[] { 20.0, top + 250 }, new[] { -20.0, top + 500 }, new[] { 0.0, top + 1000 } },
+                    Footprint = new[] { -20.0, top, 20.0, top + 1000 }
+                });
+                parts.Add(Insert("p5", "diffuser", "supply", "Supply Air Diffuser", new[] { 0.0, top + 1000 }, 0, new[] { -400.0, top + 1000, 400.0, top + 1100 }));
+            }
+
+            return new AssemblySample
+            {
+                Family = "FCU-DUCT", Model = "FCU-X", Variant = "1", Kw = 9, SupplyCount = 1,
+                Unit = new AssemblyUnit { Handle = "HU", Footprint = new[] { -400.0, -300.0, 400.0, 300.0 }, World = new[] { 0.0, 0.0 }, Scale = new[] { 1.0, 1.0 } },
+                Parts = parts
+            };
+        }
+
+        private static double[][] RoomUpTo(double top)
+        {
+            return new[] { new[] { -5000.0, -5000.0 }, new[] { 5000.0, -5000.0 }, new[] { 5000.0, top }, new[] { -5000.0, top } };
+        }
+
+        private static double MaxY(PlacedAssembly placed, string role)
+        {
+            return placed.Parts.Where(p => p.Source.Role == role).Max(p => p.Vertices != null ? p.Vertices.Max(v => v[1]) : p.Corners.Max(c => c[1]));
+        }
+
+        private static double Chord(PlacedAssembly placed, string id)
+        {
+            double[][] v = placed.Parts.First(p => p.Source.Id == id).Vertices;
+            return Dist(v[0], v[v.Length - 1]);
+        }
+
+        private static bool HasNote(PlacedAssembly placed, string text)
+        {
+            return placed.Warnings.Any(w => w.Contains(text));
+        }
+
+        private static bool OutsideWarning(PlacedAssembly placed, double[][] room)
+        {
+            return AssemblyChecks.Run(placed, room).Any(w => w.Contains("ngoài phòng") || w.Contains("cắt biên"));
+        }
+
+        private static void AssemblyFitting()
+        {
+            // a room that holds the whole assembly changes nothing, and neither does no room
+            AssemblySample plain = SyntheticSample(true, 400, false);
+            PlacedAssembly loose = AssemblyFit.Place(plain, 0, 0, 0, false, 0, 3000, RoomUpTo(5000));
+            Check.Equal("a deep room adds no note", 0, loose.Warnings.Count);
+            Check.Near("a deep room keeps the duct length", 400, loose.Sample.Part("p3").LengthMm);
+            Check.True("no room, no fit", AssemblyFit.Place(plain, 0, 0, 0, false, 0, 3000, null).Warnings.Count == 0);
+
+            // stage 1: the rigid duct block is shortened first (a 100 mm excess: 400 -> 300 mm; the box and the reducer stay)
+            double top = MaxY(loose, "supply");
+            Check.Near("drawn top", 1400, top);
+            double[][] room = RoomUpTo(top - 100);
+            PlacedAssembly rigid = AssemblyFit.Place(plain, 0, 0, 0, false, 0, 3000, room);
+            Check.Near("rigid: the duct block 100 mm shorter", 300, rigid.Sample.Part("p3").LengthMm);
+            Check.Near("rigid: the cut is recorded for the writer", 100, rigid.Sample.Part("p3").CutMm);
+            Check.True("rigid: the box is kept", rigid.Sample.Part("p1") != null);
+            Check.Near("rigid: the assembly now ends in the room", top - 100, MaxY(rigid, "supply"), 1e-6);
+            Check.True("rigid: noted", HasNote(rigid, "ống gió cứng"));
+            Check.True("rigid: the library sample is not changed", plain.Part("p3").LengthMm == 400 && plain.Part("p3").Footprint[3] == 1400);
+            Check.True("rigid: nothing left outside the room", !OutsideWarning(rigid, room));
+
+            // stage 2: the rigid duct is at its minimum (200 mm) and the reducer is there: the box goes, the reducer joins the unit
+            room = RoomUpTo(top - 300);
+            PlacedAssembly reduced = AssemblyFit.Place(plain, 0, 0, 0, false, 0, 3000, room);
+            Check.Near("reducer: the rigid duct is cut to the minimum", AssemblyFit.MinRigidMm, reduced.Sample.Part("p3").LengthMm);
+            Check.True("reducer: the supply box is dropped", reduced.Sample.Part("p1") == null && reduced.Parts.All(p => p.Source.Id != "p1"));
+            Check.Near("reducer: it now starts at the unit", 300, reduced.Sample.Part("p2").Footprint[1]);
+            Check.Near("reducer: the assembly ends 200 + 400 mm shorter", top - 600, MaxY(reduced, "supply"), 1e-6);
+            Check.True("reducer: noted", HasNote(reduced, "côn thu"));
+            Check.True("reducer: nothing left outside the room", !OutsideWarning(reduced, room));
+
+            // the box is not dropped while the rigid duct alone is enough
+            Check.True("a 200 mm excess comes from the rigid duct, not the box", AssemblyFit.Place(plain, 0, 0, 0, false, 0, 3000, RoomUpTo(top - 200)).Sample.Part("p1") != null);
+
+            // no reducer in the sample: the box stays, whatever the excess
+            AssemblySample noReducer = SyntheticSample(false, 400, false);
+            room = RoomUpTo(700);
+            PlacedAssembly kept = AssemblyFit.Place(noReducer, 0, 0, 0, false, 0, 3000, room);
+            Check.True("no reducer: the box stays", kept.Sample.Part("p1") != null);
+            Check.True("no reducer: too deep warns", HasNote(kept, "không vừa phòng"));
+            Check.True("no reducer: the parts left outside are reported by the checks", OutsideWarning(kept, room));
+
+            // stage 3: the flexible duct only after the rigid duct is at its minimum
+            AssemblySample withFlex = SyntheticSample(false, 500, true);
+            double deepTop = MaxY(AssemblyFit.Place(withFlex, 0, 0, 0, false, 1000, 3000, RoomUpTo(9000)), "supply");
+            PlacedAssembly rigidOnly = AssemblyFit.Place(withFlex, 0, 0, 0, false, 1000, 3000, RoomUpTo(deepTop - 250));
+            Check.Near("flex last: the rigid duct took 250 mm", 250, rigidOnly.Sample.Part("p3").LengthMm);
+            Check.Near("flex last: the flexible duct kept its 1000 mm", 1000, Chord(rigidOnly, "p4"), 1e-6);
+            room = RoomUpTo(deepTop - 400);
+            PlacedAssembly flexLast = AssemblyFit.Place(withFlex, 0, 0, 0, false, 1000, 3000, room);
+            Check.Near("flex last: the rigid duct is at its minimum first", 200, flexLast.Sample.Part("p3").LengthMm);
+            Check.Near("flex last: the flexible duct 100 mm shorter", 900, Chord(flexLast, "p4"), 1e-6);
+            Check.True("flex last: noted", HasNote(flexLast, "ống mềm phía cấp"));
+            Check.Near("flex last: the diffuser moved with it", deepTop - 400, MaxY(flexLast, "supply"), 6);
+            Check.True("flex last: nothing left outside the room", !OutsideWarning(flexLast, room));
+
+            // the flexible duct never goes below 300 mm
+            room = RoomUpTo(1000);
+            PlacedAssembly shortest = AssemblyFit.Place(withFlex, 0, 0, 0, false, 1000, 3000, room);
+            Check.Near("too deep: the flexible duct stops at the minimum", AssemblyLibrary.MinFlexMm, Chord(shortest, "p4"), 1e-6);
+            Check.True("too deep: warns", HasNote(shortest, "không vừa phòng"));
+            Check.True("too deep: the diffuser is reported outside", OutsideWarning(shortest, room));
+            // and never above the profile length: a flexible duct of 600 mm asked for stays at or below 600 when shortened
+            Check.True("never longer than asked", Chord(AssemblyFit.Place(withFlex, 0, 0, 0, false, 600, 3000, RoomUpTo(deepTop - 300)), "p4") <= 600 + 1e-6);
+
+            // a real sample (variant 1 of FCU-7.1: boxes, flexible ducts, grilles): the flexible duct is the only thing to shorten
+            AssemblySample real = Sample(Library(), "FCU-7.1 kW", "1");
+            double realTop = MaxY(AssemblyFit.Place(real, 0, 0, 0, false, 1500, 3000, RoomUpTo(20000)), "supply");
+            PlacedAssembly fitted = AssemblyFit.Place(real, 0, 0, 0, false, 1500, 3000, RoomUpTo(realTop - 400));
+            Check.Near("real sample: the supply side ends in the room", realTop - 400, MaxY(fitted, "supply"), 6);
+            Check.True("real sample: the supply flexible duct is about 400 mm shorter", Chord(fitted, "p6") < 1150 && Chord(fitted, "p6") > 1000);
+            Check.Near("real sample: the return flexible duct is untouched", 1500, Chord(fitted, "p5"), 1.0);
+
+            // a real sample with a reducer (FCU-9.0 variant 1: Sa box, two tapered outlines, a REC_ duct whose length the fixture does not know)
+            AssemblySample withReducer = Sample(Library(), "FCU-9.0 kW", "1");
+            Check.True("template: the reducer outlines are tapered ducts between the box and the REC_ duct",
+                withReducer.Parts.Count(p => p.Kind == "duct" && p.Role == "supply") == 2 && withReducer.Parts.Any(p => p.TrueName == "REC_400x300"));
+            double reducerTop = MaxY(AssemblyFit.Place(withReducer, 0, 0, 0, false, 1500, 3000, RoomUpTo(20000)), "supply");
+            PlacedAssembly joined = AssemblyFit.Place(withReducer, 0, 0, 0, false, 1500, 3000, RoomUpTo(reducerTop - 300));
+            Check.True("template reducer: the supply box is dropped", joined.Sample.Part("p2") == null && joined.Sample.Part("p6") != null);
+            Check.Near("template reducer: the reducer outline now starts at the unit body", withReducer.Unit.Footprint[3], joined.Sample.Part("p7").Footprint[1], 1);
+
+            // rotated and away from the origin: the unit faces east and the room ends 200 mm before the drawn end
+            double[][] eastRoom = { new[] { -4000.0, -4000.0 }, new[] { 2200.0, -4000.0 }, new[] { 2200.0, 6000.0 }, new[] { -4000.0, 6000.0 } };
+            PlacedAssembly east = AssemblyFit.Place(plain, 1000, 2000, -Math.PI / 2, false, 0, 3000, eastRoom);
+            Check.Near("rotated: the supply side ends at the east wall", 2200, east.Parts.Where(p => p.Source.Role == "supply").Max(p => p.Corners.Max(c => c[0])), 1e-6);
+            Check.Near("rotated: the duct block is 200 mm shorter", 200, east.Sample.Part("p3").LengthMm);
         }
 
         private static void AssemblyPick()

@@ -456,6 +456,7 @@ namespace ScriptedTests
             // wall; units_ducted (family=FCU-DUCT) places a ducted unit with its assembly cloned from the template, in a bigger bedroom.
             new Scenario { Name = "units_wall", Build = BuildUnitFamilies },
             new Scenario { Name = "units_ducted", Build = BuildDuctedRoom },
+            new Scenario { Name = "units_ducted_shallow", Build = BuildDuctedShallowRoom },
 
             // HVACLOADUNITS (phase D1 of docs/SIZING_REVIEW_PLAN.md): the rooms of "load" (no loads yet). load_then_units runs HVACLOAD and
             // HVACPLACEUNITS with their defaults; loadunits (the review answered yes, no edit) must dump the same. The others edit the
@@ -577,6 +578,15 @@ namespace ScriptedTests
         {
             b.RoomLayers();
             b.Room("R1", "room", "PHONG NGU", 72.0, 4000, 4500, new double[] { 0, 0, 8000, 0, 8000, 9000, 0, 9000 }, "bedroom", 150, 5.94, 1.1);
+            b.Room("R2", "room", "WC", 4.5, 1250, 10100, new double[] { 0, 9200, 2500, 9200, 2500, 11000, 0, 11000 });
+        }
+
+        // units_ducted with a room that is too shallow for the 1500 mm flexible ducts: R1 0..8000 x 2900..9000 (the supply side of the assembly would
+        // end 700 mm south of the room); the fit (step U4b) shortens the supply flexible duct only.
+        private static void BuildDuctedShallowRoom(ScenarioBuilder b)
+        {
+            b.RoomLayers();
+            b.Room("R1", "room", "PHONG NGU", 48.8, 4000, 5950, new double[] { 0, 2900, 8000, 2900, 8000, 9000, 0, 9000 }, "bedroom", 150, 5.94, 1.1);
             b.Room("R2", "room", "WC", 4.5, 1250, 10100, new double[] { 0, 9200, 2500, 9200, 2500, 11000, 0, 11000 });
         }
 

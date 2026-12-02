@@ -63,7 +63,27 @@ namespace HvacAiCadAddin.Units
         [DataMember(Name = "start")] public string Start;
         [DataMember(Name = "end")] public string End;
 
+        /// <summary>
+        /// REC_ duct blocks only: the drawn length of the visible duct outline (the dynamic parameter Distance3 along the block's X axis;
+        /// 0 when it was not read). The footprint of such a part is that outline, not the block's extents with its invisible helpers.
+        /// </summary>
+        [DataMember(Name = "length_mm")] public double LengthMm;
+
+        /// <summary>How much <see cref="AssemblyFit"/> shortened the length of a REC_ duct block (the writer sets Distance3 to <see cref="LengthMm"/> when above 0).</summary>
+        public double CutMm;
+
         public bool IsInsert { get { return Vertices == null; } }
+
+        public AssemblyPart Copy()
+        {
+            AssemblyPart copy = (AssemblyPart)MemberwiseClone();
+            copy.Footprint = (double[])Footprint.Clone();
+            if (Offset != null)
+                copy.Offset = (double[])Offset.Clone();
+            if (Vertices != null)
+                copy.Vertices = Vertices.Select(v => (double[])v.Clone()).ToList();
+            return copy;
+        }
     }
 
     [DataContract]
@@ -84,6 +104,14 @@ namespace HvacAiCadAddin.Units
         public AssemblyPart Part(string id)
         {
             return id == null ? null : Parts.FirstOrDefault(p => p.Id == id);
+        }
+
+        /// <summary>A copy whose parts can be shortened / moved without touching the library (the unit is shared).</summary>
+        public AssemblySample Copy()
+        {
+            AssemblySample copy = (AssemblySample)MemberwiseClone();
+            copy.Parts = Parts.Select(p => p.Copy()).ToList();
+            return copy;
         }
 
         /// <summary>Width of the sample unit body (along its local X).</summary>
@@ -312,7 +340,8 @@ namespace HvacAiCadAddin.Units
         /// their ends; 0 keeps the drawn length): the polyline is stretched along its chord and the diffuser at its end moves with it.
         /// A length above the maximum (or below the minimum) is clamped with a warning.
         /// </summary>
-        public static PlacedAssembly Place(AssemblySample sample, double x, double y, double rotation, bool mirror, double flexMm, double maxFlexMm = AssemblyLibrary.MaxFlexMm)
+        public static PlacedAssembly Place(AssemblySample sample, double x, double y, double rotation, bool mirror, double flexMm, double maxFlexMm = AssemblyLibrary.MaxFlexMm,
+            Dictionary<string, double> flexByRole = null)
         {
             PlacedAssembly placed = new PlacedAssembly { Sample = sample };
             double sx = mirror ? -1 : 1;
@@ -349,8 +378,8 @@ namespace HvacAiCadAddin.Units
                 }
             }
 
-            if (flexMm > 0)
-                StretchFlex(sample, flexMm, maxFlexMm, offsets, footprints, vertices, placed.Warnings);
+            if (flexMm > 0 || (flexByRole != null && flexByRole.Count > 0))
+                StretchFlex(sample, flexMm, maxFlexMm, flexByRole, offsets, footprints, vertices, placed.Warnings);
 
             foreach (AssemblyPart part in sample.Parts)
             {
@@ -386,27 +415,37 @@ namespace HvacAiCadAddin.Units
             };
         }
 
-        private static void StretchFlex(AssemblySample sample, double flexMm, double maxFlexMm, Dictionary<string, double[]> offsets,
-            Dictionary<string, double[][]> footprints, Dictionary<string, List<double[]>> vertices, List<string> warnings)
+        private static void StretchFlex(AssemblySample sample, double flexMm, double maxFlexMm, Dictionary<string, double> flexByRole,
+            Dictionary<string, double[]> offsets, Dictionary<string, double[][]> footprints, Dictionary<string, List<double[]>> vertices,
+            List<string> warnings)
         {
-            double target = flexMm;
-            if (target > maxFlexMm)
-            {
-                warnings.Add("Ống mềm " + Mm(flexMm) + " mm vượt giới hạn " + Mm(maxFlexMm) + " mm: dùng " + Mm(maxFlexMm) + " mm.");
-                target = maxFlexMm;
-            }
-            else if (target < AssemblyLibrary.MinFlexMm)
-            {
-                warnings.Add("Ống mềm " + Mm(flexMm) + " mm quá ngắn: dùng " + Mm(AssemblyLibrary.MinFlexMm) + " mm.");
-                target = AssemblyLibrary.MinFlexMm;
-            }
-
+            HashSet<double> warned = new HashSet<double>();
             HashSet<string> moved = new HashSet<string>();
             foreach (AssemblyPart flex in sample.Parts.Where(p => p.Kind == "flex" && p.Vertices.Count >= 2))
             {
                 AssemblyPart end = sample.Part(flex.End);
                 if (end == null || end.Kind != "diffuser")
                     continue;
+                // the length of this side (AssemblyFit shortens one side only); 0 keeps the drawn length
+                double want;
+                if (flexByRole == null || !flexByRole.TryGetValue(flex.Role ?? "", out want))
+                    want = flexMm;
+                if (want <= 0)
+                    continue;
+                double target = want;
+                if (target > maxFlexMm)
+                {
+                    if (warned.Add(want))
+                        warnings.Add("Ống mềm " + Mm(want) + " mm vượt giới hạn " + Mm(maxFlexMm) + " mm: dùng " + Mm(maxFlexMm) + " mm.");
+                    target = maxFlexMm;
+                }
+                else if (target < AssemblyLibrary.MinFlexMm)
+                {
+                    if (warned.Add(want))
+                        warnings.Add("Ống mềm " + Mm(want) + " mm quá ngắn: dùng " + Mm(AssemblyLibrary.MinFlexMm) + " mm.");
+                    target = AssemblyLibrary.MinFlexMm;
+                }
+
                 List<double[]> v = vertices[flex.Id];
                 double[] first = v[0], last = v[v.Count - 1];
                 double cx = last[0] - first[0], cy = last[1] - first[1];
@@ -596,6 +635,278 @@ namespace HvacAiCadAddin.Units
         }
     }
 
+    /// <summary>
+    /// Fits a placed assembly into the room along the flow axis (step U4b). When parts of a side lie outside the room polygon, in this
+    /// order: 1) the rigid duct parts of that side are shortened (REC_ duct blocks with a known length, straight duct outlines; down to
+    /// <see cref="MinRigidMm"/> each; everything beyond a cut moves toward the unit), 2) when that side has a reducer (a tapered duct
+    /// outline between the unit and the duct) the box is dropped and the reducer joins the unit, 3) only last the flexible ducts of that
+    /// side are shortened (down to <see cref="AssemblyLibrary.MinFlexMm"/>, never above the profile length). Supply first, then return.
+    /// What still does not fit stays as the shortest arrangement, with a warning in Vietnamese (the checks of <see cref="AssemblyChecks"/>
+    /// report the parts left outside).
+    /// </summary>
+    public static class AssemblyFit
+    {
+        /// <summary>The shortest a rigid duct part is made, mm.</summary>
+        public const double MinRigidMm = 200;
+
+        private const double Tol = AssemblyChecks.Tolerance;
+
+        public static PlacedAssembly Place(AssemblySample sample, double x, double y, double rotation, bool mirror, double flexMm,
+            double maxFlexMm, double[][] room)
+        {
+            Dictionary<string, double> flexBy = null;
+            PlacedAssembly placed = AssemblyPlacer.Place(sample, x, y, rotation, mirror, flexMm, maxFlexMm);
+            if (room == null || room.Length < 3)
+                return placed;
+            AssemblySample work = sample;
+            List<string> notes = new List<string>();
+            foreach (string role in new[] { "supply", "return" })
+            {
+                double excess = Excess(placed, room, role, rotation);
+                if (excess <= Tol)
+                    continue;
+                string side = role == "supply" ? "cấp" : "hồi";
+                if (ReferenceEquals(work, sample))
+                    work = sample.Copy();
+
+                double cut = TrimRigid(work, role, excess);
+                if (cut > 0)
+                {
+                    notes.Add("Phòng nông: rút ngắn ống gió cứng phía " + side + " " + Mm(cut) + " mm.");
+                    placed = AssemblyPlacer.Place(work, x, y, rotation, mirror, flexMm, maxFlexMm, flexBy);
+                    excess = Excess(placed, room, role, rotation);
+                }
+
+                if (excess > Tol && HasReducer(work, role))
+                {
+                    int dropped = DropBox(work, role);
+                    if (dropped > 0)
+                    {
+                        notes.Add("Phòng nông: bỏ hộp gió phía " + side + ", nối thẳng qua côn thu.");
+                        placed = AssemblyPlacer.Place(work, x, y, rotation, mirror, flexMm, maxFlexMm, flexBy);
+                        excess = Excess(placed, room, role, rotation);
+                    }
+                }
+
+                // the flexible duct is not exactly along the axis, so a pass can leave a little: repeat
+                double before = excess, first = 0, last = 0;
+                for (int pass = 0; pass < 4 && excess > Tol; pass++)
+                {
+                    double current = FlexLength(placed, role);
+                    if (current <= AssemblyLibrary.MinFlexMm + 1)
+                        break;
+                    if (pass == 0)
+                        first = current;
+                    last = Math.Max(AssemblyLibrary.MinFlexMm, current - excess);
+                    if (flexBy == null)
+                        flexBy = new Dictionary<string, double>();
+                    flexBy[role] = last;
+                    placed = AssemblyPlacer.Place(work, x, y, rotation, mirror, flexMm, maxFlexMm, flexBy);
+                    excess = Excess(placed, room, role, rotation);
+                }
+
+                if (before > Tol && last > 0)
+                    notes.Add("Phòng nông: rút ngắn ống mềm phía " + side + " từ " + Mm(first) + " xuống " + Mm(FlexLength(placed, role)) + " mm.");
+
+                if (excess > Tol)
+                    notes.Add("Cụm ống gió phía " + side + " không vừa phòng: giữ phương án ngắn nhất, còn thừa " + Mm(excess) + " mm.");
+            }
+
+            placed.Warnings.AddRange(notes);
+            return placed;
+        }
+
+        // ---- measuring
+
+        // How far (mm) the parts of a side must move back along the flow axis (toward the unit) to lie inside the room; a point that
+        // misses the room sideways does not count.
+        private static double Excess(PlacedAssembly placed, double[][] room, string role, double rotation)
+        {
+            double s = role == "supply" ? 1 : -1;
+            double dx = -s * Math.Sin(rotation), dy = s * Math.Cos(rotation);
+            double worst = 0;
+            foreach (PlacedPart part in placed.Parts)
+            {
+                if (part.Source.Role != role)
+                    continue;
+                IEnumerable<double[]> points = part.Vertices != null ? part.Vertices : part.Corners;
+                foreach (double[] p in points)
+                    worst = Math.Max(worst, Back(room, p, dx, dy));
+            }
+
+            return worst;
+        }
+
+        private static double Back(double[][] room, double[] p, double dx, double dy)
+        {
+            if (UnitPlacer.Inside(room, p[0], p[1]) || UnitPlacer.DistanceToBoundary(room, p[0], p[1]) <= Tol)
+                return 0;
+            double best = double.MaxValue;
+            for (int i = 0; i < room.Length; i++)
+            {
+                double[] a = room[i], b = room[(i + 1) % room.Length];
+                double ex = b[0] - a[0], ey = b[1] - a[1];
+                // p - t d = a + u e
+                double det = dx * ey - dy * ex;
+                if (Math.Abs(det) < 1e-12)
+                    continue;
+                double qx = a[0] - p[0], qy = a[1] - p[1];
+                double t = (-qx * ey + qy * ex) / det;
+                double u = (-dx * qy + dy * qx) / det;
+                if (t <= 1e-9 || u < -1e-9 || u > 1 + 1e-9 || t >= best)
+                    continue;
+                if (UnitPlacer.Inside(room, p[0] - (t + 1) * dx, p[1] - (t + 1) * dy))
+                    best = t;
+            }
+
+            return best == double.MaxValue ? 0 : best;
+        }
+
+        private static double FlexLength(PlacedAssembly placed, string role)
+        {
+            double longest = 0;
+            foreach (PlacedPart part in placed.Parts.Where(p => p.Source.Kind == "flex" && p.Source.Role == role))
+            {
+                AssemblyPart end = placed.Sample.Part(part.Source.End);
+                if (end == null || end.Kind != "diffuser")
+                    continue;
+                double[] a = part.Vertices[0], b = part.Vertices[part.Vertices.Length - 1];
+                longest = Math.Max(longest, Math.Sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1])));
+            }
+
+            return longest;
+        }
+
+        // ---- the sample, in the unit's local frame: the flow axis is +Y for the supply side and -Y for the return side
+
+        private static double Lo(AssemblyPart p, double s)
+        {
+            return s > 0 ? p.Footprint[1] : -p.Footprint[3];
+        }
+
+        private static double Hi(AssemblyPart p, double s)
+        {
+            return s > 0 ? p.Footprint[3] : -p.Footprint[1];
+        }
+
+        // Moves a part toward the unit by c along the axis (its far end for a cut when shrink).
+        private static void Shift(AssemblyPart p, double s, double c)
+        {
+            p.Footprint[1] -= s * c;
+            p.Footprint[3] -= s * c;
+            if (p.Offset != null)
+                p.Offset[1] -= s * c;
+            if (p.Vertices != null)
+            {
+                foreach (double[] v in p.Vertices)
+                    v[1] -= s * c;
+            }
+        }
+
+        private static bool IsTaper(AssemblyPart p, double s)
+        {
+            if (p.Kind != "duct" || p.Vertices == null || p.Vertices.Count < 3)
+                return false;
+            double lo = p.Vertices.Min(v => s * v[1]), hi = p.Vertices.Max(v => s * v[1]);
+            if (hi - lo < 1)
+                return false;
+            double[] near = p.Vertices.Where(v => s * v[1] - lo < 1).Select(v => v[0]).ToArray();
+            double[] far = p.Vertices.Where(v => hi - s * v[1] < 1).Select(v => v[0]).ToArray();
+            double wNear = near.Max() - near.Min(), wFar = far.Max() - far.Min();
+            return Math.Abs(wNear - wFar) > 0.05 * Math.Max(wNear, wFar);
+        }
+
+        private static bool HasReducer(AssemblySample sample, string role)
+        {
+            double s = role == "supply" ? 1 : -1;
+            return sample.Parts.Any(p => p.Role == role && IsTaper(p, s)) && sample.Parts.Any(p => p.Role == role && p.Kind == "box");
+        }
+
+        // A rigid duct part whose length can be cut along the flow axis.
+        private static double RigidCapacity(AssemblyPart p, double s)
+        {
+            if (p.IsInsert)
+            {
+                if (p.LengthMm <= 0 || p.TrueName == null || !p.TrueName.StartsWith("REC_", StringComparison.OrdinalIgnoreCase))
+                    return 0;
+                // the duct grows along the block's X axis: it must point along the flow
+                double rel = p.Rotation * Math.PI / 180.0;
+                double along = Math.Sin(rel) * s;
+                if (along < 0.99)
+                    return 0;
+                return Math.Max(0, p.LengthMm - MinRigidMm);
+            }
+
+            if (p.Kind != "duct" || !p.Closed || p.Vertices.Count < 4 || IsTaper(p, s))
+                return 0;
+            return Math.Max(0, Hi(p, s) - Lo(p, s) - MinRigidMm);
+        }
+
+        private static double TrimRigid(AssemblySample work, string role, double need)
+        {
+            double s = role == "supply" ? 1 : -1;
+            double total = 0;
+            for (int guard = 0; guard < 8 && need - total > Tol; guard++)
+            {
+                AssemblyPart part = work.Parts.Where(p => p.Role == role && RigidCapacity(p, s) > 0).OrderByDescending(p => Hi(p, s)).FirstOrDefault();
+                if (part == null)
+                    break;
+                double c = Math.Min(RigidCapacity(part, s), need - total);
+                double far = Hi(part, s), mid = (Lo(part, s) + far) / 2;
+                if (part.IsInsert)
+                {
+                    part.LengthMm -= c;
+                    part.CutMm += c;
+                }
+                else
+                {
+                    foreach (double[] v in part.Vertices.Where(v => s * v[1] > mid))
+                        v[1] -= s * c;
+                }
+
+                if (s > 0)
+                    part.Footprint[3] -= c;
+                else
+                    part.Footprint[1] += c;
+                foreach (AssemblyPart other in work.Parts.Where(p => !ReferenceEquals(p, part) && p.Role == role && Lo(p, s) >= far - Tol))
+                    Shift(other, s, c);
+                total += c;
+            }
+
+            return total;
+        }
+
+        // Drops the boxes of a side (and the VCDs over them) and joins what lay beyond them to the unit; returns how many parts went.
+        private static int DropBox(AssemblySample work, string role)
+        {
+            double s = role == "supply" ? 1 : -1;
+            int dropped = 0;
+            foreach (AssemblyPart box in work.Parts.Where(p => p.Role == role && p.Kind == "box").OrderBy(p => Lo(p, s)).ToList())
+            {
+                double length = Hi(box, s) - Lo(box, s);
+                double far = Hi(box, s);
+                List<AssemblyPart> gone = work.Parts.Where(p => p.Role == role && (ReferenceEquals(p, box) || (p.Kind == "vcd" && AssemblyChecks.Overlap(Rect(p.Footprint), Rect(box.Footprint))))).ToList();
+                foreach (AssemblyPart g in gone)
+                    work.Parts.Remove(g);
+                foreach (AssemblyPart other in work.Parts.Where(p => p.Role == role && Lo(p, s) >= far - Tol))
+                    Shift(other, s, length);
+                dropped += gone.Count;
+            }
+
+            return dropped;
+        }
+
+        private static double[][] Rect(double[] f)
+        {
+            return new[] { new[] { f[0], f[1] }, new[] { f[2], f[1] }, new[] { f[2], f[3] }, new[] { f[0], f[3] } };
+        }
+
+        private static string Mm(double value)
+        {
+            return value.ToString("0", CultureInfo.InvariantCulture);
+        }
+    }
+
     /// <summary>One ducted unit placed against a wall with its assembly.</summary>
     public sealed class DuctedPlacement
     {
@@ -610,10 +921,11 @@ namespace HvacAiCadAddin.Units
         /// <summary>
         /// Ducted units (VRV FCU, local IU, packaged IDU) inside a room: the supply side (block +Y) faces into the room, the rear of the
         /// assembly (the unit body, the boxes and the grilles behind it) is <paramref name="offsetMm"/> from the wall, spread at equal spacing along the
-        /// edge, each with the assembly of <paramref name="sample"/> at <paramref name="flexMm"/>.
+        /// edge, each with the assembly of <paramref name="sample"/> at <paramref name="flexMm"/>; a <paramref name="room"/> that is too
+        /// shallow shortens the assembly (<see cref="AssemblyFit"/>).
         /// </summary>
         public static List<DuctedPlacement> Place(WallChoice wall, UnitFamily family, UnitModel model, AssemblySample sample, int count,
-            double offsetMm, double flexMm, double maxFlexMm = AssemblyLibrary.MaxFlexMm)
+            double offsetMm, double flexMm, double maxFlexMm = AssemblyLibrary.MaxFlexMm, double[][] room = null)
         {
             List<DuctedPlacement> result = new List<DuctedPlacement>();
             if (wall == null || count < 1)
@@ -656,7 +968,7 @@ namespace HvacAiCadAddin.Units
                     X = ox + mcx * cos - mcy * sin, Y = oy + mcx * sin + mcy * cos, Rotation = theta, Fits = fits
                 };
                 if (sample != null)
-                    item.Assembly = AssemblyPlacer.Place(sample, ox, oy, theta, false, flexMm, maxFlexMm);
+                    item.Assembly = AssemblyFit.Place(sample, ox, oy, theta, false, flexMm, maxFlexMm, room);
                 result.Add(item);
             }
 
@@ -694,6 +1006,9 @@ namespace HvacAiCadAddin.Units
         [DataMember(Name = "points")] public List<double[]> Points;
         [DataMember(Name = "closed")] public bool Closed;
 
+        /// <summary>Dynamic REC_ duct blocks: the value of the parameter Distance3 (the drawn length of the visible outline); 0 when unknown.</summary>
+        [DataMember(Name = "length_mm")] public double LengthMm;
+
         public bool IsInsert { get { return Points == null; } }
     }
 
@@ -724,6 +1039,7 @@ namespace HvacAiCadAddin.Units
         private static readonly Regex FcuName = new Regex(@"^FCU-(\d+(?:\.\d+)?)\s*kW$", Options);
         private static readonly Regex IuName = new Regex(@"^IU-(\d+(?:\.\d+)?)\s*kW$", Options);
         private static readonly Regex IduName = new Regex(@"^IDU-(\d+)\s*BTUH$", Options);
+        private static readonly Regex RecName = new Regex(@"^REC_(\d+(?:\.\d+)?)x", Options);
 
         private sealed class UnitInfo
         {
@@ -1007,6 +1323,25 @@ namespace HvacAiCadAddin.Units
                     rel += 360.0;
                 item.Rotation = Math.Round(rel, 3);
                 item.Scale = new[] { Math.Round(e.ScaleX / frame.Scale[0], 4), Math.Round(e.ScaleY / frame.Scale[1], 4) };
+                Match rec = RecName.Match(item.TrueName ?? "");
+                if (rec.Success && e.LengthMm > 0)
+                {
+                    // a REC_ duct block: the extents hold fixed invisible helper polylines; the drawn duct is W wide and Distance3 long from the base point
+                    item.LengthMm = e.LengthMm;
+                    double w = double.Parse(rec.Groups[1].Value, CultureInfo.InvariantCulture) / 2;
+                    double a = rel * Math.PI / 180.0, c = Math.Cos(a), sn = Math.Sin(a), fx = frame.Scale[0] < 0 ? -1.0 : 1.0;
+                    List<double[]> corners = new List<double[]>();
+                    foreach (double bx in new[] { 0.0, e.LengthMm })
+                    {
+                        foreach (double by in new[] { -w, w })
+                        {
+                            double px = bx * item.Scale[0], py = by * item.Scale[1];
+                            corners.Add(new[] { item.Offset[0] + fx * (px * c - py * sn), item.Offset[1] + px * sn + py * c });
+                        }
+                    }
+
+                    item.Footprint = new[] { R1(corners.Min(q => q[0])), R1(corners.Min(q => q[1])), R1(corners.Max(q => q[0])), R1(corners.Max(q => q[1])) };
+                }
             }
             else
             {
