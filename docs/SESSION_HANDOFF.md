@@ -10,10 +10,11 @@ người dùng (sheet "Thép hàn", DN15–DN600, thay Schedule 40; `4c7f3f1`). 
 T64); trả lời: các lệnh vẽ ống gió / ống nước chỉ vẽ mặt bằng, không vẽ trục đứng (chỉ ống ga có `HVACRISER`); người dùng yêu cầu
 **trục đứng ống gió và ống nước** bằng block `REC_UP` / `c-sec` của template: đã có **kế hoạch nháp, chưa duyệt, chưa viết mã**
 (mục 4.3), đang **bị chặn** vì template đã lưu chưa có hai block này.
-**Git: `main` trước `origin/main` 3 commit (`e7f2ec6`, `47f1524`, `d91e77b`) cộng commit cập nhật file này, thư mục làm việc
-sạch; người dùng push** (mục 1). **Bước kế tiếp:** người dùng lưu `CAD/MEP_DWT_3.dwg` có `REC_UP` và `c-sec` (hoặc chỉ ra file chứa
+**Git (02/12 sáng, máy `Admin`): đã push hết, `main` = `origin/main` = `dbc20b9`** cộng commit cập nhật file này. Cùng lúc đó
+hai bản add-in trên máy `Admin` đã được build lại (cả hai 0 lỗi / 0 cảnh báo, ZWCAD đã đóng): `bin\Zw\Debug\net48` (bản ZWCAD
+tự nạp, nay có `HVACWATERSIZE`, `HVACDUCTCHECK`, bản E và `47f1524`) và `bin\x64\Debug\net48` (bản AutoCAD). **Bước kế tiếp:** người dùng lưu `CAD/MEP_DWT_3.dwg` có `REC_UP` và `c-sec` (hoặc chỉ ra file chứa
 chúng) và trả lời 9 câu hỏi ở mục 4.3; kế hoạch được duyệt rồi mới làm P0 (probe headless). Ngoài ra: thử tay T1–T64
-(`docs/MANUAL_TESTS.md`), build lại bản ZWCAD tự nạp trên máy `Admin`, các quyết định còn mở (mục 4.1). Mục 4.0 có chi tiết.
+(`docs/MANUAL_TESTS.md`), các quyết định còn mở (mục 4.1). Mục 4.0 có chi tiết.
 Các bản trước: 01/12 tối (máy `PC`, `e7f2ec6`), 01/12 chiều (máy `Admin`, `1d92a79`), 01/12 sáng (máy `PC`, `5c929a4`: D1 đang
 dở), 30/11 tối (`6fb88cf`).
 File này tóm tắt các session Claude Code của dự án, để có thể
@@ -29,8 +30,8 @@ ngoài git.
 ## 1. Làm tiếp trên máy khác
 
 ### Trước khi rời máy hiện tại
-- **Git (kiểm 02/12 trên máy `PC`): `main` trước `origin/main` 3 commit (0 sau), `origin/main` ở `1d92a79`, thư mục làm việc
-  sạch**, trước commit cập nhật file này (commit thứ 4 chưa push). Các commit chưa push (người dùng push):
+- **Git (kiểm lại 02/12 sáng trên máy `Admin`): đã push hết, `main` = `origin/main` = `dbc20b9`, thư mục làm việc sạch**
+  (trước commit cập nhật file này). Các commit 01–02/12 của máy `PC`, nay đã push:
   - `e7f2ec6` bàn giao 01/12 tối (máy `PC`);
   - `47f1524` dòng ống đứng trong dialog `HVACQTO` xoá được (chỉ `cad_addin/src/TakeoffSettingsForm.cs`, T64 trong
     `docs/MANUAL_TESTS.md`, ghi chú trong `docs/COMMANDS.md`);
@@ -317,15 +318,14 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 ### 4.0 Tiếp tục từ đâu (02/12)
 
 **Kế hoạch `docs/SIZING_REVIEW_PLAN.md` đã xong hết** (P0–E; bảng giai đoạn ở mục 2, chi tiết ở mục 10 của kế hoạch). Không còn
-giai đoạn nào được duyệt mà chưa làm; không có phần dở chưa commit trên máy nào (git sạch; `main` trước `origin/main` 3 commit
-cộng commit cập nhật file này, chờ người dùng push). **Việc mới đang chờ người dùng:** kế hoạch nháp trục đứng ống gió / ống nước
+giai đoạn nào được duyệt mà chưa làm; không có phần dở chưa commit trên máy nào (git sạch; đã push đến `dbc20b9`, 02/12). **Việc mới đang chờ người dùng:** kế hoạch nháp trục đứng ống gió / ống nước
 (mục 4.3) cần template có `REC_UP` / `c-sec`, câu trả lời cho 9 câu hỏi, rồi duyệt kế hoạch. Chưa viết dòng mã nào.
 
 #### Việc agent chưa làm xong (thật sự còn lại)
 
-1. **Bản ZWCAD tự nạp trên máy `Admin` chưa build lại sau B2 và `47f1524`** (ZWCAD của người dùng đang chạy giữ khoá DLL): đóng
-   ZWCAD rồi `dotnet build cad_addin\HvacAiCadAddin.Zw.csproj -p:Configuration=Debug -p:Platform=x64`; nếu không, ZWCAD khi mở chưa
-   có `HVACWATERSIZE` / `HVACDUCTCHECK` / bản E / bảng ống đứng xoá được của `HVACQTO`. (Không kiểm được từ máy `PC`.)
+1. ~~Bản ZWCAD tự nạp trên máy `Admin` chưa build lại~~ **Đã build lại 02/12 sáng** (máy `Admin`, ZWCAD đã đóng): `bin\Zw\Debug\net48`
+   và `bin\x64\Debug\net48` đều 0 lỗi / 0 cảnh báo, có đủ `HVACWATERSIZE`, `HVACDUCTCHECK`, bản E và `47f1524`. Sau mỗi lần sửa mã
+   add-in sau này: đóng CAD rồi build lại.
 2. **`run-e2e-real.ps1` vẫn bắt buộc `-Drawings`** (`[Parameter(Mandatory = $true)]`, chưa sửa), kể cả khi chỉ chạy
    `-Run rooms_chain` (không dùng bản vẽ thầu): tạm đưa một thư mục chứa hai bản sao `MEP_DWT_3.dwg` tên `M-1-07 ...dwg` /
    `M-4-12 ...dwg` (chúng chỉ được DXFOUT). Lỗi nhỏ, chỉ sửa khi người dùng muốn.
