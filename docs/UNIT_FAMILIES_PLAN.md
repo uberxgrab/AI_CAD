@@ -1,0 +1,77 @@
+# Unit families plan (VRV wall / ducted, local split and packaged)
+
+Written 02/12/2026; assumptions approved by the user the same day. Merges the riser step R4 (`propose_risers`, docs/MEP_RISER_PLAN.md).
+Steps U1-U6; progress in section 6.
+
+## 1. User answers (02/12)
+
+1. VRV ducted: only `FCU-2.2 kW` … `FCU-28.0 kW`; no `FCU-Pana_*`. `FCU-23.0` … `FCU-117 kW` are chiller units (a later plan).
+   Local packaged ducted `IDU-<BTUH>` is in this plan.
+2. Wall units go on a wall next to a WC / bathroom / balcony, found by room names ("WC", "VS", "vệ sinh", "ban công", …);
+   otherwise on an exterior wall.
+3. Ducted units go inside the room; the AI host can be told to move one.
+4. Boxes, diffusers, VCDs and flexible ducts come from the sample assemblies around each `FCU-<kW>` in `CAD/MEP_DWT_3.dwg`;
+   flexible duct at most 3 m. The AI host can be told to customise the assembly per room type and to change the flexible duct
+   lengths.
+5. Local wall unit: dynamic block `HVAC-WALL MOUNTED UNIT FOR SCHEMATIC` (template insert 6CBAC near X=4185111.5, Y=132614.7):
+   one base point and a visibility parameter with the states `9000/12000 btu/h` and `15000/18000/24000 btu/h`; 1050 x 230.
+6. Local pairing: `IU-x kW` / `IU-CAS x kW` / `IU-Ap tran x kW` / `IU-TU DUNG x kW` / wall unit → `OU-NIV x kW-Plan view`
+   (`OU-HP x kW` when the project is heat pump); `IDU-x BTUH` → `OU-x BTUH`. Outdoor units placed by single picks or along a
+   picked line.
+7. Unit family chosen per room in the review table, with a project default.
+
+## 2. Template facts (probe of a DXF copy, 02/12)
+
+- VRV: `FCU - WALL - 2.2 … 7.1 kW` (795 or 1050 x 230); `FCU-2.2 … 28.0 kW` (656-1656 x 850; 22.4/28 kW 1480 x 1260);
+  `FCU-CAS-<kW>` (already used).
+- Local: `IU-5.0 … 14.0 kW`, `IU-CAS 5.0 … 14.0 kW`, `IU-Ap tran 5.0 … 14.0 kW`, `IU-TU DUNG 5.0 … 14.0 KW`,
+  `IDU-100000 … 200000 BTUH`; outdoor `OU-NIV 2.5 … 14 kW-Plan view`, `OU-HP 10 … 14 kW-Plan view`, `OU-100000 … 200000 BTUH`.
+- Sample assemblies (all rotated 270): each `FCU-<kW>` appears in 2-3 columns: x ≈ 4217k (2 diffusers), x ≈ 4209k (4 diffusers
+  with VCDs and an outside-air line), x ≈ 4197k (a 2-diffuser variant, 9 kW and up). Boxes per model, e.g. 2.2-2.8 kW
+  `Sa box-400x400x300` / `Ra box 400x500x300`; 7.1-9.0 `Sa box-500x800x400` / `Ra box-500x900x400`; 11.2-14 `Sa/Ra box-500x1200x500`;
+  16 `Sa box-500x1300x500` / `Ra box-500x1400x500`; 22.4-28 `Air box 500x1200x400`. Diffusers are dynamic blocks (anonymous
+  `*U90`, `*U91`, `*U513`, …; true names to be read). Flexible ducts are LWPOLYLINEs on `EIA_1 SUPPLY AIR` / `EIA_1 RETURN AIR`.
+  `IU-<kW>` samples have boxes only; `IDU` samples have an air box, diffusers and their `OU` beside them.
+
+## 3. Assumptions (approved 02/12)
+
+- A. Local wall unit capacities 2.5 / 3.5 / 5.0 / 6.0 / 7.1 kW (the `OU-NIV` sizes); visibility `9000/12000 btu/h` up to 3.5 kW,
+  `15000/18000/24000 btu/h` above.
+- B. Room types for the assembly profiles come from the room name: bedroom, living room, office, meeting room, corridor / lobby,
+  other. Each profile stores: family, variant (2 or 4 diffusers), flexible duct length (≤ 3 m), unit offset from the wall.
+- C. `IU-<kW>` local ducted units use the `FCU-<kW>` assembly of the nearest width (their bodies are the same size).
+
+## 4. Design
+
+- **Assembly table.** A small extractor reads the template copy (DXF via accoreconsole + ezdxf, like `mep_normalize.py`) and writes
+  `unit_assemblies.json` in the repo: per model and variant, each box / diffuser / VCD as block name + offset + rotation relative
+  to the unit insert, each flexible duct as its vertices. Rerun it when the template changes.
+- **Profiles.** `unit_profiles.json` (room type → family, variant, flex length, offset). The add-in reads it; MCP tools read and
+  write it, so the user can tell the AI "phòng ngủ dùng cụm 2 cửa gió, ống mềm 1,5 m".
+- **Placement (AutoCAD-free core).** Cassette as now; wall units on the best wall (WC / balcony neighbour, else exterior, else the
+  longest wall), back to the wall, centred on the free length; ducted units inside the room at the profile offset, assembly rotated
+  with the unit, flexible ducts stretched or shortened to the profile length (diffusers move along the duct), checks: flex ≤ 3 m,
+  diffusers inside the room, no overlap → warnings in the review table.
+- **Review.** `HVACLOADUNITS` / `HVACPLACEUNITS` table gets columns family / variant / flex length; drafts as today; Commit writes
+  the unit plus its assembly in one undo group, with xdata so HVACQTO counts units, boxes, diffusers and flex length.
+- **Local outdoor units.** `HVACPLACEODU` gets a local mode: one OU per local indoor unit, by single picks or spaced along a picked
+  line.
+- **AI host.** `propose_units` gains family / variant / profile / flex length and a "move unit" action; new tools to read and edit
+  profiles; `propose_risers` (riser R4).
+
+## 5. Steps
+
+| Step | Content | Checks |
+| --- | --- | --- |
+| U1 | Catalog of all families + selection + pairing (core) | C# core tests |
+| U2 | Extractor → `unit_assemblies.json`; profiles file; assembly transform + checks (core) | Python + C# core tests |
+| U3 | Placement rules (wall, ducted), review table columns, writer with assemblies | scripted scenarios on AutoCAD and ZWCAD |
+| U4 | `HVACPLACEODU` local mode (picks, line) | scenario |
+| U5 | MCP: propose_units options, profile tools, move unit, `propose_risers` | Python + bridge suites |
+| U6 | HVACQTO counts the new blocks; milestone full run on both CADs (no `-ZwDump` compare) | full run |
+
+Manual tests T68+ (review table, wall choice, assemblies, outdoor line) after U3/U4.
+
+## 6. Progress
+
+- 02/12: draft written; the user approved assumptions A, B and C (section 3). U1 starts when the user says so.
