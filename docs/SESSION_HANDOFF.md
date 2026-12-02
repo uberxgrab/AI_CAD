@@ -1,23 +1,28 @@
 # Bàn giao các session Claude Code: hvac_ai (AI_CAD)
 
-**Cập nhật mới nhất: 02/12/2026 tối, máy `Admin`, session `f196b7b5`.** Làm xong trong ngày 02/12:
-- **Trục đứng ống gió / nước / nước ngưng `HVACMEPRISER`** (`docs/MEP_RISER_PLAN.md`, R1–R4 xong).
-- **Kế hoạch các loại dàn lạnh / dàn nóng mới** (`docs/UNIT_FAMILIES_PLAN.md`): U1–U5 xong, **U6 chưa làm. Người dùng dặn dừng sau U5, chỉ làm U6 khi được bảo.**
+**Cập nhật mới nhất: 02/12/2026 tối, máy `PC`, session `54890397`.** Làm xong tối 02/12:
+- **U6 của `docs/UNIT_FAMILIES_PLAN.md` xong trên máy `PC`:** `1fef2e5` (mã, test, kịch bản) và `d7bc98e` (tài liệu, T73–T74).
+  `HVACQTO` / `export_boq` đếm dàn lạnh mọi loại, dàn nóng cục bộ, các phần của cụm và ống mềm (mục 4.0).
+  **Kế hoạch các loại máy U1–U6 đã làm xong toàn bộ.**
+- **Lần chạy mốc trên máy `PC` (AutoCAD 2021) qua hết** (số liệu ở mục 4.0). **Còn nợ trên máy `Admin`:** build add-in ZWCAD và
+  `run-zw-tests.ps1 -Suite all` (gồm các kịch bản mới).
+- **Không còn bước nào đã duyệt.** Người dùng dặn 02/12: xong một bước thì tự làm bước đã duyệt kế tiếp; kế hoạch mới vẫn phải
+  được duyệt. Các việc đề xuất cho người dùng chọn ở mục 4.0.
 - **MCP có 27 tool.**
-- **Git:** ~~`main` đi trước `origin/main` 19 commit~~ **đã push hết**: máy `PC` kiểm tra tối 02/12, `main` = `origin/main` = `ce3194a`
-  (trước commit cập nhật file này), cây làm việc sạch. **Người dùng tự push.**
-- **Máy `PC` (kiểm tra tối 02/12, session `54890397`):**
-  - Bản build AutoCAD `cad_addin\bin\x64\Debug\net48` còn là bản 01/12 20:44 (có `47f1524`), **chưa có R1–U5**. Đóng AutoCAD rồi
-    build lại bằng AutoCAD 2021 (lệnh build ở `CLAUDE.md`).
-  - `CAD/MEP_DWT_3.dwg` trong git vẫn là bản 18/11 (commit `73872fa`), **không có `REC-UP` / `c-sec`**. Bản template đã sửa chỉ có
-    trên máy `Admin` và chưa commit. Vì vậy trên máy `PC`, `HVACMEPRISER` và tuỳ chọn `c-sec` của `HVACRISER` sẽ không tìm thấy block
-    cho tới khi người dùng commit template hoặc chép nó sang. Chưa kiểm tra các lệnh khác có cần bản đã sửa không (ví dụ các mẫu cụm
-    dàn lạnh của U2–U4).
-  - Claude Code trên máy `PC` cần khởi động lại để thấy đủ 27 tool (phiên này thấy 21 tool).
-- **Add-in bản ZWCAD tự nạp (`bin\Zw`, build 02/12 08:43) đã cũ:** chưa có R1–U5. Đóng ZWCAD rồi build lại.
+- **Git:** `main` đi trước `origin/main` (`ce3194a`) 3 commit `f85067a`, `1fef2e5`, `d7bc98e`, cộng commit cập nhật file này.
+  **Người dùng tự push.**
+- **Template có hai bản đã sửa, đều chưa commit:**
+  - Máy `PC`: người dùng đã cập nhật `CAD/MEP_DWT_3.dwg` (02/12 19:51). Người dùng nói bản này đã có `REC-UP` / `c-sec`; Claude chưa
+    mở kiểm. `CAD/MEP_DWT_3.bak` chưa theo dõi (không commit).
+  - Máy `Admin`: cũng có bản template đã sửa, chưa commit.
+  - File nhị phân, git không gộp được: **người dùng chọn MỘT bản làm chuẩn** rồi mới commit; máy kia lấy bản đó.
+  - Bản trong git vẫn là bản 18/11 (`73872fa`), không có `REC-UP` / `c-sec`.
+- **Add-in bản ZWCAD tự nạp (`bin\Zw`, build 02/12 08:43) đã cũ:** chưa có R1–U6. Đóng ZWCAD rồi build lại.
 - Chi tiết ở mục 4.0.
 
-Các bản trước: 02/12/2026 (máy `PC`, session `54890397`, các việc 01–02/12 sau `e7f2ec6`). **Kế hoạch
+Các bản trước: 02/12/2026 tối (máy `Admin`, session `f196b7b5`: `HVACMEPRISER` R1–R4, các loại máy U1–U5; máy `PC` kiểm git sau
+đó, `f85067a`: đã push tới `ce3194a`, bản build AutoCAD trên máy `PC` còn là bản 01/12, Claude Code trên máy `PC` cần khởi động lại để
+thấy 27 tool). 02/12/2026 (máy `PC`, session `54890397`, các việc 01–02/12 sau `e7f2ec6`). **Kế hoạch
 `docs/SIZING_REVIEW_PLAN.md` đã làm xong toàn bộ:** P0, C1–C3 (30/11), D1, D2, A1, A2, B1, B2 và E (01/12). Lệnh mới 01/12:
 `HVACLOADUNITS`, `HVACWATERSIZE`, `HVACDUCTCHECK`; `HVACDUCTLINE` có chế độ tính cỡ theo lưu lượng; MCP có 23 tool
 (`propose_load_units`, `propose_water_sizes`, `propose_ductline` có `size_mode`). Bảng ống thép của tính cỡ nước là bảng của
@@ -39,7 +44,7 @@ clone repo về máy khác và làm tiếp. Quy tắc và kiến trúc dự án 
 và `AGENTS.md`; kế hoạch phần AI nằm trong `docs/AI_MCP_PLAN.md`, bản chi tiết của Phase 2
 trong `docs/PHASE2_PLAN.md` (đã duyệt 29/11; tiến độ ở "Tiến độ" cuối mục 7), kế hoạch tính cỡ và
 cửa sổ duyệt trong `docs/SIZING_REVIEW_PLAN.md` (đã duyệt 30/11; quyết định ở mục 9, tiến độ ở mục 10).
-Hướng dẫn dùng cầu nối AI: `docs/AI_BRIDGE_GUIDE.md`; mọi việc thử tay còn nợ: `docs/MANUAL_TESTS.md` (T1–T64). Mô tả đầy đủ từng lệnh: `docs/COMMANDS.md`; test và
+Hướng dẫn dùng cầu nối AI: `docs/AI_BRIDGE_GUIDE.md`; mọi việc thử tay còn nợ: `docs/MANUAL_TESTS.md` (T1–T74). Mô tả đầy đủ từng lệnh: `docs/COMMANDS.md`; test và
 số liệu: `docs/TESTING.md`. File
 này chỉ ghi phần không có ở đó: lịch sử, quyết định của người dùng, việc đang dở, và những thứ nằm
 ngoài git.
@@ -180,9 +185,10 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 
 ## 2. Trạng thái hiện tại
 
-- Nhánh `main`: trước `origin/main` (`1d92a79`) 3 commit cộng commit cập nhật file này (kiểm 02/12, mục 1); thư mục làm việc sạch.
+- Nhánh `main`: trước `origin/main` (`ce3194a`) 3 commit (`f85067a`, `1fef2e5`, `d7bc98e`) cộng commit cập nhật file này (kiểm
+  02/12 tối, máy `PC`); thư mục làm việc chỉ có template đã sửa `CAD/MEP_DWT_3.dwg` (chưa commit) và `CAD/MEP_DWT_3.bak`.
 - **Người dùng chưa thử tay gì từ khi xong `HVACPIPESIZE`** (19/11). Mọi việc thử tay nằm ở
-  `docs/MANUAL_TESTS.md` (T1–T64), người dùng làm một đợt vào lúc khác; Claude không nhắc thử tay
+  `docs/MANUAL_TESTS.md` (T1–T74), người dùng làm một đợt vào lúc khác; Claude không nhắc thử tay
   sau từng bước. Cột "Đã thử tay" dưới đây ghi số mục T tương ứng.
 - **Chạy trên cả AutoCAD và ZWCAD 2026 (từ 28/11; Phase 2 và cửa sổ duyệt kiểm trên ZWCAD ngày 30/11):**
   - Cùng một mã nguồn `cad_addin/src`, viết cho AutoCAD.
@@ -330,17 +336,38 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 | 01/12 tối | `54890397` (máy `PC`, agent con) | Kiểm git sau các việc của máy `Admin` và cập nhật file này (không build, không chạy test theo chính sách usage): bỏ các ghi chép "D1 dở", số test cũ và danh sách việc đã xong (`e7f2ec6`). |
 | 01/12 tối – 02/12 | `54890397` (máy `PC`, agent con) | **Người dùng báo: dòng ống đứng trong dialog `HVACQTO` không xoá được.** Nguyên nhân: grid `EditMode=EditOnEnter` và không có ô đầu dòng, nên Delete chỉ xoá một ký tự; các dòng được nhớ trong `%APPDATA%\HvacAiCadAddin\HVACQTO.settings` (dòng `shaft=`). Sửa `TakeoffSettingsForm.cs`: `EditOnKeystrokeOrF2`, hiện ô đầu dòng, chọn nhiều dòng; bấm ô chữ / ô đầu dòng chọn cả dòng, Delete xoá dòng; nút "Xóa dòng" và "Không có ống đứng"; bảng trống được lưu (không còn dòng `shaft=`) nên lần sau mở ra trống; bấm ô "Loại ống" mở danh sách (Delete không làm gì ở đó). Build AutoCAD 2021 0 lỗi 0 cảnh báo, core `Qto` 19 311; ZWCAD chưa build; T64 (`47f1524`). **Trả lời:** các lệnh vẽ ống gió / ống nước không vẽ trục đứng (mục 4.3). **Yêu cầu mới:** trục đứng ống gió / ống nước bằng block `REC_UP` / `c-sec` của template: kế hoạch nháp `HVACMEPRISER` (chưa duyệt, chưa viết mã), bị chặn vì template đã lưu không có hai block (mục 4.3). `d91e77b`: Copilot tự duyệt PowerShell chỉ đọc khi đọc kết quả lớn của tool MCP. Cập nhật file này. |
 | 02/12 tối | `54890397` (máy `PC`) | Kiểm git sau các việc của máy `Admin` (R1–R4, U1–U5): đã push hết, `main` = `origin/main` = `ce3194a`. Ghi vào đầu file và mục 4.1: bản build AutoCAD trên máy `PC` cũ (01/12), template trong git chưa có `REC-UP` / `c-sec`, khởi động lại Claude Code để thấy 27 tool. Không build, không chạy test. |
+| 02/12 tối (tiếp) | `54890397` (máy `PC`, agent con) | **U6 của `docs/UNIT_FAMILIES_PLAN.md`** (người dùng bảo làm): `HVACQTO` / `export_boq` đếm dàn lạnh mọi loại theo tên block, dàn nóng cục bộ, phần cụm `HVACAI_UNITPART`, ống mềm; bỏ và đếm bản nháp (`1fef2e5`, `d7bc98e`; T73–T74). Kế hoạch U1–U6 xong. Lần chạy mốc AutoCAD 2021: core 104 688, Python 138, scripted 66 kịch bản 526/526, `UnitAcadTests` 101/101, replay 354/354; một kiểm Bridge lỗi một lần dưới vi-VN (chập chờn). Người dùng cập nhật template trên máy `PC` (chưa commit). Người dùng dặn: xong bước thì tự làm bước đã duyệt kế tiếp. Cập nhật file này. |
 
 ## 4. Việc đang dở
 
-### 4.0 Tiếp tục từ đâu (02/12 tối, máy `Admin`)
+### 4.0 Tiếp tục từ đâu (02/12 tối, máy `PC`)
 
-**Việc kế tiếp: U6 của `docs/UNIT_FAMILIES_PLAN.md`, chỉ làm khi người dùng bảo** (người dùng dặn 02/12: dừng sau U5, chưa làm U6).
-- **Nội dung U6:**
-  - `HVACQTO` / `export_boq` đếm các block mới: máy các loại, hộp gió, cửa gió, van VCD, chiều dài ống mềm theo xdata `HVACAI_UNITPART`.
-  - Lần chạy đủ ở mốc: core, Python, ZWCAD `-Suite all`, AutoCAD scripted, **không** dùng `-ZwDump`.
-  - Thử tay mới đánh số từ T73.
-- **Không có phần dở chưa commit.** Working tree chỉ có `CAD/MEP_DWT_3.dwg` (template người dùng đã sửa, chưa commit) và `CAD/MEP_DWT_3.bak`.
+**Việc kế tiếp: chưa có bước nào đã duyệt.** Người dùng dặn 02/12: khi một bước xong thì tự làm bước đã duyệt kế tiếp; kế hoạch
+mới vẫn phải được duyệt trước. Sau U6 không còn bước đã duyệt. Các việc đã đề xuất, chờ người dùng chọn:
+- Sửa `run-e2e-real.ps1` để `-Drawings` không còn bắt buộc (việc nhỏ; mục "Việc agent chưa làm xong", ý 2).
+- Lập kế hoạch schema MEP chung cho bóc khối lượng (cần duyệt).
+- Bóc van và thiết bị qua attribute (cần kế hoạch).
+- Thay bảng W/m² giữ chỗ bằng bảng thật của người dùng (mục 4.1, ý 1).
+- Phase 3: khung chat trong CAD / Claude API (mục 4.1, ý 4).
+- **Không có phần dở chưa commit.** Working tree chỉ có `CAD/MEP_DWT_3.dwg` (template người dùng đã sửa trên máy `PC`, chưa commit)
+  và `CAD/MEP_DWT_3.bak`. Máy `Admin` cũng có bản template sửa riêng: người dùng chọn một bản làm chuẩn (mục đầu file).
+
+**Đã xong 02/12 tối (máy `PC`): U6 của `docs/UNIT_FAMILIES_PLAN.md`** (`1fef2e5` mã, test, kịch bản; `d7bc98e` tài liệu, T73–T74).
+- `HVACQTO` / `export_boq` đếm dàn lạnh mọi loại theo tên block: `FCU-WALL`, 12 cỡ `FCU-<n> kW` giấu trần VRV, `IU-CAS`, `IU-<n> kW`,
+  `IU-Ap tran`, `IU-TU DUNG`, `IDU-<n> BTUH`; dàn treo tường cục bộ ghi theo kW trong `HVACAI_PLACED`.
+- Dàn nóng cục bộ (`OU-NIV` / `OU-HP` / `OU-<n> BTUH`) nằm cùng nhóm dàn nóng.
+- Các phần cụm đã Commit có tag `HVACAI_UNITPART` (hộp gió, VCD, cửa gió / miệng gió) tính theo "cái"; ống mềm thành dòng mét
+  "Ống gió mềm (nối hộp gió và miệng gió)" trong I.2. Block `REC_` trong cụm vẫn là dòng ống gió.
+- Bản nháp (`HVACAI_UNITDRAFT` / `HVACAI_UNITPARTDRAFT`) không bóc, có đếm số bị bỏ. `export_boq` thêm `rows_by_group.flex_ducts`,
+  `skipped_drafts`, `skipped_assembly_outlines`.
+- Các mặc định đã chọn là lựa chọn mở (a)–(h) ở mục 6 của kế hoạch: cách ghi tên, nhận theo tên block, bản sao không tag giữ dòng
+  cũ, một dòng VCD, một dòng ống mềm cho mọi đường kính, không bóc côn, không bóc bản nháp (trước U6 cassette nháp vẫn bị đếm),
+  thứ tự dòng. Chỉ đổi khi người dùng muốn.
+- **Lần chạy mốc trên máy `PC` (AutoCAD 2021):** core 104 688 kiểm (`Qto` 19 620); Python 138 OK; AutoCAD scripted đủ 66 kịch bản
+  526 qua / 0 lỗi / 0 KNOWN (kịch bản mới `qto_units`, `bridge_qto_drafts`); `UnitAcadTests` 101/101 (không có script chạy; các bước
+  ở `docs/TESTING.md`; template người dùng đã sửa vẫn cho đúng 38 cụm mẫu như bảng chuẩn); `run-replay` 354/354. `units_ducted`
+  một lần mất 482 s (các kịch bản khác 1–7 s).
+- **Chưa chạy:** ZWCAD (chỉ có trên máy `Admin`, xem "Việc agent chưa làm xong", ý 1).
 
 **Đã xong 02/12 (máy `Admin`):**
 1. **Trục đứng `HVACMEPRISER`.** Kế hoạch, quyết định và tiến độ ở `docs/MEP_RISER_PLAN.md`.
@@ -377,15 +404,19 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 
 #### Việc agent chưa làm xong (thật sự còn lại)
 
-1. **Build lại add-in khi CAD đã đóng.**
-   - `bin\Zw\Debug\net48` (ZWCAD tự nạp) build 02/12 08:43, chưa có R1–U5.
-   - `bin\x64\Debug\net48` build 02/12 18:03, có thể chưa có U5.
+1. **Build lại add-in khi CAD đã đóng, và lần chạy mốc ZWCAD của U6.**
+   - `bin\Zw\Debug\net48` (ZWCAD tự nạp) build 02/12 08:43, chưa có R1–U6.
+   - `bin\x64\Debug\net48` trên máy `Admin` build 02/12 18:03, chưa có U6.
    - Các agent build vào `%TEMP%` vì CAD của người dùng đang chạy.
+   - **Trên máy `Admin`:** build add-in ZWCAD, rồi `run-zw-tests.ps1 -Suite all` (gồm kịch bản mới `qto_units`, `bridge_qto_drafts`);
+     gỡ khoá tự nạp trước (`register-zwcad.ps1 -Unregister`) và đăng ký lại sau.
 2. **`run-e2e-real.ps1` vẫn bắt buộc `-Drawings`** (`[Parameter(Mandatory = $true)]`, chưa sửa), kể cả khi chỉ chạy
    `-Run rooms_chain` (không dùng bản vẽ thầu): tạm đưa một thư mục chứa hai bản sao `MEP_DWT_3.dwg` tên `M-1-07 ...dwg` /
    `M-4-12 ...dwg` (chúng chỉ được DXFOUT). Lỗi nhỏ, chỉ sửa khi người dùng muốn.
-3. **Chưa có lần chạy đủ sau E** (E không phải mốc theo chính sách 01/12; các bộ liên quan đã qua, mục 2). Máy `PC` (AutoCAD 2021)
-   chưa chạy lại suite nào từ `c17ac49` ngoài core `Qto` sau `47f1524`; chỉ chạy khi có việc trên máy `PC` chạm tới phần đó.
+3. ~~Chưa có lần chạy đủ sau E~~ **Máy `PC` đã chạy mốc U6 trên AutoCAD 2021 (02/12 tối, qua hết, số liệu ở trên)**; phần ZWCAD ở ý 1.
+4. **Một kiểm lõi Bridge chập chờn:** trong lần chạy đủ lõi, một kiểm của `BridgeCoreTests` lỗi một lần dưới vi-VN, 4 lần chạy lại
+   đều qua (2 706/2 706). Chưa biết tên kiểm (runner không giữ log). Cần điều tra: cho runner giữ log, chạy lặp dưới vi-VN.
+5. **`units_ducted` có lần chạy 482 s** (bình thường vài giây); chưa rõ nguyên nhân, để ý ở lần chạy sau.
 
 Đã xong, bỏ khỏi danh sách: D1 (`573b31f`, từ bản dở `ceb3c68`), T48 phần tự động trên ZWCAD (01/12, không cần sửa mã), cảnh báo
 cửa sổ duyệt sang tiếng Việt (`ecb6b72`, Q20), file `.dwl` ra khỏi git (`d60ccca`), dòng ống đứng `HVACQTO` xoá được (`47f1524`).
@@ -408,7 +439,8 @@ cửa sổ duyệt sang tiếng Việt (`ecb6b72`, Q20), file `.dwl` ra khỏi g
   - `.vscode/mcp.json` không có server nào là quyết định có chủ ý của người dùng (mục 5); không thêm lại.
 - **Bản build cũ (trước `47f1524`, ví dụ bản ZWCAD tự nạp chưa build lại) vẫn không xoá được dòng ống đứng.** Cách tránh: xoá các
   dòng `shaft=` trong `%APPDATA%\HvacAiCadAddin\HVACQTO.settings`, hoặc nhờ AI gọi `export_boq(shaft_pipes=[])` (bảng ống đứng trống cho lần xuất đó).
-- **Thử tay:** T1–T64 trong `docs/MANUAL_TESTS.md`; mới 01/12: T52–T54 (`HVACLOADUNITS`), T55–T56 (`propose_load_units`),
+- **Thử tay:** T1–T74 trong `docs/MANUAL_TESTS.md`; mới 02/12: T65–T72 (trục đứng, các loại máy U1–U5), T73 (`HVACQTO` các dòng
+  mới trong workbook thật), T74 (bản nháp không bị bóc); mới 01/12: T52–T54 (`HVACLOADUNITS`), T55–T56 (`propose_load_units`),
   T57–T58 (`HVACDUCTLINE` tính cỡ), T59–T60 (`HVACWATERSIZE`), T61–T63 (cầu nối tính cỡ, `HVACDUCTCHECK`), T64 (`HVACQTO` xoá dòng
   ống đứng, AutoCAD và ZWCAD; nằm trong phần 2 của file).
 
@@ -438,14 +470,18 @@ Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_P
 9. ~~Có giữ các bản vẽ trong `CAD/` ở git không~~ **Chốt 29/11: giữ trong git** (mục 1). Không
    `git rm`; vẫn không thêm bản vẽ khách hàng mới.
 10. **Việc người dùng tự làm:**
-    - ~~Push 19 commit `913851a`…`63e75e8`~~ đã push (tới `ce3194a`, kiểm tra trên máy `PC` tối 02/12). Template `CAD/MEP_DWT_3.dwg` đã sửa
-      (có `REC-UP`, `c-sec`), chưa commit: người dùng tự quyết có commit không. Máy khác (như `PC`) chỉ có bản cũ cho tới khi template được commit
-      hoặc chép sang (mục đầu file).
+    - **Push** `f85067a`, `1fef2e5`, `d7bc98e` và commit cập nhật file này (máy `PC`, tối 02/12). ~~Push 19 commit `913851a`…`63e75e8`~~
+      đã push (tới `ce3194a`).
+    - **Chọn một bản template làm chuẩn:** máy `Admin` có `CAD/MEP_DWT_3.dwg` đã sửa (có `REC-UP`, `c-sec`), máy `PC` có bản người
+      dùng cập nhật 02/12 19:51 (người dùng nói có `REC-UP` / `c-sec`, Claude chưa mở kiểm); cả hai chưa commit. File nhị phân, git
+      không gộp được: chọn MỘT bản, commit nó, máy kia lấy về (bỏ bản sửa riêng). Không commit `CAD/MEP_DWT_3.bak`.
     - ~~Push `e7f2ec6`, `47f1524`, `d91e77b`~~ đã push (tới `dbc20b9`). Các commit 29/11–01/12 tới `1d92a79` đã push. Nếu hai tag `hvacstretch-before-*` còn trên máy
       `Admin`: `git push origin --tags` từ đó.
-    - **Thử tay** theo `docs/MANUAL_TESTS.md` (T1–T64, có "Lộ trình ngắn đề xuất"), một đợt vào lúc khác. Claude không nhắc
+    - **Thử tay** theo `docs/MANUAL_TESTS.md` (T1–T74, có "Lộ trình ngắn đề xuất"), một đợt vào lúc khác. Claude không nhắc
       thử tay sau từng bước; việc thử tay mới thì thêm vào file đó.
-    - **Build lại bản ZWCAD tự nạp trên máy `Admin`** sau khi đóng ZWCAD (mục 4.0, ý 1; gồm cả `47f1524`).
+    - **Build lại bản ZWCAD tự nạp trên máy `Admin`** sau khi đóng ZWCAD (mục 4.0, ý 1; gồm cả `47f1524` và R1–U6), rồi để agent
+      chạy `run-zw-tests.ps1 -Suite all` (mốc U6).
+    - **Chọn việc kế tiếp** trong danh sách đề xuất ở mục 4.0 (không còn bước nào đã duyệt).
     - **`.vscode/mcp.json`:** người dùng xoá mục `hvac-cad` ở `97a8807`: đây là **quyết định có chủ ý của người dùng ngày 30/11** (thư mục repo là `AI_CAD` trên cả hai máy; server MCP của Claude Code lấy từ `.mcp.json`). **Không** thêm lại mục này, và không đề nghị thêm lại. Lần thêm lại nhầm
       (`5c701e2`) đã hoàn tác ở `42b18b7`.
     - **Khởi động lại Claude Code** (cho `hvac-cad` trong `.mcp.json`) để server MCP nối lại và thấy đủ **27 tool** (tối 02/12, session `54890397` trên máy `PC` còn thấy 21).
@@ -455,17 +491,17 @@ Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_P
     (Q17), ngưỡng cờ, các lựa chọn mở của C1/C2/C3 và ngôn ngữ cảnh báo: người dùng đã chốt 01/12 (Q20).
     Q18/Q19 (bổ sung C3) đã chốt 30/11 (mục 5). **Kế hoạch đã làm xong 01/12**; lựa chọn còn mở của D1–E: mục 4.0.
 12. ~~Trục đứng ống gió / ống nước~~ **Xong 02/12** (mục 4.0; `docs/MEP_RISER_PLAN.md`).
-13. **U6 của `docs/UNIT_FAMILIES_PLAN.md`:** chờ người dùng bảo làm.
+13. ~~U6 của `docs/UNIT_FAMILIES_PLAN.md`~~ **Xong 02/12 tối trên máy `PC`** (`1fef2e5`, `d7bc98e`; mục 4.0). Lựa chọn mở (a)–(h): mục 6 của kế hoạch.
 
 ### 4.2 Việc kỹ thuật
-1. **Việc đã duyệt mà chưa làm: chỉ U6** của `docs/UNIT_FAMILIES_PLAN.md` (đợi người dùng bảo). Phase 2, `docs/SIZING_REVIEW_PLAN.md`
-   (P0–E), `docs/MEP_RISER_PLAN.md` (R1–R4) và U1–U5 đã xong. Việc mới cần người dùng chọn, và việc lớn cần kế hoạch được duyệt trước (cho cả hai CAD). Ứng viên, theo `CLAUDE.md`
+1. **Việc đã duyệt mà chưa làm: không còn.** Phase 2, `docs/SIZING_REVIEW_PLAN.md`
+   (P0–E), `docs/MEP_RISER_PLAN.md` (R1–R4) và `docs/UNIT_FAMILIES_PLAN.md` (U1–U6) đã xong; danh sách đề xuất ở mục 4.0. Việc mới cần người dùng chọn, và việc lớn cần kế hoạch được duyệt trước (cho cả hai CAD). Ứng viên, theo `CLAUDE.md`
    "Next steps": sửa `HVACSTRETCH` chỉ theo lỗi người dùng báo; schema MEP chung trước khi mở rộng bóc khối lượng; thay bảng W/m²
    khi có bảng thật; dữ liệu lỗi gán nhãn trước AI dự đoán (Phase 3); các lỗi nhỏ ở mục 4.0. Mỗi việc giao một agent; chạy test theo
    chính sách 01/12 (mục 5). Phần ZWCAD chỉ chạy được trên máy `Admin`; trên máy `PC` làm được phần AutoCAD 2021 và lõi.
-2. **Thử tay: mọi mục nằm ở `docs/MANUAL_TESTS.md`** (T1–T64, theo thứ tự ưu tiên, 11 phần: cầu nối MVP T1–T10, bước 6
+2. **Thử tay: mọi mục nằm ở `docs/MANUAL_TESTS.md`** (T1–T74, theo thứ tự ưu tiên: cầu nối MVP T1–T10, bước 6
    T35–T39, ba lệnh gốc T11–T15 và T64 (`HVACQTO` xoá dòng ống đứng), lệnh cũ hơn T16–T30, ZWCAD T31–T34, T40, T48, duyệt phòng T41–T47, C3 T49–T51,
-   `HVACLOADUNITS` T52–T54, `propose_load_units` T55–T56, tính cỡ gió T57–T58, nước T59–T60, phase E T61–T63). Không ghi lại
+   `HVACLOADUNITS` T52–T54, `propose_load_units` T55–T56, tính cỡ gió T57–T58, nước T59–T60, phase E T61–T63, trục đứng và các loại máy 02/12 T65–T74). Không ghi lại
    danh sách ở đây.
 3. **Giới hạn của chuỗi bản vẽ tư vấn khác (23–24/11), chưa sửa:**
    - `mep_map`/`HVACNORM`: các nhánh lặp kiểu "điển hình" không có nhãn thì không đoán
@@ -772,7 +808,7 @@ Memory mới trên máy `Admin` (01–02/12), tạo lại trên máy khác:
     ở 2 chỗ. Từ 02/12 bỏ hẳn bước so sánh `-ZwDump`.
 12. **reuse-existing-code** (feedback, 02/12): tận dụng tối đa code và công cụ có sẵn; ghi rõ trong mọi lời giao việc cho agent.
 13. **mep-riser-plan** (project, 02/12): câu trả lời về trục đứng, thông số `REC-UP` / `c-sec`, R1–R4 xong.
-14. **unit-families-request** (project, 02/12): câu trả lời về các loại máy, thông số block, U1–U5 xong, U6 chờ người dùng bảo.
+14. **unit-families-request** (project, 02/12): câu trả lời về các loại máy, thông số block, U1–U6 xong (U6 02/12 tối, máy `PC`). Người dùng dặn 02/12: xong bước thì tự làm bước đã duyệt kế tiếp.
 15. **sizing-review-plan** (project, 30/11–02/12): quyết định và tiến độ của `SIZING_REVIEW_PLAN` (xong hết).
 
 ## 7. Kết quả nghiên cứu và đề xuất
