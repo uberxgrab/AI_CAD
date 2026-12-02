@@ -1,21 +1,27 @@
 # Bàn giao các session Claude Code: hvac_ai (AI_CAD)
 
-Cập nhật lúc 01/12/2026 tối (máy `PC`, kiểm lại git sau các việc của máy `Admin` trong ngày). **Kế hoạch
+Cập nhật lúc 02/12/2026 (máy `PC`, session `54890397`, các việc 01–02/12 sau `e7f2ec6`). **Kế hoạch
 `docs/SIZING_REVIEW_PLAN.md` đã làm xong toàn bộ:** P0, C1–C3 (30/11), D1, D2, A1, A2, B1, B2 và E (01/12). Lệnh mới 01/12:
 `HVACLOADUNITS`, `HVACWATERSIZE`, `HVACDUCTCHECK`; `HVACDUCTLINE` có chế độ tính cỡ theo lưu lượng; MCP có 23 tool
 (`propose_load_units`, `propose_water_sizes`, `propose_ductline` có `size_mode`). Bảng ống thép của tính cỡ nước là bảng của
 người dùng (sheet "Thép hàn", DN15–DN600, thay Schedule 40; `4c7f3f1`). `CLAUDE.md` đã rút gọn (chi tiết ở `docs/COMMANDS.md`,
 `docs/TESTING.md`) và có "Usage and test policy" (mục 5).
-**Git: `main` ngang `origin/main` ở `1d92a79`, thư mục làm việc sạch** (mục 1). **Bước kế tiếp:** kế hoạch không còn giai đoạn
-nào; việc còn lại là của người dùng: thử tay T1–T63 (`docs/MANUAL_TESTS.md`), build lại bản ZWCAD tự nạp trên máy `Admin`, và các
-quyết định còn mở (mục 4.1). Việc kỹ thuật mới chỉ làm khi người dùng yêu cầu (gợi ý ở mục 4.2). Mục 4.0 có chi tiết.
-Các bản trước: 01/12 chiều (máy `Admin`, `1d92a79`), 01/12 sáng (máy `PC`, `5c929a4`: D1 đang dở), 30/11 tối (`6fb88cf`).
+**Mới 01–02/12 (máy `PC`):** sửa lỗi người dùng báo, dòng ống đứng trong dialog `HVACQTO` không xoá được (`47f1524`, thử tay
+T64); trả lời: các lệnh vẽ ống gió / ống nước chỉ vẽ mặt bằng, không vẽ trục đứng (chỉ ống ga có `HVACRISER`); người dùng yêu cầu
+**trục đứng ống gió và ống nước** bằng block `REC_UP` / `c-sec` của template: đã có **kế hoạch nháp, chưa duyệt, chưa viết mã**
+(mục 4.3), đang **bị chặn** vì template đã lưu chưa có hai block này.
+**Git: `main` trước `origin/main` 3 commit (`e7f2ec6`, `47f1524`, `d91e77b`) cộng commit cập nhật file này, thư mục làm việc
+sạch; người dùng push** (mục 1). **Bước kế tiếp:** người dùng lưu `CAD/MEP_DWT_3.dwg` có `REC_UP` và `c-sec` (hoặc chỉ ra file chứa
+chúng) và trả lời 9 câu hỏi ở mục 4.3; kế hoạch được duyệt rồi mới làm P0 (probe headless). Ngoài ra: thử tay T1–T64
+(`docs/MANUAL_TESTS.md`), build lại bản ZWCAD tự nạp trên máy `Admin`, các quyết định còn mở (mục 4.1). Mục 4.0 có chi tiết.
+Các bản trước: 01/12 tối (máy `PC`, `e7f2ec6`), 01/12 chiều (máy `Admin`, `1d92a79`), 01/12 sáng (máy `PC`, `5c929a4`: D1 đang
+dở), 30/11 tối (`6fb88cf`).
 File này tóm tắt các session Claude Code của dự án, để có thể
 clone repo về máy khác và làm tiếp. Quy tắc và kiến trúc dự án nằm trong `CLAUDE.md`
 và `AGENTS.md`; kế hoạch phần AI nằm trong `docs/AI_MCP_PLAN.md`, bản chi tiết của Phase 2
 trong `docs/PHASE2_PLAN.md` (đã duyệt 29/11; tiến độ ở "Tiến độ" cuối mục 7), kế hoạch tính cỡ và
 cửa sổ duyệt trong `docs/SIZING_REVIEW_PLAN.md` (đã duyệt 30/11; quyết định ở mục 9, tiến độ ở mục 10).
-Hướng dẫn dùng cầu nối AI: `docs/AI_BRIDGE_GUIDE.md`; mọi việc thử tay còn nợ: `docs/MANUAL_TESTS.md` (T1–T63). Mô tả đầy đủ từng lệnh: `docs/COMMANDS.md`; test và
+Hướng dẫn dùng cầu nối AI: `docs/AI_BRIDGE_GUIDE.md`; mọi việc thử tay còn nợ: `docs/MANUAL_TESTS.md` (T1–T64). Mô tả đầy đủ từng lệnh: `docs/COMMANDS.md`; test và
 số liệu: `docs/TESTING.md`. File
 này chỉ ghi phần không có ở đó: lịch sử, quyết định của người dùng, việc đang dở, và những thứ nằm
 ngoài git.
@@ -23,8 +29,16 @@ ngoài git.
 ## 1. Làm tiếp trên máy khác
 
 ### Trước khi rời máy hiện tại
-- **Git (kiểm 01/12 tối trên máy `PC`): `main` ngang `origin/main` (0 trước, 0 sau), đỉnh `1d92a79`, thư mục làm việc sạch**,
-  trước commit cập nhật file này. Người dùng đã push hết 18 commit 01/12 sau `5c929a4` (bàn giao 01/12 sáng của máy `PC`):
+- **Git (kiểm 02/12 trên máy `PC`): `main` trước `origin/main` 3 commit (0 sau), `origin/main` ở `1d92a79`, thư mục làm việc
+  sạch**, trước commit cập nhật file này (commit thứ 4 chưa push). Các commit chưa push (người dùng push):
+  - `e7f2ec6` bàn giao 01/12 tối (máy `PC`);
+  - `47f1524` dòng ống đứng trong dialog `HVACQTO` xoá được (chỉ `cad_addin/src/TakeoffSettingsForm.cs`, T64 trong
+    `docs/MANUAL_TESTS.md`, ghi chú trong `docs/COMMANDS.md`);
+  - `d91e77b` (02/12 00:36) `.vscode/settings.json`: thêm vào `chat.tools.terminal.autoApprove` của Copilot các lệnh PowerShell
+    chỉ đọc dùng để đọc kết quả lớn của tool MCP mà VS Code lưu ra file `*copilot-tool-output*.txt` (gán biến, `Get-Content`,
+    `ConvertFrom-Json`, `Select-Object`, …);
+  - commit cập nhật file này.
+- Trước đó người dùng đã push tới `1d92a79`, gồm 18 commit 01/12 sau `5c929a4` (bàn giao 01/12 sáng của máy `PC`):
   - `ceb3c68` ("gg", người dùng tự commit 07:48): **phần dở D1 của máy `PC`** (10 file sửa + `LoadUnitsCore.cs`,
     `LoadUnitsReview.cs`, `classify_vectors.json`), lỡ kèm hai file khoá `.dwl`/`.dwl2` của `CAD/C1-DHTG-...`;
   - `ac7f3a0` bàn giao máy `Admin`; `d60ccca` bỏ theo dõi `*.dwl`/`*.dwl2` và thêm vào `.gitignore`;
@@ -148,9 +162,9 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 
 ## 2. Trạng thái hiện tại
 
-- Nhánh `main`: ngang `origin/main` ở `1d92a79` (kiểm 01/12 tối, mục 1); thư mục làm việc sạch.
+- Nhánh `main`: trước `origin/main` (`1d92a79`) 3 commit cộng commit cập nhật file này (kiểm 02/12, mục 1); thư mục làm việc sạch.
 - **Người dùng chưa thử tay gì từ khi xong `HVACPIPESIZE`** (19/11). Mọi việc thử tay nằm ở
-  `docs/MANUAL_TESTS.md` (T1–T63), người dùng làm một đợt vào lúc khác; Claude không nhắc thử tay
+  `docs/MANUAL_TESTS.md` (T1–T64), người dùng làm một đợt vào lúc khác; Claude không nhắc thử tay
   sau từng bước. Cột "Đã thử tay" dưới đây ghi số mục T tương ứng.
 - **Chạy trên cả AutoCAD và ZWCAD 2026 (từ 28/11; Phase 2 và cửa sổ duyệt kiểm trên ZWCAD ngày 30/11):**
   - Cùng một mã nguồn `cad_addin/src`, viết cho AutoCAD.
@@ -171,7 +185,7 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 | Lệnh | Việc | Đã thử tay trong AutoCAD? (danh sách thử: `docs/MANUAL_TESTS.md`) |
 | --- | --- | --- |
 | `HVACSTRETCH` | Stretch hỗn hợp; từ 20/11 chọn đối tượng như STRETCH gốc | Phần kéo đã ổn. **28/11: người dùng thử tay trên ZWCAD, không có vấn đề.** Nghiệm thu đầy đủ chưa làm (T24) |
-| `HVACQTO` | Bóc khối lượng ra `.xml` theo mẫu VRV. Từ 23/11: đếm thêm SPLINE/ARC; đọc tag kích thước của HVACNORM; ống khác vật liệu ra dòng "`<mã hệ> - <mô tả>`"; ống gió nét đơn đã gắn tag được tính diện tích; ống đứng có thêm loại PPR/HDPE/uPVC thoát nước | Bản có công thức chưa ghi nhận đã thử; phần mở rộng 23/11 và bản tách logic 29/11 chưa thử tay (T13, T14) |
+| `HVACQTO` | Bóc khối lượng ra `.xml` theo mẫu VRV. Từ 23/11: đếm thêm SPLINE/ARC; đọc tag kích thước của HVACNORM; ống khác vật liệu ra dòng "`<mã hệ> - <mô tả>`"; ống gió nét đơn đã gắn tag được tính diện tích; ống đứng có thêm loại PPR/HDPE/uPVC thoát nước. **01/12: dòng ống đứng trong dialog xoá được** (`47f1524`: chọn dòng + Delete, nút "Xóa dòng", "Không có ống đứng"; bảng trống được lưu) | Bản có công thức chưa ghi nhận đã thử; phần mở rộng 23/11 và bản tách logic 29/11 chưa thử tay (T13, T14); xoá dòng ống đứng T64 |
 | **`HVACNORM`** (23/11) | Chuẩn hoá ống và ống gió nét đơn của bản vẽ tư vấn khác: Python `mep_normalize.py` đọc nhãn, hộp thoại *layer → mã hệ*, preview, Yes. Xoá nét trùng, đưa thuộc tính về ByLayer, cắt nét tại chỗ đổi kích thước, chuyển ống trùng vật liệu BOQ sang layer `EIA_1` có sẵn, ghi tag `HVACAI_PIPE`/`HVACAI_DUCT` cho phần còn lại | Chưa (T11; đã chạy không giao diện trên bản sao M-1-07~10 và M-4-12~14) |
 | **`HVACDUCTLINE`** (23–24/11; A2 01/12) | Vẽ ống gió (block `REC_`/`Round D` kèm cút, côn, tap) từ nét đơn: chọn nét của một hệ, bấm đầu quạt hoặc AHU. Từ A2: chế độ tính cỡ từ lưu lượng miệng gió (dialog thiết lập + bảng sửa cỡ) | Chưa (T12, T57–T58; đã chạy không giao diện trên bản sao M-4-12~14: 89/89 tuyến; M-4-10~11: 258/296 tuyến; kịch bản `ductline_sized`) |
 | **`HVACWATERSIZE`** (01/12, B2) | Tính cỡ mạng ống nước lạnh / giải nhiệt / nóng nét đơn: chọn nét, bấm đầu nhà máy, bảng tải đầu cuối (kW, LPM) và cỡ đoạn, Apply đưa ống sang layer `EIA_1 <loại> DN<n>` (chỉ cắt chỗ đổi cỡ). Bảng ống thép của người dùng | Chưa (T59–T60; kịch bản `watersize` hai CAD) |
@@ -188,7 +202,7 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 | **`HVACPLACEUNITS`** (21/11) | Chọn và đặt cassette `FCU-CAS-<kW> kW` theo index Daikin | Chưa (T27) |
 | **`HVACROUTEDRAFT`** (21–22/11) | Vẽ nét thô ga, nước ngưng, điện từ dàn lạnh về trục kỹ thuật; từ 22/11 nối vào cổng dàn lạnh và đi theo hành lang | Chưa, cả bản 21/11 lẫn bản cổng + hành lang (T29) |
 | **`HVACPLACEODU`** (22/11) | Chọn HP dàn nóng theo tổng index, chèn `ODU-n HP` | Chưa (T28) |
-| **`HVACRISER`** (22/11) | Ống đứng ga nhiều tầng: index cộng dồn, cỡ ống, bộ chia, bảng tổng hợp | Chưa (T30) |
+| **`HVACRISER`** (22/11) | Ống đứng ga nhiều tầng: index cộng dồn, cỡ ống, bộ chia, bảng tổng hợp. Chỉ ống ga: ống gió / ống nước chưa có lệnh trục đứng (kế hoạch nháp 01/12, mục 4.3) | Chưa (T30) |
 | **`HVACAIBRIDGE`**, `HVACAIRUN` (ẩn) (29–30/11) | Cầu nối AI Phase 2: `[Start/Stop/Status/Autostart]` mở pipe `HvacAiCad-<pid>` cho tool MCP chạy trên bản vẽ đang mở; `HVACAIRUN` chạy các tool đề xuất (preview + Yes/No trong CAD). Từ C2 (30/11) `apply_rooms` với `review` mở cửa sổ duyệt và trả ngay `review_open` | Chưa (T1–T10, T35–T39, T45–T47; ZWCAD T32, T40). Đã kiểm headless, qua MCP stdio trên bản sao bản vẽ thật, và trên ZWCAD (suite `bridge`, cả lần chạy sống) |
 
 - Chuỗi lệnh đầy đủ: `HVACROOMS → HVACLOAD → HVACPLACEUNITS → HVACPLACEODU →
@@ -251,7 +265,10 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
   - **Sau E (chỉ bộ liên quan):** Python **131**; `run-core-tests.ps1 -Only Bridge,Duct,Pipe`, `run-replay.ps1` (lần chạy
     `sized`), kịch bản mới `bridge_ductline_sized`, `bridge_watersize`, `ductcheck` trên AutoCAD, ZWCAD `-Suite bridge` 428/0. Chưa
     có lần chạy đủ sau E (không bắt buộc: E không phải mốc).
-  - Máy `PC` (AutoCAD 2021) chưa chạy lại suite nào từ `c17ac49` (30/11 khuya: core 93 888, Python 115, scripted 245/33 kịch bản,
+  - **Sau `47f1524` (01/12 tối, máy `PC`, AutoCAD 2021):** build add-in 0 lỗi, 0 cảnh báo; `run-core-tests.ps1 -Only Qto`
+    **19 311** kiểm qua (khoá của runner là `Qto`; `-Only HvacQto` không khớp project nào). Bản ZWCAD chưa build (build lại trên máy
+    `Admin`).
+  - Máy `PC` (AutoCAD 2021) chưa chạy lại suite nào từ `c17ac49` ngoài core `Qto` ở trên (30/11 khuya: core 93 888, Python 115, scripted 245/33 kịch bản,
     spike 51, replay 285, `rooms_chain` 40/40). Lần chạy đầy đủ `run-e2e-real.ps1 -Drawings <bản vẽ thầu>` cuối cùng: 30/11 sáng,
     141/141 (chỉ máy `PC` có bộ bản vẽ thầu).
 - **Các mốc ZWCAD trước, giữ để so sánh** (máy `Admin`):
@@ -292,28 +309,31 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 | 30/11 khuya | `54890397` (máy `PC`, agent con) | **Bổ sung C3** theo quyết định của người dùng ("đồng ý đề xuất", Q18/Q19 của kế hoạch): "Recompute from walls" mang id + tên của dòng chỉ đổi tên sang phòng tìm lại chứa điểm trong của nó (không được thì giữ dòng + cờ), cờ "overlaps room" ở cả hai dòng chồng nhau (> 0,5 m² và > 2 %). `ReviewCore.cs`, `RoomsReview.cs`, `RoomsWriter.cs`, `BridgeHandlers.cs`; `ReviewC3Tests.cs` +76 kiểm mỗi locale; kịch bản `rooms_review_carry`. Commit `a0b7160`, `b1b7e09`, `c17ac49`. AutoCAD 2021: core 93 888, Python 115, scripted 245/245 (33 kịch bản), spike 51/51, replay 285/285. Agent đề nghị chuyển các cảnh báo của cửa sổ duyệt sang tiếng Việt; người dùng chưa quyết. Người dùng đã push đến `c17ac49`. |
 | 30/11 khuya – 01/12 | `54890397` (máy `PC`, agent con) | **Giai đoạn D1** (`HVACLOADUNITS`) bắt đầu; agent **hết hạn mức usage và dừng giữa chừng** (file sửa lần cuối 30/11 khoảng 21:09; ghi chú cuối: "Now the session/app/driver file"). Để lại phần dở chưa build, chưa test, chưa commit. 01/12 sáng: tóm tắt việc đã làm và việc agent chưa xong vào file này (`5c929a4`); người dùng tự commit phần dở ở `ceb3c68` ("gg") để làm tiếp trên máy `Admin`. |
 | 01/12 | máy `Admin` (agent con; mã session không ghi lại) | Bàn giao máy `Admin` (`ac7f3a0`); bỏ `*.dwl` khỏi git (`d60ccca`); cảnh báo cửa sổ duyệt sang tiếng Việt và quyết định Q20 (`ecb6b72`, `0c009cd`). **D1** từ bản dở: lệnh `HVACLOADUNITS`, test, 6 kịch bản; chạy T48 trên ZWCAD (`573b31f`, `214c336`). Rút gọn `CLAUDE.md`, thêm `docs/COMMANDS.md`, `docs/TESTING.md` (`b46186e`); chính sách usage/test. **D2** `propose_load_units` (`ed498fc`–`9c9cfab`, mốc ZWCAD 1 543). **A1** lõi tính cỡ ống gió (`d8e5572`), **A2** chế độ tính cỡ của `HVACDUCTLINE` (`05f3853`), **B1** `WaterSizingCore` (`960fc20`), **B2** `HVACWATERSIZE` (`bd9551d`, mốc 1 588; sửa runner scripted khôi phục `HVACAI_TEST_SETTINGS`). Bảng ống thép của người dùng (`4c7f3f1`). **E** `propose_water_sizes`, `size_mode`, `HVACDUCTCHECK` (`2a3db49`): kế hoạch hoàn tất. Bàn giao `1d92a79`. Người dùng push tới `1d92a79`. |
-| 01/12 tối | `54890397` (máy `PC`, agent con) | Kiểm git sau các việc của máy `Admin` và cập nhật file này (không build, không chạy test theo chính sách usage): bỏ các ghi chép "D1 dở", số test cũ và danh sách việc đã xong. |
+| 01/12 tối | `54890397` (máy `PC`, agent con) | Kiểm git sau các việc của máy `Admin` và cập nhật file này (không build, không chạy test theo chính sách usage): bỏ các ghi chép "D1 dở", số test cũ và danh sách việc đã xong (`e7f2ec6`). |
+| 01/12 tối – 02/12 | `54890397` (máy `PC`, agent con) | **Người dùng báo: dòng ống đứng trong dialog `HVACQTO` không xoá được.** Nguyên nhân: grid `EditMode=EditOnEnter` và không có ô đầu dòng, nên Delete chỉ xoá một ký tự; các dòng được nhớ trong `%APPDATA%\HvacAiCadAddin\HVACQTO.settings` (dòng `shaft=`). Sửa `TakeoffSettingsForm.cs`: `EditOnKeystrokeOrF2`, hiện ô đầu dòng, chọn nhiều dòng; bấm ô chữ / ô đầu dòng chọn cả dòng, Delete xoá dòng; nút "Xóa dòng" và "Không có ống đứng"; bảng trống được lưu (không còn dòng `shaft=`) nên lần sau mở ra trống; bấm ô "Loại ống" mở danh sách (Delete không làm gì ở đó). Build AutoCAD 2021 0 lỗi 0 cảnh báo, core `Qto` 19 311; ZWCAD chưa build; T64 (`47f1524`). **Trả lời:** các lệnh vẽ ống gió / ống nước không vẽ trục đứng (mục 4.3). **Yêu cầu mới:** trục đứng ống gió / ống nước bằng block `REC_UP` / `c-sec` của template: kế hoạch nháp `HVACMEPRISER` (chưa duyệt, chưa viết mã), bị chặn vì template đã lưu không có hai block (mục 4.3). `d91e77b`: Copilot tự duyệt PowerShell chỉ đọc khi đọc kết quả lớn của tool MCP. Cập nhật file này. |
 
 ## 4. Việc đang dở
 
-### 4.0 Tiếp tục từ đâu (01/12 tối)
+### 4.0 Tiếp tục từ đâu (02/12)
 
 **Kế hoạch `docs/SIZING_REVIEW_PLAN.md` đã xong hết** (P0–E; bảng giai đoạn ở mục 2, chi tiết ở mục 10 của kế hoạch). Không còn
-giai đoạn nào được duyệt mà chưa làm; không có phần dở chưa commit trên máy nào (git sạch, ngang `origin/main` ở `1d92a79`).
+giai đoạn nào được duyệt mà chưa làm; không có phần dở chưa commit trên máy nào (git sạch; `main` trước `origin/main` 3 commit
+cộng commit cập nhật file này, chờ người dùng push). **Việc mới đang chờ người dùng:** kế hoạch nháp trục đứng ống gió / ống nước
+(mục 4.3) cần template có `REC_UP` / `c-sec`, câu trả lời cho 9 câu hỏi, rồi duyệt kế hoạch. Chưa viết dòng mã nào.
 
 #### Việc agent chưa làm xong (thật sự còn lại)
 
-1. **Bản ZWCAD tự nạp trên máy `Admin` chưa build lại sau B2** (ZWCAD của người dùng đang chạy giữ khoá DLL): đóng ZWCAD rồi
-   `dotnet build cad_addin\HvacAiCadAddin.Zw.csproj -p:Configuration=Debug -p:Platform=x64`; nếu không, ZWCAD khi mở chưa có
-   `HVACWATERSIZE` / `HVACDUCTCHECK` / bản E. (Không kiểm được từ máy `PC`.)
+1. **Bản ZWCAD tự nạp trên máy `Admin` chưa build lại sau B2 và `47f1524`** (ZWCAD của người dùng đang chạy giữ khoá DLL): đóng
+   ZWCAD rồi `dotnet build cad_addin\HvacAiCadAddin.Zw.csproj -p:Configuration=Debug -p:Platform=x64`; nếu không, ZWCAD khi mở chưa
+   có `HVACWATERSIZE` / `HVACDUCTCHECK` / bản E / bảng ống đứng xoá được của `HVACQTO`. (Không kiểm được từ máy `PC`.)
 2. **`run-e2e-real.ps1` vẫn bắt buộc `-Drawings`** (`[Parameter(Mandatory = $true)]`, chưa sửa), kể cả khi chỉ chạy
    `-Run rooms_chain` (không dùng bản vẽ thầu): tạm đưa một thư mục chứa hai bản sao `MEP_DWT_3.dwg` tên `M-1-07 ...dwg` /
    `M-4-12 ...dwg` (chúng chỉ được DXFOUT). Lỗi nhỏ, chỉ sửa khi người dùng muốn.
 3. **Chưa có lần chạy đủ sau E** (E không phải mốc theo chính sách 01/12; các bộ liên quan đã qua, mục 2). Máy `PC` (AutoCAD 2021)
-   chưa chạy lại suite nào từ `c17ac49`; chỉ chạy khi có việc trên máy `PC` chạm tới phần đó.
+   chưa chạy lại suite nào từ `c17ac49` ngoài core `Qto` sau `47f1524`; chỉ chạy khi có việc trên máy `PC` chạm tới phần đó.
 
 Đã xong, bỏ khỏi danh sách: D1 (`573b31f`, từ bản dở `ceb3c68`), T48 phần tự động trên ZWCAD (01/12, không cần sửa mã), cảnh báo
-cửa sổ duyệt sang tiếng Việt (`ecb6b72`, Q20), file `.dwl` ra khỏi git (`d60ccca`).
+cửa sổ duyệt sang tiếng Việt (`ecb6b72`, Q20), file `.dwl` ra khỏi git (`d60ccca`), dòng ống đứng `HVACQTO` xoá được (`47f1524`).
 
 #### Trạng thái chung
 
@@ -331,8 +351,11 @@ cửa sổ duyệt sang tiếng Việt (`ecb6b72`, Q20), file `.dwl` ra khỏi g
   - Khoá tự nạp ZWCAD: kiểm `LOADER` = `C:\Users\Admin\AI_CAD\cad_addin\bin\Zw\Debug\net48\HvacAiCadAddin.dll`; gỡ
     (`register-zwcad.ps1 -Unregister`) trước khi chạy `run-zw-tests.ps1` và đăng ký lại sau.
   - `.vscode/mcp.json` không có server nào là quyết định có chủ ý của người dùng (mục 5); không thêm lại.
-- **Thử tay:** T1–T63 trong `docs/MANUAL_TESTS.md`; mới 01/12: T52–T54 (`HVACLOADUNITS`), T55–T56 (`propose_load_units`),
-  T57–T58 (`HVACDUCTLINE` tính cỡ), T59–T60 (`HVACWATERSIZE`), T61–T63 (cầu nối tính cỡ, `HVACDUCTCHECK`).
+- **Bản build cũ (trước `47f1524`, ví dụ bản ZWCAD tự nạp chưa build lại) vẫn không xoá được dòng ống đứng.** Cách tránh: xoá các
+  dòng `shaft=` trong `%APPDATA%\HvacAiCadAddin\HVACQTO.settings`, hoặc nhờ AI gọi `export_boq(shaft_pipes=[])` (bảng ống đứng trống cho lần xuất đó).
+- **Thử tay:** T1–T64 trong `docs/MANUAL_TESTS.md`; mới 01/12: T52–T54 (`HVACLOADUNITS`), T55–T56 (`propose_load_units`),
+  T57–T58 (`HVACDUCTLINE` tính cỡ), T59–T60 (`HVACWATERSIZE`), T61–T63 (cầu nối tính cỡ, `HVACDUCTCHECK`), T64 (`HVACQTO` xoá dòng
+  ống đứng, AutoCAD và ZWCAD; nằm trong phần 2 của file).
 
 ### 4.1 Chờ người dùng
 Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_PLAN.md` tham chiếu mục 4.1.7).
@@ -360,11 +383,12 @@ Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_P
 9. ~~Có giữ các bản vẽ trong `CAD/` ở git không~~ **Chốt 29/11: giữ trong git** (mục 1). Không
    `git rm`; vẫn không thêm bản vẽ khách hàng mới.
 10. **Việc người dùng tự làm:**
-    - ~~Push các commit 29/11–01/12~~ **Xong** (mục 1: `main` ngang `origin/main` ở `1d92a79`, kiểm 01/12 tối). Nếu hai tag
-      `hvacstretch-before-*` còn trên máy `Admin`: `git push origin --tags` từ đó.
-    - **Thử tay** theo `docs/MANUAL_TESTS.md` (T1–T63, có "Lộ trình ngắn đề xuất"), một đợt vào lúc khác. Claude không nhắc
+    - **Push** `e7f2ec6`, `47f1524`, `d91e77b` và commit cập nhật file này (kiểm 02/12: `main` trước `origin/main` 3 commit
+      trước commit này; mục 1). Các commit 29/11–01/12 tới `1d92a79` đã push. Nếu hai tag `hvacstretch-before-*` còn trên máy
+      `Admin`: `git push origin --tags` từ đó.
+    - **Thử tay** theo `docs/MANUAL_TESTS.md` (T1–T64, có "Lộ trình ngắn đề xuất"), một đợt vào lúc khác. Claude không nhắc
       thử tay sau từng bước; việc thử tay mới thì thêm vào file đó.
-    - **Build lại bản ZWCAD tự nạp trên máy `Admin`** sau khi đóng ZWCAD (mục 4.0, ý 1).
+    - **Build lại bản ZWCAD tự nạp trên máy `Admin`** sau khi đóng ZWCAD (mục 4.0, ý 1; gồm cả `47f1524`).
     - **`.vscode/mcp.json`:** người dùng xoá mục `hvac-cad` ở `97a8807`: đây là **quyết định có chủ ý của người dùng ngày 30/11** (thư mục repo là `AI_CAD` trên cả hai máy; server MCP của Claude Code lấy từ `.mcp.json`). **Không** thêm lại mục này, và không đề nghị thêm lại. Lần thêm lại nhầm
       (`5c701e2`) đã hoàn tác ở `42b18b7`.
     - **Khởi động lại Claude Code** (cho `hvac-cad` trong `.mcp.json`) để server MCP nối lại và thấy đủ 23 tool (01/12 tối, session trên máy `PC` còn thấy 21: chưa có
@@ -373,15 +397,17 @@ Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_P
 11. **Kế hoạch `docs/SIZING_REVIEW_PLAN.md`:** ~~duyệt~~ **Đã duyệt 30/11** (mục 5). Mã `SE` / `PE`
     (Q17), ngưỡng cờ, các lựa chọn mở của C1/C2/C3 và ngôn ngữ cảnh báo: người dùng đã chốt 01/12 (Q20).
     Q18/Q19 (bổ sung C3) đã chốt 30/11 (mục 5). **Kế hoạch đã làm xong 01/12**; lựa chọn còn mở của D1–E: mục 4.0.
+12. **Trục đứng ống gió / ống nước (yêu cầu 01/12, mục 4.3):** lưu `CAD/MEP_DWT_3.dwg` có `REC_UP` và `c-sec` (hoặc chỉ ra file chứa
+    chúng), trả lời 9 câu hỏi, rồi duyệt kế hoạch (việc lớn: lệnh mới, file `.cs` mới). Chưa duyệt thì không viết mã.
 
 ### 4.2 Việc kỹ thuật
 1. **Không còn việc kỹ thuật nào đã duyệt mà chưa làm.** Phase 2 (7 bước) và `docs/SIZING_REVIEW_PLAN.md` (P0–E) đã xong; chỉ
-   còn thử tay. Việc mới cần người dùng chọn, và việc lớn cần kế hoạch được duyệt trước (cho cả hai CAD). Ứng viên, theo `CLAUDE.md`
+   còn thử tay. Kế hoạch nháp trục đứng ống gió / ống nước (mục 4.3) chờ người dùng. Việc mới cần người dùng chọn, và việc lớn cần kế hoạch được duyệt trước (cho cả hai CAD). Ứng viên, theo `CLAUDE.md`
    "Next steps": sửa `HVACSTRETCH` chỉ theo lỗi người dùng báo; schema MEP chung trước khi mở rộng bóc khối lượng; thay bảng W/m²
    khi có bảng thật; dữ liệu lỗi gán nhãn trước AI dự đoán (Phase 3); các lỗi nhỏ ở mục 4.0. Mỗi việc giao một agent; chạy test theo
    chính sách 01/12 (mục 5). Phần ZWCAD chỉ chạy được trên máy `Admin`; trên máy `PC` làm được phần AutoCAD 2021 và lõi.
-2. **Thử tay: mọi mục nằm ở `docs/MANUAL_TESTS.md`** (T1–T63, theo thứ tự ưu tiên, 11 phần: cầu nối MVP T1–T10, bước 6
-   T35–T39, ba lệnh gốc T11–T15, lệnh cũ hơn T16–T30, ZWCAD T31–T34, T40, T48, duyệt phòng T41–T47, C3 T49–T51,
+2. **Thử tay: mọi mục nằm ở `docs/MANUAL_TESTS.md`** (T1–T64, theo thứ tự ưu tiên, 11 phần: cầu nối MVP T1–T10, bước 6
+   T35–T39, ba lệnh gốc T11–T15 và T64 (`HVACQTO` xoá dòng ống đứng), lệnh cũ hơn T16–T30, ZWCAD T31–T34, T40, T48, duyệt phòng T41–T47, C3 T49–T51,
    `HVACLOADUNITS` T52–T54, `propose_load_units` T55–T56, tính cỡ gió T57–T58, nước T59–T60, phase E T61–T63). Không ghi lại
    danh sách ở đây.
 3. **Giới hạn của chuỗi bản vẽ tư vấn khác (23–24/11), chưa sửa:**
@@ -404,6 +430,8 @@ Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_P
    - Tuyến hành lang: các dàn lạnh trong cùng phòng thường nối tiếp nhau trong phòng;
      tăng chi phí trong phòng gần như không đổi, cần quy tắc mới.
    - `HVACRISER` ước tính chiều dài tương đương bằng chiều cao tầng 3600 mm.
+   - Các lệnh vẽ ống gió / ống nước (`HVACDUCTLINE`, `HVACWATERSIZE`, `HVACROUTEDRAFT` và tool cầu nối của chúng) chỉ vẽ mặt bằng,
+     không vẽ trục đứng; chỉ ống ga có `HVACRISER` (kế hoạch nháp ở mục 4.3).
    - Template chỉ có `ODU-6 HP`…`ODU-24 HP` (HP chẵn); không có cassette 2,2 kW và 8,0 kW
      (người dùng bỏ qua việc thêm).
    - MCP server: tổng quan bản vẽ lớn mất tới khoảng 2 phút lần đầu (có cache); bản vẽ
@@ -429,6 +457,59 @@ Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_P
    `CLAUDE_CODE_SUBAGENT_MODEL=sonnet`, người dùng đã dừng. Cách tiết kiệm hiện hành: giao việc
    cho agent con (mục 5, "Git và cách làm việc").
 
+### 4.3 Kế hoạch nháp: trục đứng ống gió và ống nước (01/12; chưa duyệt, chưa viết mã)
+
+**Bối cảnh (câu trả lời 01/12).** Các lệnh vẽ ống gió / ống nước **không** vẽ trục đứng, chỉ vẽ mặt bằng: `HVACDUCTLINE` (kể cả chế
+độ tính cỡ, tool `propose_ductline`), `HVACWATERSIZE` (`propose_water_sizes`), `HVACROUTEDRAFT` (`propose_routes`). Chỉ ống ga có
+`HVACRISER`: mỗi tầng một hình tròn + nhãn, một bảng tổng hợp, trên layer `HVAC-RISER`, xdata `HVACAI_RISER`, chiều cao tầng giả định
+3600 mm, không có tool cầu nối, chưa thử tay (T30).
+
+**Yêu cầu của người dùng (01/12).** Lập kế hoạch trục đứng cho ống gió và ống nước, vẽ bằng block của `CAD/MEP_DWT_3.dwg` đặt quanh
+X=4240858.1541, Y=164028.0554, Z=0.0001: trục ống gió là block `REC_UP`, kích thước là thuộc tính động; trục ống nước là block
+`c-sec`, kích thước là đường kính hình tròn trong block.
+
+**Đang bị chặn.** Template đã lưu (bản sao đổi sang DXF bằng AutoCAD 2021, giống bản trong git) **không có** `REC_UP` hay `c-sec` (đã
+tìm mọi tên block và xdata `AcDbDynamicBlockTrueName`), và không có đối tượng nào trong khoảng 6 m quanh điểm trên.
+`CAD\MEP_DWT_3.dwl` được ghi 01/12 20:37 bởi user `PC` khi `acad.exe` đang chạy: nhiều khả năng người dùng đã thêm hai block nhưng
+chưa lưu. Cần: người dùng lưu template (hoặc chỉ ra file chứa hai block). Các script dò `insp*.py` nằm trong thư mục tạm của session
+(có thể đã mất).
+
+**Đề xuất** (tên lệnh tạm): `HVACMEPRISER` `[Duct/Water]`; Duct hỏi hệ SA / RA / EA / OA (preset vận tốc).
+- Từng tầng, xa nhất trước (theo mẫu `HVACRISER`): bấm điểm trục hoặc `Shaft`. Nhu cầu của tầng: ống gió = `HVACAI_FLOW` của mạng đã
+  vẽ gần điểm, không có thì tổng lưu lượng miệng gió (`TerminalReader`), không có nữa thì gõ CMH; ống nước = kW / LPM của FCU / AHU
+  (`TerminalReader.ReadWater`), không có thì gõ kW. Tên tầng và chiều cao tầng (mặc định 3600, sửa được).
+- Tính cỡ: trục là một `FlowTree` dạng chuỗi, `DuctSizer.SizeTree` / `WaterSizer.SizeTree` (cỡ không nhỏ đi về phía nguồn; preset,
+  bảng ống thép DN15–DN600). Bảng trên dòng lệnh (cỡ, v, Pa/m, cảnh báo), preview + Yes/No, một nhóm Undo.
+- Vẽ từng tầng: `REC_UP`, thuộc tính động đặt sau `AppendEntity` / `AddNewlyCreatedDBObject`; `c-sec` co theo đường kính ngoài lấy từ
+  `WaterPipeTable`, hoặc nhân bản định nghĩa theo DN (tuỳ cấu trúc block); nhãn cỡ (ống gió trên `EIA_1 Airflow+velocity`, ống nước
+  trên `EIA_1 PIPE ANNOTATIONS`), bảng tổng hợp trên `HVAC-RISER`; block ống nước đặt trên layer `EIA_1 <loại> DN<n>`. Xdata mới
+  `HVACAI_MEPRISER` (không dùng lại bố cục `HVACAI_RISER`); chạy lại với cùng tên trục thì thay các đối tượng cũ.
+- `HVACQTO` / `export_boq`: hiện `TakeoffReader` sẽ đếm block `REC_UP` / `c-sec` thành dòng thiết bị "Other". Kế hoạch: đổi các block
+  trục có tag thành `ShaftPipeInput` (chiều dài = chiều dài đoạn) bằng một bộ chuyển nhỏ không phụ thuộc AutoCAD trong
+  `HvacQuantityTakeoffCore.cs`, cộng vào bảng ống đứng gõ tay, log "N risers from the drawing".
+- Cầu nối: tool `propose_risers` qua `HVACAIRUN` (người dùng bấm điểm trong CAD, preview + Yes/No); `cad_tagged kind=risers` liệt kê
+  cả `HVACAI_MEPRISER`.
+- File mới (cần duyệt): `MepRiserCore.cs`, `HvacMepRiser.cs`, `MepRiserWriter.cs`, `tests/OduRiserCoreTests/MepRiserTests.cs`, một probe
+  headless cho P0. Sửa: `HvacQuantityTakeoff.cs`, `HvacQuantityTakeoffCore.cs`, `BridgeHandlers.cs`, `BridgeCore.cs`, `mcp_server.py`,
+  `aitools/cad_tools.py`, `aitools/schemas.py`; kịch bản scripted `mepriser_duct`, `mepriser_water`, `bridge_mepriser`; tài liệu.
+- AutoCAD + ZWCAD: cùng mã nguồn qua `ZwMap.targets`; đọc template vào `Database` phụ qua `TemplateSource` (tránh hộp "Missing SHX"
+  của ZWCAD); `SetDatabaseDefaults`, xdata sau `AppendEntity`; suite ZWCAD trên máy `Admin` ở mốc.
+- Giai đoạn: **P0** người dùng lưu template + probe headless thuộc tính động của `REC_UP` (tên, giá trị cho phép, điều khiển gì) và bán
+  kính hình tròn của `c-sec` → ánh xạ DN; **P1** lõi + test; **P2** lệnh ống gió + kịch bản; **P3** ống nước (`c-sec`) + kịch bản; **P4**
+  nạp vào `HVACQTO` / `export_boq`; **P5** tool cầu nối; **P6** tài liệu, thử tay T65–T68, lần chạy mốc.
+
+**Câu hỏi cho người dùng (chưa trả lời):**
+1. Lưu `MEP_DWT_3.dwg` có `REC_UP` và `c-sec`, hay cho biết file nào đang chứa chúng?
+2. Chiều cao tầng: một chiều cao điển hình + sửa riêng từng tầng, hay gõ danh sách cao độ? Đoạn trên cùng và đoạn dưới cùng dài bao
+   nhiêu?
+3. Nhu cầu của tầng lấy từ đâu: mạng đã vẽ (`HVACAI_FLOW`), các đầu cuối được chọn, hay gõ tay?
+4. Có vẽ thành cặp cấp + hồi (SA + RA, CHWS + CHWR) không, cách nhau bao nhiêu?
+5. Hướng của `REC_UP`: cố định 0° hay theo một hướng bấm (vách hộp kỹ thuật)?
+6. `c-sec`: hình tròn đúng đường kính ngoài thật, hay ký hiệu cỡ cố định + nhãn DN?
+7. Nhãn cỡ trên mặt bằng từng tầng, bảng tổng hợp, hay cả hai?
+8. Có ký hiệu lên / xuống (các tầng nằm dưới nguồn) không? Có nhiều trục trong cùng một hộp kỹ thuật không?
+9. Có giữ một cạnh ống gió không đổi suốt trục (ví dụ cạnh áp vách) không?
+
 ## 5. Quyết định đã chốt với người dùng
 
 **HVACQTO**
@@ -437,6 +518,8 @@ Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_P
 - Ống đồng nhận `a/b` và `RP a-b`, bỏ phần trong ngoặc. Thành ống đồng D12.7–D41.3 dày
   1.0 mm; không đề xuất lại 1.1 mm.
 - `CWS`/`CWR` là ống thép. Phụ kiện ống gió có xdata `HVACAI_FITTING` không được bóc.
+- 01/12 (người dùng báo lỗi, sửa ở `47f1524`): dòng ống đứng trong dialog phải xoá được (chọn dòng + Delete, nút "Xóa dòng",
+  "Không có ống đứng"); bảng trống được lưu (không còn dòng `shaft=` trong `HVACQTO.settings`), nên lần sau mở ra trống.
 
 **Ống gió**
 - Phụ kiện là polyline, không bóc khối lượng. Co chữ nhật R tâm = 0.75W.
@@ -532,6 +615,10 @@ Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_P
   Việt (đã làm, `ecb6b72`); chấp nhận các ngưỡng cờ hiện tại và các lựa chọn mở của C1–C3 như đề xuất.
 - 01/12, phase E (Q7): **không** tính hay gợi ý cỡ trong `HVACDUCT` ("không tính kích thước"); E chỉ gồm cầu nối cho A/B và
   lệnh chỉ đọc `HVACDUCTCHECK`. Tool tính cỡ chỉ mở bảng trong CAD, người dùng quyết định cỡ (không có chế độ "AI chọn cỡ").
+
+**Trục đứng ống gió / ống nước (yêu cầu 01/12; kế hoạch nháp chưa duyệt, mục 4.3)**
+- Vẽ bằng block của template `CAD/MEP_DWT_3.dwg`: trục ống gió là `REC_UP` (kích thước là thuộc tính động), trục ống nước là `c-sec`
+  (kích thước là đường kính hình tròn trong block). Các lựa chọn khác chờ người dùng trả lời 9 câu hỏi ở mục 4.3.
 
 **Usage và test (người dùng chốt 01/12)**
 - Để giảm usage: mỗi giai đoạn chỉ chạy bộ test liên quan tới phần đã đổi; chạy đủ (`run-zw-tests.ps1 -Suite all`, cả hai CAD,
