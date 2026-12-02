@@ -1110,3 +1110,26 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
   5. Trong cửa sổ duyệt (T70): dời dàn nháp bằng thao tác `move_unit` của cửa sổ hoặc bằng Copilot: các chi tiết nháp đi cùng dàn. Lưu ý: lệnh `MOVE` tay vẫn để chi tiết nháp lại (chỉ vẽ lại khi sửa dòng đó).
   6. Ống đứng: "vẽ ống đứng gió cấp + hồi cho 3 tầng, tầng 3 lưu lượng 600 CMH" (không cần chọn trước): `propose_risers(kind="duct", floors=[...])`; CAD nhắc bấm điểm chuẩn từng tầng (tầng xa nguồn nhất trước; đủ số tầng đã nêu thì tự dừng), hộc kỹ thuật, bảng cỡ mở cho bạn sửa rồi Apply, điểm đặt bảng thống kê, rồi hỏi Yes/No cuối. Tầng đã có tên / chiều cao / lưu lượng thì không hỏi lại tên và không hỏi chọn đối tượng. Không có hộp thoại cài đặt (dùng cài đặt đã nhớ cộng giá trị Copilot truyền). Thử thêm `kind="water"` (`pipe_type`, `demand_unit="lpm"`) và `kind="drain"`. Esc ở bước bấm: `esc`, đóng bảng: `cancelled`, không có gì được vẽ.
 - Tự động: kịch bản `bridge_units_family`, `bridge_loadunits_family`, `bridge_move_unit`, `bridge_move_unit_wall`, `loadunits_ducted_move`, `bridge_risers`, `bridge_risers_water` (AutoCAD và ZWCAD), `UnitCoreTests` (tính điểm đến, tường, xoay, cảnh báo mới), `BridgeCoreTests` (tham số), `UnitProfileTests` và `tests.test_bridge`; cần người: bấm chọn trong CAD khi `pick`, khung xem trước, `MOVE` tay, giao diện Copilot.
+
+### T73. `HVACQTO` đếm dàn lạnh các họ, dàn nóng cục bộ, hộp gió, miệng gió, VCD và ống mềm (AutoCAD 2023 và ZWCAD 2026; U6 02/12)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: bản vẽ của T68-T71 sau khi đã Commit: ít nhất một dàn giấu trần `FCU-DUCT` (hoặc `IU-DUCT` / `IDU`) có cụm hộp gió, miệng gió, VCD (biến thể 2), ống mềm; một dàn treo tường `IU-WALL` có dàn nóng `OU-NIV` của `HVACPLACEODU`; vài cassette như trước.
+- Các bước và mong đợi:
+  1. `HVACQTO`, chọn hết (hoặc cửa sổ quanh các phòng), OK hộp thoại, lưu file `.xml`, mở bằng Excel: mục I.1 "Thiết bị" có dàn nóng cục bộ ("Dàn nóng cục bộ 3.5 kW"...) cùng nhóm với dàn nóng ODU, các dàn lạnh ("Dàn lạnh VRV giấu trần nối ống gió Inverter 7.1 kW", "Dàn lạnh cục bộ treo tường 3.5 kW"... đơn vị "bộ"), rồi hộp gió ("Hộp gió cấp 500x800x400 mm" / "Hộp gió hồi ..."), miệng gió ("Miệng gió cấp 600x600 mm (Supply Air Diffuser)", "Miệng gió hồi ..."), van "Van điều chỉnh lưu lượng gió (VCD) D300" (đơn vị "cái"); số lượng đúng bằng số block trên bản vẽ.
+  2. Mục I.2 "Ống gió": sau bốn dòng tôn có dòng "Ống gió mềm (nối hộp gió và miệng gió)" đơn vị m = tổng khoảng cách hai đầu các ống mềm (ví dụ 4 ống x 2 m = 8 m) nhân hệ số dự phòng; công thức trong ô là tổng các đoạn. Ống gió cứng `REC_` của cụm (nếu có) vào dòng ống gió theo cỡ như ống vẽ tay, không thành dòng thiết bị.
+  3. Dòng lệnh: không còn báo layer `EIA_1 SUPPLY AIR` / `EIA_1 RETURN AIR` trong "Curves not exported" vì ống mềm; có dòng "Flexible ducts of unit assemblies: ... m"; mẫu có côn thu: "Unit assembly outlines / transitions not taken off: n".
+  4. Xem các câu chữ (tên hộp gió, miệng gió, dàn nóng cục bộ, ống mềm một dòng không theo đường kính): nếu muốn đổi cách gọi hoặc cách gộp, ghi vào đây (các lựa chọn còn mở ở mục 6 của `docs/UNIT_FAMILIES_PLAN.md`, U6).
+- Tự động: `HvacQtoCoreTests` (`UnitFamilyTests`: câu chữ, gộp, thứ tự, workbook), kịch bản `qto_units` (AutoCAD; ZWCAD chờ máy `Admin`); cần người: workbook thật trong Excel, bản vẽ thật nhiều họ máy.
+
+### T74. Bản nháp của cửa sổ duyệt không bị bóc khối lượng (AutoCAD 2023 và ZWCAD 2026; U6 02/12)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: như T70, cửa sổ `HVACLOADUNITS` đang mở, phòng ngủ đổi sang `FCU-DUCT` (dàn và cụm còn là bản nháp), CHƯA Commit.
+- Các bước và mong đợi:
+  1. `HVACQTO` chọn hết: không có dòng dàn lạnh / hộp gió / miệng gió / ống mềm của bản nháp; dòng lệnh báo "Review drafts not taken off (HVACLOADUNITS not committed): n" (n = dàn nháp + chi tiết nháp).
+  2. Copilot: "xuất BOQ" (`export_boq`) với cùng lựa chọn: `skipped_drafts` = n; nếu chỉ có bản nháp thì trả `nothing_to_do`, không hỏi lưu file.
+  3. Commit trong cửa sổ rồi `HVACQTO` lại: các dòng của T73 xuất hiện.
+- Tự động: kịch bản `bridge_qto_drafts` (AutoCAD; ZWCAD chờ máy `Admin`); cần người: cửa sổ duyệt thật, Copilot.

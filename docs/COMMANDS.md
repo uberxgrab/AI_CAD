@@ -142,6 +142,25 @@ Columns: command, source files, behaviour and test status.
 - Other blocks are equipment. `ODU-n HP`, `FCU-CAS-n kW`, `Water Cooled Chiller -
   n RT`, and `HVAC-NAME OF EQUIPMENTS` labels titled `CHWP` or `CWP` get template
   wording. Everything else keeps its block name and CAD parameters.
+- Unit families (step U6 of `docs/UNIT_FAMILIES_PLAN.md`, 02/12; `TakeoffClassifier.UnitWordings` /
+  `DescribeAssemblyPart`, `TakeoffReader` in `HvacQuantityTakeoff.cs`). Indoor units by block name in any drawing
+  ("bộ", with the cassettes): `FCU - WALL - n kW` "Dàn lạnh VRV treo tường Inverter n kW", `FCU-n kW` (only the 12
+  VRV ducted sizes 2.2-28; `FCU-23.0 kW` and up stay fallback) "Dàn lạnh VRV giấu trần nối ống gió Inverter n kW",
+  `IU-CAS` / `IU-` / `IU-Ap tran` / `IU-TU DUNG` "Dàn lạnh cục bộ Cassette âm trần / giấu trần nối ống gió / áp trần /
+  tủ đứng n kW", `IDU-n BTUH` "Dàn lạnh cục bộ nối ống gió dạng packaged n BTU/h", the local wall block `HVAC-WALL
+  MOUNTED UNIT FOR SCHEMATIC` "Dàn lạnh cục bộ treo tường n kW" from the kW of its `HVACAI_PLACED` tag (untagged:
+  fallback). Local outdoor plan views (with the ODUs): `OU-NIV n kW-Plan view` "Dàn nóng cục bộ n kW", `OU-HP`
+  "Dàn nóng cục bộ bơm nhiệt n kW", `OU-n BTUH`. Committed assembly parts (`HVACAI_UNITPART`; untagged copies keep the
+  fallback) by block name, the role from the layer (SUPPLY cấp, RETURN hồi, OUTSIDE / FRESH gió tươi, EXHAUST thải),
+  "cái", after the pumps: air boxes "Hộp gió cấp 500x800x400 mm", dampers "Van điều chỉnh lưu lượng gió (VCD) D300"
+  (supply and return together), grilles / diffusers "Miệng gió cấp 600x600 mm (Supply Air Diffuser)" (size from the
+  name or the first WxH dynamic property, else the CAD parameters on a second line), anything else "Phụ kiện ống gió".
+  `REC_` blocks of an assembly stay ducts (`Distance3`). Flexible ducts (part kind `flex`): one row "Ống gió mềm (nối
+  hộp gió và miệng gió)" in metres under the duct bands (I.2), each the distance from its first to its last vertex
+  (the profile's flex length), times the factor; the other assembly polylines (tapered transitions, duct outlines)
+  are skipped and counted. Drafts of an open `HVACLOADUNITS` review (`HVACAI_UNITDRAFT`, `HVACAI_UNITPARTDRAFT`) are
+  not taken off and counted on the command line; `export_boq` adds `rows_by_group.flex_ducts`, `skipped_drafts`,
+  `skipped_assembly_outlines`. The wording and grouping are the U6 defaults (plan section 6, open options).
 - If the selection has a pump label, `HVAC_PUMP` symbols are excluded so pumps are
   not counted twice.
 - Curves are classified by layer, first match wins: `CHWS`/`CHWR`/`HWS`/`HWR`/
