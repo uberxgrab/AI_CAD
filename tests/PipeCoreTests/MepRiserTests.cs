@@ -291,44 +291,66 @@ namespace PipeCoreTests
         {
             Check.Case("mr duct cap", () =>
             {
-                // 1000 x 600 shaft: 100 mm off the two near walls leaves 900 x 500.
+                // 1000 x 600 shaft: 50 mm off the two near walls leaves 950 x 550.
                 DuctSideCap one = MepRiserLayout.DuctCap(Shaft(1000, 600), 1);
-                Check.Near("mr cap one width", 900, one.MaxWidth);
-                Check.Near("mr cap one height", 500, one.MaxHeight);
+                Check.Near("mr cap one width", 950, one.MaxWidth);
+                Check.Near("mr cap one height", 550, one.MaxHeight);
                 Check.Equal("mr cap one no warning", "", one.Warning);
 
-                // A pair: across the short side each gets (500 - 50) / 2 = 225 (900 x 225 = 202500); along the long side
-                // (900 - 50) / 2 = 425 (425 x 500 = 212500) is more, rounded down to 400.
+                // A pair: across the short side each gets (550 - 50) / 2 = 250 (950 x 250 = 237500); along the long side
+                // (950 - 50) / 2 = 450 (450 x 550 = 247500) is more.
                 DuctSideCap pair = MepRiserLayout.DuctCap(Shaft(1000, 600), 2);
-                Check.Near("mr cap pair width", 400, pair.MaxWidth);
-                Check.Near("mr cap pair height", 500, pair.MaxHeight);
+                Check.Near("mr cap pair width (the longer side of the 450 x 550 cell)", 550, pair.MaxWidth);
+                Check.Near("mr cap pair height (the shorter side of the cell)", 450, pair.MaxHeight);
                 // The same shaft turned: the cap does not care which wall is called width.
                 DuctSideCap turned = MepRiserLayout.DuctCap(Shaft(600, 1000), 2);
-                Check.Near("mr cap pair width turned", 400, turned.MaxWidth);
-                Check.Near("mr cap pair height turned", 500, turned.MaxHeight);
+                Check.Near("mr cap pair width turned", 550, turned.MaxWidth);
+                Check.Near("mr cap pair height turned", 450, turned.MaxHeight);
 
                 DuctSideCap open = MepRiserLayout.DuctCap(null, 2);
                 Check.True("mr cap no shaft is no cap", double.IsPositiveInfinity(open.MaxWidth) && double.IsPositiveInfinity(open.MaxHeight));
                 Check.True("mr cap open shaft is no cap", double.IsPositiveInfinity(MepRiserLayout.DuctCap(RiserShaft.Open(0, 0, 0, false), 1).MaxHeight));
 
-                DuctSideCap tiny = MepRiserLayout.DuctCap(Shaft(150, 100), 1);
+                DuctSideCap tiny = MepRiserLayout.DuctCap(Shaft(100, 80), 1);
                 Check.Near("mr cap too small height", 0, tiny.MaxHeight);
                 Check.Contains("mr cap too small warns", tiny.Warning, "quá nhỏ");
+            });
+
+            Check.Case("mr a capped pair fits the shaft it was capped for", () =>
+            {
+                // 1000 x 600: the pair stands along the long wall, each duct gets a 450 x 550 cell, so its sides are limited to 550 / 450.
+                RiserShaft shaft = Shaft(1000, 600);
+                DuctSizingSettings supply = DuctSizingSettings.ForPreset(DuctPreset.Supply);
+                DuctSideCap cap = MepRiserLayout.ApplyDuctCap(supply, shaft, 2);
+                Check.Near("mr pair cap long side", 550, supply.MaxWidth.Value);
+                Check.Near("mr pair cap short side", 450, supply.MaxHeight.Value);
+                Check.Equal("mr pair cap no warning", "", cap.Warning);
+                DuctSizingSettings ret = DuctSizingSettings.ForPreset(DuctPreset.Return);
+                MepRiserLayout.ApplyDuctCap(ret, shaft, 2);
+                MepRiserSizing sa = MepRiserSizer.SizeDuct(Floors(2400, 1200), supply);
+                MepRiserSizing ra = MepRiserSizer.SizeDuct(Floors(2400, 1200), ret);
+                RiserFit fit = MepRiserLayout.Place(RiserSystem.Duct, new[] { sa.LargestFootprint("SA"), ra.LargestFootprint("RA") }, shaft, null, null);
+                Check.True("mr capped pair fits", fit.Fits, fit.Reason);
+                foreach (MepRiserSegment segment in sa.Segments)
+                {
+                    Check.True("mr capped pair long side", segment.Width <= 550 + 1e-9, segment.Width.ToString());
+                    Check.True("mr capped pair short side", segment.Depth <= 450 + 1e-9, segment.Depth.ToString());
+                }
             });
 
             Check.Case("mr cap limits the duct sides", () =>
             {
                 List<MepRiserFloor> floors = Floors(3000, 3000);
-                // 1000 x 500 shaft: 900 x 400 for one duct.
+                // 1000 x 500 shaft: 950 x 450 for one duct.
                 DuctSizingSettings capped = DuctSizingSettings.ForPreset(DuctPreset.Supply);
                 MepRiserLayout.ApplyDuctCap(capped, Shaft(1000, 500), 1);
-                Check.Near("mr applied max height", 400, capped.MaxHeight.Value);
-                Check.Near("mr applied max width", 900, capped.MaxWidth.Value);
+                Check.Near("mr applied max height", 450, capped.MaxHeight.Value);
+                Check.Near("mr applied max width", 950, capped.MaxWidth.Value);
                 MepRiserSizing sizing = MepRiserSizer.SizeDuct(floors, capped);
                 foreach (MepRiserSegment segment in sizing.Segments)
                 {
-                    Check.True("mr capped height within the cap", segment.Depth <= 400 + 1e-9, segment.Depth.ToString());
-                    Check.True("mr capped width within the cap", segment.Width <= 900 + 1e-9, segment.Width.ToString());
+                    Check.True("mr capped height within the cap", segment.Depth <= 450 + 1e-9, segment.Depth.ToString());
+                    Check.True("mr capped width within the cap", segment.Width <= 950 + 1e-9, segment.Width.ToString());
                     Check.True("mr capped velocity still met", segment.Duct.Velocity <= 7.0 + 1e-9);
                 }
 
@@ -350,7 +372,7 @@ namespace PipeCoreTests
                 MepRiserSizing small = MepRiserSizer.SizeDuct(Floors(6000), narrow);
                 Check.Contains("mr too small shaft warns on the size", small.Segments[0].Warning, "không có cỡ nào");
                 Check.True("mr the NoFit flag is set", small.Segments[0].Duct.Has(DuctSizeFlags.NoFit));
-                Check.True("mr the NoFit size is still inside the cap", small.Segments[0].Depth <= 250 + 1e-9);
+                Check.True("mr the NoFit size is still inside the cap", small.Segments[0].Depth <= 300 + 1e-9);
 
                 // No shaft: no cap at all.
                 DuctSizingSettings none = DuctSizingSettings.ForPreset(DuctPreset.Supply);
@@ -373,29 +395,55 @@ namespace PipeCoreTests
                 Check.Near("mr gap hot", 100, RiserGaps.Of(RiserSystem.HotWater));
             });
 
+            Check.Case("mr wall clearances", () =>
+            {
+                // User decision 02/12: 50 mm for duct, drain and refrigerant, 100 mm for the water pipes.
+                Check.Near("mr wall duct", 50, RiserGaps.WallOf(RiserSystem.Duct));
+                Check.Near("mr wall drain", 50, RiserGaps.WallOf(RiserSystem.Drain));
+                Check.Near("mr wall refrigerant", 50, RiserGaps.WallOf(RiserSystem.Refrigerant));
+                Check.Near("mr wall chilled", 100, RiserGaps.WallOf(RiserSystem.ChilledWater));
+                Check.Near("mr wall condenser", 100, RiserGaps.WallOf(RiserSystem.CondenserWater));
+                Check.Near("mr wall hot", 100, RiserGaps.WallOf(RiserSystem.HotWater));
+
+                // One 600 x 300 duct in an open shaft at (1000, 2000), u along +X: the duct's near corner stands 50 mm off both walls,
+                // and REC-UP (fixed corner (-100, 100) from its base, Distance2 grows toward -X, Distance1 toward -Y) is inserted at
+                // the corner moved 100 mm back along the width and 100 mm in along the depth.
+                RiserFit one = MepRiserLayout.Place(RiserSystem.Duct, new[] { RiserFootprint.Rect("SA", 600, 300) },
+                    RiserShaft.Open(1000, 2000, 0, false), null, null);
+                RiserFootprint box = one.Placements[0].Footprint;
+                Check.Near("mr duct near wall u", 50, box.CenterX - 1000 - box.Width / 2);
+                Check.Near("mr duct near wall v", 50, box.CenterY - 2000 - box.Depth / 2);
+                Check.Near("mr REC-UP base x", 950, one.Placements[0].BaseX);
+                Check.Near("mr REC-UP base y", 2150, one.Placements[0].BaseY);
+                // The block's fixed corner is its base moved (-100, +100) in the block's frame, which is turned 180 degrees here:
+                // the base moved (+100, -100) in the world is the duct's near corner.
+                Check.Near("mr REC-UP corner x", 1050, one.Placements[0].BaseX + 100);
+                Check.Near("mr REC-UP corner y", 2050, one.Placements[0].BaseY - 100);
+            });
+
             Check.Case("mr duct pair fits", () =>
             {
-                // 600 x 300 + 500 x 300 in 1500 x 800: side by side along the width needs 100 + 600 + 50 + 500 = 1250 by 100 + 300 = 400
-                // (500000 mm2, the smallest box of the eight arrangements; stacked along the depth it is 700 x 750 = 525000).
+                // 600 x 300 + 500 x 300 in 1500 x 800: side by side along the width needs 50 + 600 + 50 + 500 = 1200 by 50 + 300 = 350
+                // (420000 mm2, the smallest box of the eight arrangements; stacked along the depth it is 650 x 700 = 455000).
                 RiserFootprint[] pair = { RiserFootprint.Rect("SA", 600, 300), RiserFootprint.Rect("RA", 500, 300) };
                 RiserFit fit = MepRiserLayout.Place(RiserSystem.Duct, pair, Shaft(1500, 800), null, null);
                 Check.True("mr pair fits", fit.Fits, fit.Reason);
                 Check.Contains("mr pair fit reason", fit.Reason, "Vừa hố kỹ thuật");
                 Check.True("mr pair along the width", fit.AlongWidth);
-                Check.Near("mr pair needs width", 1250, fit.NeededWidth);
-                Check.Near("mr pair needs depth", 400, fit.NeededDepth);
+                Check.Near("mr pair needs width", 1200, fit.NeededWidth);
+                Check.Near("mr pair needs depth", 350, fit.NeededDepth);
                 Check.Equal("mr pair placements", 2, fit.Placements.Count);
                 RiserPlacement a = fit.Placements[0];
                 RiserPlacement b = fit.Placements[1];
                 Check.False("mr first not swapped", a.Swapped);
-                Check.Near("mr first base u (the picked corner)", 0, a.BaseU);
-                Check.Near("mr first base v (the picked corner)", 0, a.BaseV);
-                Check.Near("mr first centre u", 400, a.LocalU);
-                Check.Near("mr first centre v", 250, a.LocalV);
-                Check.Near("mr second base u", 650, b.BaseU);
-                Check.Near("mr second base v", 0, b.BaseV);
-                Check.Near("mr second centre u", 1000, b.LocalU);
-                Check.Near("mr second centre v", 250, b.LocalV);
+                Check.Near("mr first base u (near corner 50 less the block offset 100)", -50, a.BaseU);
+                Check.Near("mr first base v (near corner 50 plus the block offset 100)", 150, a.BaseV);
+                Check.Near("mr first centre u", 350, a.LocalU);
+                Check.Near("mr first centre v", 200, a.LocalV);
+                Check.Near("mr second base u", 600, b.BaseU);
+                Check.Near("mr second base v", 150, b.BaseV);
+                Check.Near("mr second centre u", 950, b.LocalU);
+                Check.Near("mr second centre v", 200, b.LocalV);
                 Check.Near("mr the pair edge to edge gap is 50", 50,
                     (b.LocalU - b.Footprint.Width / 2) - (a.LocalU + a.Footprint.Width / 2));
                 Check.Equal("mr names kept", "RA", b.Footprint.Name);
@@ -404,21 +452,21 @@ namespace PipeCoreTests
                 // The shaft in the drawing: origin (1000, 2000), u along +Y (angle 90), v along -X.
                 RiserShaft turned = new RiserShaft { OriginX = 1000, OriginY = 2000, AngleDeg = 90, Width = 1500, Depth = 800 };
                 RiserFit world = MepRiserLayout.Place(RiserSystem.Duct, pair, turned, null, null);
-                Check.Near("mr turned first centre x", 750, world.Placements[0].Footprint.CenterX);
-                Check.Near("mr turned first centre y", 2400, world.Placements[0].Footprint.CenterY);
-                Check.Near("mr turned second base x", 1000, world.Placements[1].BaseX);
-                Check.Near("mr turned second base y", 2650, world.Placements[1].BaseY);
+                Check.Near("mr turned first centre x", 800, world.Placements[0].Footprint.CenterX);
+                Check.Near("mr turned first centre y", 2350, world.Placements[0].Footprint.CenterY);
+                Check.Near("mr turned second base x", 850, world.Placements[1].BaseX);
+                Check.Near("mr turned second base y", 2600, world.Placements[1].BaseY);
                 Check.Near("mr turned footprint direction", 90, world.Placements[0].Footprint.AngleDeg);
-                Check.Near("mr turned first base is the corner x", 1000, world.Placements[0].BaseX);
-                Check.Near("mr turned first base is the corner y", 2000, world.Placements[0].BaseY);
+                Check.Near("mr turned first base x", 850, world.Placements[0].BaseX);
+                Check.Near("mr turned first base y", 1950, world.Placements[0].BaseY);
                 turned.FlipV = true;
                 RiserFit flipped = MepRiserLayout.Place(RiserSystem.Duct, pair, turned, null, null);
-                Check.Near("mr flipped first centre x", 1250, flipped.Placements[0].Footprint.CenterX);
-                Check.Near("mr flipped first centre y", 2400, flipped.Placements[0].Footprint.CenterY);
+                Check.Near("mr flipped first centre x", 1200, flipped.Placements[0].Footprint.CenterX);
+                Check.Near("mr flipped first centre y", 2350, flipped.Placements[0].Footprint.CenterY);
 
                 // A gap override.
                 RiserFit tight = MepRiserLayout.Place(RiserSystem.Duct, pair, Shaft(1500, 800), 0.0, null);
-                Check.Near("mr gap override", 1200, tight.NeededWidth);
+                Check.Near("mr gap override", 1150, tight.NeededWidth);
             });
 
             Check.Case("mr duct pair does not fit", () =>
@@ -430,11 +478,11 @@ namespace PipeCoreTests
                 Check.Contains("mr no fit reason names the shaft", fit.Reason, "1000 x 500");
                 Check.Equal("mr no fit still has placements", 2, fit.Placements.Count);
 
-                // A single duct of the same size does fit (100 + 600 = 700 by 400): the pair is what is too big.
+                // A single duct of the same size does fit (50 + 600 = 650 by 350): the pair is what is too big.
                 Check.True("mr one duct fits", MepRiserLayout.Place(RiserSystem.Duct, new[] { pair[0] }, Shaft(1000, 500), null, null).Fits);
                 // Exactly the room needed fits (no rounding trouble).
-                Check.True("mr exact room fits", MepRiserLayout.Place(RiserSystem.Duct, pair, Shaft(1250, 400), null, null).Fits);
-                Check.False("mr one mm short does not fit", MepRiserLayout.Place(RiserSystem.Duct, pair, Shaft(1250, 399), null, null).Fits);
+                Check.True("mr exact room fits", MepRiserLayout.Place(RiserSystem.Duct, pair, Shaft(1200, 350), null, null).Fits);
+                Check.False("mr one mm short does not fit", MepRiserLayout.Place(RiserSystem.Duct, pair, Shaft(1200, 349), null, null).Fits);
 
                 RiserFit bad = MepRiserLayout.Place(RiserSystem.Duct, pair, Shaft(0, 500), null, null);
                 Check.False("mr invalid shaft does not fit", bad.Fits);
@@ -449,8 +497,8 @@ namespace PipeCoreTests
                 Check.True("mr turned flag", fit.Placements[0].Swapped);
                 Check.Near("mr turned footprint width", 200, fit.Placements[0].Footprint.Width);
                 Check.Near("mr turned footprint depth", 800, fit.Placements[0].Footprint.Depth);
-                Check.Near("mr turned base u", 0, fit.Placements[0].BaseU);
-                Check.Near("mr turned base v", 0, fit.Placements[0].BaseV);
+                Check.Near("mr turned base u", -50, fit.Placements[0].BaseU);
+                Check.Near("mr turned base v", 150, fit.Placements[0].BaseV);
             });
 
             Check.Case("mr no shaft", () =>
@@ -459,31 +507,31 @@ namespace PipeCoreTests
                 RiserFit fit = MepRiserLayout.Place(RiserSystem.Duct, pair, null, null, null);
                 Check.True("mr no shaft always fits", fit.Fits);
                 Check.Contains("mr no shaft says so", fit.Reason, "Không giới hạn");
-                Check.Near("mr no shaft first base", 0, fit.Placements[0].BaseX);
-                Check.Near("mr no shaft first base y", 0, fit.Placements[0].BaseY);
-                Check.Near("mr no shaft second base", 650, fit.Placements[1].BaseX);
-                Check.Near("mr no shaft same row", 0, fit.Placements[1].BaseY);
+                Check.Near("mr no shaft first base", -50, fit.Placements[0].BaseX);
+                Check.Near("mr no shaft first base y", 150, fit.Placements[0].BaseY);
+                Check.Near("mr no shaft second base", 600, fit.Placements[1].BaseX);
+                Check.Near("mr no shaft same row", 150, fit.Placements[1].BaseY);
 
                 RiserFit picked = MepRiserLayout.Place(RiserSystem.Duct, pair, RiserShaft.Open(10, 20, 0, false), null, null);
                 Check.True("mr open shaft fits", picked.Fits);
-                Check.Near("mr open shaft base x", 10, picked.Placements[0].BaseX);
-                Check.Near("mr open shaft base y", 20, picked.Placements[0].BaseY);
-                Check.Near("mr open shaft second base x", 660, picked.Placements[1].BaseX);
+                Check.Near("mr open shaft base x", -40, picked.Placements[0].BaseX);
+                Check.Near("mr open shaft base y", 170, picked.Placements[0].BaseY);
+                Check.Near("mr open shaft second base x", 610, picked.Placements[1].BaseX);
             });
 
             Check.Case("mr pipes pair", () =>
             {
-                // Refrigerant: gap 0 and no wall clearance, so two 22 mm pipes touch and fill 44 x 22 exactly.
+                // Refrigerant: gap 0 and 50 mm wall clearance, so two 22 mm pipes touch and fill 94 x 72 exactly.
                 RiserFootprint[] gas = { RiserFootprint.Circle("GAS", 22), RiserFootprint.Circle("LIQ", 22) };
-                RiserFit refrig = MepRiserLayout.Place(RiserSystem.Refrigerant, gas, Shaft(44, 22), null, null);
+                RiserFit refrig = MepRiserLayout.Place(RiserSystem.Refrigerant, gas, Shaft(94, 72), null, null);
                 Check.True("mr refrigerant fits exactly", refrig.Fits, refrig.Reason);
-                Check.Near("mr refrigerant first centre", 11, refrig.Placements[0].LocalU);
-                Check.Near("mr refrigerant second centre", 33, refrig.Placements[1].LocalU);
-                Check.Near("mr refrigerant circle base is the centre u", 33, refrig.Placements[1].BaseU);
-                Check.Near("mr refrigerant circle base is the centre v", 11, refrig.Placements[1].BaseV);
+                Check.Near("mr refrigerant first centre", 61, refrig.Placements[0].LocalU);
+                Check.Near("mr refrigerant second centre", 83, refrig.Placements[1].LocalU);
+                Check.Near("mr refrigerant circle base is the centre u", 83, refrig.Placements[1].BaseU);
+                Check.Near("mr refrigerant circle base is the centre v", 61, refrig.Placements[1].BaseV);
                 Check.False("mr touching pipes do not overlap",
                     RiserOverlap.Intersects(refrig.Placements[0].Footprint, refrig.Placements[1].Footprint));
-                Check.False("mr refrigerant 43.9 does not fit", MepRiserLayout.Place(RiserSystem.Refrigerant, gas, Shaft(43.9, 22), null, null).Fits);
+                Check.False("mr refrigerant 93.9 does not fit", MepRiserLayout.Place(RiserSystem.Refrigerant, gas, Shaft(93.9, 72), null, null).Fits);
 
                 // Chilled water 100 mm: wall 100, gap 100. Two 75.6 mm pipes need 100 + 75.6 + 100 + 75.6 = 351.2 by 175.6.
                 RiserFootprint[] water = { RiserFootprint.Circle("CHWS", 75.6), RiserFootprint.Circle("CHWR", 75.6) };
@@ -504,10 +552,10 @@ namespace PipeCoreTests
                 Check.Near("mr wall override", 20 + 60 + 50 + 60,
                     MepRiserLayout.Place(RiserSystem.Drain, drain, Shaft(500, 500), null, 20.0).NeededWidth);
 
-                // A round duct is a circle: the block offset does not apply to its base, the 100 mm wall clearance does.
+                // A round duct is a circle: the block offset does not apply to its base, the 50 mm wall clearance does.
                 RiserFit round = MepRiserLayout.Place(RiserSystem.Duct, new[] { RiserFootprint.Circle("SA", 315) }, Shaft(600, 600), null, null);
                 Check.True("mr round duct fits", round.Fits, round.Reason);
-                Check.Near("mr round duct base is the centre", 100 + 157.5, round.Placements[0].BaseU);
+                Check.Near("mr round duct base is the centre", 50 + 157.5, round.Placements[0].BaseU);
             });
 
             Check.Case("mr largest segment decides the fit", () =>

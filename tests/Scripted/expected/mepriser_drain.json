@@ -1,0 +1,17 @@
+{
+ "scenario": "mepriser_drain",
+ "about": "HVACMEPRISER (phase R2 of docs/MEP_RISER_PLAN.md), drain: one condensate riser (DRAIN-1) on three floors (reference points 0,0 / 30000,0 / 60000,0), sized like HVACDRAIN by the kW of the indoor units (Daikin Si39 bands at 1/100 and 0.71 L/h per kW: one unit D27, up to 120 kW D34, up to 245 kW D48). Test mode answers the picks from mepriser_drain.settings: open shaft (no outline) at corner 1000,1000, direction +X; schedule point 0,-5000. Demand: floor 1 reads one FCU-CAS-2.8 kW (1 unit, D27), floor 2 two cassettes of 5.6 and 7.1 kW (3 units, 15.5 kW added up, D34), floor 3 is typed 150 kW and 6 units (9 units, 165.5 kW added up, D48). Layout: wall 50 mm; the largest pipe (D48) puts the centre at 50 + 24 = 74 mm from both walls, so the centre is 1074,1074 on every floor (+30000, +60000). c-sec scale = the outside diameter (27 / 34 / 48), layer EIA_1 Pipe condensated DN<n>. The xdata size text D27 / D34 / D48 reads as a handle to the dump, which writes it as <handle>.",
+ "checks": [
+  {"name": "10 entities: 3 c-sec, 3 labels, the schedule, the 3 cassettes", "where": {}, "count": 10},
+  {"name": "three c-sec blocks", "where": {"type": "INSERT", "block": "c-sec"}, "count": 3},
+  {"name": "no c-sec without the HVACAI_MEPRISER xdata", "where": {"type": "INSERT", "block": "c-sec", "xdata_without": ["HVACAI_MEPRISER"]}, "count": 0},
+  {"name": "floor 1: one unit, D27, scale 27, centre 1074,1074", "where": {"type": "INSERT", "block": "c-sec", "layer": "EIA_1 Pipe condensated DN27", "pos": [1074, 1074, 0], "scale": [27, 27, 27], "xdata": {"HVACAI_MEPRISER": ["DRAIN", "<handle>", 3600, 0, "Floor 1", "DRAIN-1"]}}, "count": 1},
+  {"name": "floor 2: 15.5 kW, D34, scale 34", "where": {"type": "INSERT", "block": "c-sec", "layer": "EIA_1 Pipe condensated DN34", "pos": [31074, 1074, 0], "scale": [34, 34, 34], "xdata": {"HVACAI_MEPRISER": ["DRAIN", "<handle>", 3600, 1, "Floor 2", "DRAIN-1"]}}, "count": 1},
+  {"name": "floor 3: 165.5 kW, D48, scale 48", "where": {"type": "INSERT", "block": "c-sec", "layer": "EIA_1 Pipe condensated DN48", "pos": [61074, 1074, 0], "scale": [48, 48, 48], "xdata": {"HVACAI_MEPRISER": ["DRAIN", "<handle>", 3600, 2, "Floor 3", "DRAIN-1"]}}, "count": 1},
+  {"name": "three labels on EIA_1 GAS ANNOTATIONS", "where": {"type": "MTEXT", "layer": "EIA_1 GAS ANNOTATIONS"}, "count": 3},
+  {"name": "label of floor 2", "where": {"type": "MTEXT", "layer": "EIA_1 GAS ANNOTATIONS", "text": "DRAIN-1 D34 (15.5 kW)"}, "count": 1},
+  {"name": "label of floor 3", "where": {"type": "MTEXT", "layer": "EIA_1 GAS ANNOTATIONS", "text": "DRAIN-1 D48 (165.5 kW)"}, "count": 1},
+  {"name": "the schedule is one table (or an MText) on HVAC-RISER", "where": {"type": "re:^(ACAD_TABLE|MTEXT)$", "layer": "HVAC-RISER", "xdata": {"HVACAI_MEPRISERTXT": ["SCHEDULE", ""]}}, "count": 1},
+  {"name": "the cassettes are untouched", "where": {"layer": "EIA_1 MECHANICAL EQUIPMENT"}, "count": 3}
+ ]
+}

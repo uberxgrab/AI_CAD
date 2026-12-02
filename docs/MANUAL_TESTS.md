@@ -1007,3 +1007,31 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
   2. Màu tạm trên bản vẽ: xanh = trong giới hạn, vàng = cảnh báo (vận tốc hoặc Pa/m từ 90 % giới hạn, tỷ lệ cạnh trên giới hạn), đỏ = vượt vận tốc hoặc R, xám = không có lưu lượng. Enter xoá màu. Bản vẽ không đổi (kiểm: `U` không có gì để hoàn tác, số đối tượng giữ nguyên).
   3. Đổi cỡ một ống bằng `HVACDUCTALIGN` / grip thành nhỏ hơn rồi chạy lại: ống đó đỏ. Vai trò (giới hạn vận tốc chính / nhánh) chỉ suy từ lưu lượng (ống mang từ 50 % lưu lượng lớn nhất trong vùng chọn là chính, còn lại là nhánh; chưa phân biệt ống cuối).
 - Tự động: các con số và trạng thái ở `DuctSizingTests` (phép tính tay / tìm vét cạn độc lập); kịch bản `ductcheck` (lệnh chạy trên cả ống có tag lẫn không có tag, bản vẽ không đổi); cần người: màu tạm, chờ Enter, đọc dòng lệnh.
+
+## Phần 12. `HVACMEPRISER`, ống đứng ống gió / nước / thoát nước, bước R2 của `docs/MEP_RISER_PLAN.md` (02/12)
+
+### T65. `HVACMEPRISER` trọn luồng trên mặt bằng nhiều tầng thật (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: bản sao bản vẽ có 2-3 mặt bằng tầng đặt cạnh nhau trong model space, mỗi tầng một hộp kỹ thuật; ống gió đã vẽ bằng T57 (có `HVACAI_FLOW`) hoặc các miệng gió có số CMH; vài dàn FCU có kW trong tên block. `CAD/MEP_DWT_3.dwg` làm template (có `REC-UP`, `c-sec`).
+- Các bước và mong đợi:
+  1. `HVACMEPRISER`, chọn `Duct`, `Pair`. Hai dialog thiết lập hiện lần lượt (preset Supply rồi Return, sửa được vận tốc / R / giới hạn). Với mỗi tầng (tầng XA nguồn trước): bấm điểm tham chiếu (cùng một đặc điểm trên mọi tầng, ví dụ giao lưới cột), gõ tên tầng, quét chọn ống gió và miệng gió của tầng đó (Enter = gõ lưu lượng trong bảng). Enter ở câu hỏi điểm để kết thúc. Dòng lệnh báo lưu lượng đọc được của từng tầng và nguồn đọc.
+  2. Hộp kỹ thuật tầng đầu: chọn đường bao polyline kín (hoặc Enter = không đường bao, không giới hạn cỡ), bấm góc trong (với đường bao: góc snap về đỉnh gần nhất), bấm một điểm theo hướng thành đầu tiên (đó là hướng REC-UP; không có đường bao thì có `Flip` đổi phía). Dòng lệnh in kích thước hộp.
+  3. Bảng hiện: mỗi tầng một dòng, cột Height (3600 mặc định), Airflow, nguồn, lưu lượng cộng dồn, cỡ của từng ống (SA-1, RA-1). Gõ chiều cao khác, lưu lượng khác (`2400`, `250 L/s`), hoặc cỡ tay (`500x400`): các số tính lại, cỡ gõ tay có dấu bút; xóa ô cỡ thì về cỡ tính. Phía dưới: dòng "vừa hộp kỹ thuật: cần ..." hoặc "không vừa", và cảnh báo (chồng ống đã vẽ, quá vận tốc). Cancel không vẽ gì.
+  4. Apply, bấm điểm bảng thống kê, xem preview xanh (hình chữ nhật từng ống mỗi tầng), Yes. Mỗi tầng có 2 block `REC-UP` trên `EIA_1 SUPPLY AIR` / `EIA_1 RETURN AIR`, đứng cách hai thành gần 50 mm, đúng chỗ so với điểm tham chiếu của tầng đó, nhãn "SA-1 450x350 (3000 CMH)" cạnh ống, bảng `RISER SCHEDULE` trên `HVAC-RISER`. `U` một lần hoàn tác hết. Kiểm xdata: `LIST` một REC-UP có `HVACAI_MEPRISER` (mã hệ, cỡ, chiều dài đoạn, số tầng, tên tầng, id).
+  5. Chạy lại với hộp kỹ thuật nhỏ (ví dụ 600 x 400): cặp ống không vừa, dòng lệnh cảnh báo, hỏi điểm góc của ống thứ hai (bấm chỗ khác hoặc Enter giữ cả hai trong hộp); sau Apply các ống vẫn đúng chỗ. Chạy lần nữa vào đúng hộp đã có ống: cảnh báo "chồng lên ống đứng đã vẽ", id mới `SA-2`, `RA-2`.
+  6. `HVACMEPRISER`, chọn `Water` (hộp thoại HVACWATERSIZE, loại CHWS) và `Drain` (cỡ theo kW dàn, độ dốc / hệ số của `HVACDRAIN`): mỗi tầng block `c-sec` tròn, tỉ lệ đều = đường kính ngoài (DN80 = 88,3), layer `EIA_1 CHWS DN80` / `CHWR`, `EIA_1 Pipe condensated DN34`, cách nhau 100 mm (nước) / 50 mm (thoát), cách tường 100 / 50 mm; nhãn trên `EIA_1 PIPE ANNOTATIONS` / `EIA_1 GAS ANNOTATIONS`.
+- Tự động: kịch bản `mepriser_duct`, `mepriser_water`, `mepriser_drain` (hai CAD: ghi, xdata, Distance1 / Distance2, tỉ lệ c-sec, layer, vị trí theo điểm tham chiếu; mọi bấm điểm thay bằng `HVACMEPRISER.settings`), `MepRiserTests` (cỡ, bố trí, vừa / không vừa, chồng); cần người: dialog, các lần bấm, đường bao, bảng thật, preview, hỏi điểm thứ hai.
+
+### T66. `REC-UP` sau khi vẽ: kéo grip, đổi cỡ, hướng và lật (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: kết quả của T65 (ống gió), thử cả hộp có hướng bất kỳ (hướng bấm không song song trục X) và phía bị `Flip`.
+- Các bước và mong đợi:
+  1. Chọn một `REC-UP`: có hai grip kéo (Distance1 dọc trục Y của block, Distance2 dọc trục X). Kéo: cạnh ống đổi, góc cố định (góc gần tường) đứng yên; giá trị trong Properties (`Distance1` / `Distance2`) đúng.
+  2. Với hướng bất kỳ và phía lật (block có tỉ lệ Y = -1): ống vẫn nằm đúng trong hộp, cạnh 50 mm với hai thành gần; kéo grip vẫn lớn dần vào trong hộp.
+  3. `HVACQTO` trên các block này chưa đọc xdata `HVACAI_MEPRISER` (bước R3): chỉ kiểm không lỗi, không đếm sai.
+  4. ZWCAD: kéo grip dynamic block và hiển thị block `REC-UP` / `c-sec` giống AutoCAD.
+- Tự động: không có (grip và chuột không chạy headless); hình học của block (góc cố định (-100, 100), Distance1 / Distance2) đã đo bằng accoreconsole trên bản sao template (02/12).

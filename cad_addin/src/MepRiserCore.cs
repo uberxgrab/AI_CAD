@@ -28,8 +28,24 @@ namespace HvacAiCadAddin.Risers
 
     public static class RiserGaps
     {
-        /// <summary>The block REC-UP puts its base point this far (diagonally) from the duct's fixed corner.</summary>
+        /// <summary>
+        /// The block REC-UP puts its base point this far (diagonally) from the duct's fixed corner: the base is 100 mm beyond the corner
+        /// along the side that Distance2 grows and 100 mm back along the side that Distance1 grows (probed 02/12: fixed corner (-100, 100),
+        /// the duct grows toward -X by Distance2 and toward -Y by Distance1). So the base point is not a corner of the duct.
+        /// </summary>
         public const double DuctCornerOffset = 100;
+
+        /// <summary>Clear distance from the two near shaft walls to the first riser (user decision 02/12): 50 mm, 100 mm for water.</summary>
+        public static double WallOf(RiserSystem system)
+        {
+            switch (system)
+            {
+                case RiserSystem.Duct: return 50;
+                case RiserSystem.Drain: return 50;
+                case RiserSystem.Refrigerant: return 50;
+                default: return 100;
+            }
+        }
 
         /// <summary>Clear gap, edge to edge, between two risers of a system (user decision 02/12).</summary>
         public static double Of(RiserSystem system)
@@ -442,8 +458,8 @@ namespace HvacAiCadAddin.Risers
         public double LocalU;
         public double LocalV;
         /// <summary>
-        /// The point the block is inserted at, in the shaft frame and in world coordinates: the shaft's inner corner for the first duct,
-        /// the rectangle's near corner minus (100, 100) for any duct (the block's own offset), the centre of a circle.
+        /// The point the block is inserted at, in the shaft frame and in world coordinates: for a rectangular duct the rectangle's near
+        /// corner moved by (-100, +100) (the block's own diagonal offset, see RiserGaps.DuctCornerOffset), the centre of a circle.
         /// </summary>
         public double BaseU;
         public double BaseV;
@@ -480,7 +496,7 @@ namespace HvacAiCadAddin.Risers
         private const int MaxItems = 6;
 
         /// <summary>
-        /// The sides a shaft leaves each of count ducts (1 = one riser, 2 = a pair): the shaft less the 100 mm block offset from the
+        /// The sides a shaft leaves each of count ducts (1 = one riser, 2 = a pair): the shaft less the 50 mm wall clearance from the
         /// two near walls, a pair sharing one axis with the 50 mm gap. Of the two ways to stand the pair the one that leaves the bigger
         /// section is taken. Both sides are rounded down to the 50 mm grid.
         /// </summary>
@@ -490,8 +506,9 @@ namespace HvacAiCadAddin.Risers
             if (shaft == null || shaft.IsOpen)
                 return cap;
 
-            double a = shaft.Width - RiserGaps.DuctCornerOffset;
-            double b = shaft.Depth - RiserGaps.DuctCornerOffset;
+            double wallClear = RiserGaps.WallOf(RiserSystem.Duct);
+            double a = shaft.Width - wallClear;
+            double b = shaft.Depth - wallClear;
             double longSide = Math.Max(a, b);
             double shortSide = Math.Min(a, b);
             double gap = RiserGaps.Of(RiserSystem.Duct);
@@ -507,8 +524,10 @@ namespace HvacAiCadAddin.Risers
                     width = (longSide - gap * (count - 1)) / count;
             }
 
-            cap.MaxWidth = Math.Floor(width / 50.0 + 1e-9) * 50.0;
-            cap.MaxHeight = Math.Floor(height / 50.0 + 1e-9) * 50.0;
+            // The sizer's width is the long side of a duct and its height the short side, so the limits are the larger and the smaller
+            // of the two room sides (a pair standing along the long wall leaves each duct a cell that is shorter along the wall).
+            cap.MaxWidth = Math.Floor(Math.Max(width, height) / 50.0 + 1e-9) * 50.0;
+            cap.MaxHeight = Math.Floor(Math.Min(width, height) / 50.0 + 1e-9) * 50.0;
             if (cap.MaxHeight < 50 || cap.MaxWidth < 50)
             {
                 cap.MaxWidth = Math.Max(cap.MaxWidth, 0);
@@ -540,8 +559,9 @@ namespace HvacAiCadAddin.Risers
         /// <summary>
         /// Places the footprints (a supply + return pair, or one riser) in the shaft: side by side along the width or the depth, each
         /// rectangle turned either way, the arrangement with the smallest bounding box that fits. Gaps are RiserGaps.Of(system) edge
-        /// to edge unless gapOverride is given; the clearance to the two near walls is the duct block's 100 mm offset for a duct and
-        /// the gap for a pipe unless wallOverride is given. A null shaft places the risers at the origin and always fits. When
+        /// to edge unless gapOverride is given; the clearance to the two near walls is RiserGaps.WallOf (50 mm, 100 mm for water)
+        /// unless wallOverride is given. A rectangular duct's base point (where REC-UP is inserted) is the duct's near corner moved by
+        /// the block's own diagonal offset: 100 mm back along the width (u) and 100 mm in along the depth (v). A null shaft places the risers at the origin and always fits. When
         /// nothing fits, Fits is false with a reason and the placements are the closest arrangement.
         /// </summary>
         public static RiserFit Place(RiserSystem system, IList<RiserFootprint> items, RiserShaft shaft,
@@ -552,7 +572,7 @@ namespace HvacAiCadAddin.Risers
 
             RiserShaft frame = shaft ?? RiserShaft.Open(0, 0, 0, false);
             double gap = gapOverride ?? RiserGaps.Of(system);
-            double wall = wallOverride ?? (system == RiserSystem.Duct ? RiserGaps.DuctCornerOffset : gap);
+            double wall = wallOverride ?? RiserGaps.WallOf(system);
             bool open = frame.IsOpen;
             bool invalid = !open && !(frame.Width > 0 && frame.Depth > 0);
 
@@ -672,7 +692,7 @@ namespace HvacAiCadAddin.Risers
                 if (system == RiserSystem.Duct && !src.IsCircle)
                 {
                     placement.BaseU = bestU[i] - RiserGaps.DuctCornerOffset;
-                    placement.BaseV = bestV[i] - RiserGaps.DuctCornerOffset;
+                    placement.BaseV = bestV[i] + RiserGaps.DuctCornerOffset;
                 }
 
                 frame.ToWorld(placement.BaseU, placement.BaseV, out placement.BaseX, out placement.BaseY);

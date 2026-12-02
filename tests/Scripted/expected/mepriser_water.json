@@ -1,0 +1,20 @@
+{
+ "scenario": "mepriser_water",
+ "about": "HVACMEPRISER (phase R2 of docs/MEP_RISER_PLAN.md), water: a CHWS + CHWR pair of c-sec blocks (uniform scale = the true outside diameter, WaterPipeTable) on three floors (reference points 0,0 / 30000,0 / 60000,0). Test mode answers the picks from mepriser_water.settings: shaft corner 1000,1000, direction +Y (angle 90) with the other side flipped, 800 x 600; schedule point 0,-5000; the HVACWATERSIZE dialog accepted with its defaults (CHWS, delta T 5 K, ASHRAE limits). Demand: floor 1 reads three Water-FCU 2.2 KW blocks (6.6 kW), floor 2 the AHU-01 block (15 kw in its text) and the text 30 kW (45 kW, 51.6 kW added up), floor 3 is typed 120 kW (171.6 kW added up). Sizes: 6.6 kW = 18.9 LPM in DN20 (0.57 m/s), 51.6 kW = 147.8 LPM in DN50 (0.87 m/s; DN40 would be 1.35 m/s, over the 1.2 m/s limit of the small pipes), 171.6 kW = 491.4 LPM in DN80 (1.34 m/s; DN65 would be over 400 Pa/m). Outside diameters 26.65 / 59.9 / 88.3 mm from WaterPipeTable. Layout: wall 100 mm and gap 100 mm (water), the pair along the shaft u axis (angle 90 = world +Y): the largest pipe (88.3) puts the supply centre at u = v = 144.15 (world 1144.15,1144.15) and the return centre 188.3 further along u (1332.45). Every floor repeats the positions (+30000, +60000).",
+ "checks": [
+  {"name": "18 entities: 6 c-sec, 6 labels, the schedule, 3 FCU, the AHU, the text", "where": {}, "count": 18},
+  {"name": "six c-sec blocks", "where": {"type": "INSERT", "block": "c-sec"}, "count": 6},
+  {"name": "no c-sec without the HVACAI_MEPRISER xdata", "where": {"type": "INSERT", "block": "c-sec", "xdata_without": ["HVACAI_MEPRISER"]}, "count": 0},
+  {"name": "floor 1 supply DN20, scale = outside diameter 26.65, on EIA_1 CHWS DN20", "where": {"type": "INSERT", "block": "c-sec", "layer": "EIA_1 CHWS DN20", "pos": [1144.15, 1144.15, 0], "scale": [26.65, 26.65, 26.65], "xdata": {"HVACAI_MEPRISER": ["CHWS", "DN20", 3600, 0, "Floor 1", "CHWS-1"]}}, "count": 1},
+  {"name": "floor 1 return DN20 on EIA_1 CHWR DN20", "where": {"type": "INSERT", "block": "c-sec", "layer": "EIA_1 CHWR DN20", "pos": [1144.15, 1332.45, 0], "scale": [26.65, 26.65, 26.65], "xdata": {"HVACAI_MEPRISER": ["CHWR", "DN20", 3600, 0, "Floor 1", "CHWR-1"]}}, "count": 1},
+  {"name": "floor 2 supply DN50 (51.6 kW), scale 59.9", "where": {"type": "INSERT", "block": "c-sec", "layer": "EIA_1 CHWS DN50", "pos": [31144.15, 1144.15, 0], "scale": [59.9, 59.9, 59.9], "xdata": {"HVACAI_MEPRISER": ["CHWS", "DN50", 3600, 1, "Floor 2", "CHWS-1"]}}, "count": 1},
+  {"name": "floor 2 return DN50", "where": {"type": "INSERT", "block": "c-sec", "layer": "EIA_1 CHWR DN50", "pos": [31144.15, 1332.45, 0], "scale": [59.9, 59.9, 59.9], "xdata": {"HVACAI_MEPRISER": ["CHWR", "DN50", 3600, 1, "Floor 2", "CHWR-1"]}}, "count": 1},
+  {"name": "floor 3 supply DN80 (171.6 kW), scale 88.3, segment length 4200", "where": {"type": "INSERT", "block": "c-sec", "layer": "EIA_1 CHWS DN80", "pos": [61144.15, 1144.15, 0], "scale": [88.3, 88.3, 88.3], "xdata": {"HVACAI_MEPRISER": ["CHWS", "DN80", 4200, 2, "Floor 3", "CHWS-1"]}}, "count": 1},
+  {"name": "floor 3 return DN80", "where": {"type": "INSERT", "block": "c-sec", "layer": "EIA_1 CHWR DN80", "pos": [61144.15, 1332.45, 0], "scale": [88.3, 88.3, 88.3], "xdata": {"HVACAI_MEPRISER": ["CHWR", "DN80", 4200, 2, "Floor 3", "CHWR-1"]}}, "count": 1},
+  {"name": "six size labels on EIA_1 PIPE ANNOTATIONS", "where": {"type": "MTEXT", "layer": "EIA_1 PIPE ANNOTATIONS"}, "count": 6},
+  {"name": "label of the floor 2 supply", "where": {"type": "MTEXT", "layer": "EIA_1 PIPE ANNOTATIONS", "text": "CHWS-1 DN50 (51.6 kW / 147.8 LPM)"}, "count": 1},
+  {"name": "label of the floor 3 return", "where": {"type": "MTEXT", "layer": "EIA_1 PIPE ANNOTATIONS", "text": "CHWR-1 DN80 (171.6 kW / 491.4 LPM)"}, "count": 1},
+  {"name": "the schedule is one table (or an MText) on HVAC-RISER", "where": {"type": "re:^(ACAD_TABLE|MTEXT)$", "layer": "HVAC-RISER", "xdata": {"HVACAI_MEPRISERTXT": ["SCHEDULE", ""]}}, "count": 1},
+  {"name": "the units and the text are untouched", "where": {"layer": "EIA_1 MECHANICAL EQUIPMENT"}, "count": 4}
+ ]
+}

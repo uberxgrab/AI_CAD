@@ -1,0 +1,3 @@
+; HVACMEPRISER, duct: test mode answers every prompt from mepriser_duct.settings\HVACMEPRISER.settings (floors, shaft, schedule point), accepts the
+; settings dialogs (the supply, then the return preset) and the table, and the question is answered yes (HVACAI_TEST_ANSWER).
+HVACMEPRISER

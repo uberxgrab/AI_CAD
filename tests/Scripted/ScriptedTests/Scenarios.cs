@@ -485,6 +485,13 @@ namespace ScriptedTests
             new Scenario { Name = "bridge_loadunits_edits", Build = b => BuildTaggedRooms(b, false) },
             new Scenario { Name = "bridge_units", Build = b => BuildTaggedRooms(b, true) },
             new Scenario { Name = "bridge_routes", Build = BuildRouteDraft },
+
+            // HVACMEPRISER (docs/MEP_RISER_PLAN.md, step R2): three floor plans side by side (reference points 0,0 / 30000,0 / 60000,0). The demand of
+            // the first floors is read from the drawn terminals (a window in HVACMEPRISER.settings), the last one is typed. The shaft, the floors and the
+            // schedule point come from the settings file of the scenario (no pick), the dialogs and the table are accepted in test mode.
+            new Scenario { Name = "mepriser_duct", Build = BuildMepRiserDuct },
+            new Scenario { Name = "mepriser_water", Build = BuildMepRiserWater },
+            new Scenario { Name = "mepriser_drain", Build = BuildMepRiserDrain },
         };
 
         private static void BuildRoomsPlan(ScenarioBuilder b)
@@ -611,6 +618,38 @@ namespace ScriptedTests
             b.Insert("Water-FCU 2.2 KW", ScenarioBuilder.EquipmentLayer, 4000, -4000);
             b.Insert("AHU-01", ScenarioBuilder.EquipmentLayer, 12000, -3000);
             b.Text(ScenarioBuilder.RoughLayer, 24000, 5300, 100, "80 kW");
+        }
+
+        // One diffuser's worth of template block (Supply Hepa_610x610 reads 1200 CMH from its definition) on floor 1 and one on floor 2; floor 3 is typed.
+        private static void BuildMepRiserDuct(ScenarioBuilder b)
+        {
+            b.ImportBlocks("Supply Hepa_610x610");
+            b.ImportLayers(ScenarioBuilder.EquipmentLayer);
+            b.Insert("Supply Hepa_610x610", ScenarioBuilder.EquipmentLayer, 4000, 3000);
+            b.Insert("Supply Hepa_610x610", ScenarioBuilder.EquipmentLayer, 34000, 3000);
+        }
+
+        // Floor 1: three Water-FCU 2.2 KW (6.6 kW); floor 2: the AHU-01 block (15 kw in its text) and a text "30 kW" (45 kW); floor 3 is typed.
+        private static void BuildMepRiserWater(ScenarioBuilder b)
+        {
+            b.PlainLayer(ScenarioBuilder.RoughLayer);
+            b.ImportBlocks("Water-FCU 2.2 KW", "AHU-01");
+            b.ImportLayers(ScenarioBuilder.EquipmentLayer);
+            b.Insert("Water-FCU 2.2 KW", ScenarioBuilder.EquipmentLayer, 4000, 3000);
+            b.Insert("Water-FCU 2.2 KW", ScenarioBuilder.EquipmentLayer, 5000, 3000);
+            b.Insert("Water-FCU 2.2 KW", ScenarioBuilder.EquipmentLayer, 6000, 3000);
+            b.Insert("AHU-01", ScenarioBuilder.EquipmentLayer, 34000, 3000);
+            b.Text(ScenarioBuilder.RoughLayer, 36000, 3000, 100, "30 kW");
+        }
+
+        // Floor 1: one cassette (2.8 kW); floor 2: two (5.6 + 7.1 kW); floor 3 is typed (150 kW, 6 units): D27 / D34 / D48 at 1/100.
+        private static void BuildMepRiserDrain(ScenarioBuilder b)
+        {
+            b.ImportBlocks("FCU-CAS-2.8 kW", "FCU-CAS-5.6 kW", "FCU-CAS-7.1 kW");
+            b.ImportLayers(ScenarioBuilder.EquipmentLayer);
+            b.Insert("FCU-CAS-2.8 kW", ScenarioBuilder.EquipmentLayer, 4000, 3000);
+            b.Insert("FCU-CAS-5.6 kW", ScenarioBuilder.EquipmentLayer, 34000, 3000);
+            b.Insert("FCU-CAS-7.1 kW", ScenarioBuilder.EquipmentLayer, 36000, 3000);
         }
 
         private const string PowerSupplyLayer = "EIA_5 SUPPLY WIRE";
