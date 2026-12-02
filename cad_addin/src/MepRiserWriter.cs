@@ -6,6 +6,7 @@ using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.Geometry;
 using HvacAiCadAddin.Ducts;
 using HvacAiCadAddin.Pipes;
+using HvacAiCadAddin.Risers;
 using HvacAiCadAddin.Vrv;
 
 namespace HvacAiCadAddin.Commands
@@ -360,6 +361,116 @@ namespace HvacAiCadAddin.Commands
             mtext.Location = new Point3d(options.ScheduleX, options.ScheduleY, 0);
             mtext.Contents = text.ToString();
             return mtext;
+        }
+    }
+
+    // HVACRISER option (step R3): gas and liquid of a floor as two touching c-sec blocks. Kept here, not in RiserWriter, because it needs the
+    // template and the HVACMEPRISER block and xdata knowledge. Each block carries HVACAI_RISER (a rerun replaces it) and HVACAI_MEPRISER
+    // [code GAS/LIQ][outside diameter text][segment length = floor height][floor order][floor name][name-GAS / name-LIQ] for HVACQTO.
+    internal static class RiserCsec
+    {
+        /// <summary>The drawer, or null (with a note) when the c-sec block is in neither the drawing nor the template.</summary>
+        internal static CsecDrawer Create(Database db, RiserPlan plan, RiserSettings settings, Func<TemplateSource> template, RiserWriteResult result)
+        {
+            if (!Prepare(db, template, result))
+                return null;
+            Dictionary<string, string> pairLayer = Layers(db, plan, template, result);
+            return (database, transaction, space, riserPlan, floor, writeResult) =>
+            {
+                string layer;
+                if (!pairLayer.TryGetValue(floor.Pair.Key, out layer))
+                    return false;
+                VrvUnitReader.EnsureRegApp(transaction, database, MepRiserOperation.App);
+                BlockTable blocks = (BlockTable)transaction.GetObject(database.BlockTableId, OpenMode.ForRead);
+                double gasX, liquidX;
+                MepRiserLayout.RefrigPair(floor.Pair.Gas, floor.Pair.Liquid, floor.X, floor.Y, out gasX, out liquidX);
+                WriteOne(database, transaction, space, blocks, layer, riserPlan, settings, floor, "GAS", floor.Pair.Gas, gasX);
+                WriteOne(database, transaction, space, blocks, layer, riserPlan, settings, floor, "LIQ", floor.Pair.Liquid, liquidX);
+                writeResult.Csec += 2;
+                return true;
+            };
+        }
+
+        // The c-sec block must be in the drawing (imported from the template when absent); false (and a note) when it cannot be.
+        private static bool Prepare(Database db, Func<TemplateSource> template, RiserWriteResult result)
+        {
+            if (MepRiserWriter.HasBlock(db, MepRiserWriter.PipeBlock))
+                return true;
+            TemplateSource source = template == null ? null : template();
+            List<string> missing = new List<string>();
+            if (source != null)
+                source.ImportBlocks(db, new[] { MepRiserWriter.PipeBlock }, out missing);
+            if (source != null && missing.Count == 0)
+            {
+                result.Notes.Add("Imported the block " + MepRiserWriter.PipeBlock + " from the template.");
+                return true;
+            }
+
+            result.Notes.Add("The block " + MepRiserWriter.PipeBlock + " is in neither the drawing nor the template: the markers are drawn as circles.");
+            return false;
+        }
+
+        // The layer of each pair (the template's RP layer, imported when absent); the riser layer when the template has none.
+        private static Dictionary<string, string> Layers(Database db, RiserPlan plan, Func<TemplateSource> template, RiserWriteResult result)
+        {
+            Dictionary<string, string> layers = new Dictionary<string, string>();
+            foreach (RiserFloor floor in plan.Floors)
+            {
+                if (!floor.HasPair || layers.ContainsKey(floor.Pair.Key))
+                    continue;
+                string text = RefrigCatalog.TextFor(floor.Pair);
+                string layer = RiserSettings.Layer;
+                string note = null;
+                string error = null;
+                if (text != null && PipeDrawingLibrary.EnsureLayer(db, PipeKind.Refrigerant, text, template, out layer, out note, out error))
+                {
+                    if (note != null)
+                        result.Notes.Add(note);
+                }
+                else
+                {
+                    layer = RiserSettings.Layer;
+                    result.Notes.Add("No layer for " + floor.Pair + (error == null ? "" : " (" + error + ")") + ": its c-sec blocks go on " + layer + ".");
+                }
+
+                layers[floor.Pair.Key] = layer;
+            }
+
+            return layers;
+        }
+
+        private static void WriteOne(Database db, Transaction transaction, BlockTableRecord space, BlockTable blocks, string layer,
+            RiserPlan plan, RiserSettings settings, RiserFloor floor, string code, double diameter, double x)
+        {
+            BlockReference reference = new BlockReference(new Point3d(x, floor.Y, 0), blocks[MepRiserWriter.PipeBlock]);
+            reference.SetDatabaseDefaults(db);
+            reference.Layer = layer;
+            reference.ScaleFactors = new Scale3d(diameter, diameter, diameter);
+            space.AppendEntity(reference);
+            transaction.AddNewlyCreatedDBObject(reference, true);
+            using (ResultBuffer tag = new ResultBuffer(
+                new TypedValue((int)DxfCode.ExtendedDataRegAppName, RiserSettings.RiserApp),
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, plan.Name),
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, floor.Name),
+                new TypedValue((int)DxfCode.ExtendedDataInteger16, (short)floor.Order),
+                new TypedValue((int)DxfCode.ExtendedDataInteger32, floor.FloorIndex),
+                new TypedValue((int)DxfCode.ExtendedDataInteger32, floor.Cumulative),
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, PairText(floor)),
+                new TypedValue((int)DxfCode.ExtendedDataRegAppName, MepRiserOperation.App),
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, code),
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, diameter.ToString("0.0", CultureInfo.InvariantCulture)),
+                new TypedValue((int)DxfCode.ExtendedDataReal, settings.FloorHeight),
+                new TypedValue((int)DxfCode.ExtendedDataInteger16, (short)floor.Order),
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, floor.Name),
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, plan.Name + (code == "GAS" ? "-GAS" : "-LIQ"))))
+            {
+                reference.XData = tag;
+            }
+        }
+
+        private static string PairText(RiserFloor floor)
+        {
+            return floor.Pair.Gas.ToString("0.0", CultureInfo.InvariantCulture) + "/" + floor.Pair.Liquid.ToString("0.0", CultureInfo.InvariantCulture);
         }
     }
 }

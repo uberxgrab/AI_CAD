@@ -1032,6 +1032,17 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 - Các bước và mong đợi:
   1. Chọn một `REC-UP`: có hai grip kéo (Distance1 dọc trục Y của block, Distance2 dọc trục X). Kéo: cạnh ống đổi, góc cố định (góc gần tường) đứng yên; giá trị trong Properties (`Distance1` / `Distance2`) đúng.
   2. Với hướng bất kỳ và phía lật (block có tỉ lệ Y = -1): ống vẫn nằm đúng trong hộp, cạnh 50 mm với hai thành gần; kéo grip vẫn lớn dần vào trong hộp.
-  3. `HVACQTO` trên các block này chưa đọc xdata `HVACAI_MEPRISER` (bước R3): chỉ kiểm không lỗi, không đếm sai.
+  3. `HVACQTO` đọc các block này (xem T67).
   4. ZWCAD: kéo grip dynamic block và hiển thị block `REC-UP` / `c-sec` giống AutoCAD.
 - Tự động: không có (grip và chuột không chạy headless); hình học của block (góc cố định (-100, 100), Distance1 / Distance2) đã đo bằng accoreconsole trên bản sao template (02/12).
+
+### T67. `HVACQTO` đếm ống đứng và `HVACRISER` vẽ cặp `c-sec` (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: kết quả của T65 (ống gió, nước, nước ngưng) trong bản vẽ; một bản vẽ có dàn lạnh nhiều tầng cho `HVACRISER`.
+- Các bước và mong đợi:
+  1. `HVACQTO`, chọn các block `REC-UP` / `c-sec` của T65 cùng ống gió vẽ tay: bảng khối lượng có `REC-UP` gộp vào dòng ống gió cùng cỡ (dài = đoạn mỗi tầng, dòng chi tiết ghi "Trục kỹ thuật"), `c-sec` nước vào dòng ống thép DN, `c-sec` nước ngưng vào dòng uPVC; không có dòng thiết bị tên `REC-UP` / `c-sec`.
+  2. `HVACRISER`, trả lời Yes ở "Change them?", đi hết các số, rồi Yes ở câu "c-sec pairs": mỗi tầng có hai `c-sec` (gas, lỏng) chạm nhau, đường kính đúng cỡ ống đồng, nằm trên layer `EIA_1 RP ...` của cặp; chạy lại cùng tên riser thì thay thế, không nhân đôi. Trả lời No: kết quả cũ (vòng tròn marker).
+  3. `HVACQTO` trên các `c-sec` này: dòng ống đồng D15.9 / D9.5... có chiều dài = chiều cao tầng x số tầng.
+- Tự động: `HvacQtoCoreTests` (đếm theo mã hệ), `PipeCoreTests` (cặp chạm nhau), kịch bản `riser_csec` (AutoCAD và ZWCAD); phần đọc xdata trong CAD và workbook thật chưa có.

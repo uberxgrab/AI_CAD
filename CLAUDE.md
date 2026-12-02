@@ -20,8 +20,8 @@ Foundation for an MEP design-assistance toolkit, focused first on HVAC:
 
 User decision 01/12, to cut usage:
 
-- Each phase runs only the test suites related to what it changed. Full runs (`run-zw-tests.ps1 -Suite all`, both CADs,
-  the `-ZwDump` compare) only at milestones: end of D2, end of A, end of B. Rerun only the failing suite after a fix.
+- Each phase runs only the test suites related to what it changed. Full runs (`run-zw-tests.ps1 -Suite all`, both CADs)
+  only at milestones: end of D2, end of A, end of B (user decision 02/12: no AutoCAD-vs-ZWCAD `-ZwDump` compare any more). Rerun only the failing suite after a fix.
 - Each phase updates docs in two places only: the progress section of its plan (`docs/SIZING_REVIEW_PLAN.md` section 10)
   and one line in this file (plus `docs/MANUAL_TESTS.md` when there are new manual checks). Detail goes to
   `docs/COMMANDS.md` / `docs/TESTING.md`, not here.
@@ -100,7 +100,7 @@ The add-in registers these commands in `cad_addin/src/`:
 | Command | What it does / test status |
 | --- | --- |
 | `HVACSTRETCH` | Mixed native/dynamic stretch from one selection; the main current feature (design decisions below). Works in AutoCAD and (by hand) ZWCAD. |
-| `HVACQTO` | Selection to a SpreadsheetML quotation workbook with formulas and a contingency factor; classification rules in `docs/COMMANDS.md`. |
+| `HVACQTO` | Selection to a SpreadsheetML quotation workbook with formulas and a contingency factor; also counts `HVACAI_MEPRISER` riser blocks (R3); classification rules in `docs/COMMANDS.md`. |
 | `HVACDUCTLINE` | Draws a single-line duct network of another office as `REC_`/`Round D` blocks and fittings. Sizes from `HVACNORM` tags, one fixed size, or (phase A2, 01/12) calculated from the airflow of the terminals with a settings dialog and an edit table (detail in `docs/COMMANDS.md`). Headless-verified on both CADs; dialogs/pick need in-CAD tests (T57-T58). |
 | `HVACWATERSIZE` | (phase B2, 01/12) Sizes a drawn single-line chilled / condenser / hot water network: select its lines, pick the plant end, settings dialog, edit table of terminal loads (kW, LPM) and segment sizes, Apply moves the pipes onto `EIA_1 <type> DN<n>` layers cutting only where the size changes (detail in `docs/COMMANDS.md`). Headless-verified on both CADs (`watersize`); dialogs/pick need in-CAD tests (T59-T60). |
 | `HVACDUCTCHECK` | (phase E, 01/12) Read-only check of drawn duct blocks: size, airflow (`HVACAI_FLOW` or typed), v, Pa/m and limit warnings of the system preset, listed on the command line and coloured green / yellow / red; writes nothing (detail in `docs/COMMANDS.md`). Core and scenario `ductcheck` verified on AutoCAD; colours and the Enter wait need in-CAD tests (T63). |
@@ -119,7 +119,7 @@ The add-in registers these commands in `cad_addin/src/`:
 | `HVACPLACEUNITS` | Chooses Daikin VRV cassettes per room from the load and places them. Writer verified headless. |
 | `HVACROUTEDRAFT` | Rough orthogonal trees from units to a target or shaft (unit port offsets are ASSUMPTIONS). |
 | `HVACPLACEODU` | Picks and places the outdoor unit for selected indoor units (`VrvTables`). |
-| `HVACRISER` | Multi-floor refrigerant riser: cumulative index, sizes, refnets, markers and schedule. |
+| `HVACRISER` | Multi-floor refrigerant riser: cumulative index, sizes, refnets, markers and schedule; option (R3, default off) draws gas + liquid as touching `c-sec` pairs that `HVACQTO` counts. |
 | `HVACREVIEW` | Room review window (drafts on `HVAC-ROOM-DRAFT`, palette is only a view; Commit/Cancel; phase C1-C3). Headless + ZWCAD verified; real mouse/grips need manual tests (T41-T44). |
 | `HVACLOADUNITS` | Loads and indoor units in one review window (phase D1; drafts `HVACAI_LOADDRAFT` / `HVACAI_UNITDRAFT`; Commit equals `HVACLOAD` + `HVACPLACEUNITS`). Verified headless on both CADs; manual tests T52-T54. |
 | `HVACAIBRIDGE` | `[Start/Stop/Status/Autostart]` the named-pipe AI bridge `\\.\pipe\HvacAiCad-<pid>` (current user only); dispatcher on Idle + 250 ms timer; read tools and command tools. Headless on both CADs; Idle path needs manual tests. |
@@ -133,8 +133,8 @@ Phase C2 rule worth knowing: `apply_rooms` with `review: true` answers `review_o
 Stretch and the duct/pipe/wire/room commands are implemented; most need in-CAD acceptance testing (nothing is hand-tested since
 `HVACPIPESIZE` except `HVACSTRETCH` on ZWCAD; `docs/MANUAL_TESTS.md`). Heat load is area-based with a PLACEHOLDER table; no envelope
 model; no common MEP quantity schema yet; AI error detection is rule-based only. Rooms (tầng 0) are geometry only (open-plan spaces merge:
-use `HVAC-ROOM-SPLIT`; openings over 1800 mm and single-line walls leak). Automated tests (01/12 after D2; Python 131 after E): 125 Python tests, 94,860 C# core
-checks, headless writer/bridge/scripted suites on AutoCAD 2023 and ZWCAD 2026 (42 scenarios; 1543 ZWCAD checks); jigs, real-mouse previews,
+use `HVAC-ROOM-SPLIT`; openings over 1800 mm and single-line walls leak). Automated tests (02/12 after R3): 131 Python tests, 100,665 C# core
+checks, headless writer/bridge/scripted suites on AutoCAD 2023 and ZWCAD 2026 (51 AutoCAD scripted scenarios, 420 checks; about 1,170 ZWCAD checks, bridge_watersize and the duct suite on the modified template fail there, not caused by R3); jigs, real-mouse previews,
 osnap and dialogs have no automated tests: test them manually. Counts and history: `docs/TESTING.md`.
 
 ## Next steps

@@ -313,8 +313,12 @@ namespace HvacAiCadAddin.Commands
             // 6. Write in one undo group.
             RiserWriteResult result;
             using (HvacAiCadAddin.Pipes.PipeTemplateHolder template = new HvacAiCadAddin.Pipes.PipeTemplateHolder(editor))
-                result = RiserWriter.Write(db, db.CurrentSpaceId, plan, settings, schedule.X, schedule.Y,
-                    settings.CsecPair ? (Func<HvacAiCadAddin.Commands.TemplateSource>)template.Open : null);
+            {
+                RiserWriteResult pre = new RiserWriteResult();
+                CsecDrawer csec = settings.CsecPair ? RiserCsec.Create(db, plan, settings, template.Open, pre) : null;
+                result = RiserWriter.Write(db, db.CurrentSpaceId, plan, settings, schedule.X, schedule.Y, csec);
+                result.Notes.InsertRange(0, pre.Notes);
+            }
             foreach (string note in result.Notes)
                 editor.WriteMessage("\nNote: " + note);
             editor.WriteMessage("\nHVACRISER: riser {0}: {1} markers on {2}, schedule as {3}{4}.",
