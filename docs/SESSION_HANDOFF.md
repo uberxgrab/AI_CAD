@@ -1,12 +1,14 @@
 # Bàn giao các session Claude Code: hvac_ai (AI_CAD)
 
-**Cập nhật mới nhất: 02/12/2026 tối, máy `Admin`, session `f196b7b5`.** Làm xong trong ngày 02/12:
-- **Trục đứng ống gió / nước / nước ngưng `HVACMEPRISER`** (`docs/MEP_RISER_PLAN.md`, R1–R4 xong).
-- **Kế hoạch các loại dàn lạnh / dàn nóng mới** (`docs/UNIT_FAMILIES_PLAN.md`): U1–U5 xong, **U6 chưa làm. Người dùng dặn dừng sau U5, chỉ làm U6 khi được bảo.**
-- **MCP có 27 tool.**
-- **Git:** `main` đi trước `origin/main` (`dbc20b9`) 19 commit, từ `913851a` tới `63e75e8`, cộng commit cập nhật file này. **Người dùng tự push.**
-- **Add-in bản ZWCAD tự nạp (`bin\Zw`, build 02/12 08:43) đã cũ:** chưa có R1–U5. Đóng ZWCAD rồi build lại.
+**Cập nhật mới nhất: 03/12/2026, máy `Admin`, session `f196b7b5`.** Làm xong trong ngày 03/12:
+- **U6** (`d846b98`, `8e1ebe2`): `HVACQTO` đếm máy 9 loại, dàn nóng cục bộ, hộp / cửa gió / VCD, chiều dài ống mềm. **Kế hoạch `docs/UNIT_FAMILIES_PLAN.md` xong hết (U1–U6).** Lần chạy đủ ở mốc đều qua (mục 4.0).
+- **Host AI mới: Claude Code và OpenAI Codex** (`docs/AI_HOSTS_PLAN.md`, H1–H3 xong): thư mục host `C:\Users\Admin\HVAC_AI_HOST` tạo bằng `hosts\setup-ai-hosts.ps1`, chỉ dùng được tool `hvac-cad` (cấm sửa file / chạy lệnh); hướng dẫn ở mục 7 của `docs/AI_BRIDGE_GUIDE.md`; thử tay T74–T75.
+- **Phím tắt lệnh CAD của người dùng** lưu trong git ở `cad_config\acad.pgp` (AutoCAD 2023, đầu file ghi các alias đã đổi và cách cài) và `cad_config\ZWCAD.pgp` (bản đã gộp cho ZWCAD 30/11).
+- **Template `CAD/MEP_DWT_3.dwg` đã sửa (có `REC-UP`, `c-sec`) nằm trong git** từ `02f30c8` (agent commit kèm cả `CAD/MEP_DWT_3.bak`, ngoài ý muốn); người dùng bảo đẩy lên 03/12.
+- **Git:** người dùng bảo push 03/12; `main` = `origin/main` sau lần push đó.
 - Chi tiết ở mục 4.0.
+
+Bản trước: 02/12/2026 tối (máy `Admin`): `HVACMEPRISER` R1–R4 (`docs/MEP_RISER_PLAN.md`), U1–U5, MCP 27 tool.
 
 Các bản trước: 02/12/2026 (máy `PC`, session `54890397`, các việc 01–02/12 sau `e7f2ec6`). **Kế hoạch
 `docs/SIZING_REVIEW_PLAN.md` đã làm xong toàn bộ:** P0, C1–C3 (30/11), D1, D2, A1, A2, B1, B2 và E (01/12). Lệnh mới 01/12:
@@ -163,6 +165,8 @@ trên). Dòng của chúng được giữ lại để biết cần làm gì nế
 | File tạm của HVACROOMS / HVACLOAD | `%TEMP%\HvacAiCadAddin\rooms\`, `...\load\` | Tự tạo |
 | Cầu nối AI (Phase 2) | `%LOCALAPPDATA%\HvacAiCad\bridge\` (`sessions\<pid>.json`, log `log\<ngày>.jsonl`), ảnh chụp ở `...\work\bridge\<id>\`; `HVACAIBRIDGE.settings` (autostart) trong `%APPDATA%\HvacAiCadAddin\` | Tự tạo |
 | Mẫu Excel tham khảo | `Desktop\vrv.xlsx`, `Desktop\chiller.xlsx` (máy cũ) | Chỉ là tham khảo |
+| Phím tắt lệnh CAD | `%APPDATA%\Autodesk\AutoCAD 2023\R24.2\enu\Support\acad.pgp`; ZWCAD: `%APPDATA%\ZWSOFT\ZWCAD\2026\en-US\Support\ZWCAD.pgp` (bản sao có trong git: `cad_config\`) | Chép `cad_config\acad.pgp` / `ZWCAD.pgp` đè lên (giữ bản cũ), rồi `REINIT` (PGP) hoặc mở lại CAD |
+| Thư mục host AI (Claude Code, Codex) | `C:\Users\Admin\HVAC_AI_HOST`; mục `[mcp_servers.hvac-cad]` trong `%USERPROFILE%\.codex\config.toml` | Chạy `hosts\setup-ai-hosts.ps1` (thêm `-WriteCodexConfig` để ghi cấu hình Codex) |
 | Khoá tự nạp add-in cho ZWCAD | `HKCU\Software\ZWSOFT\ZWCAD\2026\en-US\Applications\HvacAiCadAddin` (máy `Admin`) | Chạy `cad_addin\register-zwcad.ps1` |
 | Tài liệu .NET của ZWCAD | `D:\ZWCAD\ZWCAD_DotNet_*_2026\*.chm`; bản text đã giải nén ở `C:\scratch\zwdocs\txt_*` | Giải nén lại bằng `hh.exe -decompile` nếu cần tra |
 | Log test ZWCAD và test chạy bằng script | `%TEMP%\HvacAiZwTests\<thời gian>\` | Tự tạo |
@@ -171,7 +175,7 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 
 ## 2. Trạng thái hiện tại
 
-- Nhánh `main`: trước `origin/main` (`1d92a79`) 3 commit cộng commit cập nhật file này (kiểm 02/12, mục 1); thư mục làm việc sạch.
+- Nhánh `main`: đã push 03/12 theo lời người dùng (`main` = `origin/main`); thư mục làm việc sạch.
 - **Người dùng chưa thử tay gì từ khi xong `HVACPIPESIZE`** (19/11). Mọi việc thử tay nằm ở
   `docs/MANUAL_TESTS.md` (T1–T64), người dùng làm một đợt vào lúc khác; Claude không nhắc thử tay
   sau từng bước. Cột "Đã thử tay" dưới đây ghi số mục T tương ứng.
@@ -320,17 +324,25 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 | 01/12 | máy `Admin` (agent con; mã session không ghi lại) | Bàn giao máy `Admin` (`ac7f3a0`); bỏ `*.dwl` khỏi git (`d60ccca`); cảnh báo cửa sổ duyệt sang tiếng Việt và quyết định Q20 (`ecb6b72`, `0c009cd`). **D1** từ bản dở: lệnh `HVACLOADUNITS`, test, 6 kịch bản; chạy T48 trên ZWCAD (`573b31f`, `214c336`). Rút gọn `CLAUDE.md`, thêm `docs/COMMANDS.md`, `docs/TESTING.md` (`b46186e`); chính sách usage/test. **D2** `propose_load_units` (`ed498fc`–`9c9cfab`, mốc ZWCAD 1 543). **A1** lõi tính cỡ ống gió (`d8e5572`), **A2** chế độ tính cỡ của `HVACDUCTLINE` (`05f3853`), **B1** `WaterSizingCore` (`960fc20`), **B2** `HVACWATERSIZE` (`bd9551d`, mốc 1 588; sửa runner scripted khôi phục `HVACAI_TEST_SETTINGS`). Bảng ống thép của người dùng (`4c7f3f1`). **E** `propose_water_sizes`, `size_mode`, `HVACDUCTCHECK` (`2a3db49`): kế hoạch hoàn tất. Bàn giao `1d92a79`. Người dùng push tới `1d92a79`. |
 | 01/12 tối | `54890397` (máy `PC`, agent con) | Kiểm git sau các việc của máy `Admin` và cập nhật file này (không build, không chạy test theo chính sách usage): bỏ các ghi chép "D1 dở", số test cũ và danh sách việc đã xong (`e7f2ec6`). |
 | 01/12 tối – 02/12 | `54890397` (máy `PC`, agent con) | **Người dùng báo: dòng ống đứng trong dialog `HVACQTO` không xoá được.** Nguyên nhân: grid `EditMode=EditOnEnter` và không có ô đầu dòng, nên Delete chỉ xoá một ký tự; các dòng được nhớ trong `%APPDATA%\HvacAiCadAddin\HVACQTO.settings` (dòng `shaft=`). Sửa `TakeoffSettingsForm.cs`: `EditOnKeystrokeOrF2`, hiện ô đầu dòng, chọn nhiều dòng; bấm ô chữ / ô đầu dòng chọn cả dòng, Delete xoá dòng; nút "Xóa dòng" và "Không có ống đứng"; bảng trống được lưu (không còn dòng `shaft=`) nên lần sau mở ra trống; bấm ô "Loại ống" mở danh sách (Delete không làm gì ở đó). Build AutoCAD 2021 0 lỗi 0 cảnh báo, core `Qto` 19 311; ZWCAD chưa build; T64 (`47f1524`). **Trả lời:** các lệnh vẽ ống gió / ống nước không vẽ trục đứng (mục 4.3). **Yêu cầu mới:** trục đứng ống gió / ống nước bằng block `REC_UP` / `c-sec` của template: kế hoạch nháp `HVACMEPRISER` (chưa duyệt, chưa viết mã), bị chặn vì template đã lưu không có hai block (mục 4.3). `d91e77b`: Copilot tự duyệt PowerShell chỉ đọc khi đọc kết quả lớn của tool MCP. Cập nhật file này. |
+| 02/12 | `f196b7b5` (máy `Admin`, agent con) | `HVACMEPRISER` R1–R4 (`docs/MEP_RISER_PLAN.md`); kế hoạch các loại máy `docs/UNIT_FAMILIES_PLAN.md` U1–U5; MCP 27 tool; bàn giao `ce3194a`, người dùng push tới đó. |
+| 03/12 | `f196b7b5` (máy `Admin`, agent con) | U6 (`d846b98`, `8e1ebe2`, mốc chạy đủ qua). Người dùng thấy Copilot yếu: kế hoạch host AI `docs/AI_HOSTS_PLAN.md` (chọn Codex thay cho connector ChatGPT web), H1–H3 (`1d4f2b0`, `37ae409`, `f495d29`, `26a3a20`). Ước lượng token của host Claude Code: mở phiên khoảng 20–30 nghìn token (phần lớn là phần nền của Claude Code; brief 12 KB khoảng 4–5 nghìn), mô tả 27 tool khoảng 19 nghìn nếu nạp hết (Claude Code chỉ nạp tool được dùng). Lưu phím tắt CAD vào `cad_config\`; push theo lời người dùng. |
 
 ## 4. Việc đang dở
 
-### 4.0 Tiếp tục từ đâu (02/12 tối, máy `Admin`)
+### 4.0 Tiếp tục từ đâu (03/12, máy `Admin`)
 
-**Việc kế tiếp: U6 của `docs/UNIT_FAMILIES_PLAN.md`, chỉ làm khi người dùng bảo** (người dùng dặn 02/12: dừng sau U5, chưa làm U6).
-- **Nội dung U6:**
-  - `HVACQTO` / `export_boq` đếm các block mới: máy các loại, hộp gió, cửa gió, van VCD, chiều dài ống mềm theo xdata `HVACAI_UNITPART`.
-  - Lần chạy đủ ở mốc: core, Python, ZWCAD `-Suite all`, AutoCAD scripted, **không** dùng `-ZwDump`.
-  - Thử tay mới đánh số từ T73.
-- **Không có phần dở chưa commit.** Working tree chỉ có `CAD/MEP_DWT_3.dwg` (template người dùng đã sửa, chưa commit) và `CAD/MEP_DWT_3.bak`.
+**Không có kế hoạch nào đã duyệt mà chưa làm.** Việc mới cần người dùng chọn (mục 4.2). Không có phần dở chưa commit.
+
+**Đã xong 03/12 (máy `Admin`):**
+1. **U6** (`d846b98`, tài liệu `8e1ebe2`): `HVACQTO` / `export_boq` đếm máy 9 loại, dàn nóng cục bộ, hộp gió / cửa gió / VCD, chiều dài ống mềm theo dây cung (xdata `HVACAI_UNITPART`); thử tay T73.
+   - **Mốc chạy đủ (không `-ZwDump`):** core 104 586, Python 138 (143 sau phần host), ZWCAD `-Suite all` 1 874 / 0 lỗi, AutoCAD scripted 529 / 0, replay 354, DuctAcad 516.
+   - Hai bản add-in tự nạp (`bin\x64`, `bin\Zw`) build lại 03/12 09:09, đã có R1–U6.
+2. **Host AI** (`docs/AI_HOSTS_PLAN.md`, H1–H3):
+   - `hosts\setup-ai-hosts.ps1 [-Target] [-Claude] [-Codex] [-WriteCodexConfig]` tạo `C:\Users\Admin\HVAC_AI_HOST`: `CLAUDE.md` = `AGENTS.md` (brief tiếng Việt 12 KB sinh từ `mcp_server.hvac_assistant()`), `.mcp.json`, `.claude/settings.json` (cấm Edit / Write / Bash / PowerShell / NotebookEdit, cho 13 tool chỉ đọc chạy không hỏi), lệnh `/hvac`, `.codex/config.toml` (sandbox chỉ đọc).
+   - Codex 0.158.0 đã cài. Mục MCP chỉ vào `~/.codex/config.toml` khi người dùng chạy với `-WriteCodexConfig` (có bản sao lưu). Tài khoản ChatGPT miễn phí có dùng được Codex không: chưa chắc.
+   - Thử tay T74 (Claude Code), T75 (Codex). Lần chạy `claude` đầu tiên trong thư mục host phải duyệt server `hvac-cad`.
+3. **Phím tắt CAD** vào `cad_config\` (xem mục 1, "Những thứ không có trong git"). Trong `acad.pgp` hai dòng `CC *CIRCLE` và `DS *DIMSTYLE` thiếu dấu phẩy nên AutoCAD bỏ qua; người dùng chưa quyết có sửa không.
+4. **Template:** `CAD/MEP_DWT_3.dwg` đã sửa (02/12 12:36) vào git ở `02f30c8` cùng `CAD/MEP_DWT_3.bak` (26 MB, bản cũ 07/04); commit đó vốn chỉ để thêm `docs/AI_HOSTS_PLAN.md`, agent stage nhầm. Người dùng bảo đẩy thư mục `CAD` lên 03/12.
 
 **Đã xong 02/12 (máy `Admin`):**
 1. **Trục đứng `HVACMEPRISER`.** Kế hoạch, quyết định và tiến độ ở `docs/MEP_RISER_PLAN.md`.
@@ -367,10 +379,7 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 
 #### Việc agent chưa làm xong (thật sự còn lại)
 
-1. **Build lại add-in khi CAD đã đóng.**
-   - `bin\Zw\Debug\net48` (ZWCAD tự nạp) build 02/12 08:43, chưa có R1–U5.
-   - `bin\x64\Debug\net48` build 02/12 18:03, có thể chưa có U5.
-   - Các agent build vào `%TEMP%` vì CAD của người dùng đang chạy.
+1. ~~Build lại add-in khi CAD đã đóng~~ **Xong 03/12 09:09** (cả `bin\x64` và `bin\Zw`, có R1–U6).
 2. **`run-e2e-real.ps1` vẫn bắt buộc `-Drawings`** (`[Parameter(Mandatory = $true)]`, chưa sửa), kể cả khi chỉ chạy
    `-Run rooms_chain` (không dùng bản vẽ thầu): tạm đưa một thư mục chứa hai bản sao `MEP_DWT_3.dwg` tên `M-1-07 ...dwg` /
    `M-4-12 ...dwg` (chúng chỉ được DXFOUT). Lỗi nhỏ, chỉ sửa khi người dùng muốn.
@@ -428,8 +437,9 @@ Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_P
 9. ~~Có giữ các bản vẽ trong `CAD/` ở git không~~ **Chốt 29/11: giữ trong git** (mục 1). Không
    `git rm`; vẫn không thêm bản vẽ khách hàng mới.
 10. **Việc người dùng tự làm:**
-    - **Push** 19 commit `913851a`…`63e75e8` (02/12, máy `Admin`) và commit cập nhật file này. Template `CAD/MEP_DWT_3.dwg` đã sửa
-      (có `REC-UP`, `c-sec`), chưa commit: người dùng tự quyết có commit không.
+    - ~~Push các commit 02/12–03/12~~ người dùng bảo push 03/12 (gồm template `CAD/MEP_DWT_3.dwg` đã sửa, có `REC-UP`, `c-sec`).
+    - **Host AI:** chạy `hosts\setup-ai-hosts.ps1 -Codex -WriteCodexConfig` nếu muốn dùng Codex, đăng nhập Codex; lần đầu mở `claude`
+      trong `C:\Users\Admin\HVAC_AI_HOST` thì duyệt server `hvac-cad` (T74–T75).
     - ~~Push `e7f2ec6`, `47f1524`, `d91e77b`~~ đã push (tới `dbc20b9`). Các commit 29/11–01/12 tới `1d92a79` đã push. Nếu hai tag `hvacstretch-before-*` còn trên máy
       `Admin`: `git push origin --tags` từ đó.
     - **Thử tay** theo `docs/MANUAL_TESTS.md` (T1–T64, có "Lộ trình ngắn đề xuất"), một đợt vào lúc khác. Claude không nhắc
@@ -444,11 +454,13 @@ Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_P
     (Q17), ngưỡng cờ, các lựa chọn mở của C1/C2/C3 và ngôn ngữ cảnh báo: người dùng đã chốt 01/12 (Q20).
     Q18/Q19 (bổ sung C3) đã chốt 30/11 (mục 5). **Kế hoạch đã làm xong 01/12**; lựa chọn còn mở của D1–E: mục 4.0.
 12. ~~Trục đứng ống gió / ống nước~~ **Xong 02/12** (mục 4.0; `docs/MEP_RISER_PLAN.md`).
-13. **U6 của `docs/UNIT_FAMILIES_PLAN.md`:** chờ người dùng bảo làm.
+13. ~~U6 của `docs/UNIT_FAMILIES_PLAN.md`~~ **Xong 03/12** (mục 4.0).
+14. **Phím tắt:** có sửa hai dòng thiếu dấu phẩy `CC *CIRCLE`, `DS *DIMSTYLE` trong `acad.pgp` không (mục 4.0, ý 3).
 
 ### 4.2 Việc kỹ thuật
-1. **Việc đã duyệt mà chưa làm: chỉ U6** của `docs/UNIT_FAMILIES_PLAN.md` (đợi người dùng bảo). Phase 2, `docs/SIZING_REVIEW_PLAN.md`
-   (P0–E), `docs/MEP_RISER_PLAN.md` (R1–R4) và U1–U5 đã xong. Việc mới cần người dùng chọn, và việc lớn cần kế hoạch được duyệt trước (cho cả hai CAD). Ứng viên, theo `CLAUDE.md`
+1. **Không còn việc đã duyệt mà chưa làm.** Phase 2, `docs/SIZING_REVIEW_PLAN.md` (P0–E), `docs/MEP_RISER_PLAN.md` (R1–R4),
+   `docs/UNIT_FAMILIES_PLAN.md` (U1–U6) và `docs/AI_HOSTS_PLAN.md` (H1–H3) đã xong. Ý tưởng nhỏ đã nêu (chưa làm): rút gọn brief
+   host 12 KB và mô tả dài của các tool để host tốn ít token hơn. Việc mới cần người dùng chọn, và việc lớn cần kế hoạch được duyệt trước (cho cả hai CAD). Ứng viên, theo `CLAUDE.md`
    "Next steps": sửa `HVACSTRETCH` chỉ theo lỗi người dùng báo; schema MEP chung trước khi mở rộng bóc khối lượng; thay bảng W/m²
    khi có bảng thật; dữ liệu lỗi gán nhãn trước AI dự đoán (Phase 3); các lỗi nhỏ ở mục 4.0. Mỗi việc giao một agent; chạy test theo
    chính sách 01/12 (mục 5). Phần ZWCAD chỉ chạy được trên máy `Admin`; trên máy `PC` làm được phần AutoCAD 2021 và lõi.
@@ -761,8 +773,10 @@ Memory mới trên máy `Admin` (01–02/12), tạo lại trên máy khác:
     ở 2 chỗ. Từ 02/12 bỏ hẳn bước so sánh `-ZwDump`.
 12. **reuse-existing-code** (feedback, 02/12): tận dụng tối đa code và công cụ có sẵn; ghi rõ trong mọi lời giao việc cho agent.
 13. **mep-riser-plan** (project, 02/12): câu trả lời về trục đứng, thông số `REC-UP` / `c-sec`, R1–R4 xong.
-14. **unit-families-request** (project, 02/12): câu trả lời về các loại máy, thông số block, U1–U5 xong, U6 chờ người dùng bảo.
+14. **unit-families-request** (project, 02–03/12): câu trả lời về các loại máy, thông số block, U1–U6 xong.
 15. **sizing-review-plan** (project, 30/11–02/12): quyết định và tiến độ của `SIZING_REVIEW_PLAN` (xong hết).
+16. **ai-hosts-request** (project, 03/12): host Claude Code + Codex, thư mục `C:\Users\Admin\HVAC_AI_HOST`, H1–H3 xong.
+17. **zwcad-aliases-from-autocad** (project, 30/11): alias `acad.pgp` đã gộp vào `ZWCAD.pgp` (có bản sao lưu); bản sao cả hai ở `cad_config\`.
 
 ## 7. Kết quả nghiên cứu và đề xuất
 
