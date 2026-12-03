@@ -1110,3 +1110,17 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
   5. Trong cửa sổ duyệt (T70): dời dàn nháp bằng thao tác `move_unit` của cửa sổ hoặc bằng Copilot: các chi tiết nháp đi cùng dàn. Lưu ý: lệnh `MOVE` tay vẫn để chi tiết nháp lại (chỉ vẽ lại khi sửa dòng đó).
   6. Ống đứng: "vẽ ống đứng gió cấp + hồi cho 3 tầng, tầng 3 lưu lượng 600 CMH" (không cần chọn trước): `propose_risers(kind="duct", floors=[...])`; CAD nhắc bấm điểm chuẩn từng tầng (tầng xa nguồn nhất trước; đủ số tầng đã nêu thì tự dừng), hộc kỹ thuật, bảng cỡ mở cho bạn sửa rồi Apply, điểm đặt bảng thống kê, rồi hỏi Yes/No cuối. Tầng đã có tên / chiều cao / lưu lượng thì không hỏi lại tên và không hỏi chọn đối tượng. Không có hộp thoại cài đặt (dùng cài đặt đã nhớ cộng giá trị Copilot truyền). Thử thêm `kind="water"` (`pipe_type`, `demand_unit="lpm"`) và `kind="drain"`. Esc ở bước bấm: `esc`, đóng bảng: `cancelled`, không có gì được vẽ.
 - Tự động: kịch bản `bridge_units_family`, `bridge_loadunits_family`, `bridge_move_unit`, `bridge_move_unit_wall`, `loadunits_ducted_move`, `bridge_risers`, `bridge_risers_water` (AutoCAD và ZWCAD), `UnitCoreTests` (tính điểm đến, tường, xoay, cảnh báo mới), `BridgeCoreTests` (tham số), `UnitProfileTests` và `tests.test_bridge`; cần người: bấm chọn trong CAD khi `pick`, khung xem trước, `MOVE` tay, giao diện Copilot.
+
+
+### T73. `HVACQTO` / `export_boq` đếm dàn lạnh các họ, dàn nóng local, hộp gió, miệng gió, ống mềm (AutoCAD 2023 và ZWCAD 2026; U6 03/12)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: bản vẽ của T68-T71 (dàn treo tường local, máy giấu trần cùng cụm hộp gió, dàn nóng local), thêm một dàn lạnh VRV treo tường / giấu trần.
+- Các bước và mong đợi:
+  1. Chọn tất cả rồi `HVACQTO` (hoặc `export_boq`): bảng khối lượng có dòng "Dàn lạnh VRV treo tường / giấu trần nối ống gió Inverter n kW", "Dàn lạnh cục bộ ... n kW" (máy treo tường local theo kW trong thẻ, mỗi cỡ một dòng), "Dàn nóng máy lạnh cục bộ Inverter n kW" (OU-NIV) và, nếu chọn `HeatPump`, "... bơm nhiệt n kW".
+  2. Máy giấu trần có cụm: dòng "Hộp gió cấp / hồi W x L x H mm", "Van điều chỉnh lưu lượng gió (VCD)", "Miệng gió cấp / hồi <tên block> 600 x 600 mm" đủ số lượng; ống mềm là hai dòng "Ống gió mềm cấp" / "hồi" (mét) ở nhóm "ống khác", tính theo khoảng cách hai đầu (1,5 m mỗi ống mềm mặc định), không phải độ dài nét ngoằn ngoèo; đoạn ống gió cứng `REC_` của cụm tính vào diện tích ống gió như mọi ống `REC_`, không thành dòng thiết bị.
+  3. Không đếm hai lần: một dàn lạnh VRV cassette vẫn một dòng cũ ("Dàn lạnh VRV Cassette âm trần Inverter n kW"); mỗi bộ phận của cụm chỉ một dòng.
+  4. Trong cửa sổ `HVACLOADUNITS` đang duyệt (chưa Commit) chọn tất cả rồi `HVACQTO`: dàn và chi tiết NHÁP không được đếm, dòng lệnh báo "Review drafts skipped"; sau Commit thì đếm đủ.
+- Tự động: `HvacQtoCoreTests` (cách ghi dòng, gộp dòng, REC_, ống mềm), kịch bản `qto_units_ducted`, `qto_units_wall`, `qto_units_local` (AutoCAD và ZWCAD); cần người: bản nháp trong cửa sổ duyệt, bản vẽ thật nhiều phòng, mở file Excel xem công thức.
+
