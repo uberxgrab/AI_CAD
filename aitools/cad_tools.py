@@ -562,8 +562,12 @@ def export_boq(contingency_factor: float | None = None, gauge_bands: list[dict] 
 
 PLACEHOLDER_NOTE = ("Các giá trị W/m2 trong heat_load_table.json là GIÁ TRỊ TẠM (placeholder) cho đến khi người dùng gửi bảng "
                     "của họ: kết quả kW chỉ để tham khảo. (W/m2 values are PLACEHOLDERS.)")
-PORTS_NOTE = ("Vị trí cổng ống của dàn cassette (FCU-CAS / IU-CAS: gas 475,-300, nước ngưng 475,-650 theo toạ độ block) là GIẢ "
-              "ĐỊNH, block mẫu không có cổng: nhắc người dùng kiểm tra. (The cassette port offsets are ASSUMPTIONS.)")
+PORTS_NOTE = ("Cổng ống của các model CHƯA có quy tắc do người dùng bấm là GIẢ ĐỊNH: quy tắc mặc định của cassette (FCU-CAS / "
+              "IU-CAS: gas 475,-300, nước ngưng 475,-650 theo toạ độ block; block mẫu không có cổng) hoặc điểm chèn block. "
+              "Danh sách `ports` cho biết từng model: picked (vừa bấm), rule (quy tắc có sẵn, xem pattern), insertion "
+              "(điểm chèn). Nhắc người dùng kiểm tra; pick_ports=\"missing\" cho họ bấm cổng trong CAD. (Port offsets of "
+              "models without a picked rule are ASSUMPTIONS.)")
+PICK_PORTS = ("none", "missing", "all")
 ROOM_LAYER = "HVAC-ROOM"
 ROOM_APP = "HVACAI_ROOM"
 
@@ -1042,9 +1046,14 @@ def _target_args(name: str, value, out: dict) -> None:
 
 def propose_routes(kinds: list[str] | None = None, target="pick", route_mode: str | None = None,
                    port_mode: str | None = None, min_stub: float | None = None, drain_target=None, power_target=None,
-                   session: int | None = None, mode: str | None = None, progress=None) -> dict:
+                   session: int | None = None, mode: str | None = None, progress=None, pick_ports: str | None = None) -> dict:
     """HVACROUTEDRAFT on the unit blocks the user selected: rough orthogonal trees to the target ("pick": the user picks
-    it in CAD; "shaft": the nearest HVACROOMS shaft; or [x, y]), preview + Yes/No in CAD (one undo group)."""
+    it in CAD; "shaft": the nearest HVACROOMS shaft; or [x, y]), preview + Yes/No in CAD (one undo group). pick_ports =
+    none | missing | all: the user picks the ports of each selected model (without a rule / every model) in CAD first."""
+    if pick_ports is not None:
+        pick_ports = str(pick_ports).strip().lower()
+        if pick_ports not in PICK_PORTS:
+            raise CadToolError("pick_ports must be \"none\", \"missing\" or \"all\".")
     mode = privacy.effective_mode(mode)
     sess = _session(session)
     args: dict = {}
@@ -1059,6 +1068,8 @@ def propose_routes(kinds: list[str] | None = None, target="pick", route_mode: st
         args["port_mode"] = port_mode
     if min_stub is not None:
         args["min_stub"] = float(min_stub)
+    if pick_ports is not None and pick_ports != "none":
+        args["pick_ports"] = pick_ports
     out = _done(sess, mode, _call(sess, "propose_routes", args, mode, progress), "propose_routes")
     if out.get("status") == "done" and (out.get("settings") or {}).get("port_mode") == "port":
         out["ports_assumption"] = PORTS_NOTE

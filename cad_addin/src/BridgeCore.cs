@@ -2552,6 +2552,16 @@ namespace HvacAiCadAddin.Bridge
 
         /// <summary>The shortest stub the target gets (mm).</summary>
         [DataMember(Name = "min_stub", EmitDefaultValue = false)] public double? MinStub;
+
+        public const string PickPortsNone = "none";
+        public const string PickPortsMissing = "missing";
+        public const string PickPortsAll = "all";
+
+        /// <summary>
+        /// none (default), missing (the user picks the ports of each selected model without a port rule) or all (of every
+        /// selected model), on one highlighted unit of the model; only with port_mode port.
+        /// </summary>
+        [DataMember(Name = "pick_ports", EmitDefaultValue = false)] public string PickPorts;
     }
 
     /// <summary>
@@ -2866,6 +2876,8 @@ namespace HvacAiCadAddin.Bridge
         public static readonly string[] RouteKinds = { "refrig", "drain", "power" };
         public static readonly string[] RouteModes = { "corridor", "best", "trunk", "mst" };
         public static readonly string[] PortModes = { "port", "insertion" };
+        public static readonly string[] PickPortsValues =
+            { BridgeRoutesArgs.PickPortsNone, BridgeRoutesArgs.PickPortsMissing, BridgeRoutesArgs.PickPortsAll };
 
         public static string CheckRoutes(BridgeRoutesArgs args)
         {
@@ -2894,6 +2906,8 @@ namespace HvacAiCadAddin.Bridge
                 return "port_mode must be port or insertion.";
             if (args.MinStub.HasValue && !(Finite(args.MinStub.Value) && args.MinStub.Value >= 0 && args.MinStub.Value <= 20000))
                 return "min_stub must be between 0 and 20000 mm.";
+            if (args.PickPorts != null && Array.IndexOf(PickPortsValues, args.PickPorts) < 0)
+                return "pick_ports must be none, missing or all.";
             return null;
         }
 

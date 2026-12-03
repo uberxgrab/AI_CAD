@@ -404,6 +404,22 @@ namespace BridgeCoreTests
             BridgeRoutesArgs a = BridgeJson.FromJson<BridgeRoutesArgs>("{\"target\":\"point\",\"point\":[1,2]}");
             Check.True("kinds left out stay unset (the dialog's remembered ticks apply)", a.Kinds == null && a.Mode == null && !a.MinStub.HasValue);
             Check.Near("point x", 1, a.Point[0]);
+            Check.True("pick_ports left out stays unset (none)", a.PickPorts == null);
+
+            // pick_ports: none / missing / all, anything else refused before the request is queued.
+            foreach (string value in new[] { "none", "missing", "all" })
+            {
+                Check.Equal("pick_ports " + value, "ack", Answer(hub, "propose_routes", "{\"target\":\"shaft\",\"pick_ports\":\"" + value + "\"}"));
+                Check.Equal("pick_ports " + value + " parsed", value,
+                    BridgeJson.FromJson<BridgeRoutesArgs>("{\"pick_ports\":\"" + value + "\"}").PickPorts);
+            }
+
+            Check.Equal("pick_ports with port_mode insertion is accepted (ignored in CAD)", "ack",
+                Answer(hub, "propose_routes", "{\"port_mode\":\"insertion\",\"pick_ports\":\"all\"}"));
+            Check.Equal("unknown pick_ports", "bad_args", Code(hub, "propose_routes", "{\"pick_ports\":\"some\"}"));
+            Check.Equal("pick_ports is case-sensitive", "bad_args", Code(hub, "propose_routes", "{\"pick_ports\":\"All\"}"));
+            Check.Equal("empty pick_ports", "bad_args", Code(hub, "propose_routes", "{\"pick_ports\":\"\"}"));
+            Check.Contains("pick_ports message", Answer(hub, "propose_routes", "{\"pick_ports\":\"yes\"}"), "pick_ports must be none, missing or all");
         }
 
         private static void SnapshotMeta()

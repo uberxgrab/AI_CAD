@@ -166,6 +166,13 @@ cần **vùng chọn riêng** trong CAD; chọn trước rồi mới hỏi Copil
    kiểm tra trên dàn thật. Sau đó chạy `HVACREFRIG` / `HVACDRAIN` / `HVACPOWERWIRE` trên tuyến nháp, gốc ở điểm
    Copilot báo (`next_steps`).
 
+   **Bấm cổng ống từng model (`pick_ports`, 03/12).** Nói "… và cho tôi bấm cổng của các model chưa có cổng"
+   (`pick_ports="missing"`; `"all"` = mọi model): trước khi hỏi điểm đích, CAD in `Ports of <tên block>:`, tô sáng MỘT dàn
+   của model đó và hỏi cổng ga, hướng ống ra, cổng nước ngưng, hướng (như nút "Pick ports from a unit..." của
+   `HVACROUTEDRAFT`); **Esc** bỏ qua model đó. Quy tắc bấm được lưu ngay vào thiết lập `HVACROUTEDRAFT`, kể cả khi sau đó
+   bạn trả lời **No**. Kết quả có `ports`: mỗi model một dòng, `picked` (vừa bấm), `rule` (quy tắc có sẵn, kèm `pattern`)
+   hay `insertion` (điểm chèn). Với `port_mode="insertion"` thì `pick_ports` bị bỏ qua.
+
 Gõ `U` một lần sau mỗi bước là bỏ đúng bước đó (ví dụ sau bước 4: mất tuyến nháp, dàn lạnh vẫn còn).
 
 ### 3.5b Họ dàn lạnh theo phòng, hồ sơ máy, dời dàn, ống đứng (U5 và R4, 02/12)

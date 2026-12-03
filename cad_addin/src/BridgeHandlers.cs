@@ -1656,12 +1656,13 @@ namespace HvacAiCadAddin.Commands
             }
 
             log.Add(string.Format(CultureInfo.InvariantCulture, "\nAI bridge, propose_routes: {0} unit block(s).", units.Count));
+            RoutePortsReport ports = PickModelPorts(hub, work, editor, db, units, settings, args.PickPorts, log);
             Vec2 centroid = RouteDraftOperation.Centroid(units);
             Vec2 target;
             string targetHow = args.Target ?? BridgeRoutesArgs.TargetPick;
             if (!ResolveTarget(hub, work, editor, db, targetHow, args.Point, "Pick the riser or outdoor-unit connection point", centroid, log, out target))
             {
-                EscRoutes(hub, work, units.Count, "The user did not pick the target point; nothing was drawn.");
+                EscRoutes(hub, work, units.Count, "The user did not pick the target point; nothing was drawn.", ports);
                 return;
             }
 
@@ -1670,14 +1671,14 @@ namespace HvacAiCadAddin.Commands
             if (settings.DrawDrain && args.DrainTarget != null
                 && !ResolveTarget(hub, work, editor, db, args.DrainTarget, args.DrainPoint, "Pick the drain target", centroid, log, out drainTarget))
             {
-                EscRoutes(hub, work, units.Count, "The user did not pick the drain target; nothing was drawn.");
+                EscRoutes(hub, work, units.Count, "The user did not pick the drain target; nothing was drawn.", ports);
                 return;
             }
 
             if (settings.DrawPower && args.PowerTarget != null
                 && !ResolveTarget(hub, work, editor, db, args.PowerTarget, args.PowerPoint, "Pick the power supply point", centroid, log, out powerTarget))
             {
-                EscRoutes(hub, work, units.Count, "The user did not pick the power supply point; nothing was drawn.");
+                EscRoutes(hub, work, units.Count, "The user did not pick the power supply point; nothing was drawn.", ports);
                 return;
             }
 
@@ -1688,7 +1689,7 @@ namespace HvacAiCadAddin.Commands
             {
                 log.Add("\nNothing to draw: every unit lies on its target.");
                 json.Prop("answer", "nothing_to_do").Prop("message", "Every unit lies on its target; nothing to draw.");
-                WriteRoutesPlan(json, settings, sets, units.Count, target, targetHow);
+                WriteRoutesPlan(json, settings, sets, units.Count, target, targetHow, ports);
                 hub.Succeed(work, json.EndObject().ToString(), Outcome("nothing_to_do", new Dictionary<string, double> { { "units", units.Count } }));
                 return;
             }
@@ -1697,7 +1698,7 @@ namespace HvacAiCadAddin.Commands
             ConfirmAnswer answer = RouteDraftOperation.Confirm(editor, sets, units.Count);
             string text = ProposalConfirm.ToText(answer);
             json.Prop("answer", text);
-            WriteRoutesPlan(json, settings, sets, units.Count, target, targetHow);
+            WriteRoutesPlan(json, settings, sets, units.Count, target, targetHow, ports);
             Dictionary<string, double> counts = new Dictionary<string, double> { { "units", units.Count }, { "polylines", pieces } };
             if (answer != ConfirmAnswer.Yes)
             {
@@ -1746,18 +1747,169 @@ namespace HvacAiCadAddin.Commands
             return RouteDraftOperation.PickTarget(editor, db, prompt, centroid, out target);
         }
 
-        private static void EscRoutes(BridgeHub hub, BridgeWork work, int units, string message)
+        private static void EscRoutes(BridgeHub hub, BridgeWork work, int units, string message, RoutePortsReport ports)
         {
-            string data = new BridgeJsonWriter().BeginObject()
+            BridgeJsonWriter json = new BridgeJsonWriter().BeginObject()
                 .Prop("answer", "esc")
                 .Prop("message", message)
-                .Prop("units", (long)units)
-                .EndObject().ToString();
-            hub.Succeed(work, data, Outcome("esc", new Dictionary<string, double> { { "units", units } }));
+                .Prop("units", (long)units);
+            WriteRoutePorts(json, ports);
+            hub.Succeed(work, json.EndObject().ToString(), Outcome("esc", new Dictionary<string, double> { { "units", units } }));
+        }
+
+        /// <summary>The ports each selected model got (picked now, an existing rule, or the insertion point) and the pick_ports note.</summary>
+        private sealed class RoutePortsReport
+        {
+            internal readonly List<KeyValuePair<string, string>> Models = new List<KeyValuePair<string, string>>();
+            internal readonly List<PortRule> Rules = new List<PortRule>();
+            internal string Note;
+        }
+
+        /// <summary>
+        /// pick_ports (port mode only): for each selected model in block-name order (all of them, or those without a port rule), one
+        /// unit of the model is highlighted and the user picks its ports on the command line (<see cref="RouteDraftOperation.PickPorts"/>).
+        /// A picked rule goes into the remembered HVACROUTEDRAFT settings at once (the stored ones, not the AI's overrides of this
+        /// call), so it stays even when the routes are answered No, and into <paramref name="settings"/> for this run. Esc skips the
+        /// model. Returns the ports every model ends up with.
+        /// </summary>
+        private static RoutePortsReport PickModelPorts(BridgeHub hub, BridgeWork work, Editor editor, Database db,
+            List<RouteDraftOperation.UnitRef> units, RouteDraftSettings settings, string pickPorts, Messages log)
+        {
+            List<RouteDraftOperation.UnitRef> models = units
+                .GroupBy(u => u.BlockName, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.First())
+                .ToList();
+            RoutePortsReport report = new RoutePortsReport();
+            bool portMode = settings.PortMode == RouteDraftSettings.PortsBlock;
+            bool wanted = pickPorts == BridgeRoutesArgs.PickPortsMissing || pickPorts == BridgeRoutesArgs.PickPortsAll;
+            if (wanted && !portMode)
+                report.Note = "pick_ports was ignored: port_mode is insertion, so the pipes end at the block insertion points.";
+
+            HashSet<string> picked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            List<RouteDraftOperation.UnitRef> toPick = !wanted || !portMode ? new List<RouteDraftOperation.UnitRef>()
+                : models.Where(m => pickPorts == BridgeRoutesArgs.PickPortsAll || RoutePorts.Find(settings.PortRules, m.BlockName) == null).ToList();
+            if (toPick.Count > 0)
+            {
+                // The pickfirst set may still be highlighted: only the unit whose ports are asked for is.
+                foreach (RouteDraftOperation.UnitRef unit in units)
+                    SetHighlight(db, unit.Id, false);
+            }
+
+            foreach (RouteDraftOperation.UnitRef model in toPick)
+            {
+                hub.Progress(work, BridgeStages.WaitingUserPick, "The user picks the ports of " + model.BlockName +
+                    " in CAD (one unit of the model is highlighted; Esc skips the model).");
+                log.Add("\nPorts of " + model.BlockName + ":");
+                PortRule rule;
+                bool ok;
+                SetHighlight(db, model.Id, true);
+                try
+                {
+                    ok = RouteDraftOperation.PickPorts(editor, db, model.Id, out rule);
+                }
+                finally
+                {
+                    SetHighlight(db, model.Id, false);
+                }
+
+                if (!ok)
+                {
+                    log.Add("\nPorts of " + model.BlockName + " skipped: " + (RoutePorts.Find(settings.PortRules, model.BlockName) != null
+                        ? "its existing port rule is used." : "its pipes end at the insertion point."));
+                    continue;
+                }
+
+                RouteDraftSettings stored = RouteDraftSettingsStore.Load();
+                RoutePorts.Upsert(stored.PortRules, rule.Clone());
+                RouteDraftSettingsStore.Save(stored);
+                RoutePorts.Upsert(settings.PortRules, rule);
+                picked.Add(model.BlockName);
+                log.Add("\nPort rule \"" + rule.Pattern + "\" saved in the HVACROUTEDRAFT settings.");
+            }
+
+            foreach (RouteDraftOperation.UnitRef model in models)
+            {
+                PortRule rule = portMode ? RoutePorts.Find(settings.PortRules, model.BlockName) : null;
+                string source = rule == null ? "insertion" : picked.Contains(model.BlockName) ? "picked" : "rule";
+                report.Models.Add(new KeyValuePair<string, string>(model.BlockName, source));
+                report.Rules.Add(rule);
+            }
+
+            return report;
+        }
+
+        // Highlight is only a visual cue: a failure is ignored.
+        private static void SetHighlight(Database db, ObjectId id, bool on)
+        {
+            if (id.IsNull)
+                return;
+            try
+            {
+                using (Transaction transaction = db.TransactionManager.StartTransaction())
+                {
+                    Entity entity = transaction.GetObject(id, OpenMode.ForRead) as Entity;
+                    if (entity != null && !entity.IsErased)
+                    {
+                        if (on)
+                            entity.Highlight();
+                        else
+                            entity.Unhighlight();
+                    }
+
+                    transaction.Commit();
+                }
+            }
+            catch (Autodesk.AutoCAD.Runtime.Exception)
+            {
+            }
+        }
+
+        // "ports": one entry per selected model {block, source, pattern (rule only), refrig, drain}, [x, y, dir] in block coordinates
+        // (dir null when the rule gives none) or null at the insertion point; then "pick_ports_note" when pick_ports was ignored.
+        private static void WriteRoutePorts(BridgeJsonWriter json, RoutePortsReport ports)
+        {
+            if (ports == null)
+                return;
+            json.Name("ports").BeginArray();
+            for (int i = 0; i < ports.Models.Count && i < MaxRows; i++)
+            {
+                PortRule rule = ports.Rules[i];
+                json.BeginObject()
+                    .Prop("block", ports.Models[i].Key)
+                    .Prop("source", ports.Models[i].Value);
+                if (rule != null && ports.Models[i].Value == "rule")
+                    json.Prop("pattern", rule.Pattern);
+                json.Name("refrig");
+                WritePort(json, rule, rule == null ? 0 : rule.RefrigX, rule == null ? 0 : rule.RefrigY, rule == null ? null : rule.RefrigDir);
+                json.Name("drain");
+                WritePort(json, rule, rule == null ? 0 : rule.DrainX, rule == null ? 0 : rule.DrainY, rule == null ? null : rule.DrainDir);
+                json.EndObject();
+            }
+
+            json.EndArray();
+            if (ports.Note != null)
+                json.Prop("pick_ports_note", ports.Note);
+        }
+
+        private static void WritePort(BridgeJsonWriter json, PortRule rule, double x, double y, string dir)
+        {
+            if (rule == null)
+            {
+                json.Null();
+                return;
+            }
+
+            json.BeginArray().Number(Round(x)).Number(Round(y));
+            if (string.IsNullOrEmpty(dir))
+                json.Null();
+            else
+                json.String(dir);
+            json.EndArray();
         }
 
         private static void WriteRoutesPlan(BridgeJsonWriter json, RouteDraftSettings settings, List<RouteDraftSet> sets, int units,
-            Vec2 target, string targetHow)
+            Vec2 target, string targetHow, RoutePortsReport ports)
         {
             json.Prop("units", (long)units)
                 .Name("target").Numbers(Round(target.X), Round(target.Y))
@@ -1796,6 +1948,7 @@ namespace HvacAiCadAddin.Commands
                     ? "The cassette port positions (FCU-CAS / IU-CAS: refrigerant 475,-300, drain 475,-650 in block units) are ASSUMPTIONS: " +
                       "the template blocks show no ports. Check them on the real units."
                     : "The pipes end at the block insertion points.");
+            WriteRoutePorts(json, ports);
         }
 
         // ---- propose_water_sizes (phase E) --------------------------------------------------------------------

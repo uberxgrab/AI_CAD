@@ -158,6 +158,9 @@ namespace HvacAiCadAddin.Commands
             public double Rotation;
             public double ScaleX = 1;
             public double ScaleY = 1;
+
+            /// <summary>The block reference (the AI bridge highlights one unit of a model while its ports are picked).</summary>
+            public ObjectId Id;
         }
 
         internal sealed class Shaft
@@ -228,7 +231,8 @@ namespace HvacAiCadAddin.Commands
                         Insertion = new Vec2(block.Position.X, block.Position.Y),
                         Rotation = block.Rotation,
                         ScaleX = block.ScaleFactors.X,
-                        ScaleY = block.ScaleFactors.Y
+                        ScaleY = block.ScaleFactors.Y,
+                        Id = id
                     });
                 }
 

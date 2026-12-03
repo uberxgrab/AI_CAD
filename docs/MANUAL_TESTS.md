@@ -479,6 +479,19 @@ dialog, osnap và các lựa chọn khác mặc định** đều phải thử ta
   6. OK, chọn đích: lá của nét nháp ga / nước ngưng chạm ĐÚNG điểm đã bấm trên cả dàn xoay, dàn lật và dàn thường cùng model; model khác vẫn theo dòng `FCU-CAS`. Chạy lại lệnh: dòng mới vẫn còn (đã lưu khi OK); Cancel sau khi bấm cổng thì không lưu.
 - Tự động: `RouteCoreTests` (đổi tọa độ thế giới → block và ngược lại khi xoay 0/37/90°, scale 1/2, lật X/Y, bốn hướng, hướng chéo, thay / thêm dòng, tên đúng thắng `FCU-CAS`); kịch bản `routedraft`, `bridge_routes` không đổi. Cần người: nút, các câu hỏi bấm điểm, osnap, dialog mở lại. ZWCAD: chưa build / thử (máy PC không có ZWCAD).
 
+### T77. AI `propose_routes` với `pick_ports="missing"`: người dùng bấm cổng của model chưa có quy tắc (03/12)
+- [ ] Đạt
+- Ghi chú:
+
+- Điều kiện: `HVACAIBRIDGE` Start, AI host (Claude Code / Copilot) nối với `hvac-cad`; bản vẽ có HAI model dàn lạnh: một model `FCU-CAS-...` (có quy tắc mặc định `FCU-CAS`) và một model KHÔNG khớp quy tắc nào (ví dụ block `IU-WALL...` hoặc một block tự đặt tên), mỗi model vài dàn; nhớ các dòng cổng hiện có trong dialog `HVACROUTEDRAFT`.
+- Các bước và mong đợi:
+  1. Chọn tất cả các dàn trong CAD, nhờ AI gọi `propose_routes(target="pick", pick_ports="missing")`. Dòng lệnh in "Ports of <tên model không có quy tắc>:", MỘT dàn của model đó được tô sáng (các dàn khác không sáng), hỏi cổng ga / hướng / cổng nước ngưng / hướng như T76; KHÔNG hỏi gì cho model `FCU-CAS`.
+  2. Bấm xong: báo "Port rule ... saved"; sau đó mới hỏi điểm đích, rồi preview + Yes/No. Trả lời **No**: không vẽ gì; mở `HVACROUTEDRAFT` → bảng cổng CÓ dòng mới mang đúng tên block (đã lưu dù trả lời No), các thiết lập AI truyền (ví dụ kinds / mode) KHÔNG bị lưu thay dialog.
+  3. Kết quả AI: `ports` có một mục cho mỗi model: model vừa bấm `source = picked` với `refrig` / `drain` = [x, y, hướng] trong hệ block; model cassette `source = rule`, `pattern = FCU-CAS`. Gọi lại với `pick_ports="missing"`: không hỏi gì nữa, model đó giờ là `rule`.
+  4. Gọi `pick_ports="all"` và bấm **Esc** ở model đầu: model đó bị bỏ qua (giữ quy tắc cũ, hoặc `source = insertion` nếu không có quy tắc), model kế vẫn được hỏi; dàn được tô sáng tắt sáng sau mỗi model.
+  5. `port_mode="insertion"` + `pick_ports="all"`: không hỏi cổng, kết quả có `pick_ports_note` (bị bỏ qua), mọi mục `source = insertion`.
+- Tự động: `BridgeCoreTests` (giá trị none / missing / all, giá trị sai bị từ chối), `tests.test_bridge` (truyền tham số, `ports`), kịch bản `bridge_routes` (pick_ports missing khi mọi model đã có quy tắc: không hỏi, `ports` = rule). Cần người: tô sáng, các câu hỏi bấm điểm, lưu quy tắc, Esc. ZWCAD: chưa build / thử (máy PC không có ZWCAD).
+
 ### T30. `HVACRISER` (22/11)
 - [ ] Đạt
 - Ghi chú:

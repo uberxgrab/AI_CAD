@@ -80,8 +80,8 @@ folder and name). propose_norm needs a saved project map (map_name) or returns s
 needs_map with a proposal to confirm with the user. Rooms -> loads -> units -> routes on a selected
 plan: propose_rooms (needs wall_layers; without them status needs_wall_layers lists the layers to
 confirm with the user) -> propose_loads (W/m2 values are PLACEHOLDERS: say so) -> propose_units ->
-propose_routes (target "pick" asks the user to pick in CAD; "shaft" or [x, y]; the cassette port
-offsets are assumptions). Each step needs its own selection in CAD (the rooms for loads / units,
+propose_routes (target "pick" asks the user to pick in CAD; "shaft" or [x, y]; port offsets of models
+without a picked rule are assumptions; pick_ports="missing" / "all" lets the USER pick them in CAD). Each step needs its own selection in CAD (the rooms for loads / units,
 the unit blocks for routes). If a call returns status pending, the user
 has not answered yet: call cad_result(id) later (also for a review: state review_open /
 committed / cancelled / abandoned). get_privacy_mode tells which text/image limits
@@ -581,18 +581,25 @@ def set_unit_profile(room_type: str, family: str | None = None, variant: str | N
 def propose_routes(kinds: list[str] | None = None, target: str | list[float] = "pick", mode: str | None = None,
                    port_mode: str | None = None, min_stub: float | None = None,
                    drain_target: str | list[float] | None = None, power_target: str | list[float] | None = None,
-                   session: int | None = None, privacy_mode: str | None = None,
+                   pick_ports: str | None = None, session: int | None = None, privacy_mode: str | None = None,
                    ctx: Context | None = None) -> CadToolResult:
     """HVACROUTEDRAFT on the indoor-unit blocks the user selected in CAD: rough orthogonal draft trees (kinds = refrig,
     drain, power; default the dialog's remembered ticks) from each unit's port to the target, on HVAC-DRAFT-REFRIG /
     -DRAIN / -POWER, for HVACREFRIG / HVACDRAIN / HVACPOWERWIRE afterwards. target = "pick" (default: the USER PICKS
     the riser / outdoor-unit connection point in CAD, or types Shaft there), "shaft" (centre of the nearest HVACROOMS
     shaft) or [x, y] in mm; drain_target / power_target the same for those drafts (default: target). mode = corridor
-    (follows corridor / lobby rooms) | best | trunk | mst; port_mode = port | insertion; min_stub mm. The cassette
-    port offsets are ASSUMPTIONS (the template blocks show no ports): say so. CAD previews the trees and the user
-    answers Yes/No there (one undo group). Returns per draft the polylines, length, root and `answer`."""
+    (follows corridor / lobby rooms) | best | trunk | mst; port_mode = port | insertion; min_stub mm.
+    pick_ports = none (default) | missing | all (port_mode port only; ignored with insertion, the result says so): before
+    the routes, the USER picks the ports in CAD for each selected model (missing: only the models without a port rule;
+    all: every model), one unit of the model is highlighted; Esc skips a model (it keeps its rule or ends at the
+    insertion point). Picked rules are saved in the HVACROUTEDRAFT settings at once, even if the routes are answered No.
+    Port offsets of models WITHOUT a picked rule are ASSUMPTIONS (default rules for FCU-CAS / IU-CAS, the template blocks
+    show no ports) or the insertion point: say so; the `ports` result tells which, per model {block, source = picked |
+    rule (with its pattern) | insertion, refrig / drain = [x, y, dir] in block coordinates or null}. CAD previews the
+    trees and the user answers Yes/No there (one undo group). Returns per draft the polylines, length, root and
+    `answer`."""
     return cad_tools.propose_routes(kinds, target, mode, port_mode, min_stub, drain_target, power_target, session,
-                                    privacy_mode, _progress(ctx))
+                                    privacy_mode, _progress(ctx), pick_ports)
 
 
 HVAC_ASSISTANT = """\
@@ -688,7 +695,9 @@ Làm việc trên bản vẽ ĐANG MỞ trong CAD (cầu nối AI):
       khi vùng chọn có nhiều dàn). CAD hiện preview, người dùng bấm Yes/No; new_warnings là các cảnh báo MỚI do việc dời.
    d. Người dùng chọn các block dàn lạnh: propose_routes(target="pick") -> báo người dùng BẤM ĐIỂM ĐÍCH
       (ống đứng / dàn nóng) trong CAD, hoặc gõ Shaft; target="shaft" dùng hộp kỹ thuật gần nhất; hoặc
-      [x, y]. Nói rõ vị trí cổng ống của cassette là GIẢ ĐỊNH. Sau đó người dùng chạy HVACREFRIG /
+      [x, y]. Cổng ống của model chưa có quy tắc bấm tay là GIẢ ĐỊNH (xem `ports`): nói rõ; pick_ports="missing"
+      (hoặc "all") để người dùng tự bấm cổng từng model trong CAD (một dàn được tô sáng, Esc bỏ qua; quy tắc được lưu
+      kể cả khi trả lời No). Sau đó người dùng chạy HVACREFRIG /
       HVACDRAIN / HVACPOWERWIRE trên các tuyến nháp (next_steps).
 7. answer = no / esc là quyết định của người dùng: không gọi lại, hỏi họ muốn sửa gì. status =
    pending: người dùng chưa trả lời trong CAD; gọi cad_result(id) sau (cả review_id của

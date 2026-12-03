@@ -11,6 +11,14 @@
    "answer": "yes", "units": 2, "target": [6700, 5300], "target_from": "shaft",
    "settings": {"kinds": ["refrig", "drain"], "mode": "corridor", "port_mode": "port", "min_stub": 1500},
    "written": {"polylines": 6, "replaced_earlier": 0},
-   "ports_note": "re:ASSUMPTIONS", "undo": "U once"}}
+   "ports_note": "re:ASSUMPTIONS", "undo": "U once",
+   "ports": [
+    {"block": "FCU-CAS-11.2 kW", "source": "rule", "pattern": "FCU-CAS", "refrig": [475, -300, "+X"], "drain": [475, -650, "+X"]},
+    {"block": "FCU-CAS-7.1 kW", "source": "rule", "pattern": "FCU-CAS", "refrig": [475, -300, "+X"], "drain": [475, -650, "+X"]}]}},
+  {"name": "pick_ports missing: every model has a rule, so no pick; answer no writes nothing", "id": "ports", "stages": ["waiting_yes_no"],
+   "data": {"answer": "no", "units": 2, "target_from": "shaft",
+   "ports": [
+    {"block": "FCU-CAS-11.2 kW", "source": "rule", "pattern": "FCU-CAS", "refrig": [475, -300, "+X"], "drain": [475, -650, "+X"]},
+    {"block": "FCU-CAS-7.1 kW", "source": "rule", "pattern": "FCU-CAS", "refrig": [475, -300, "+X"], "drain": [475, -650, "+X"]}]}}
  ]
 }

@@ -945,6 +945,27 @@ class Step6Tests(Base):
             cad_tools.propose_routes(power_target=[1, 2, 3])
         self.assertEqual(len(self.cad.requests), sent)
 
+    def test_routes_pick_ports(self):
+        ports = [{"block": "FCU-CAS-2.8 kW", "source": "rule", "pattern": "FCU-CAS", "refrig": [475, -300, "+X"],
+                  "drain": [475, -650, "+X"]},
+                 {"block": "VRV-X", "source": "picked", "refrig": [10, -20, None], "drain": [10, -20, None]},
+                 {"block": "VRV-Y", "source": "insertion", "refrig": None, "drain": None}]
+        self.cad.handlers["propose_routes"] = lambda a: (["waiting_user_pick", "waiting_yes_no"], {"data": {
+            "answer": "no", "settings": {"kinds": ["refrig"], "mode": "corridor", "port_mode": "port"}, "ports": ports}})
+        out = cad_tools.propose_routes(target="shaft", pick_ports=" Missing ")
+        self.assertEqual(self.cad.requests[-1][1], {"target": "shaft", "pick_ports": "missing"})
+        self.assertEqual(out["ports"], ports)
+        self.assertIn("ports", out["ports_assumption"])
+        cad_tools.propose_routes(target="shaft", pick_ports="all")
+        self.assertEqual(self.cad.requests[-1][1], {"target": "shaft", "pick_ports": "all"})
+        cad_tools.propose_routes(target="shaft", pick_ports="none")
+        self.assertEqual(self.cad.requests[-1][1], {"target": "shaft"})
+        sent = len(self.cad.requests)
+        for bad in ("some", "", "yes"):
+            with self.assertRaises(cad_tools.CadToolError):
+                cad_tools.propose_routes(target="shaft", pick_ports=bad)
+        self.assertEqual(len(self.cad.requests), sent)
+
     def test_move_unit_args_u5(self):
         self.cad.handlers["move_unit"] = lambda a: (["waiting_user_pick", "waiting_yes_no"], {"data": {
             "answer": "yes", "unit": {"room": "R1", "number": 1, "block": "FCU-7.1 kW", "draft": False, "parts": 6},

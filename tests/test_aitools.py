@@ -444,6 +444,14 @@ class McpEndToEndTests(Base):
             self.assertIn(word, text)
         self.assertIn("propose_load_units", tools["cad_result"].description)
 
+        # propose_routes pick_ports: optional, documented (the user picks the ports in CAD, `ports` tells the source).
+        routes = tools["propose_routes"]
+        self.assertIn("pick_ports", routes.input_schema["properties"])
+        self.assertNotIn("pick_ports", routes.input_schema.get("required", []))
+        for word in ("pick_ports", "missing", "highlighted", "Esc", "ASSUMPTIONS", "`ports`", "picked", "insertion"):
+            self.assertIn(word, routes.description)
+        self.assertIn("pick_ports", text)
+
         # the JSON text content is unchanged and structuredContent carries the same keys
         for result in (with_token, no_token, conv, privacy_mode):
             self.assertFalse(result.is_error, result.content)
