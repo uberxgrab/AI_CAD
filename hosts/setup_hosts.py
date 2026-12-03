@@ -35,8 +35,7 @@ def brief() -> str:
     header = (HERE / "brief_header.md").read_text(encoding="utf-8").format(
         repo=REPO, guide=REPO / "docs" / "AI_BRIDGE_GUIDE.md")
     return (header + "## Hướng dẫn từng bước (prompt hvac_assistant của server)\n\n" + mcp_server.hvac_assistant()
-            + "
-")
+            + "\n")
 
 
 def write_if_changed(path: Path, text: str) -> bool:
