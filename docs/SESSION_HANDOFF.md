@@ -7,6 +7,7 @@
 - **Template `CAD/MEP_DWT_3.dwg` đã sửa (có `REC-UP`, `c-sec`) nằm trong git** từ `02f30c8` (agent commit kèm cả `CAD/MEP_DWT_3.bak`, ngoài ý muốn); người dùng bảo đẩy lên 03/12.
 - **Git:** người dùng bảo push 03/12; `main` = `origin/main` sau lần push đó.
 - Chi tiết ở mục 4.0.
+- **03/12 tối, máy `PC` (session `54890397`):** máy `PC` cũng đã làm U6 song song (`1fef2e5`, `d7bc98e`, `0ee2733`, chưa push). Khi pull bị xung đột; người dùng chọn **giữ bản U6 của `Admin`**: merge `40d44e8` có cây bằng đúng `origin/main` (bỏ U6 của PC, kể cả `UnitFamilyTests.cs` và kịch bản `qto_units` / `bridge_qto_drafts`; vẫn đọc được trong các commit đó). Kiểm tra trên PC: add-in build 0 lỗi (AutoCAD 2021, OutDir tạm), core `Qto` 19,518 qua. `CLAUDE.md` sửa thêm (plan đang dùng, khoá `-Only`, lưu ý bridge sau crash). Bản template sửa riêng trên PC (02/12) bị thay bằng bản trong git.
 
 Bản trước: 02/12/2026 tối (máy `Admin`): `HVACMEPRISER` R1–R4 (`docs/MEP_RISER_PLAN.md`), U1–U5, MCP 27 tool.
 

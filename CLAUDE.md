@@ -21,9 +21,9 @@ Foundation for an MEP design-assistance toolkit, focused first on HVAC:
 User decision 01/12, to cut usage:
 
 - Each phase runs only the test suites related to what it changed. Full runs (`run-zw-tests.ps1 -Suite all`, both CADs)
-  only at milestones: end of D2, end of A, end of B (user decision 02/12: no AutoCAD-vs-ZWCAD `-ZwDump` compare any more). Rerun only the failing suite after a fix.
-- Each phase updates docs in two places only: the progress section of its plan (`docs/SIZING_REVIEW_PLAN.md` section 10)
-  and one line in this file (plus `docs/MANUAL_TESTS.md` when there are new manual checks). Detail goes to
+  only at the milestones a plan names (user decision 02/12: no AutoCAD-vs-ZWCAD `-ZwDump` compare any more). Rerun only the failing suite after a fix.
+- Each phase updates docs in two places only: the progress section of its plan (for example `docs/MEP_RISER_PLAN.md` section 5,
+  `docs/UNIT_FAMILIES_PLAN.md` section 6) and one line in this file (plus `docs/MANUAL_TESTS.md` when there are new manual checks). Detail goes to
   `docs/COMMANDS.md` / `docs/TESTING.md`, not here.
 
 ## Repository layout
@@ -49,7 +49,8 @@ Tầng 0 (no AI; ezdxf + shapely): `tcvn3.py`, `arch_extract.py`, `unit_profiles
 - `hosts/`: `setup-ai-hosts.ps1 [-Target] [-Claude] [-Codex] [-WriteCodexConfig]` builds the AI host folder (default `C:\Users\Admin\HVAC_AI_HOST`, outside the repo: Vietnamese brief generated from `mcp_server.py`, read-only permissions, `/hvac`) for Claude Code and OpenAI Codex; plan `docs/AI_HOSTS_PLAN.md`; test `tests/test_ai_hosts.py`.
 - `docs/`: `SESSION_HANDOFF.md` (past sessions, user decisions, setup on a new machine; read when resuming), `AI_MCP_PLAN.md`
   (4-phase AI plan), `PHASE2_PLAN.md` (named-pipe bridge; steps 1-7 done), `SIZING_REVIEW_PLAN.md` (duct/pipe sizing and the
-  review windows: phases P0, C1-C3, D1, D2 done, then A, B, E; progress in its section 10), `AI_BRIDGE_GUIDE.md` (Vietnamese user
+  review windows, complete), `MEP_RISER_PLAN.md` (`HVACMEPRISER`, complete), `UNIT_FAMILIES_PLAN.md` (9 indoor-unit families and
+  their assemblies, complete; open options in section 6), `AI_HOSTS_PLAN.md` (`hosts/`), `AI_BRIDGE_GUIDE.md` (Vietnamese user
   guide), `MANUAL_TESTS.md` (Vietnamese checklist of every manual test owed, by priority), `COMMANDS.md`, `TESTING.md`.
   `.claude/agents/research.md`: read-only `research` subagent (treats this file as authoritative).
 
@@ -141,9 +142,9 @@ osnap and dialogs have no automated tests: test them manually. Counts and histor
 
 1. `HVACSTRETCH`: harden only from reported findings (typed second point, property limits, parameters not along local X/Y).
 2. Manual tests (`docs/MANUAL_TESTS.md`): the user runs them later in one batch; do not ask for a manual test after each step.
-3. AI Phase 2 steps 1-7 are done. Sizing and review plan (`docs/SIZING_REVIEW_PLAN.md`): P0, C1-C3, D1, D2 done (D2 01/12: `propose_load_units`, the loads and units review through the bridge, `review_open` /
-   `cad_result` as `propose_rooms`; see its section 10); A1 done 01/12 (AutoCAD-free cores `FluidMathCore.cs`, `FlowTreeCore.cs`, `DuctSizingCore.cs`, checked in
-   `tests/DuctCoreTests/DuctSizingTests.cs`; no command change); A2 done 01/12 (`HVACDUCTLINE` calculate-from-airflow mode, scenario `ductline_sized`, T57-T58); B1 done 01/12 (AutoCAD-free `WaterSizingCore.cs`, checked in `tests/PipeCoreTests/WaterSizingTests.cs`); B2 done 01/12 (`HVACWATERSIZE`, scenario `watersize`, T59-T60), the milestone full run passed: phases A-D are all done; E done 01/12 (the sizing tables through the bridge: `propose_ductline size_mode=calculate` and `propose_water_sizes` open the A2 / B2 table in CAD for the user, who decides the sizes; read-only `HVACDUCTCHECK`; scenarios `bridge_ductline_sized`, `bridge_watersize`, `ductcheck`, replay run `sized`; T61-T63): the sizing and review plan is complete. The user's steel pipe wall table (DN15-DN600) replaced Schedule 40 in `WaterPipeTable` (01/12).
+3. Done plans (history in each plan's progress section): AI Phase 2 steps 1-7 (`docs/PHASE2_PLAN.md`); sizing and review
+   (`docs/SIZING_REVIEW_PLAN.md` P0, C1-C3, D1, D2, A1-A2, B1-B2, E, 01/12; the sizing tables open in CAD and the user, never the
+   AI, decides sizes; the user's steel pipe wall table DN15-DN600 is in `WaterPipeTable`).
    `HVACMEPRISER` (duct / water / drain risers, `docs/MEP_RISER_PLAN.md`): R1-R4 done 02/12 (core, command, `HVACQTO` count, bridge `propose_risers`).
    Unit families (`docs/UNIT_FAMILIES_PLAN.md`): U1-U6 done 02/12-03/12 (catalog, assemblies read from the template, wall / ducted placement, local outdoor units, AI tools, `HVACQTO` count; milestone run passed; manual T68-T73 owed).
 4. Define a common MEP object/quantity schema before expanding takeoff. Replace the placeholder W/m² values when the user sends
@@ -229,7 +230,7 @@ dotnet build cad_addin\HvacAiCadAddin.csproj -p:Configuration=Debug -p:Platform=
 
 # AutoCAD-free C# core tests (build output in %TEMP%): one project each, or all with a summary table (exit 0 = all pass)
 dotnet run --project tests\<Name>\<Name>.csproj -c Debug   # RoomsCoreTests LoadCoreTests UnitCoreTests RouteCoreTests OduRiserCoreTests NormCoreTests HvacQtoCoreTests PipeCoreTests DuctCoreTests BridgeCoreTests
-powershell -File tests\run-core-tests.ps1 [-Only Duct,Norm]
+powershell -File tests\run-core-tests.ps1 [-Only Duct,Norm]   # -Only keys: Pipe Duct Qto Rooms Load Unit Route OduRiser Norm Bridge (Qto, not HvacQto)
 # HVACQTO core test modes (the runner has no per-test filter; every check runs under en-US, vi-VN, tr-TR)
 dotnet run --project tests\HvacQtoCoreTests\HvacQtoCoreTests.csproj -c Debug -- --emit <dir>    # sample workbooks
 dotnet run --project tests\HvacQtoCoreTests\HvacQtoCoreTests.csproj -c Debug -- --probe         # inputs the spec leaves open
@@ -358,6 +359,10 @@ rules (`HVACAI_TEST=1` test mode, `.scr` script rules, expectations, `known-fail
   AutoCAD autoload key load); a build without it goes to `bin\Debug\net48\`. `main.py --cad-status` lists the builds.
 - **AutoCAD layer names cannot contain `/`**: copper layers look like `EIA_1 RP 15.9-9.5 (14)`; `HVACQTO` accepts `RP a-b`.
 - **A loaded add-in cannot be replaced**: restart AutoCAD before loading a rebuilt DLL.
+- **"The AI does not see the drawing / the rooms"**: after a CAD crash or restart the bridge is off unless `HVACAIBRIDGE`
+  Autostart is set; files of dead sessions stay in `%LOCALAPPDATA%\HvacAiCad\bridge\sessions` (`cad_sessions` lists only live
+  ones). The AI tools need a pickfirst selection made before asking (the typed commands prompt for one). Check
+  `bridge\log\<date>.jsonl` first: no line means the request never reached CAD.
 - **`out/` is tracked**: running the CLI overwrites its sample reports, so check `git status` and do not stage them by accident.
 - **The repo lives at `C:\Users\Admin\AI_CAD`** (user decision 29/11). Three files hold that absolute path: `.mcp.json` (the
   `hvac-cad` server), `cad_addin\start.scr` and `cad_addin\start_zw.scr`; a clone elsewhere must edit them and recreate `venv`.
