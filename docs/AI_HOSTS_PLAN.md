@@ -45,5 +45,5 @@ Codex in the IDE / CLI is unclear (03/12 search found only third-party sources),
 ## 5. Progress
 
 - 03/12: draft written. Q1 answered: host folder `C:\Users\Admin\HVAC_AI_HOST` (same path on `PC`). Q2 answered:
-  way 1 (the script writes `%USERPROFILE%.codexnfig.toml` with `-WriteCodexConfig`, backup first). Added after the user's questions: the host folder denies file edits and shell commands (Claude Code `permissions.deny`
+  way 1 (the script writes `%USERPROFILE%\.codex\config.toml` with `-WriteCodexConfig`, backup first). Added after the user's questions: the host folder denies file edits and shell commands (Claude Code `permissions.deny`
   for Edit / Write / Bash; Codex read-only sandbox), so the host can only use the hvac-cad tools.
