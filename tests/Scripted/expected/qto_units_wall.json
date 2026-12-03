@@ -1,0 +1,37 @@
+{
+ "scenario": "qto_units_wall",
+ "about": "HVACQTO counts the unit-families output (U6): the drawing of units_wall (family IU-WALL, see units_wall) after one HVACPLACEUNITS run, then HVACQTO on everything. Both units are the one dynamic block HVAC-WALL MOUNTED UNIT FOR SCHEMATIC, which only the kW of the HVACAI_PLACED tag tells apart (3.5 and 6 kW), so each gets its own row with the capacity. The drawing is not changed (8 entities).",
+ "checks": [
+  {
+   "name": "drawing unchanged: 3 outlines, 3 labels, 2 units",
+   "where": {},
+   "count": 8
+  }
+ ],
+ "xml_checks": [
+  {
+   "name": "1 local wall unit 3.5 kW",
+   "sheet": "DIEU HOA THONG GIO",
+   "row": [
+    null,
+    "Dàn lạnh cục bộ treo tường 3.5 kW",
+    null,
+    null,
+    "bộ",
+    1
+   ]
+  },
+  {
+   "name": "1 local wall unit 6 kW",
+   "sheet": "DIEU HOA THONG GIO",
+   "row": [
+    null,
+    "Dàn lạnh cục bộ treo tường 6 kW",
+    null,
+    null,
+    "bộ",
+    1
+   ]
+  }
+ ]
+}

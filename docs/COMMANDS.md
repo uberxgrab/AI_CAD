@@ -142,6 +142,19 @@ Columns: command, source files, behaviour and test status.
 - Other blocks are equipment. `ODU-n HP`, `FCU-CAS-n kW`, `Water Cooled Chiller -
   n RT`, and `HVAC-NAME OF EQUIPMENTS` labels titled `CHWP` or `CWP` get template
   wording. Everything else keeps its block name and CAD parameters.
+- Unit-families output (U6, 03/12), read in `TakeoffReader` (`HvacQuantityTakeoff.cs`), worded in `TakeoffClassifier.DescribeEquipment`
+  (`HvacQuantityTakeoffCore.cs`): indoor units of the nine `UnitCatalog.AllFamilies` (`TakeoffUnitInput`: family and kW from the
+  block name, the shared local wall block `HVAC-WALL MOUNTED UNIT FOR SCHEMATIC` by the kW of its `HVACAI_PLACED` tag, else by its visibility
+  state) as "Dàn lạnh VRV ... Inverter n kW" / "Dàn lạnh cục bộ ... n kW"; local outdoor plan views `OU-NIV` / `OU-HP` / `OU-<BTUH> BTUH`
+  as "Dàn nóng ..." (rank before the indoor units); parts tagged `HVACAI_UNITPART` (`TakeoffUnitPartInput`: kind from the xdata, role from
+  the layer): "Hộp gió cấp|hồi W x L x H mm", "Van điều chỉnh lưu lượng gió (VCD) [size]", "Miệng gió cấp|hồi <true name> [size from the
+  `Visibility1` state, 600x600]". A `REC_` part is a duct by `Distance3` like any REC_ block (it is read before the equipment rules, so it is
+  never an equipment row too). A flexible duct part (polyline) counts by the distance between its two ends (the zigzag symbol is longer,
+  and Distance3 / the single-line curve length of the other ducts are straight runs), one "Ống gió mềm cấp|hồi" row in metres in the
+  other-pipes group (no size is known). Duct transition outlines (kind `duct`) are fittings, skipped like `HVACAI_FITTING` and counted
+  with them. Review drafts (`HVACAI_UNITDRAFT`, `HVACAI_UNITPARTDRAFT`) are not counted and are reported ("Review drafts skipped";
+  `skipped_drafts` in the `export_boq` answer). Checks: `HvacQtoCoreTests` (`EquipmentTests.UnitFamilies`), scenarios
+  `qto_units_ducted`, `qto_units_wall`, `qto_units_local` (both CADs).
 - If the selection has a pump label, `HVAC_PUMP` symbols are excluded so pumps are
   not counted twice.
 - Curves are classified by layer, first match wins: `CHWS`/`CHWR`/`HWS`/`HWR`/

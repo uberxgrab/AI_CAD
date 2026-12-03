@@ -22,6 +22,7 @@ namespace HvacQtoCoreTests
             GroupingAndCounts();
             SortOrder();
             PumpDoubleCount();
+            UnitFamilies();
         }
 
         private static void Describe(string name, TakeoffBlockInput block, string text, string unit)
@@ -243,6 +244,87 @@ namespace HvacQtoCoreTests
                 TakeoffResult result = Blocks(Pump("AHU-01", null), new TakeoffBlockInput("HVAC_PUMP"));
                 Check.Equal("s4 nothing excluded", 0, result.ExcludedPumpBlockCount);
                 Check.True("s4 HVAC_PUMP kept", result.EquipmentRows.Any(row => row.Description == "HVAC_PUMP"));
+            });
+        }
+
+        private static TakeoffBlockInput Unit(string block, string family, double kw, double btuh = 0, string variant = null)
+        {
+            return new TakeoffBlockInput(block) { Unit = new TakeoffUnitInput(family, kw, btuh, variant) };
+        }
+
+        private static TakeoffBlockInput Part(string block, string kind, string role)
+        {
+            return new TakeoffBlockInput(block) { Part = new TakeoffUnitPartInput(kind, role) };
+        }
+
+        // Unit-families plan U6: indoor units of the nine families, the local outdoor plan views and the assembly parts of a ducted unit.
+        private static void UnitFamilies()
+        {
+            Describe("u6 VRV wall", Unit("FCU - WALL - 2.8 kW", "FCU-WALL", 2.8), "Dàn lạnh VRV treo tường Inverter 2.8 kW", "bộ");
+            Describe("u6 VRV ducted", Unit("FCU-7.1 kW", "FCU-DUCT", 7.1), "Dàn lạnh VRV giấu trần nối ống gió Inverter 7.1 kW", "bộ");
+            Describe("u6 VRV cassette keeps its text", Unit("FCU-CAS-16 kW", "FCU-CAS", 16), "Dàn lạnh VRV Cassette âm trần Inverter 16 kW", "bộ");
+            Describe("u6 local cassette", Unit("IU-CAS 5.0 kW", "IU-CAS", 5.0), "Dàn lạnh cục bộ Cassette âm trần 5 kW", "bộ");
+            Describe("u6 local wall by kW", Unit("HVAC-WALL MOUNTED UNIT FOR SCHEMATIC", "IU-WALL", 3.5), "Dàn lạnh cục bộ treo tường 3.5 kW", "bộ");
+            Describe("u6 local wall by visibility", Unit("HVAC-WALL MOUNTED UNIT FOR SCHEMATIC", "IU-WALL", 0, 0, "9000/12000 btu/h"),
+                "Dàn lạnh cục bộ treo tường 9000/12000 btu/h", "bộ");
+            Describe("u6 local ducted", Unit("IU-7.1 kW", "IU-DUCT", 7.1), "Dàn lạnh cục bộ giấu trần nối ống gió 7.1 kW", "bộ");
+            Describe("u6 local ceiling", Unit("IU-Ap tran 10.0 kW", "IU-AP-TRAN", 10.0), "Dàn lạnh cục bộ áp trần 10 kW", "bộ");
+            Describe("u6 local floor", Unit("IU-TU DUNG 5.0 KW", "IU-TU-DUNG", 5.0), "Dàn lạnh cục bộ tủ đứng 5 kW", "bộ");
+            Describe("u6 packaged", Unit("IDU-120000 BTUH", "IDU", 35.17, 120000), "Dàn lạnh cục bộ Packaged nối ống gió 120000 BTU/h", "bộ");
+            Describe("u6 unknown family stays generic", Unit("X-1", "NOPE", 1), "X-1", "cái");
+            Describe("u6 outdoor NIV", new TakeoffBlockInput("OU-NIV 5.0 kW-Plan view"), "Dàn nóng máy lạnh cục bộ Inverter 5 kW", "bộ");
+            Describe("u6 outdoor NIV 14", new TakeoffBlockInput("OU-NIV 14 kW-Plan view"), "Dàn nóng máy lạnh cục bộ Inverter 14 kW", "bộ");
+            Describe("u6 outdoor HP", new TakeoffBlockInput("OU-HP 12.5 kW-Plan view"), "Dàn nóng máy lạnh cục bộ bơm nhiệt 12.5 kW", "bộ");
+            Describe("u6 outdoor packaged", new TakeoffBlockInput("OU-120000 BTUH"), "Dàn nóng cục bộ Packaged 120000 BTU/h", "bộ");
+            Describe("u6 supply box", Part("Sa box-500x800x400", "box", "supply"), "Hộp gió cấp 500 x 800 x 400 mm", "cái");
+            Describe("u6 return box with a variant suffix", Part("Ra box 400x500x300", "box", "return"), "Hộp gió hồi 400 x 500 x 300 mm", "cái");
+            Describe("u6 air box takes its role from the layer", Part("Air box-500x1700x500", "box", "supply"), "Hộp gió cấp 500 x 1700 x 500 mm", "cái");
+            Describe("u6 VCD with a diameter", Part("VCD D350", "vcd", "supply"), "Van điều chỉnh lưu lượng gió (VCD) Ø350 mm", "cái");
+            Describe("u6 VCD without a size", Part("HVAC_VCD", "vcd", "return"), "Van điều chỉnh lưu lượng gió (VCD)", "cái");
+            Describe("u6 supply diffuser", Part("Supply Air Diffuser", "diffuser", "supply"), "Miệng gió cấp Supply Air Diffuser", "cái");
+            Describe("u6 diffuser size from its dynamic state", new TakeoffBlockInput("Supply Air Diffuser") { Part = new TakeoffUnitPartInput("diffuser", "supply") }
+                .AddDynamicProperty("Visibility1", "600x600"), "Miệng gió cấp Supply Air Diffuser 600 x 600 mm", "cái");
+            Describe("u6 VCD size from its dynamic state", new TakeoffBlockInput("HVAC_VCD") { Part = new TakeoffUnitPartInput("vcd", "supply") }
+                .AddDynamicProperty("Visibility1", "D250"), "Van điều chỉnh lưu lượng gió (VCD) Ø250 mm", "cái");
+            Describe("u6 return grille", Part("Return Air Grill", "diffuser", "return"), "Miệng gió hồi Return Air Grill", "cái");
+
+            Check.Case("u6 units and parts group by description and count", () =>
+            {
+                TakeoffResult result = Blocks(
+                    Unit("FCU-7.1 kW", "FCU-DUCT", 7.1), Unit("FCU-7.1 kW", "FCU-DUCT", 7.1),
+                    new TakeoffBlockInput("OU-NIV 7.1 kW-Plan view"), new TakeoffBlockInput("OU-NIV 7.1 kW-Plan view"),
+                    Part("Sa box-500x800x400", "box", "supply"), Part("Sa box-500x800x400", "box", "supply"),
+                    Part("Supply Air Diffuser", "diffuser", "supply"), Part("Supply Air Diffuser", "diffuser", "supply"));
+                Check.Sequence("u6 rows in rank order",
+                    new[] { "Dàn nóng máy lạnh cục bộ Inverter 7.1 kW", "Dàn lạnh VRV giấu trần nối ống gió Inverter 7.1 kW",
+                        "Hộp gió cấp 500 x 800 x 400 mm", "Miệng gió cấp Supply Air Diffuser" },
+                    result.EquipmentRows.Select(row => row.Description));
+                Check.True("u6 every row counts two", result.EquipmentRows.All(row => row.Count == 2));
+            });
+
+            Check.Case("u6 a REC_ duct part is a duct, not an equipment row", () =>
+            {
+                TakeoffBlockInput rec = Part("REC_400x350", "diffuser", "supply");
+                rec.Distance3 = 1500;
+                TakeoffResult result = Blocks(rec);
+                Check.Equal("u6 no equipment row", 0, result.EquipmentRows.Count);
+                Check.Equal("u6 one duct size", 1, result.DuctSizeRows.Count);
+                Check.Near("u6 duct length", 1.5, result.DuctSizeRows[0].LengthMeters);
+            });
+
+            Check.Case("u6 flexible ducts count by their end distance, one row per role", () =>
+            {
+                TakeoffResult result = TakeoffAggregator.Aggregate(new List<TakeoffBlockInput>(), new List<TakeoffCurveInput>
+                {
+                    new TakeoffCurveInput("EIA_1 SUPPLY AIR", 1500) { UnitFlexDuct = true },
+                    new TakeoffCurveInput("EIA_1 SUPPLY AIR", 1000) { UnitFlexDuct = true },
+                    new TakeoffCurveInput("EIA_1 RETURN AIR", 800) { UnitFlexDuct = true },
+                    new TakeoffCurveInput("EIA_1 SUPPLY AIR", 700)
+                }, DuctGaugeSettings.CreateDefault());
+                Check.Sequence("u6 flex rows", new[] { "Ống gió mềm cấp", "Ống gió mềm hồi" }, result.OtherRows.Select(row => row.Description));
+                Check.Near("u6 supply flex length", 2.5, result.OtherRows.Single(row => row.Description.EndsWith("cấp")).LengthMeters);
+                Check.Near("u6 return flex length", 0.8, result.OtherRows.Single(row => row.Description.EndsWith("hồi")).LengthMeters);
+                Check.Equal("u6 the plain supply curve stays not exported", 1, result.NotExportedCurveCount);
             });
         }
     }

@@ -26,6 +26,12 @@ namespace HvacAiCadAddin.Takeoff
         /// <summary>The HVACMEPRISER / HVACRISER csec xdata (HVACAI_MEPRISER) of a riser block, or null.</summary>
         public TakeoffRiserInput Riser { get; set; }
 
+        /// <summary>The unit-family indoor unit this block is (HVACPLACEUNITS / HVACLOADUNITS output, matched by the add-in against UnitCatalog), or null.</summary>
+        public TakeoffUnitInput Unit { get; set; }
+
+        /// <summary>The assembly part this block is (xdata HVACAI_UNITPART of a ducted unit: box, VCD, diffuser / grille), or null.</summary>
+        public TakeoffUnitPartInput Part { get; set; }
+
         public TakeoffBlockInput AddAttribute(string tag, string value)
         {
             Attributes.Add(new KeyValuePair<string, string>(tag, value));
@@ -54,6 +60,38 @@ namespace HvacAiCadAddin.Takeoff
         public double LengthMm { get; }
     }
 
+    /// <summary>An indoor unit of the unit-families catalog: family code (FCU-WALL, IU-DUCT, ...), capacity in kW (BTU/h for the packaged IDU) and a text for a model the name does not give.</summary>
+    public sealed class TakeoffUnitInput
+    {
+        public TakeoffUnitInput(string family, double kw, double btuh, string variant)
+        {
+            Family = (family ?? "").Trim();
+            Kw = kw;
+            Btuh = btuh;
+            Variant = (variant ?? "").Trim();
+        }
+
+        public string Family { get; }
+        public double Kw { get; }
+        public double Btuh { get; }
+
+        /// <summary>The visibility state of the shared local wall block ("9000/12000 btu/h"), used when no kW is known.</summary>
+        public string Variant { get; }
+    }
+
+    /// <summary>One part of a ducted unit's assembly: kind (box, vcd, diffuser, duct) and role (supply, return, outside or empty, from its layer).</summary>
+    public sealed class TakeoffUnitPartInput
+    {
+        public TakeoffUnitPartInput(string kind, string role)
+        {
+            Kind = (kind ?? "").Trim().ToLowerInvariant();
+            Role = (role ?? "").Trim().ToLowerInvariant();
+        }
+
+        public string Kind { get; }
+        public string Role { get; }
+    }
+
     public sealed class TakeoffCurveInput
     {
         public TakeoffCurveInput(string layer, double lengthMm)
@@ -67,6 +105,9 @@ namespace HvacAiCadAddin.Takeoff
 
         /// <summary>The HVACNORM size tag (xdata HVACAI_PIPE / HVACAI_DUCT), or null.</summary>
         public SizeTag Tag { get; set; }
+
+        /// <summary>A flexible duct of a unit assembly (HVACAI_UNITPART kind flex): LengthMm is the distance between its two ends, not the zigzag symbol's length; the layer gives supply / return.</summary>
+        public bool UnitFlexDuct { get; set; }
     }
 
     public sealed class DuctGaugeBand
@@ -594,6 +635,7 @@ namespace HvacAiCadAddin.Takeoff
         private const int ChillerRank = 2;
         private const int PumpRank = 3;
         private const int OtherRank = 4;
+        private const int UnitPartRank = 5;
         private const string MappedUnit = "bộ";
         private const string FallbackUnit = "cái";
         private const string PumpLabelBlock = "HVAC-NAME OF EQUIPMENTS";
@@ -632,6 +674,15 @@ namespace HvacAiCadAddin.Takeoff
             @"^\s*ODU\s*-\s*(" + Number + @")\s*HP\s*$", PatternOptions);
         private static readonly Regex CassetteBlock = new Regex(
             @"^\s*FCU\s*-\s*CAS\s*-\s*(" + Number + @")\s*kW\s*$", PatternOptions);
+        // Outdoor units of the local families (HVACPLACEODU local mode): the plan views of the template.
+        private static readonly Regex LocalNivBlock = new Regex(
+            @"^\s*OU-NIV\s*(" + Number + @")\s*kW\s*-\s*Plan view\s*$", PatternOptions);
+        private static readonly Regex LocalHeatPumpBlock = new Regex(
+            @"^\s*OU-HP\s*(" + Number + @")\s*kW\s*-\s*Plan view\s*$", PatternOptions);
+        private static readonly Regex LocalPackagedOutdoorBlock = new Regex(
+            @"^\s*OU-(" + Number + @")\s*BTUH\s*$", PatternOptions);
+        private static readonly Regex BoxSize = new Regex(
+            NotInsideNumber + "(" + Number + @")\s*[x×*]\s*(" + Number + @")\s*[x×*]\s*(" + Number + ")", PatternOptions);
         private static readonly Regex ChillerBlock = new Regex(
             @"^\s*Water\s+Cooled\s+Chiller\s*-\s*(" + Number + @")\s*RT\s*$", PatternOptions);
         private static readonly Regex PumpFlow = new Regex(
@@ -904,9 +955,128 @@ namespace HvacAiCadAddin.Takeoff
             if (TryGetPumpTitle(block, out pumpTitle))
                 return new EquipmentDescription(PumpRank, pumpTitle + DescribePumpLines(block), MappedUnit);
 
+            EquipmentDescription unit = DescribeUnitFamilyBlock(block);
+            if (unit != null)
+                return unit;
+
             string parameters = BuildCadParameters(block);
             string text = parameters.Length == 0 ? block.Name : block.Name + "\n" + parameters;
-            return new EquipmentDescription(OtherRank, text, FallbackUnit);
+            return new EquipmentDescription(block.Part != null ? UnitPartRank : OtherRank, text, FallbackUnit);
+        }
+
+        /// <summary>
+        /// The unit-families output (HVACPLACEUNITS, HVACLOADUNITS, HVACPLACEODU local mode): an indoor unit of any family, a local outdoor unit
+        /// plan view, or a part of a ducted unit's assembly (box, VCD, diffuser / grille). Null for every other block.
+        /// </summary>
+        private static EquipmentDescription DescribeUnitFamilyBlock(TakeoffBlockInput block)
+        {
+            if (block.Unit != null)
+            {
+                EquipmentDescription indoor = DescribeIndoorUnit(block.Unit);
+                if (indoor != null)
+                    return indoor;
+            }
+
+            Match niv = LocalNivBlock.Match(block.Name);
+            if (niv.Success)
+                return new EquipmentDescription(OduRank, "Dàn nóng máy lạnh cục bộ Inverter " + FormatMatchedNumber(niv) + " kW", MappedUnit);
+            Match heatPump = LocalHeatPumpBlock.Match(block.Name);
+            if (heatPump.Success)
+                return new EquipmentDescription(OduRank, "Dàn nóng máy lạnh cục bộ bơm nhiệt " + FormatMatchedNumber(heatPump) + " kW", MappedUnit);
+            Match packaged = LocalPackagedOutdoorBlock.Match(block.Name);
+            if (packaged.Success)
+                return new EquipmentDescription(OduRank, "Dàn nóng cục bộ Packaged " + FormatMatchedNumber(packaged) + " BTU/h", MappedUnit);
+
+            return block.Part == null ? null : DescribeUnitPart(block);
+        }
+
+        private static EquipmentDescription DescribeIndoorUnit(TakeoffUnitInput unit)
+        {
+            string kind;
+            switch (unit.Family.ToUpperInvariant())
+            {
+                case "FCU-CAS": kind = "Dàn lạnh VRV Cassette âm trần Inverter"; break;
+                case "FCU-WALL": kind = "Dàn lạnh VRV treo tường Inverter"; break;
+                case "FCU-DUCT": kind = "Dàn lạnh VRV giấu trần nối ống gió Inverter"; break;
+                case "IU-CAS": kind = "Dàn lạnh cục bộ Cassette âm trần"; break;
+                case "IU-WALL": kind = "Dàn lạnh cục bộ treo tường"; break;
+                case "IU-DUCT": kind = "Dàn lạnh cục bộ giấu trần nối ống gió"; break;
+                case "IU-AP-TRAN": kind = "Dàn lạnh cục bộ áp trần"; break;
+                case "IU-TU-DUNG": kind = "Dàn lạnh cục bộ tủ đứng"; break;
+                case "IDU": kind = "Dàn lạnh cục bộ Packaged nối ống gió"; break;
+                default: return null;
+            }
+
+            string capacity = unit.Btuh > 0 ? FormatNumber(unit.Btuh) + " BTU/h"
+                : unit.Kw > 0 ? FormatNumber(unit.Kw) + " kW"
+                : unit.Variant;
+            return new EquipmentDescription(CassetteRank, capacity.Length == 0 ? kind : kind + " " + capacity, MappedUnit);
+        }
+
+        private static string RoleWord(string role)
+        {
+            switch (role)
+            {
+                case "supply": return "cấp";
+                case "return": return "hồi";
+                case "outside": return "gió tươi";
+                default: return "";
+            }
+        }
+
+        private static string WithRole(string text, string role)
+        {
+            string word = RoleWord(role);
+            return word.Length == 0 ? text : text + " " + word;
+        }
+
+        private static EquipmentDescription DescribeUnitPart(TakeoffBlockInput block)
+        {
+            string text;
+            switch (block.Part.Kind)
+            {
+                case "box":
+                    Match size = BoxSize.Match(block.Name);
+                    text = WithRole("Hộp gió", block.Part.Role) + (size.Success
+                        ? " " + FormatNumber(ParseNumber(size.Groups[1].Value)) + " x " + FormatNumber(ParseNumber(size.Groups[2].Value)) +
+                            " x " + FormatNumber(ParseNumber(size.Groups[3].Value)) + " mm"
+                        : " " + block.Name);
+                    break;
+                case "vcd":
+                    DuctSize round;
+                    text = "Van điều chỉnh lưu lượng gió (VCD)" + (TryParseDuctSize(block.Name, out round) ? " " + round.Text : "");
+                    break;
+                case "diffuser":
+                    text = WithRole("Miệng gió", block.Part.Role) + " " + block.Name;
+                    break;
+                default:
+                    return null;
+            }
+
+            string parameters = BuildPartSize(block);
+            return new EquipmentDescription(UnitPartRank, parameters.Length == 0 ? text : text + " " + parameters, FallbackUnit);
+        }
+
+        /// <summary>The size of a diffuser or VCD whose name has none: its dynamic block state (the template's "Visibility1" = "600x600" / "D250").</summary>
+        private static string BuildPartSize(TakeoffBlockInput block)
+        {
+            DuctSize size;
+            if (TryParseDuctSize(block.Name, out size))
+                return "";
+            foreach (KeyValuePair<string, string> property in block.DynamicProperties)
+            {
+                if (property.Key.StartsWith("Visibility", StringComparison.OrdinalIgnoreCase) && TryParseDuctSize(property.Value, out size))
+                    return size.Text;
+            }
+            return "";
+        }
+
+        /// <summary>The description of a flexible duct row (the length is the distance between its two ends).</summary>
+        public static string DescribeFlexDuct(string layer)
+        {
+            string role = (layer ?? "").IndexOf("RETURN", StringComparison.OrdinalIgnoreCase) >= 0 ? "return"
+                : (layer ?? "").IndexOf("OUTSIDE", StringComparison.OrdinalIgnoreCase) >= 0 ? "outside" : "supply";
+            return WithRole("Ống gió mềm", role);
         }
 
         public static int CompareNatural(string left, string right)
@@ -1199,6 +1369,14 @@ namespace HvacAiCadAddin.Takeoff
             int tagged = 0;
             foreach (TakeoffCurveInput curve in curves ?? Enumerable.Empty<TakeoffCurveInput>())
             {
+                if (curve.UnitFlexDuct)
+                {
+                    // A flexible duct of a unit assembly: metres in the other-pipes group, one row per role, no size known.
+                    AddPipeRow(pipes, PipeMaterial.Other, TakeoffClassifier.DescribeFlexDuct(curve.Layer), null,
+                        new QuantityTerm(curve.LengthMm / 1000.0, 1, false));
+                    continue;
+                }
+
                 PipeLayerClassification classification = TakeoffClassifier.ClassifyPipeLayer(curve.Layer);
                 // A size tag counts unless the layer itself names the size (a catalogue layer wins).
                 if (curve.Tag != null && classification.SizesMm.Count == 0)

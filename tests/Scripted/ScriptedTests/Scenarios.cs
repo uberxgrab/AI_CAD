@@ -459,6 +459,11 @@ namespace ScriptedTests
             new Scenario { Name = "units_ducted_shallow", Build = BuildDuctedShallowRoom },
             new Scenario { Name = "odu_local", Build = BuildOduLocal },
 
+            // HVACQTO counts the unit-families output (unit-families plan U6): the drawings of units_ducted, units_wall and odu_local (run 1), then HVACQTO ALL.
+            new Scenario { Name = "qto_units_ducted", Build = BuildDuctedRoom },
+            new Scenario { Name = "qto_units_wall", Build = BuildUnitFamilies },
+            new Scenario { Name = "qto_units_local", Build = BuildOduLocal },
+
             // HVACLOADUNITS (phase D1 of docs/SIZING_REVIEW_PLAN.md): the rooms of "load" (no loads yet). load_then_units runs HVACLOAD and
             // HVACPLACEUNITS with their defaults; loadunits (the review answered yes, no edit) must dump the same. The others edit the
             // review (loadunits_*.review.json) and commit, keep a moved unit, cancel, or leave drafts in the drawing.

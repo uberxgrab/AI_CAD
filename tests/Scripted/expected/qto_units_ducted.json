@@ -1,0 +1,97 @@
+{
+ "scenario": "qto_units_ducted",
+ "about": "HVACQTO counts the unit-families output (unit-families plan U6): the drawing of units_ducted (FCU-DUCT, bedroom R1 5.94 kW: FCU-7.1 kW with its assembly of variant 1) after one HVACPLACEUNITS run, then HVACQTO on everything; the drawing is not changed by HVACQTO (11 entities). The workbook (dumped as qto_units_ducted.<cad>.xml): the ducted indoor unit by its family wording, the boxes by their size in the name (Sa box-500x800x400, Ra box-500x900x400), the supply diffuser and the return grille by true name plus the size of their dynamic state (Visibility1 = 600x600), the two flexible ducts as metres in the other-pipes group, one row per supply / return layer: counted by the distance between their two ends (1500 mm each, the zigzag symbol is longer), not by the polyline length. No REC_ duct block stands in this variant, so no duct area is added (the template's REC_ blocks of the assembly would count as ducts by Distance3, like any REC_ block). Draft parts (HVACAI_UNITPARTDRAFT) are never counted.",
+ "checks": [
+  {
+   "name": "drawing unchanged: 2 outlines, 2 labels, 1 unit, 6 parts",
+   "where": {},
+   "count": 11
+  }
+ ],
+ "xml_checks": [
+  {
+   "name": "1 ducted unit FCU-7.1 kW",
+   "sheet": "DIEU HOA THONG GIO",
+   "row": [
+    null,
+    "Dàn lạnh VRV giấu trần nối ống gió Inverter 7.1 kW",
+    null,
+    null,
+    "bộ",
+    1
+   ]
+  },
+  {
+   "name": "supply air box 500x800x400",
+   "sheet": "DIEU HOA THONG GIO",
+   "row": [
+    null,
+    "Hộp gió cấp 500 x 800 x 400 mm",
+    null,
+    null,
+    "cái",
+    1
+   ]
+  },
+  {
+   "name": "return air box 500x900x400",
+   "sheet": "DIEU HOA THONG GIO",
+   "row": [
+    null,
+    "Hộp gió hồi 500 x 900 x 400 mm",
+    null,
+    null,
+    "cái",
+    1
+   ]
+  },
+  {
+   "name": "supply diffuser with its size",
+   "sheet": "DIEU HOA THONG GIO",
+   "row": [
+    null,
+    "Miệng gió cấp Supply Air Diffuser 600 x 600 mm",
+    null,
+    null,
+    "cái",
+    1
+   ]
+  },
+  {
+   "name": "return grille with its size",
+   "sheet": "DIEU HOA THONG GIO",
+   "row": [
+    null,
+    "Miệng gió hồi Return Air Grill 600 x 600 mm",
+    null,
+    null,
+    "cái",
+    1
+   ]
+  },
+  {
+   "name": "supply flexible duct: 1.5 m",
+   "sheet": "DIEU HOA THONG GIO",
+   "row": [
+    null,
+    "Ống gió mềm cấp",
+    null,
+    null,
+    "m",
+    1.5
+   ]
+  },
+  {
+   "name": "return flexible duct: 1.5 m",
+   "sheet": "DIEU HOA THONG GIO",
+   "row": [
+    null,
+    "Ống gió mềm hồi",
+    null,
+    null,
+    "m",
+    1.5
+   ]
+  }
+ ]
+}

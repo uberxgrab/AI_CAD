@@ -1,0 +1,6 @@
+; HVACPLACEUNITS with family FCU-DUCT (units_ducted.settings), then HVACQTO on everything: the ducted unit, its boxes, grilles and flexible ducts.
+HVACPLACEUNITS
+Yes
+HVACQTO
+ALL
+

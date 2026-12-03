@@ -547,7 +547,7 @@ namespace HvacAiCadAddin.Commands
                 throw new BridgeException(BridgeErrorCodes.Failed, "The workbook could not be written to " + Path.GetFileName(path) + ": " + error +
                     " If it is open in Excel, ask the user to close it there, then call export_boq again.");
 
-            TakeoffRun.Report(path, result, options, reading.SkippedFittings, log.Add);
+            TakeoffRun.Report(path, result, options, reading.SkippedFittings, log.Add, reading.SkippedDrafts);
             BridgeJsonWriter json = new BridgeJsonWriter().BeginObject().Prop("answer", "saved");
             if (BridgeReadJson.KeepsText(work.Privacy))
                 json.Prop("path", path);
@@ -589,6 +589,7 @@ namespace HvacAiCadAddin.Commands
                 json.String(layer);
             json.EndArray()
                 .Prop("skipped_fittings", (long)reading.SkippedFittings)
+                .Prop("skipped_drafts", (long)reading.SkippedDrafts)
                 .Prop("excluded_pump_blocks", (long)result.ExcludedPumpBlockCount)
                 .Prop("ducts_below_first_band", (long)result.DuctsBelowFirstBandCount);
         }

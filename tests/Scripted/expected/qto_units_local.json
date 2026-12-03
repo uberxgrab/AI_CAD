@@ -1,0 +1,97 @@
+{
+ "scenario": "qto_units_local",
+ "about": "HVACQTO counts the unit-families output (U6): the drawing of odu_local after run 1 of HVACPLACEODU (local mode, the 5.0 and 7.1 kW cassettes get an OU-NIV plan view each), then HVACQTO on everything (the drawing is unchanged: 5 indoor units, 2 outdoor units, 2 labels, the line = 10 entities). Outdoor units: OU-NIV x kW-Plan view as local inverter outdoor units (rank before the indoor units, like ODU); indoor units of the families IU-CAS and IU-DUCT by the family wording and the kW of the block name.",
+ "checks": [
+  {
+   "name": "drawing unchanged: 5 indoor units, 2 outdoor units, 2 labels, the line",
+   "where": {},
+   "count": 10
+  }
+ ],
+ "xml_checks": [
+  {
+   "name": "outdoor NIV 5 kW",
+   "sheet": "DIEU HOA THONG GIO",
+   "row": [
+    null,
+    "Dàn nóng máy lạnh cục bộ Inverter 5 kW",
+    null,
+    null,
+    "bộ",
+    1
+   ]
+  },
+  {
+   "name": "outdoor NIV 7.1 kW",
+   "sheet": "DIEU HOA THONG GIO",
+   "row": [
+    null,
+    "Dàn nóng máy lạnh cục bộ Inverter 7.1 kW",
+    null,
+    null,
+    "bộ",
+    1
+   ]
+  },
+  {
+   "name": "local cassette 5 kW",
+   "sheet": "DIEU HOA THONG GIO",
+   "row": [
+    null,
+    "Dàn lạnh cục bộ Cassette âm trần 5 kW",
+    null,
+    null,
+    "bộ",
+    1
+   ]
+  },
+  {
+   "name": "local cassette 7.1 kW",
+   "sheet": "DIEU HOA THONG GIO",
+   "row": [
+    null,
+    "Dàn lạnh cục bộ Cassette âm trần 7.1 kW",
+    null,
+    null,
+    "bộ",
+    1
+   ]
+  },
+  {
+   "name": "local cassette 10 kW",
+   "sheet": "DIEU HOA THONG GIO",
+   "row": [
+    null,
+    "Dàn lạnh cục bộ Cassette âm trần 10 kW",
+    null,
+    null,
+    "bộ",
+    1
+   ]
+  },
+  {
+   "name": "local cassette 12.5 kW",
+   "sheet": "DIEU HOA THONG GIO",
+   "row": [
+    null,
+    "Dàn lạnh cục bộ Cassette âm trần 12.5 kW",
+    null,
+    null,
+    "bộ",
+    1
+   ]
+  },
+  {
+   "name": "local ducted unit 7.1 kW",
+   "sheet": "DIEU HOA THONG GIO",
+   "row": [
+    null,
+    "Dàn lạnh cục bộ giấu trần nối ống gió 7.1 kW",
+    null,
+    null,
+    "bộ",
+    1
+   ]
+  }
+ ]
+}

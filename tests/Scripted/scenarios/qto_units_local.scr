@@ -1,0 +1,12 @@
+; HVACPLACEODU local mode, run 1 of odu_local (the 5.0 and 7.1 kW cassettes picked one by one, outdoor units by centre picks), then HVACQTO on everything.
+HVACPLACEODU
+2000,1500
+5000,1500
+
+
+2000,6000
+5000,6000
+Yes
+HVACQTO
+ALL
+
