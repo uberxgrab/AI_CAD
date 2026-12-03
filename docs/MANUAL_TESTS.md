@@ -1111,25 +1111,43 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
   6. Ống đứng: "vẽ ống đứng gió cấp + hồi cho 3 tầng, tầng 3 lưu lượng 600 CMH" (không cần chọn trước): `propose_risers(kind="duct", floors=[...])`; CAD nhắc bấm điểm chuẩn từng tầng (tầng xa nguồn nhất trước; đủ số tầng đã nêu thì tự dừng), hộc kỹ thuật, bảng cỡ mở cho bạn sửa rồi Apply, điểm đặt bảng thống kê, rồi hỏi Yes/No cuối. Tầng đã có tên / chiều cao / lưu lượng thì không hỏi lại tên và không hỏi chọn đối tượng. Không có hộp thoại cài đặt (dùng cài đặt đã nhớ cộng giá trị Copilot truyền). Thử thêm `kind="water"` (`pipe_type`, `demand_unit="lpm"`) và `kind="drain"`. Esc ở bước bấm: `esc`, đóng bảng: `cancelled`, không có gì được vẽ.
 - Tự động: kịch bản `bridge_units_family`, `bridge_loadunits_family`, `bridge_move_unit`, `bridge_move_unit_wall`, `loadunits_ducted_move`, `bridge_risers`, `bridge_risers_water` (AutoCAD và ZWCAD), `UnitCoreTests` (tính điểm đến, tường, xoay, cảnh báo mới), `BridgeCoreTests` (tham số), `UnitProfileTests` và `tests.test_bridge`; cần người: bấm chọn trong CAD khi `pick`, khung xem trước, `MOVE` tay, giao diện Copilot.
 
-### T73. `HVACQTO` đếm dàn lạnh các họ, dàn nóng cục bộ, hộp gió, miệng gió, VCD và ống mềm (AutoCAD 2023 và ZWCAD 2026; U6 02/12)
+
+### T73. `HVACQTO` / `export_boq` đếm dàn lạnh các họ, dàn nóng local, hộp gió, miệng gió, ống mềm (AutoCAD 2023 và ZWCAD 2026; U6 03/12)
 - [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
 - Ghi chú:
 
-- Điều kiện: bản vẽ của T68-T71 sau khi đã Commit: ít nhất một dàn giấu trần `FCU-DUCT` (hoặc `IU-DUCT` / `IDU`) có cụm hộp gió, miệng gió, VCD (biến thể 2), ống mềm; một dàn treo tường `IU-WALL` có dàn nóng `OU-NIV` của `HVACPLACEODU`; vài cassette như trước.
+- Điều kiện: bản vẽ của T68-T71 (dàn treo tường local, máy giấu trần cùng cụm hộp gió, dàn nóng local), thêm một dàn lạnh VRV treo tường / giấu trần.
 - Các bước và mong đợi:
-  1. `HVACQTO`, chọn hết (hoặc cửa sổ quanh các phòng), OK hộp thoại, lưu file `.xml`, mở bằng Excel: mục I.1 "Thiết bị" có dàn nóng cục bộ ("Dàn nóng cục bộ 3.5 kW"...) cùng nhóm với dàn nóng ODU, các dàn lạnh ("Dàn lạnh VRV giấu trần nối ống gió Inverter 7.1 kW", "Dàn lạnh cục bộ treo tường 3.5 kW"... đơn vị "bộ"), rồi hộp gió ("Hộp gió cấp 500x800x400 mm" / "Hộp gió hồi ..."), miệng gió ("Miệng gió cấp 600x600 mm (Supply Air Diffuser)", "Miệng gió hồi ..."), van "Van điều chỉnh lưu lượng gió (VCD) D300" (đơn vị "cái"); số lượng đúng bằng số block trên bản vẽ.
-  2. Mục I.2 "Ống gió": sau bốn dòng tôn có dòng "Ống gió mềm (nối hộp gió và miệng gió)" đơn vị m = tổng khoảng cách hai đầu các ống mềm (ví dụ 4 ống x 2 m = 8 m) nhân hệ số dự phòng; công thức trong ô là tổng các đoạn. Ống gió cứng `REC_` của cụm (nếu có) vào dòng ống gió theo cỡ như ống vẽ tay, không thành dòng thiết bị.
-  3. Dòng lệnh: không còn báo layer `EIA_1 SUPPLY AIR` / `EIA_1 RETURN AIR` trong "Curves not exported" vì ống mềm; có dòng "Flexible ducts of unit assemblies: ... m"; mẫu có côn thu: "Unit assembly outlines / transitions not taken off: n".
-  4. Xem các câu chữ (tên hộp gió, miệng gió, dàn nóng cục bộ, ống mềm một dòng không theo đường kính): nếu muốn đổi cách gọi hoặc cách gộp, ghi vào đây (các lựa chọn còn mở ở mục 6 của `docs/UNIT_FAMILIES_PLAN.md`, U6).
-- Tự động: `HvacQtoCoreTests` (`UnitFamilyTests`: câu chữ, gộp, thứ tự, workbook), kịch bản `qto_units` (AutoCAD; ZWCAD chờ máy `Admin`); cần người: workbook thật trong Excel, bản vẽ thật nhiều họ máy.
+  1. Chọn tất cả rồi `HVACQTO` (hoặc `export_boq`): bảng khối lượng có dòng "Dàn lạnh VRV treo tường / giấu trần nối ống gió Inverter n kW", "Dàn lạnh cục bộ ... n kW" (máy treo tường local theo kW trong thẻ, mỗi cỡ một dòng), "Dàn nóng máy lạnh cục bộ Inverter n kW" (OU-NIV) và, nếu chọn `HeatPump`, "... bơm nhiệt n kW".
+  2. Máy giấu trần có cụm: dòng "Hộp gió cấp / hồi W x L x H mm", "Van điều chỉnh lưu lượng gió (VCD)", "Miệng gió cấp / hồi <tên block> 600 x 600 mm" đủ số lượng; ống mềm là hai dòng "Ống gió mềm cấp" / "hồi" (mét) ở nhóm "ống khác", tính theo khoảng cách hai đầu (1,5 m mỗi ống mềm mặc định), không phải độ dài nét ngoằn ngoèo; đoạn ống gió cứng `REC_` của cụm tính vào diện tích ống gió như mọi ống `REC_`, không thành dòng thiết bị.
+  3. Không đếm hai lần: một dàn lạnh VRV cassette vẫn một dòng cũ ("Dàn lạnh VRV Cassette âm trần Inverter n kW"); mỗi bộ phận của cụm chỉ một dòng.
+  4. Trong cửa sổ `HVACLOADUNITS` đang duyệt (chưa Commit) chọn tất cả rồi `HVACQTO`: dàn và chi tiết NHÁP không được đếm, dòng lệnh báo "Review drafts skipped"; sau Commit thì đếm đủ.
+- Tự động: `HvacQtoCoreTests` (cách ghi dòng, gộp dòng, REC_, ống mềm), kịch bản `qto_units_ducted`, `qto_units_wall`, `qto_units_local` (AutoCAD và ZWCAD); cần người: bản nháp trong cửa sổ duyệt, bản vẽ thật nhiều phòng, mở file Excel xem công thức.
 
-### T74. Bản nháp của cửa sổ duyệt không bị bóc khối lượng (AutoCAD 2023 và ZWCAD 2026; U6 02/12)
-- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+
+## Phần 13. Thư mục host cho Claude Code và Codex (`hosts\setup-ai-hosts.ps1`, 03/12; `docs/AI_HOSTS_PLAN.md`)
+
+### T74. Claude Code trong thư mục host (AutoCAD 2023 hoặc ZWCAD 2026; H1 03/12)
+- [ ] Đạt
 - Ghi chú:
 
-- Điều kiện: như T70, cửa sổ `HVACLOADUNITS` đang mở, phòng ngủ đổi sang `FCU-DUCT` (dàn và cụm còn là bản nháp), CHƯA Commit.
+- Điều kiện: đã chạy `hosts\setup-ai-hosts.ps1 -Claude`; Claude Code đã cài và đăng nhập; add-in nạp, `HVACAIBRIDGE` Start trên một BẢN SAO bản vẽ có phòng đã chọn.
 - Các bước và mong đợi:
-  1. `HVACQTO` chọn hết: không có dòng dàn lạnh / hộp gió / miệng gió / ống mềm của bản nháp; dòng lệnh báo "Review drafts not taken off (HVACLOADUNITS not committed): n" (n = dàn nháp + chi tiết nháp).
-  2. Copilot: "xuất BOQ" (`export_boq`) với cùng lựa chọn: `skipped_drafts` = n; nếu chỉ có bản nháp thì trả `nothing_to_do`, không hỏi lưu file.
-  3. Commit trong cửa sổ rồi `HVACQTO` lại: các dòng của T73 xuất hiện.
-- Tự động: kịch bản `bridge_qto_drafts` (AutoCAD; ZWCAD chờ máy `Admin`); cần người: cửa sổ duyệt thật, Copilot.
+  1. `cd C:\Users\Admin\HVAC_AI_HOST`, `claude`: chấp nhận tin cậy thư mục và server `hvac-cad`; `/mcp` thấy `hvac-cad` connected, 27 tool.
+  2. Gõ `/hvac kiểm tra kết nối CAD`: AI gọi `get_privacy_mode` và `cad_sessions` KHÔNG hỏi quyền, báo phiên CAD; có hai phiên thì hỏi bạn chọn.
+  3. Nhờ "sửa file README" hoặc "chạy lệnh dir": bị từ chối (Edit / Write / Bash bị chặn).
+  4. Nhờ một việc đổi bản vẽ (ví dụ `export_boq` hoặc `propose_rooms`): Claude Code HỎI quyền gọi tool, rồi CAD hiện preview / cửa sổ duyệt; chỉ khi bạn bấm Yes / Commit trong CAD mới ghi. Trả lời bằng tiếng Việt, theo luồng của `hvac_assistant`.
+- Tự động: `tests.test_ai_hosts` (JSON, quyền deny, đường dẫn server, brief); cần người: đăng nhập, hỏi quyền, luồng thật với CAD.
+
+### T75. Codex trong thư mục host (H2 03/12)
+- [ ] Đạt
+- Ghi chú (ghi lại gói ChatGPT dùng và có dùng được Codex không):
+
+- Điều kiện: đã chạy `hosts\setup-ai-hosts.ps1 -Codex -WriteCodexConfig`; Codex cài và đăng nhập (`codex login`); như T74 về CAD.
+- Các bước và mong đợi:
+  1. `codex mcp list`: có dòng `hvac-cad` enabled. Một file `config.toml.bak-...` nằm cạnh `%USERPROFILE%\.codex\config.toml`; các mục cũ (ví dụ `node_repl`) còn nguyên. Chạy lại script: không tạo thêm bản sao lưu.
+  2. `cd C:\Users\Admin\HVAC_AI_HOST`, `codex -s read-only`; nhờ "kiểm tra kết nối CAD": gọi `cad_sessions` (có thể hỏi quyền).
+  3. Nhờ ghi file / chạy lệnh: bị chặn bởi sandbox read-only.
+  4. Một việc đổi bản vẽ như T74 bước 4: CAD hiện preview, bạn bấm Yes mới ghi; tool chờ lâu (cửa sổ duyệt) không bị ngắt trước 10 phút.
+  5. Tài khoản ChatGPT miễn phí: ghi lại có đăng nhập / chạy được không và thông báo hạn mức nếu có.
+- Tự động: `tests.test_ai_hosts` (khối TOML, gộp idempotent có sao lưu), `codex mcp list` trên `CODEX_HOME` thử; cần người: đăng nhập, hạn mức, luồng thật.

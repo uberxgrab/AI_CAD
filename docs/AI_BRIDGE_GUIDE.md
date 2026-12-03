@@ -247,3 +247,31 @@ phòng (`review_open` → `committed` / `cancelled` / `abandoned`) có test riê
 `bridge_rooms_review*` trên cả hai CAD; cầu nối duyệt tải và dàn lạnh (`propose_load_units`, D2) cũng vậy (lần chạy 6 và các kịch bản `bridge_loadunits*`). Những gì **chỉ thử tay được**: preview trên màn hình, hộp Save thật (kể cả hỏi ghi đè),
 bấm điểm bằng chuột/osnap, câu Yes/No do người trả lời, đường Idle + `HVACAIRUN` trong AutoCAD thật, giao diện và
 giới hạn thời gian của Copilot, ZWCAD. Xem `docs/MANUAL_TESTS.md`.
+
+## 7. Dùng Claude Code hoặc OpenAI Codex thay cho Copilot (thư mục host, 03/12)
+
+Cùng server `hvac-cad` và cùng cầu nối `HVACAIBRIDGE`; chỉ khác "máy khách" chat. Mọi quy tắc ở mục 2 giữ nguyên
+(preview + Yes/No trong CAD, AI không tự quyết cỡ ống). Kế hoạch: `docs/AI_HOSTS_PLAN.md`.
+
+**Thư mục host `C:\Users\Admin\HVAC_AI_HOST`** (nằm ngoài repo, máy PC cùng đường dẫn) chỉ chứa bản hướng dẫn ngắn bằng tiếng Việt
+(`CLAUDE.md` cho Claude Code, `AGENTS.md` cho Codex, sinh tự động từ prompt `hvac_assistant` của `mcp_server.py`), cấu hình server và quyền
+chỉ-đọc: AI không sửa file, không chạy lệnh shell, chỉ dùng tool `hvac-cad`. Làm việc trong thư mục này (không mở repo) thì mỗi lượt tốn ít hơn và AI
+không đòi sửa mã. Tạo / cập nhật (chạy lại bao nhiêu lần cũng được, nên chạy lại sau khi đổi prompt hoặc dời repo):
+
+```powershell
+powershell -File C:\Users\Admin\AI_CAD\hosts\setup-ai-hosts.ps1 -Claude -Codex            # chỉ tạo thư mục host
+powershell -File C:\Users\Admin\AI_CAD\hosts\setup-ai-hosts.ps1 -Codex -WriteCodexConfig   # thêm: ghi khối [mcp_servers.hvac-cad] vào %USERPROFILE%\.codex\config.toml
+```
+
+`-WriteCodexConfig` sao lưu `config.toml` thành `config.toml.bak-<ngày giờ>` rồi chỉ thêm / thay khối `hvac-cad` (`tool_timeout_sec = 600` để chờ bạn duyệt trong CAD); các mục khác giữ nguyên. Không có cờ này, script chỉ in khối đó ra. Không đụng `.vscode\mcp.json`
+(Copilot) và `.mcp.json` của repo.
+
+**Claude Code.** Cài: https://claude.com/claude-code (Windows: `winget` hoặc trình cài đặt trên trang đó), đăng nhập bằng `claude` rồi `/login` (tài khoản Claude / Anthropic).
+Dùng: `cd C:\Users\Admin\HVAC_AI_HOST`, `claude`; lần đầu chấp nhận tin cậy thư mục và duyệt server `hvac-cad` (hoặc `claude mcp list` xem trạng thái). Gõ `/hvac` để bắt đầu luồng có hướng dẫn; các tool đọc (`cad_sessions`, `list_drawings`, ...) không hỏi lại, mọi tool thay đổi bản vẽ / file vẫn hỏi.
+
+**OpenAI Codex.** Cài: `npm install -g @openai/codex` (hoặc app Codex / tiện ích VS Code), đăng nhập `codex login` bằng tài khoản ChatGPT. Dùng:
+`cd C:\Users\Admin\HVAC_AI_HOST`, `codex -s read-only` (lần đầu chọn tin cậy thư mục để Codex đọc `.codex\config.toml`); `codex mcp list` phải thấy `hvac-cad` (đã `-WriteCodexConfig`).
+Tài khoản ChatGPT **miễn phí** có dùng được Codex (CLI / VS Code) hay không, và hạn mức bao nhiêu, CHƯA rõ (tài liệu chính thức chưa xác nhận); nếu bị từ chối hoặc hết hạn mức, đó là giới hạn của gói, không phải lỗi cầu nối: thử gói trả phí hoặc dùng Claude Code.
+
+Bắt đầu mỗi buổi như mục 1: mở BẢN SAO bản vẽ, `HVACAIBRIDGE` → `Start`, rồi hỏi AI "kiểm tra kết nối CAD" (`cad_sessions`).
+Thử tay: T74 (Claude Code) và T75 (Codex) trong `docs/MANUAL_TESTS.md`.

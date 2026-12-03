@@ -1,0 +1,4 @@
+# Project config of the HVAC host folder (Codex reads it once the folder is trusted). The MCP server entry is in
+# ~/.codex/config.toml (setup-ai-hosts.ps1 -WriteCodexConfig). Read-only: the host can only use the hvac-cad tools.
+sandbox_mode = "read-only"
+approval_policy = "on-request"

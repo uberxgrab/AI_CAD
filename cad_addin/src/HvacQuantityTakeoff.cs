@@ -8,6 +8,8 @@ using Autodesk.AutoCAD.EditorInput;
 using Autodesk.AutoCAD.Runtime;
 using HvacAiCadAddin.Norm;
 using HvacAiCadAddin.Takeoff;
+using HvacAiCadAddin.Units;
+using HvacAiCadAddin.Vrv;
 
 namespace HvacAiCadAddin.Commands
 {
@@ -73,7 +75,7 @@ namespace HvacAiCadAddin.Commands
         internal readonly List<TakeoffCurveInput> Curves = new List<TakeoffCurveInput>();
         /// <summary>Fittings drawn by HVACDUCT/HVACDUCTALIGN (HVACAI_FITTING): not taken off and not reported.</summary>
         internal int SkippedFittings;
-        /// <summary>Draft units and draft assembly parts of an open HVACLOADUNITS review (HVACAI_UNITDRAFT / HVACAI_UNITPARTDRAFT): not taken off.</summary>
+        /// <summary>Review drafts (HVACAI_UNITDRAFT units, HVACAI_UNITPARTDRAFT parts): not committed, so not taken off.</summary>
         internal int SkippedDrafts;
     }
 
@@ -84,10 +86,6 @@ namespace HvacAiCadAddin.Commands
         // (see AGENTS.md, "Drafting commands").
         private const string FittingXDataApp = "HVACAI_FITTING";
         private const string RiserXDataApp = "HVACAI_MEPRISER";
-        // Unit families (step U6 of docs/UNIT_FAMILIES_PLAN.md): placed units, committed assembly parts and the review drafts (UnitSettings).
-        private const string PlacedXDataApp = "HVACAI_PLACED";
-        private const string UnitPartXDataApp = "HVACAI_UNITPART";
-        private static readonly string[] DraftXDataApps = { "HVACAI_UNITDRAFT", "HVACAI_UNITPARTDRAFT" };
 
         /// <summary>The object types HVACQTO asks for when nothing is preselected.</summary>
         internal static SelectionFilter Filter()
@@ -111,8 +109,7 @@ namespace HvacAiCadAddin.Commands
                 if (entity == null || entity is Table)
                     continue;
 
-                // Only committed units and parts count: the drafts of an open HVACLOADUNITS review are left out.
-                if (IsDraft(entity))
+                if (HasApp(entity, UnitSettings.DraftApp) || HasApp(entity, UnitSettings.PartDraftApp))
                 {
                     reading.SkippedDrafts++;
                     continue;
@@ -125,22 +122,28 @@ namespace HvacAiCadAddin.Commands
                     continue;
                 }
 
+                // Parts of a ducted unit's assembly (HVACAI_UNITPART): a flexible duct counts by the distance between its ends
+                // (the symbol is a zigzag), the transition outlines are fittings like the generated ones.
+                IList<object> part = VrvUnitReader.ReadValues(entity, UnitSettings.PartApp);
+                string partKind = part.Count >= 5 ? part[3] as string : null;
+                if (partKind == "duct")
+                {
+                    reading.SkippedFittings++;
+                    continue;
+                }
+                if (partKind == "flex" && entity is Polyline && ((Polyline)entity).NumberOfVertices >= 2)
+                {
+                    Polyline flex = (Polyline)entity;
+                    reading.Curves.Add(new TakeoffCurveInput(entity.Layer,
+                        flex.GetPoint2dAt(0).GetDistanceTo(flex.GetPoint2dAt(flex.NumberOfVertices - 1))) { UnitFlexDuct = true });
+                    continue;
+                }
+
                 // Fittings drawn by HVACDUCT/HVACDUCTALIGN are not taken off
                 // (user decision) and are not reported as unexported curves.
                 if (IsGeneratedFitting(entity))
                 {
                     reading.SkippedFittings++;
-                    continue;
-                }
-
-                string partKind = ReadUnitPartKind(entity);
-                if (partKind != null)
-                {
-                    // a part of a unit assembly: a flexible duct counts the distance from its first to its last vertex (the profile's
-                    // flexible duct length; the zigzag symbol itself is much longer)
-                    Curve partCurve = entity as Curve;
-                    double chord = partCurve == null ? 0 : partCurve.StartPoint.DistanceTo(partCurve.EndPoint);
-                    reading.Curves.Add(new TakeoffCurveInput(entity.Layer, chord) { UnitPartKind = partKind });
                     continue;
                 }
 
@@ -165,9 +168,8 @@ namespace HvacAiCadAddin.Commands
         {
             TakeoffBlockInput input = new TakeoffBlockInput(GetEffectiveBlockName(block, transaction));
             input.Riser = ReadRiser(block);
-            input.Layer = block.Layer;
-            input.UnitPartKind = ReadUnitPartKind(block);
-            input.UnitKw = ReadPlacedKw(block);
+            input.Unit = ReadUnit(block, input.Name);
+            input.Part = ReadPart(block);
             foreach (ObjectId id in block.AttributeCollection)
             {
                 AttributeReference attribute = transaction.GetObject(id, OpenMode.ForRead) as AttributeReference;
@@ -194,6 +196,69 @@ namespace HvacAiCadAddin.Commands
             return input;
         }
 
+        private static bool HasApp(Entity entity, string app)
+        {
+            using (ResultBuffer data = entity.GetXDataForApplication(app))
+            {
+                return data != null;
+            }
+        }
+
+        /// <summary>
+        /// The indoor unit of the unit-families catalog a block is: a block of a local family (the shared local wall block by the kW of its
+        /// HVACAI_PLACED tag, else by its visibility state) or of a VRV family, or null.
+        /// </summary>
+        private static TakeoffUnitInput ReadUnit(BlockReference block, string name)
+        {
+            IList<object> placed = VrvUnitReader.ReadValues(block, UnitSettings.PlacedApp);
+            double kw = placed.Count >= 4 && placed[3] is double ? (double)placed[3] : 0;
+            UnitFamily family;
+            UnitModel model = LocalOutdoorLayout.Identify(name, kw, out family);
+            if (model == null)
+            {
+                family = UnitCatalog.FamilyOfBlock(name);
+                if (family != null)
+                {
+                    foreach (UnitModel candidate in family.Models)
+                    {
+                        if (candidate.Visibility == null && string.Equals(candidate.BlockName, name, StringComparison.OrdinalIgnoreCase))
+                        {
+                            model = candidate;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            string variant = null;
+            if (model == null && family != null && family.System == UnitSystem.Local && block.IsDynamicBlock)
+            {
+                // The shared wall block of a drawing without the tag: the visibility state names the capacity group.
+                foreach (DynamicBlockReferenceProperty property in block.DynamicBlockReferencePropertyCollection)
+                {
+                    if (property.PropertyName.IndexOf("Visibility", StringComparison.OrdinalIgnoreCase) >= 0)
+                        variant = Convert.ToString(property.Value, CultureInfo.InvariantCulture);
+                }
+            }
+
+            if (family == null || (model == null && variant == null))
+                return null;
+            return new TakeoffUnitInput(family.Name, model == null ? 0 : model.Kw, model == null ? 0 : model.Btuh, variant);
+        }
+
+        /// <summary>The HVACAI_UNITPART xdata of a block (a part of a ducted unit's assembly): kind and, from its layer, the role.</summary>
+        private static TakeoffUnitPartInput ReadPart(BlockReference block)
+        {
+            IList<object> values = VrvUnitReader.ReadValues(block, UnitSettings.PartApp);
+            if (values.Count < 5 || !(values[3] is string))
+                return null;
+            string layer = block.Layer ?? "";
+            string role = layer.IndexOf("SUPPLY", StringComparison.OrdinalIgnoreCase) >= 0 ? "supply"
+                : layer.IndexOf("RETURN", StringComparison.OrdinalIgnoreCase) >= 0 ? "return"
+                : layer.IndexOf("OUTSIDE", StringComparison.OrdinalIgnoreCase) >= 0 ? "outside" : "";
+            return new TakeoffUnitPartInput((string)values[3], role);
+        }
+
         /// <summary>The HVACAI_MEPRISER xdata of a riser block (HVACMEPRISER, HVACRISER c-sec option): code, size text, segment length mm.</summary>
         private static TakeoffRiserInput ReadRiser(BlockReference block)
         {
@@ -206,44 +271,6 @@ namespace HvacAiCadAddin.Commands
                     return null;
                 return new TakeoffRiserInput((string)values[1].Value, (string)values[2].Value, (double)values[3].Value);
             }
-        }
-
-        /// <summary>The kind of the HVACAI_UNITPART tag ([room id][unit number][kind][part id]), "" when it has no kind, null when untagged.</summary>
-        private static string ReadUnitPartKind(Entity entity)
-        {
-            using (ResultBuffer data = entity.GetXDataForApplication(UnitPartXDataApp))
-            {
-                if (data == null)
-                    return null;
-                TypedValue[] values = data.AsArray();
-                return values.Length > 3 && values[3].Value is string ? ((string)values[3].Value).Trim() : "";
-            }
-        }
-
-        /// <summary>The nominal kW of the HVACAI_PLACED tag ([room id][index][kW][n][of]), or null.</summary>
-        private static double? ReadPlacedKw(BlockReference block)
-        {
-            using (ResultBuffer data = block.GetXDataForApplication(PlacedXDataApp))
-            {
-                if (data == null)
-                    return null;
-                TypedValue[] values = data.AsArray();
-                return values.Length > 3 && values[3].Value is double ? (double?)(double)values[3].Value : null;
-            }
-        }
-
-        private static bool IsDraft(Entity entity)
-        {
-            foreach (string app in DraftXDataApps)
-            {
-                using (ResultBuffer data = entity.GetXDataForApplication(app))
-                {
-                    if (data != null)
-                        return true;
-                }
-            }
-
-            return false;
         }
 
         private static string GetEffectiveBlockName(BlockReference block, Transaction transaction)
@@ -321,8 +348,7 @@ namespace HvacAiCadAddin.Commands
         }
 
         /// <summary>The summary HVACQTO prints after saving.</summary>
-        internal static void Report(string path, TakeoffResult result, TakeoffOptions options, int skippedFittings, Action<string> log,
-            int skippedDrafts = 0)
+        internal static void Report(string path, TakeoffResult result, TakeoffOptions options, int skippedFittings, Action<string> log, int skippedDrafts = 0)
         {
             log(string.Format(
                 "\nHVAC takeoff saved: {0}\nEquipment rows: {1}; duct sizes: {2}; copper rows: {3}; uPVC rows: {4}; steel rows: {5}; other pipe rows: {6}",
@@ -339,14 +365,7 @@ namespace HvacAiCadAddin.Commands
             if (skippedFittings > 0)
                 log(string.Format("\nGenerated duct fittings skipped: {0}", skippedFittings));
             if (skippedDrafts > 0)
-                log(string.Format("\nReview drafts not taken off (HVACLOADUNITS not committed): {0}", skippedDrafts));
-            if (result.FlexRows.Count > 0)
-            {
-                log(string.Format("\nFlexible ducts of unit assemblies: {0} m",
-                    TakeoffClassifier.FormatNumber(result.FlexRows.Sum(row => row.LengthMeters))));
-            }
-            if (result.SkippedAssemblyOutlineCount > 0)
-                log(string.Format("\nUnit assembly outlines / transitions not taken off: {0}", result.SkippedAssemblyOutlineCount));
+                log(string.Format("\nReview drafts skipped (not committed): {0}", skippedDrafts));
             log(string.Format("\nHVAC_PUMP blocks excluded: {0}", result.ExcludedPumpBlockCount));
             log(string.Format("\nDucts below the first band: {0}", result.DuctsBelowFirstBandCount));
             log(string.Format("\nContingency factor: {0}; shaft rows added: {1}",

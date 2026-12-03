@@ -1,0 +1,6 @@
+; HVACPLACEUNITS with family IU-WALL (units_wall.settings), then HVACQTO on everything: the local wall units counted by the kW of their HVACAI_PLACED tag.
+HVACPLACEUNITS
+Yes
+HVACQTO
+ALL
+

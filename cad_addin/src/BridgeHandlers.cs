@@ -519,7 +519,7 @@ namespace HvacAiCadAddin.Commands
 
             TakeoffResult result = TakeoffAggregator.Aggregate(reading.Blocks, reading.Curves, options);
             int rows = result.EquipmentRows.Count + result.DuctSizeRows.Count + result.CopperRows.Count
-                + result.UpvcRows.Count + result.SteelRows.Count + result.OtherRows.Count + result.FlexRows.Count;
+                + result.UpvcRows.Count + result.SteelRows.Count + result.OtherRows.Count;
             if (rows == 0 && options.ShaftPipes.Count == 0)
             {
                 BridgeJsonWriter none = new BridgeJsonWriter().BeginObject()
@@ -579,7 +579,6 @@ namespace HvacAiCadAddin.Commands
                 .Prop("upvc", (long)result.UpvcRows.Count)
                 .Prop("steel", (long)result.SteelRows.Count)
                 .Prop("other_pipes", (long)result.OtherRows.Count)
-                .Prop("flex_ducts", (long)result.FlexRows.Count)
                 .EndObject()
                 .Prop("shaft_rows", (long)options.ShaftPipes.Count)
                 .Prop("contingency_factor", options.ContingencyFactor)
@@ -591,7 +590,6 @@ namespace HvacAiCadAddin.Commands
             json.EndArray()
                 .Prop("skipped_fittings", (long)reading.SkippedFittings)
                 .Prop("skipped_drafts", (long)reading.SkippedDrafts)
-                .Prop("skipped_assembly_outlines", (long)result.SkippedAssemblyOutlineCount)
                 .Prop("excluded_pump_blocks", (long)result.ExcludedPumpBlockCount)
                 .Prop("ducts_below_first_band", (long)result.DuctsBelowFirstBandCount);
         }
@@ -602,8 +600,7 @@ namespace HvacAiCadAddin.Commands
             {
                 { "equipment", result.EquipmentRows.Count }, { "duct_sizes", result.DuctSizeRows.Count },
                 { "copper", result.CopperRows.Count }, { "upvc", result.UpvcRows.Count }, { "steel", result.SteelRows.Count },
-                { "other_pipes", result.OtherRows.Count }, { "flex_ducts", result.FlexRows.Count },
-                { "not_exported_curves", result.NotExportedCurveCount }
+                { "other_pipes", result.OtherRows.Count }, { "not_exported_curves", result.NotExportedCurveCount }
             };
         }
 

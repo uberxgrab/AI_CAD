@@ -54,7 +54,6 @@ namespace HvacQtoCoreTests
                     WorkbookTests.Run(tempDirectory);
                     FormulaTests.Run(tempDirectory);
                     TagTests.Run(tempDirectory);
-                    UnitFamilyTests.Run(tempDirectory);
 
                     Console.WriteLine("-- {0}: {1} passed, {2} failed", culture,
                         Check.Passed - passedBefore, Check.Failed - failedBefore);
