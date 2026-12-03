@@ -104,16 +104,30 @@ namespace HvacAiCadAddin.Commands
             RouteDraftSettings.AxisAuto, RouteDraftSettings.AxisHorizontal, RouteDraftSettings.AxisVertical
         };
 
+        /// <summary>
+        /// The dialog result of "Pick ports from a unit...": <see cref="Settings"/> holds the dialog values (not saved);
+        /// the command runs the pick flow and shows the dialog again with the new rule.
+        /// </summary>
+        internal const DialogResult PickResult = DialogResult.Retry;
+
+        /// <summary>The values when the dialog closed with OK (saved) or <see cref="PickResult"/> (not saved).</summary>
         internal RouteDraftSettings Settings { get; private set; }
 
         internal RouteDraftForm()
+            : this(RouteDraftSettingsStore.Load())
         {
-            RouteDraftSettings last = RouteDraftSettingsStore.Load();
+        }
+
+        /// <summary>The dialog showing <paramref name="last"/> (the stored values, or the values of an earlier pass).</summary>
+        internal RouteDraftForm(RouteDraftSettings last)
+        {
+            if (last == null)
+                last = RouteDraftSettingsStore.Load();
 
             Text = "HVACROUTEDRAFT: draft routes to the units";
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(600, 700);
+            ClientSize = new Size(600, 735);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
@@ -173,6 +187,9 @@ namespace HvacAiCadAddin.Commands
             AddWide(main, portNote);
             ConfigurePortGrid();
             AddWide(main, portGrid);
+            Button pick = new Button { Text = "Pick ports from a unit...", AutoSize = true, Margin = new Padding(3, 4, 3, 3) };
+            pick.Click += OnPickClick;
+            AddWide(main, pick);
 
             Label note = new Label
             {
@@ -363,6 +380,29 @@ namespace HvacAiCadAddin.Commands
 
         private void OnOkClick(object sender, EventArgs e)
         {
+            RouteDraftSettings settings = ReadSettings();
+            if (settings == null)
+                return;
+
+            RouteDraftSettingsStore.Save(settings);
+            Settings = settings;
+            DialogResult = DialogResult.OK;
+        }
+
+        // Keeps the dialog values (grid edits included) and closes the dialog so the command can run the pick flow.
+        private void OnPickClick(object sender, EventArgs e)
+        {
+            RouteDraftSettings settings = ReadSettings();
+            if (settings == null)
+                return;
+
+            Settings = settings;
+            DialogResult = PickResult;
+        }
+
+        // The dialog values, or null with the error shown.
+        private RouteDraftSettings ReadSettings()
+        {
             RouteDraftSettings settings = new RouteDraftSettings
             {
                 DrawRefrig = refrigCheck.Checked,
@@ -378,14 +418,14 @@ namespace HvacAiCadAddin.Commands
             if (!TryNumber(stubBox, out stub))
             {
                 errorLabel.Text = "The shortest stub must be a number.";
-                return;
+                return null;
             }
 
             if (!TryNumber(cellBox, out cell) || !TryNumber(roomBox, out room) || !TryNumber(outsideBox, out outside)
                 || !TryNumber(boundaryBox, out boundary) || !TryNumber(bendBox, out bend))
             {
                 errorLabel.Text = "The corridor costs must be numbers.";
-                return;
+                return null;
             }
 
             string ruleError;
@@ -393,7 +433,7 @@ namespace HvacAiCadAddin.Commands
             if (rules == null)
             {
                 errorLabel.Text = ruleError;
-                return;
+                return null;
             }
 
             settings.MinStub = stub;
@@ -408,12 +448,11 @@ namespace HvacAiCadAddin.Commands
             if (!settings.IsValid(out error))
             {
                 errorLabel.Text = error;
-                return;
+                return null;
             }
 
-            RouteDraftSettingsStore.Save(settings);
-            Settings = settings;
-            DialogResult = DialogResult.OK;
+            errorLabel.Text = "";
+            return settings;
         }
     }
 }

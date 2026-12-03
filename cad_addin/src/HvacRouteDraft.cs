@@ -56,13 +56,34 @@ namespace HvacAiCadAddin.Commands
                 return;
             Vec2 centroid = RouteDraftOperation.Centroid(units);
 
-            // 2. Settings.
-            RouteDraftSettings settings;
-            using (RouteDraftForm form = new RouteDraftForm())
+            // 2. Settings. "Pick ports from a unit..." closes the dialog, runs the pick flow and shows it again.
+            RouteDraftSettings settings = RouteDraftSettingsStore.Load();
+            while (true)
             {
-                if (DialogHost.ShowModal(form) != System.Windows.Forms.DialogResult.OK)
-                    return;
-                settings = form.Settings;
+                using (RouteDraftForm form = new RouteDraftForm(settings))
+                {
+                    System.Windows.Forms.DialogResult answer = DialogHost.ShowModal(form);
+                    if (answer == System.Windows.Forms.DialogResult.OK)
+                    {
+                        settings = form.Settings;
+                        break;
+                    }
+
+                    if (answer != RouteDraftForm.PickResult || form.Settings == null)
+                        return;
+                    settings = form.Settings;
+                }
+
+                PortRule rule;
+                if (!RouteDraftOperation.PickPorts(editor, db, ObjectId.Null, out rule))
+                {
+                    log("\nPort pick cancelled: the port rules are unchanged.");
+                    continue;
+                }
+
+                bool replaced = RoutePorts.Upsert(settings.PortRules, rule);
+                log(string.Format(CultureInfo.InvariantCulture, "\nPort rule {0} for \"{1}\" (press OK in the dialog to keep it).",
+                    replaced ? "replaced" : "added", rule.Pattern));
             }
 
             // 3. Targets.
@@ -477,6 +498,114 @@ namespace HvacAiCadAddin.Commands
             }
 
             return values;
+        }
+
+        /// <summary>
+        /// The connection ports of one unit model, picked on the command line: the unit block (or
+        /// <paramref name="presetBlock"/> when it is not null), the refrigerant port and the direction its pipe leaves
+        /// (Enter = none), the drain port (Enter = the refrigerant port and direction) and its direction. The rule's
+        /// pattern is the exact block name (the dynamic definition's name of a dynamic block), offsets and directions
+        /// in block coordinates. False (rule null) on Esc or a bad pick; the caller upserts the rule
+        /// (<see cref="RoutePorts.Upsert"/>). Writes nothing to the drawing.
+        /// </summary>
+        internal static bool PickPorts(Editor editor, Database db, ObjectId presetBlock, out PortRule rule)
+        {
+            rule = null;
+            ObjectId blockId = presetBlock;
+            if (blockId.IsNull)
+            {
+                PromptEntityOptions options = new PromptEntityOptions("\nSelect an indoor unit block: ");
+                options.SetRejectMessage("\nNot a block.");
+                options.AddAllowedClass(typeof(BlockReference), false);
+                PromptEntityResult picked = editor.GetEntity(options);
+                if (picked.Status != PromptStatus.OK)
+                    return false;
+                blockId = picked.ObjectId;
+            }
+
+            List<UnitRef> read = ReadUnits(db, new[] { blockId }, text => editor.WriteMessage("{0}", text));
+            if (read.Count == 0)
+            {
+                editor.WriteMessage("\nNot a block.");
+                return false;
+            }
+
+            UnitRef unit = read[0];
+            Point3d refrigUcs;
+            Vec2 refrigPoint, refrigDir;
+            if (!PickPort(editor, "Pick the refrigerant port", false, out refrigUcs, out refrigPoint)
+                || !PickDirection(editor, refrigUcs, refrigPoint, out refrigDir))
+                return false;
+
+            Point3d drainUcs;
+            Vec2 drainPoint, drainDir;
+            if (!PickPort(editor, "Pick the drain port <same as refrigerant>", true, out drainUcs, out drainPoint))
+                return false;
+            if (double.IsNaN(drainUcs.X))
+            {
+                drainPoint = refrigPoint;
+                drainDir = refrigDir;
+            }
+            else if (!PickDirection(editor, drainUcs, drainPoint, out drainDir))
+            {
+                return false;
+            }
+
+            PortRule built = RoutePorts.FromWorld(unit.BlockName, unit.Insertion, unit.Rotation, unit.ScaleX, unit.ScaleY,
+                refrigPoint, refrigDir, drainPoint, drainDir);
+            string error;
+            if (!built.IsValid(out error))
+            {
+                editor.WriteMessage("\n" + error);
+                return false;
+            }
+
+            rule = built;
+            editor.WriteMessage(string.Format(CultureInfo.InvariantCulture,
+                "\nPorts of \"{0}\" (block coordinates): refrigerant {1:0.###},{2:0.###} leaves {3}; drain {4:0.###},{5:0.###} leaves {6}.",
+                rule.Pattern, rule.RefrigX, rule.RefrigY, rule.RefrigDir.Length > 0 ? rule.RefrigDir : "(none)",
+                rule.DrainX, rule.DrainY, rule.DrainDir.Length > 0 ? rule.DrainDir : "(none)"));
+            return true;
+        }
+
+        // One port point (UCS value for the rubber band, WCS for the rule). With allowNone, Enter answers true with a
+        // NaN UCS point.
+        private static bool PickPort(Editor editor, string prompt, bool allowNone, out Point3d ucs, out Vec2 world)
+        {
+            ucs = new Point3d(double.NaN, double.NaN, double.NaN);
+            world = new Vec2(0, 0);
+            PromptPointOptions options = new PromptPointOptions("\n" + prompt + ": ");
+            options.AllowNone = allowNone;
+            PromptPointResult result = editor.GetPoint(options);
+            if (allowNone && result.Status == PromptStatus.None)
+                return true;
+            if (result.Status != PromptStatus.OK)
+                return false;
+
+            ucs = result.Value;
+            Point3d wcs = result.Value.TransformBy(editor.CurrentUserCoordinateSystem);
+            world = new Vec2(wcs.X, wcs.Y);
+            return true;
+        }
+
+        // The way the pipe leaves a port, as a world vector from the port (zero on Enter or the same point).
+        private static bool PickDirection(Editor editor, Point3d portUcs, Vec2 portWorld, out Vec2 direction)
+        {
+            direction = new Vec2(0, 0);
+            PromptPointOptions options = new PromptPointOptions("\nPick a point in the direction the pipe leaves <none>: ");
+            options.AllowNone = true;
+            options.UseBasePoint = true;
+            options.BasePoint = portUcs;
+            options.UseDashedLine = true;
+            PromptPointResult result = editor.GetPoint(options);
+            if (result.Status == PromptStatus.None)
+                return true;
+            if (result.Status != PromptStatus.OK)
+                return false;
+
+            Point3d wcs = result.Value.TransformBy(editor.CurrentUserCoordinateSystem);
+            direction = new Vec2(wcs.X - portWorld.X, wcs.Y - portWorld.Y);
+            return true;
         }
 
         /// <summary>The target point, or the centre of the shaft nearest to the units when the user types Shaft.</summary>

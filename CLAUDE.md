@@ -119,7 +119,7 @@ The add-in registers these commands in `cad_addin/src/`:
 | `HVACROOMS` | Rooms from a selected floor plan and ticked wall layers (separate python.exe); default is the review window. Pipeline verified headless. |
 | `HVACLOAD` | Area x W/m² x safety factor per room (user decision, PLACEHOLDER table); writes `HVACAI_LOAD` xdata and a CSV. Not yet hand-tested. |
 | `HVACPLACEUNITS` | Chooses indoor units per room from the load and places them: cassettes as before, since U3a (02/12) any of 9 families per room (wall units on the WC / exterior wall, ducted units with the assembly cloned from the template, `HVACAI_UNITPART`). Verified headless on both CADs (`units`, `units_wall`, `units_ducted`); T68-T69. |
-| `HVACROUTEDRAFT` | Rough orthogonal trees from units to a target or shaft (unit port offsets are ASSUMPTIONS). |
+| `HVACROUTEDRAFT` | Rough orthogonal trees from units to a target or shaft (unit port offsets are ASSUMPTIONS; a dialog button picks one model's connection ports, 03/12, T76). |
 | `HVACPLACEODU` | Picks and places the outdoor unit for selected indoor units (`VrvTables`); local indoor units (U4c) get one `OU-NIV` / `OU-HP` plan view each, by picks or spaced along a picked line (clearance setting, 300 mm). |
 | `HVACRISER` | Multi-floor refrigerant riser: cumulative index, sizes, refnets, markers and schedule; option (R3, default off) draws gas + liquid as touching `c-sec` pairs that `HVACQTO` counts. |
 | `HVACREVIEW` | Room review window (drafts on `HVAC-ROOM-DRAFT`, palette is only a view; Commit/Cancel; phase C1-C3). Headless + ZWCAD verified; real mouse/grips need manual tests (T41-T44). |

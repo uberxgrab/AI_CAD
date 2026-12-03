@@ -465,6 +465,20 @@ dialog, osnap và các lựa chọn khác mặc định** đều phải thử ta
   (475, −650) là GIẢ ĐỊNH, cần đối chiếu block thật), không có nút 4 nhánh, các điểm rẽ cách nhau ~2 m.
 - Tự động: `RouteCoreTests` (45 978, kể cả đầu ra qua `RefrigCleaner`). Cần người: dialog, kết quả trên bản vẽ thật.
 
+### T76. `HVACROUTEDRAFT`: nút "Pick ports from a unit..." bấm cổng nối của một model dàn (03/12)
+- [ ] Đạt
+- Ghi chú:
+
+- Điều kiện: bản sao `TPL` hoặc bản vẽ của T27; vài block dàn lạnh: một dàn xoay (ví dụ 37° hoặc 90°), một dàn lật (MIRROR, scale X = −1), một dàn thường cùng model.
+- Các bước và mong đợi:
+  1. Chọn các dàn, `HVACROUTEDRAFT`, sửa thử một ô trong bảng cổng rồi bấm "Pick ports from a unit...": dialog đóng; dòng lệnh hỏi "Select an indoor unit block" (chọn nét không phải block thì báo "Not a block.").
+  2. Chọn dàn XOAY, bấm cổng ga (osnap vào điểm nối trên block), rồi bấm một điểm theo hướng ống đi ra (đường nét đứt từ cổng); bấm cổng nước ngưng và hướng của nó. Dòng lệnh in tọa độ trong hệ block và hướng (+X / −X / +Y / −Y), báo "Port rule added for ..."; dialog mở lại, có dòng mới mang ĐÚNG tên block, ô đã sửa ở bước 1 vẫn còn.
+  3. Lặp lại với dàn LẬT cùng model: dòng đó được thay ("replaced"), không thêm dòng; tọa độ và hướng giống bước 2 (trong hệ block).
+  4. Lần bấm khác: hướng ga trả lời Enter → hướng trống; cổng nước ngưng trả lời Enter → cùng điểm và hướng với cổng ga.
+  5. Esc ở bất kỳ câu hỏi nào: báo "Port pick cancelled", bảng không đổi, dialog mở lại.
+  6. OK, chọn đích: lá của nét nháp ga / nước ngưng chạm ĐÚNG điểm đã bấm trên cả dàn xoay, dàn lật và dàn thường cùng model; model khác vẫn theo dòng `FCU-CAS`. Chạy lại lệnh: dòng mới vẫn còn (đã lưu khi OK); Cancel sau khi bấm cổng thì không lưu.
+- Tự động: `RouteCoreTests` (đổi tọa độ thế giới → block và ngược lại khi xoay 0/37/90°, scale 1/2, lật X/Y, bốn hướng, hướng chéo, thay / thêm dòng, tên đúng thắng `FCU-CAS`); kịch bản `routedraft`, `bridge_routes` không đổi. Cần người: nút, các câu hỏi bấm điểm, osnap, dialog mở lại. ZWCAD: chưa build / thử (máy PC không có ZWCAD).
+
 ### T30. `HVACRISER` (22/11)
 - [ ] Đạt
 - Ghi chú:

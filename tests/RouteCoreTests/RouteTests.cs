@@ -31,6 +31,7 @@ namespace RouteCoreTests
             Check.Case("cleaner accepts drafts", CleanerAccepts);
             Check.Case("port transform", PortTransform);
             Check.Case("port rules", PortRules);
+            Check.Case("port pick (world to block)", PortPick);
             Check.Case("corridor names", CorridorNames);
             Check.Case("corridor settings", CorridorSettings);
             Check.Case("corridor U scene", CorridorUScene);
@@ -548,6 +549,104 @@ namespace RouteCoreTests
             Check.True("bad rule: not a number", PortRule.Parse("a|x|2|+X|3|4|+X") == null);
             Check.True("bad rule: direction", PortRule.Parse("a|1|2|up|3|4|+X") == null);
             Check.True("empty direction allowed", PortRule.Parse("a|1|2||3|4|") != null);
+        }
+
+        // World -> block (the pick flow of the HVACROUTEDRAFT dialog) is the inverse of Resolve.
+        private static void PortPick()
+        {
+            double[] rotations = { 0, 37 * Math.PI / 180, Math.PI / 2 };
+            double[][] scales = { new[] { 1.0, 1.0 }, new[] { 2.0, 2.0 }, new[] { -1.0, 1.0 }, new[] { 1.0, -1.0 }, new[] { -2.0, 2.0 } };
+            string[] dirs = { "+X", "-X", "+Y", "-Y" };
+            Vec2 insertion = V(4000000, 4100000);
+            foreach (double rot in rotations)
+            {
+                foreach (double[] sc in scales)
+                {
+                    string tag = string.Format(CultureInfo.InvariantCulture, "rot {0:0} scale {1},{2}", rot * 180 / Math.PI, sc[0], sc[1]);
+                    Vec2 p, o;
+                    RoutePorts.Resolve(insertion, rot, sc[0], sc[1], 475, -300, "", out p, out o);
+                    Vec2 back = RoutePorts.ToBlock(insertion, rot, sc[0], sc[1], p);
+                    Check.Near(tag + ": block x", 475, back.X, 1e-6);
+                    Check.Near(tag + ": block y", -300, back.Y, 1e-6);
+
+                    foreach (string dir in dirs)
+                    {
+                        RoutePorts.Resolve(insertion, rot, sc[0], sc[1], 475, -300, dir, out p, out o);
+                        Check.Equal(tag + ": dir " + dir, dir, RoutePorts.ToBlockDirection(rot, sc[0], sc[1], o));
+                        // The unsnapped picked vector (a point 800 mm away along the block axis) gives the same answer.
+                        Vec2 axis = RoutePorts.DirectionVector(dir);
+                        Vec2 far, unused;
+                        RoutePorts.Resolve(insertion, rot, sc[0], sc[1], 475 + axis.X * 800 / Math.Abs(sc[0]),
+                            -300 + axis.Y * 800 / Math.Abs(sc[1]), "", out far, out unused);
+                        Check.Equal(tag + ": picked dir " + dir, dir,
+                            RoutePorts.ToBlockDirection(rot, sc[0], sc[1], V(far.X - p.X, far.Y - p.Y)));
+                    }
+
+                    // A whole rule from picked world points resolves back to the same points.
+                    Vec2 rp, ro, dp, dout;
+                    RoutePorts.Resolve(insertion, rot, sc[0], sc[1], 475, -300, "+X", out rp, out ro);
+                    RoutePorts.Resolve(insertion, rot, sc[0], sc[1], 475, -650, "-Y", out dp, out dout);
+                    PortRule rule = RoutePorts.FromWorld(" FCU-CAS-5.6 kW ", insertion, rot, sc[0], sc[1], rp, ro, dp, dout);
+                    Check.Equal(tag + ": rule pattern", "FCU-CAS-5.6 kW", rule.Pattern);
+                    Check.Equal(tag + ": rule refrig dir", "+X", rule.RefrigDir);
+                    Check.Equal(tag + ": rule drain dir", "-Y", rule.DrainDir);
+                    string error;
+                    Check.True(tag + ": rule valid", rule.IsValid(out error));
+                    Vec2 rp2, ro2, dp2, do2;
+                    RoutePorts.Resolve(insertion, rot, sc[0], sc[1], rule.RefrigX, rule.RefrigY, rule.RefrigDir, out rp2, out ro2);
+                    RoutePorts.Resolve(insertion, rot, sc[0], sc[1], rule.DrainX, rule.DrainY, rule.DrainDir, out dp2, out do2);
+                    Check.Near(tag + ": refrig back", 0, rp2.DistanceTo(rp), 1e-6);
+                    Check.Near(tag + ": drain back", 0, dp2.DistanceTo(dp), 1e-6);
+                    Check.Near(tag + ": refrig out back", 0, ro2.DistanceTo(ro), 1e-9);
+                    Check.Near(tag + ": drain out back", 0, do2.DistanceTo(dout), 1e-9);
+                }
+            }
+
+            // Mirrored X: a port picked on the -X side of the insertion is +X in the block.
+            Vec2 m = RoutePorts.ToBlock(V(1000, 2000), 0, -1, 1, V(525, 1700));
+            Check.Near("mirror x block x", 475, m.X, 1e-9);
+            Check.Near("mirror x block y", -300, m.Y, 1e-9);
+            Check.Equal("mirror x leaves world -X = block +X", "+X", RoutePorts.ToBlockDirection(0, -1, 1, V(-1, 0)));
+            Check.Equal("mirror y leaves world -Y = block +Y", "+Y", RoutePorts.ToBlockDirection(0, 1, -1, V(0, -1)));
+
+            // Snap of a diagonal vector, and no direction.
+            Check.Equal("diagonal snaps to X", "+X", RoutePorts.ToBlockDirection(0, 1, 1, V(5, 3)));
+            Check.Equal("diagonal snaps to -Y", "-Y", RoutePorts.ToBlockDirection(0, 1, 1, V(2, -7)));
+            Check.Equal("rotated diagonal", "+Y", RoutePorts.ToBlockDirection(Math.PI / 2, 1, 1, V(-10, 1)));
+            Check.Equal("zero vector is no direction", "", RoutePorts.ToBlockDirection(0.3, 1, 1, V(0, 0)));
+            Check.Equal("direction name +X", "+X", RoutePorts.DirectionName(V(1, 0)));
+            Check.Equal("direction name zero", "", RoutePorts.DirectionName(V(0, 0)));
+            PortRule none = RoutePorts.FromWorld("X", V(0, 0), 0, 1, 1, V(10, 20), V(0, 0), V(30, 40), V(0, 0));
+            Check.Equal("no refrig direction", "", none.RefrigDir);
+            Check.Equal("no drain direction", "", none.DrainDir);
+            string noneError;
+            Check.True("rule without directions is valid", none.IsValid(out noneError));
+
+            // Upsert: replace case-insensitively (in place), else append; the exact-name row beats FCU-CAS.
+            List<PortRule> rules = RoutePorts.DefaultRules();
+            int count = rules.Count;
+            PortRule exact = new PortRule { Pattern = "FCU-CAS-5.6 kW", RefrigX = 1, RefrigY = 2, DrainX = 3, DrainY = 4 };
+            Check.True("upsert appends a new pattern", !RoutePorts.Upsert(rules, exact));
+            Check.Equal("upsert append count", count + 1, rules.Count);
+            Check.Equal("upsert appended last", "FCU-CAS-5.6 kW", rules[rules.Count - 1].Pattern);
+            Check.Equal("exact name beats FCU-CAS", "FCU-CAS-5.6 kW", RoutePorts.Find(rules, "FCU-CAS-5.6 kW").Pattern);
+            Check.Equal("other sizes keep FCU-CAS", "FCU-CAS", RoutePorts.Find(rules, "FCU-CAS-7.1 kW").Pattern);
+
+            PortRule again = new PortRule { Pattern = "fcu-cas-5.6 KW", RefrigX = 9, RefrigY = 8, DrainX = 7, DrainY = 6 };
+            Check.True("upsert replaces ignoring case", RoutePorts.Upsert(rules, again));
+            Check.Equal("upsert replace count", count + 1, rules.Count);
+            Check.Near("upsert replaced in place", 9, rules[rules.Count - 1].RefrigX);
+            Check.Near("exact row has the new values", 9, RoutePorts.Find(rules, "FCU-CAS-5.6 kW").RefrigX);
+
+            PortRule family = new PortRule { Pattern = "fcu-cas", RefrigX = 5, RefrigY = 5, DrainX = 5, DrainY = 5 };
+            Check.True("upsert replaces the family row", RoutePorts.Upsert(rules, family));
+            Check.Equal("family row stays first", "fcu-cas", rules[0].Pattern);
+            Check.Equal("family replace count", count + 1, rules.Count);
+
+            rules.Add(new PortRule { Pattern = "FCU-CAS", RefrigX = 1 });
+            RoutePorts.Upsert(rules, new PortRule { Pattern = "Fcu-Cas", RefrigX = 2 });
+            Check.Equal("duplicate patterns collapse", count + 1, rules.Count);
+            Check.Near("duplicate collapse keeps the new values", 2, rules[0].RefrigX);
         }
 
         private static void CorridorNames()

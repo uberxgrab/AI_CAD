@@ -2372,5 +2372,91 @@ namespace HvacAiCadAddin.Routes
             double dx = d.X * (scaleX < 0 ? -1 : 1), dy = d.Y * (scaleY < 0 ? -1 : 1);
             outward = SnapAxis(new Vec2(c * dx - s * dy, s * dx + c * dy));
         }
+
+        /// <summary>
+        /// The inverse of the point part of <see cref="Resolve"/>: the block-coordinate offset of a world point,
+        /// S^-1 * R(-rotation) * (world - insertion). A zero scale gives 0 on that axis.
+        /// </summary>
+        public static Vec2 ToBlock(Vec2 insertion, double rotation, double scaleX, double scaleY, Vec2 world)
+        {
+            double c = Math.Cos(rotation), s = Math.Sin(rotation);
+            double wx = world.X - insertion.X, wy = world.Y - insertion.Y;
+            double lx = c * wx + s * wy, ly = -s * wx + c * wy;
+            return new Vec2(scaleX == 0 ? 0 : lx / scaleX, scaleY == 0 ? 0 : ly / scaleY);
+        }
+
+        /// <summary>
+        /// The inverse of the direction part of <see cref="Resolve"/>: a world vector (the way the pipe leaves the
+        /// port) turned back by the rotation, mirrored like the block, snapped to "+X", "-X", "+Y" or "-Y" of the
+        /// block; a zero vector gives "" (no direction).
+        /// </summary>
+        public static string ToBlockDirection(double rotation, double scaleX, double scaleY, Vec2 worldVector)
+        {
+            double c = Math.Cos(rotation), s = Math.Sin(rotation);
+            double lx = c * worldVector.X + s * worldVector.Y, ly = -s * worldVector.X + c * worldVector.Y;
+            return DirectionName(SnapAxis(new Vec2(lx * (scaleX < 0 ? -1 : 1), ly * (scaleY < 0 ? -1 : 1))));
+        }
+
+        /// <summary>"+X", "-X", "+Y", "-Y" of an axis vector (as <see cref="SnapAxis"/> gives), "" for zero.</summary>
+        public static string DirectionName(Vec2 axis)
+        {
+            if (axis.X > 0.5)
+                return "+X";
+            if (axis.X < -0.5)
+                return "-X";
+            if (axis.Y > 0.5)
+                return "+Y";
+            if (axis.Y < -0.5)
+                return "-Y";
+            return "";
+        }
+
+        /// <summary>
+        /// The port rule of one block model from picked world points: pattern = the exact block name, offsets and
+        /// directions in block coordinates (<see cref="ToBlock"/>, <see cref="ToBlockDirection"/>). A zero direction
+        /// vector means no direction.
+        /// </summary>
+        public static PortRule FromWorld(string blockName, Vec2 insertion, double rotation, double scaleX, double scaleY,
+            Vec2 refrigPoint, Vec2 refrigDirection, Vec2 drainPoint, Vec2 drainDirection)
+        {
+            Vec2 refrig = ToBlock(insertion, rotation, scaleX, scaleY, refrigPoint);
+            Vec2 drain = ToBlock(insertion, rotation, scaleX, scaleY, drainPoint);
+            return new PortRule
+            {
+                Pattern = (blockName ?? "").Trim(),
+                RefrigX = refrig.X,
+                RefrigY = refrig.Y,
+                RefrigDir = ToBlockDirection(rotation, scaleX, scaleY, refrigDirection),
+                DrainX = drain.X,
+                DrainY = drain.Y,
+                DrainDir = ToBlockDirection(rotation, scaleX, scaleY, drainDirection)
+            };
+        }
+
+        /// <summary>
+        /// Replaces the first rule whose pattern equals the new rule's (case-insensitive) and returns true, or appends
+        /// the rule and returns false. Later rules with the same pattern are removed.
+        /// </summary>
+        public static bool Upsert(IList<PortRule> rules, PortRule rule)
+        {
+            int found = -1;
+            for (int i = rules.Count - 1; i >= 0; i--)
+            {
+                if (!string.Equals(rules[i].Pattern, rule.Pattern, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (found >= 0)
+                    rules.RemoveAt(found);
+                found = i;
+            }
+
+            if (found >= 0)
+            {
+                rules[found] = rule;
+                return true;
+            }
+
+            rules.Add(rule);
+            return false;
+        }
     }
 }
