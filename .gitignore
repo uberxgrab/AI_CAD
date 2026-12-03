@@ -16,3 +16,5 @@ aitools_config.json
 # AutoCAD / ZWCAD lock files of open drawings
 *.dwl
 *.dwl2
+# AutoCAD / ZWCAD backup copies written on save
+*.bak
