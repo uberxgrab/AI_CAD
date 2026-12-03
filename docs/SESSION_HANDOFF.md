@@ -327,12 +327,33 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 | 01/12 tối – 02/12 | `54890397` (máy `PC`, agent con) | **Người dùng báo: dòng ống đứng trong dialog `HVACQTO` không xoá được.** Nguyên nhân: grid `EditMode=EditOnEnter` và không có ô đầu dòng, nên Delete chỉ xoá một ký tự; các dòng được nhớ trong `%APPDATA%\HvacAiCadAddin\HVACQTO.settings` (dòng `shaft=`). Sửa `TakeoffSettingsForm.cs`: `EditOnKeystrokeOrF2`, hiện ô đầu dòng, chọn nhiều dòng; bấm ô chữ / ô đầu dòng chọn cả dòng, Delete xoá dòng; nút "Xóa dòng" và "Không có ống đứng"; bảng trống được lưu (không còn dòng `shaft=`) nên lần sau mở ra trống; bấm ô "Loại ống" mở danh sách (Delete không làm gì ở đó). Build AutoCAD 2021 0 lỗi 0 cảnh báo, core `Qto` 19 311; ZWCAD chưa build; T64 (`47f1524`). **Trả lời:** các lệnh vẽ ống gió / ống nước không vẽ trục đứng (mục 4.3). **Yêu cầu mới:** trục đứng ống gió / ống nước bằng block `REC_UP` / `c-sec` của template: kế hoạch nháp `HVACMEPRISER` (chưa duyệt, chưa viết mã), bị chặn vì template đã lưu không có hai block (mục 4.3). `d91e77b`: Copilot tự duyệt PowerShell chỉ đọc khi đọc kết quả lớn của tool MCP. Cập nhật file này. |
 | 02/12 | `f196b7b5` (máy `Admin`, agent con) | `HVACMEPRISER` R1–R4 (`docs/MEP_RISER_PLAN.md`); kế hoạch các loại máy `docs/UNIT_FAMILIES_PLAN.md` U1–U5; MCP 27 tool; bàn giao `ce3194a`, người dùng push tới đó. |
 | 03/12 | `f196b7b5` (máy `Admin`, agent con) | U6 (`d846b98`, `8e1ebe2`, mốc chạy đủ qua). Người dùng thấy Copilot yếu: kế hoạch host AI `docs/AI_HOSTS_PLAN.md` (chọn Codex thay cho connector ChatGPT web), H1–H3 (`1d4f2b0`, `37ae409`, `f495d29`, `26a3a20`). Ước lượng token của host Claude Code: mở phiên khoảng 20–30 nghìn token (phần lớn là phần nền của Claude Code; brief 12 KB khoảng 4–5 nghìn), mô tả 27 tool khoảng 19 nghìn nếu nạp hết (Claude Code chỉ nạp tool được dùng). Lưu phím tắt CAD vào `cad_config\`; push theo lời người dùng. |
+| 03/12 chiều | `5673cecc` (máy `PC`, agent con) | Hỏi đáp chuỗi phòng → tải → đặt máy → đi ống nháp (tải lấy từ xdata `HVACAI_LOAD`; `HVACPLACEUNITS` không có nháp, dùng `HVACLOADUNITS` để dời máy trước khi Commit; code chưa có khái niệm tầng, `Shaft` lấy shaft gần nhất trên cả bản vẽ; hành lang nhận theo tên phòng; mái không được nhận diện; giải thích từng dòng dialog `HVACROUTEDRAFT`). **Pick cổng kết nối theo model**: nút "Pick ports from a unit..." trong dialog `HVACROUTEDRAFT` (`f6e12a4`, T76) và tham số `pick_ports` = none / missing / all của `propose_routes`, gộp vào tool có sẵn theo ý người dùng, vẫn 27 tool (`ac15e1a`, T77). Quyết định mới: mọi kế hoạch có mục "AI host" (mục 5). |
 
 ## 4. Việc đang dở
 
-### 4.0 Tiếp tục từ đâu (03/12, máy `Admin`)
+### 4.0 Tiếp tục từ đâu (03/12 chiều, máy `PC`)
 
 **Không có kế hoạch nào đã duyệt mà chưa làm.** Việc mới cần người dùng chọn (mục 4.2). Không có phần dở chưa commit.
+
+**Đã xong 03/12 chiều (máy `PC`, session `5673cecc`):**
+1. **Pick cổng kết nối theo model máy** (thay cho cổng cassette giả định):
+   - `HVACROUTEDRAFT` (`f6e12a4`): nút "Pick ports from a unit..." → chọn block máy → pick cổng ga, điểm chỉ hướng ra (Enter =
+     không), cổng nước ngưng (Enter = như cổng ga) → dialog mở lại với dòng mang đúng tên block (thắng dòng họ máy như `FCU-CAS`).
+     Điểm đổi về toạ độ riêng của block (xoay, scale, mirror). Chỉ lưu khi bấm OK. Hàm dùng lại:
+     `RouteDraftOperation.PickPorts`, `RoutePorts.ToBlock` / `ToBlockDirection` / `FromWorld` / `Upsert`.
+   - `propose_routes` (`ac15e1a`): `pick_ports` = `none` (mặc định, như cũ) / `missing` / `all`; CAD tô sáng một máy mỗi model và
+     hỏi pick; quy tắc lưu ngay (bấm No vẫn giữ); Esc bỏ qua model; kết quả thêm `ports` (picked / rule / insertion). Vẫn 27 tool.
+   - Kết quả (AutoCAD 2021): core Route 46 869 + Bridge 2 742, Python `test_bridge` / `test_aitools` / `test_ai_hosts` 82,
+     scripted `routedraft` + `bridge_routes` 16 / 0, replay 354 / 0, build 0 lỗi 0 cảnh báo. ZWCAD chưa build (máy `PC` không có).
+   - **Add-in trong `bin\x64` trên máy `PC` là bản cũ**: AutoCAD đang mở khoá DLL, agent build vào scratch. Build lại khi đóng
+     AutoCAD; trên máy `Admin` build lại cả `bin\x64` và `bin\Zw`.
+   - 4 test `test_ai_hosts` lỗi trên máy `PC` vì PowerShell chặn script; qua khi đặt `PSExecutionPolicyPreference=Bypass`.
+   - Thử tay T76 (dialog), T77 (`propose_routes pick_ports`).
+2. **Ý tưởng đã đề xuất, chưa có kế hoạch duyệt** (chỉ làm khi người dùng chọn):
+   - **Khung tầng** `HVAC-FLOOR` (tên, cao độ, điểm tham chiếu, loại tầng điển hình / mái): `Shaft` và chế độ hành lang chỉ xét
+     cùng tầng, báo lỗi khi chọn máy hai tầng; `HVACRISER` / `HVACMEPRISER` lấy điểm tham chiếu từ khung.
+   - **Vùng vẽ tay** `HVAC-ODU-ZONE` (chỗ đặt dàn nóng trên mái) và `HVAC-ROUTE-ZONE` (vùng ưu tiên đi ống).
+   - Quy tắc cổng cho các họ máy khác cassette (treo tường, giấu trần...) chưa có mặc định: nay người dùng tự pick.
 
 **Đã xong 03/12 (máy `Admin`):**
 1. **U6** (`d846b98`, tài liệu `8e1ebe2`): `HVACQTO` / `export_boq` đếm máy 9 loại, dàn nóng cục bộ, hộp gió / cửa gió / VCD, chiều dài ống mềm theo dây cung (xdata `HVACAI_UNITPART`); thử tay T73.
@@ -730,6 +751,8 @@ chưa lưu. Cần: người dùng lưu template (hoặc chỉ ra file chứa hai
 - Sửa trực tiếp trong thư mục chính. Không đụng AutoCAD hay Excel đang mở; `MEP_DWT_3.dwg`
   và các bản vẽ trong `CAD/` chỉ đọc, chỉ xử lý trên bản sao.
 - Trả lời bằng tiếng Việt; tên định danh, commit message, comment code bằng tiếng Anh.
+- **Kế hoạch có mục "AI host"** (03/12): mọi kế hoạch tính năng nói rõ AI host điều khiển nó thế nào. Ưu tiên thêm tham số
+  vào tool có sẵn liên quan thay vì tạo tool mới (người dùng chọn gộp `pick_ports` vào `propose_routes`).
 
 ## 6. Memory của Claude (để tạo lại trên máy mới)
 
@@ -778,6 +801,10 @@ Memory mới trên máy `Admin` (01–02/12), tạo lại trên máy khác:
 15. **sizing-review-plan** (project, 30/11–02/12): quyết định và tiến độ của `SIZING_REVIEW_PLAN` (xong hết).
 16. **ai-hosts-request** (project, 03/12): host Claude Code + Codex, thư mục `C:\Users\Admin\HVAC_AI_HOST`, H1–H3 xong.
 17. **zwcad-aliases-from-autocad** (project, 30/11): alias `acad.pgp` đã gộp vào `ZWCAD.pgp` (có bản sao lưu); bản sao cả hai ở `cad_config\`.
+
+Memory mới trên máy `PC` (03/12), tạo lại trên máy khác:
+18. **plan-for-ai-host** (feedback, 03/12): mọi kế hoạch tính năng có mục "AI host": tool MCP / bridge nào điều khiển (mới hay thêm
+    tham số vào tool có sẵn; người dùng thích gộp vào tool có sẵn), người dùng làm gì trong CAD, test Python + bridge.
 
 ## 7. Kết quả nghiên cứu và đề xuất
 
