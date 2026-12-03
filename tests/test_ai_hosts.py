@@ -53,7 +53,7 @@ class AiHostsTests(unittest.TestCase):
         self.assertTrue((self.target / ".claude" / "commands" / "hvac.md").exists())
         brief = (self.target / "CLAUDE.md").read_text(encoding="utf-8")
         self.assertIn(mcp_server.hvac_assistant(), brief)
-        self.assertIn(mcp_server.INSTRUCTIONS, brief)
+        self.assertLess(len(brief.encode("utf-8")), 14000)  # short host brief
         self.assertFalse((self.target / "AGENTS.md").exists())
         self.assertFalse((self.home / ".codex").exists())
 
@@ -63,6 +63,8 @@ class AiHostsTests(unittest.TestCase):
         r = _run(self.target, self.home, "-Claude", "-Codex")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(before, {p: p.stat().st_mtime_ns for p in self.target.rglob("*") if p.is_file()})
+        self.assertEqual(tomllib.loads((self.target / ".codex" / "config.toml").read_text(encoding="utf-8"))["sandbox_mode"],
+                         "read-only")
         self.assertEqual((self.target / "AGENTS.md").read_text(encoding="utf-8"),
                          (self.target / "CLAUDE.md").read_text(encoding="utf-8"))
 

@@ -46,6 +46,7 @@ Tầng 0 (no AI; ezdxf + shapely): `tcvn3.py`, `arch_extract.py`, `unit_profiles
   test files linked); `tests/Scripted/` (end-to-end command tests, both CADs); `tests/run-core-tests.ps1`. Detail: `docs/TESTING.md`.
 - `CAD/`: representative CAD inputs (read-only); `CAD/MEP_DWT_3.dwg` is the user's template (duct blocks, refnet blocks, pipe-size
   layers such as `EIA_1 CHWS DN40`, `EIA_1 RP 28.6-12.7 (33.6-44.8)`); convert a copy to DXF to inspect it. `out/`: generated reports.
+- `hosts/`: `setup-ai-hosts.ps1 [-Target] [-Claude] [-Codex] [-WriteCodexConfig]` builds the AI host folder (default `C:\Users\Admin\HVAC_AI_HOST`, outside the repo: Vietnamese brief generated from `mcp_server.py`, read-only permissions, `/hvac`) for Claude Code and OpenAI Codex; plan `docs/AI_HOSTS_PLAN.md`; test `tests/test_ai_hosts.py`.
 - `docs/`: `SESSION_HANDOFF.md` (past sessions, user decisions, setup on a new machine; read when resuming), `AI_MCP_PLAN.md`
   (4-phase AI plan), `PHASE2_PLAN.md` (named-pipe bridge; steps 1-7 done), `SIZING_REVIEW_PLAN.md` (duct/pipe sizing and the
   review windows: phases P0, C1-C3, D1, D2 done, then A, B, E; progress in its section 10), `AI_BRIDGE_GUIDE.md` (Vietnamese user

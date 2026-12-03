@@ -30,12 +30,13 @@ def server_entry() -> dict:
 
 
 def brief() -> str:
-    """Vietnamese host brief: header + the server prompt (hvac_assistant) + the server instructions."""
+    """Vietnamese host brief: header + the server prompt (hvac_assistant); the server instructions reach the host through MCP itself."""
     import mcp_server
     header = (HERE / "brief_header.md").read_text(encoding="utf-8").format(
         repo=REPO, guide=REPO / "docs" / "AI_BRIDGE_GUIDE.md")
     return (header + "## Hướng dẫn từng bước (prompt hvac_assistant của server)\n\n" + mcp_server.hvac_assistant()
-            + "\n\n## Ghi chú của server (server instructions, tiếng Anh)\n\n" + mcp_server.INSTRUCTIONS + "\n")
+            + "
+")
 
 
 def write_if_changed(path: Path, text: str) -> bool:
@@ -103,7 +104,8 @@ def setup_claude(target: Path, entry: dict, text: str) -> list[str]:
 
 
 def setup_codex(target: Path, entry: dict, text: str, codex_config: Path | None) -> list[str]:
-    msgs = [f"{'wrote' if write_if_changed(target / 'AGENTS.md', text) else 'unchanged'} {target / 'AGENTS.md'}"]
+    files = {"AGENTS.md": text, ".codex/config.toml": (HERE / "codex_project.toml").read_text(encoding="utf-8")}
+    msgs = [f"{'wrote' if write_if_changed(target / n, t) else 'unchanged'} {target / n}" for n, t in files.items()]
     block = toml_block(entry)
     if codex_config is None:
         msgs.append(f"codex config NOT written (pass -WriteCodexConfig). Block for {Path.home() / '.codex' / 'config.toml'}:\n{block}")

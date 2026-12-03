@@ -1,4 +1,4 @@
-<!-- Tệp này được SINH TỰ ĐỘNG bởi hosts\setup-ai-hosts.ps1 từ mcp_server.py (hvac_assistant + instructions). Đừng sửa tay: chạy lại script. -->
+<!-- Tệp này được SINH TỰ ĐỘNG bởi hosts\setup-ai-hosts.ps1 từ mcp_server.py (prompt hvac_assistant). Đừng sửa tay: chạy lại script. -->
 # Trợ lý HVAC (thư mục làm việc của AI)
 
 Bạn làm việc với server MCP `hvac-cad` của repo `{repo}`. Thư mục này CHỈ để trò chuyện và gọi tool:
