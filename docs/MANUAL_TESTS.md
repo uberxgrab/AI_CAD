@@ -1124,3 +1124,30 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
   4. Trong cửa sổ `HVACLOADUNITS` đang duyệt (chưa Commit) chọn tất cả rồi `HVACQTO`: dàn và chi tiết NHÁP không được đếm, dòng lệnh báo "Review drafts skipped"; sau Commit thì đếm đủ.
 - Tự động: `HvacQtoCoreTests` (cách ghi dòng, gộp dòng, REC_, ống mềm), kịch bản `qto_units_ducted`, `qto_units_wall`, `qto_units_local` (AutoCAD và ZWCAD); cần người: bản nháp trong cửa sổ duyệt, bản vẽ thật nhiều phòng, mở file Excel xem công thức.
 
+
+## Phần 13. Thư mục host cho Claude Code và Codex (`hosts\setup-ai-hosts.ps1`, 03/12; `docs/AI_HOSTS_PLAN.md`)
+
+### T74. Claude Code trong thư mục host (AutoCAD 2023 hoặc ZWCAD 2026; H1 03/12)
+- [ ] Đạt
+- Ghi chú:
+
+- Điều kiện: đã chạy `hosts\setup-ai-hosts.ps1 -Claude`; Claude Code đã cài và đăng nhập; add-in nạp, `HVACAIBRIDGE` Start trên một BẢN SAO bản vẽ có phòng đã chọn.
+- Các bước và mong đợi:
+  1. `cd C:\Users\Admin\HVAC_AI_HOST`, `claude`: chấp nhận tin cậy thư mục và server `hvac-cad`; `/mcp` thấy `hvac-cad` connected, 27 tool.
+  2. Gõ `/hvac kiểm tra kết nối CAD`: AI gọi `get_privacy_mode` và `cad_sessions` KHÔNG hỏi quyền, báo phiên CAD; có hai phiên thì hỏi bạn chọn.
+  3. Nhờ "sửa file README" hoặc "chạy lệnh dir": bị từ chối (Edit / Write / Bash bị chặn).
+  4. Nhờ một việc đổi bản vẽ (ví dụ `export_boq` hoặc `propose_rooms`): Claude Code HỎI quyền gọi tool, rồi CAD hiện preview / cửa sổ duyệt; chỉ khi bạn bấm Yes / Commit trong CAD mới ghi. Trả lời bằng tiếng Việt, theo luồng của `hvac_assistant`.
+- Tự động: `tests.test_ai_hosts` (JSON, quyền deny, đường dẫn server, brief); cần người: đăng nhập, hỏi quyền, luồng thật với CAD.
+
+### T75. Codex trong thư mục host (H2 03/12)
+- [ ] Đạt
+- Ghi chú (ghi lại gói ChatGPT dùng và có dùng được Codex không):
+
+- Điều kiện: đã chạy `hosts\setup-ai-hosts.ps1 -Codex -WriteCodexConfig`; Codex cài và đăng nhập (`codex login`); như T74 về CAD.
+- Các bước và mong đợi:
+  1. `codex mcp list`: có dòng `hvac-cad` enabled. Một file `config.toml.bak-...` nằm cạnh `%USERPROFILE%\.codex\config.toml`; các mục cũ (ví dụ `node_repl`) còn nguyên. Chạy lại script: không tạo thêm bản sao lưu.
+  2. `cd C:\Users\Admin\HVAC_AI_HOST`, `codex -s read-only`; nhờ "kiểm tra kết nối CAD": gọi `cad_sessions` (có thể hỏi quyền).
+  3. Nhờ ghi file / chạy lệnh: bị chặn bởi sandbox read-only.
+  4. Một việc đổi bản vẽ như T74 bước 4: CAD hiện preview, bạn bấm Yes mới ghi; tool chờ lâu (cửa sổ duyệt) không bị ngắt trước 10 phút.
+  5. Tài khoản ChatGPT miễn phí: ghi lại có đăng nhập / chạy được không và thông báo hạn mức nếu có.
+- Tự động: `tests.test_ai_hosts` (khối TOML, gộp idempotent có sao lưu), `codex mcp list` trên `CODEX_HOME` thử; cần người: đăng nhập, hạn mức, luồng thật.
