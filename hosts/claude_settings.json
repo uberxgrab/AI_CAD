@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "deny": ["Edit", "Write", "Bash", "PowerShell", "NotebookEdit"],
+    "allow": [
+      "mcp__hvac-cad__cad_sessions",
+      "mcp__hvac-cad__cad_drawing_info",
+      "mcp__hvac-cad__cad_selection",
+      "mcp__hvac-cad__cad_tagged",
+      "mcp__hvac-cad__cad_result",
+      "mcp__hvac-cad__get_privacy_mode",
+      "mcp__hvac-cad__list_drawings",
+      "mcp__hvac-cad__drawing_overview",
+      "mcp__hvac-cad__layer_profile",
+      "mcp__hvac-cad__render_region",
+      "mcp__hvac-cad__find_rooms",
+      "mcp__hvac-cad__cooling_load",
+      "mcp__hvac-cad__get_unit_profiles"
+    ]
+  },
+  "enabledMcpjsonServers": ["hvac-cad"]
+}
