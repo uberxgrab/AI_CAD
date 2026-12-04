@@ -5,7 +5,10 @@
   coi ống cứng `REC_` là cửa gió (điểm cuối) nên bỏ mọi thứ sau đoạn ống cứng đầu tiên. Tên cụm mẫu đổi (FCU-9…16 mẫu 1 → `2c`, FCU-22.4 / 28 → `4`, IDU → `4` / `6` / `8`).
 - **Hướng dẫn nối host ChatGPT** (qua OpenAI Codex): chưa chạy bước `-WriteCodexConfig` (mục 4.0).
 - **Ô nhập khoảng cách giữa các máy / máy cách tường: người dùng HOÃN** (mục 4.0).
-- Session khác cùng ngày (máy `Admin`, `f196b7b5`): kế hoạch `docs/AI_EDIT_FLEX_PLAN.md` (đã duyệt), P1 xong (`3dce7fd`, `4cbf3c6`, T78–T80), P2 chờ người dùng.
+- Session khác cùng ngày (máy `Admin`, `f196b7b5`): kế hoạch `docs/AI_EDIT_FLEX_PLAN.md` (đã duyệt, tiến độ ở mục 6 của nó):
+  - **P1 xong** (`3dce7fd`, `4cbf3c6`, T78–T80): AI đặt loại phòng / W/m² / model / số máy / cách tường theo từng phòng, tool `review_read` / `review_edit` (MCP 29 tool).
+  - **P2 xong** (`f19738e`, `b71c9c0`, T82–T83): `FlexDuctCore`, lệnh `HVACFLEXDUCT`, ống mềm trong cụm vẽ bằng lõi, thao tác `reconnect_flex` / `move_part`. Chỉ chạy test liên quan.
+  - **Việc kế tiếp: P3 (kéo dài ống cứng, `reach_mm`), rồi P4 (AI sửa bảng tính cỡ modal) + lần chạy đủ hai CAD DUY NHẤT ở cuối P4** (người dùng dời mốc P2 để tiết kiệm usage, 04/12). Người dùng giữ Opus và effort mặc định cho agent; tài liệu chỉ sửa 2 chỗ.
 
 Bản trước: 03/12/2026, máy `Admin`, session `f196b7b5`. Làm xong trong ngày 03/12:
 - **U6** (`d846b98`, `8e1ebe2`): `HVACQTO` đếm máy 9 loại, dàn nóng cục bộ, hộp / cửa gió / VCD, chiều dài ống mềm. **Kế hoạch `docs/UNIT_FAMILIES_PLAN.md` xong hết (U1–U6).** Lần chạy đủ ở mốc đều qua (mục 4.0).
