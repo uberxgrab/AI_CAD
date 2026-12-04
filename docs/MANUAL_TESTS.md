@@ -1260,3 +1260,43 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
   2. `HVACLOADUNITS`, đặt R1 sang FCU-DUCT, dùng MOVE dời một miệng gió nháp sang ngang 800 mm, chọn dòng R1, bấm "Reconnect flex ducts": ống mềm của miệng gió đó vẽ lại tới vị trí mới (cong mềm, vào miệng gió đúng hướng cũ), ống kia không đổi; dời xa hơn 3000 mm thì có cảnh báo trên dòng lệnh. Một `U` hoàn tác lần nối lại.
   3. Qua Copilot: "dời miệng gió p4 của R1 tới x, y rồi nối lại ống mềm": `review_edit` với `move_part` và `reconnect_flex`; cửa sổ cập nhật, Commit vẫn do bạn bấm.
 - Tự động: kịch bản `loadunits_reconnect`, các kịch bản `units_ducted*`, `loadunits_ducted*` (chiều dài ống, vị trí miệng gió không đổi); cần người: palette thật, MOVE bằng chuột, `U`, hình dạng ống trên màn hình.
+
+## Phần 16. Kéo dài ống gió cứng, `reach_mm` (P3 của `docs/AI_EDIT_FLEX_PLAN.md`, 04/12)
+
+`reach_mm` là khoảng cách từ mặt cấp của thân máy tới tâm miệng gió cấp xa nhất. Không đặt thì cụm giữ như mẫu (không đổi gì).
+
+### T84. Phòng sâu: ống gió cứng được kéo dài tới `reach_mm` (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: một phòng sâu (ví dụ 8 x 12 m) có tải, họ `FCU-DUCT`; nhờ Copilot `set_unit_profile("office", reach_mm=6000)` hoặc truyền `rooms=[{room, family: "FCU-DUCT", model: 9.0, variant: "2c", reach_mm: 6000}]` cho `propose_units`.
+- Các bước và mong đợi:
+  1. Dàn 9 kW cụm `2c` (có ống cứng `REC_400x300`): ống cứng dài thêm (thuộc tính `Distance3` trong Properties lớn hơn mẫu), côn / nhánh / VCD / ống mềm / hai miệng gió cấp dời ra theo; tâm miệng gió cấp cách mặt máy khoảng 6000 mm; ống mềm giữ chiều dài; phía hồi không đổi. Dòng lệnh / bảng có ghi chú "kéo dài ống gió cứng phía cấp ... mm".
+  2. Phòng nông hơn yêu cầu: ống chỉ dài tới khi cụm chạm tường, ghi chú "phòng chỉ cho đến đó" và "chưa đạt"; không có chi tiết nằm ngoài phòng.
+  3. Dàn 7.1 kW cụm 1 (không có ống cứng): ống mềm phía cấp dài ra (tối đa 3000 mm) để đạt khoảng cách; vượt quá thì có ghi chú "chưa đạt".
+  4. `reach_mm` nhỏ hơn mẫu (ví dụ 3000 cho cụm 2c): ống cứng ngắn lại (không dưới 200 mm), hộp gió và ống mềm giữ nguyên.
+  5. `HVACQTO` chọn tất cả: chiều dài ống `REC_` tính theo `Distance3` mới. `set_unit_profile("office", reach_mm=0)` đưa về như mẫu.
+- Tự động: `UnitCoreTests` (lõi); cần người: `Distance3` thật của template, hình cụm trên màn hình, `HVACQTO`.
+
+### T85. Cột Reach mm của `HVACLOADUNITS` và Copilot (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: `HVACLOADUNITS` trên phòng ngủ như T69, R1 họ `FCU-DUCT`.
+- Các bước và mong đợi:
+  1. Cột "Reach mm" nằm sau "Flex mm"; trống khi hồ sơ không có `reach_mm`. Gõ 2500 vào ô của R1: cụm nháp vẽ lại tại chỗ, miệng gió cấp cách mặt máy 2500 mm (ống mềm dài ra), ô in đậm; xoá ô thì về như hồ sơ / mẫu. Gõ 100 hoặc 40000: bị từ chối, dòng trạng thái nói khoảng 300-30000.
+  2. Dòng của họ cassette: ô Reach mm chỉ đọc.
+  3. Qua Copilot: "đặt khoảng cách máy tới miệng gió phòng R1 là 3 m": `review_edit` với `set_reach`; cửa sổ cập nhật; Commit vẫn do bạn bấm; một `U` hoàn tác một lần sửa.
+- Tự động: kịch bản `loadunits_reach` (chưa chạy, chạy ở lần chạy đủ cuối P4), `LoadCoreTests`, `tests.test_bridge`; cần người: palette thật, ô chỉ đọc, chữ đậm, `U`.
+
+### T86. Dời miệng gió xa hơn rồi Reconnect: ống cứng dài ra trước (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: `HVACLOADUNITS`, R1 có dàn `FCU-DUCT` 9 kW cụm `2c` (đổi Model / Var. trong cửa sổ), phòng đủ sâu.
+- Các bước và mong đợi:
+  1. Dùng MOVE dời CẢ HAI miệng gió cấp nháp ra xa máy 1000 mm theo hướng ống, chọn dòng R1, bấm "Reconnect flex ducts": dòng lệnh báo "rigid duct p8 lengthened by 1000 mm"; `Distance3` của ống `REC_` tăng 1000; nhánh, VCD dời theo đầu ống; hai ống mềm giữ chiều dài cũ và nối đúng vào miệng gió.
+  2. Chỉ dời MỘT miệng gió rồi Reconnect: ống cứng không đổi, chỉ ống mềm của miệng gió đó vẽ lại (như T83).
+  3. Dời miệng gió lại gần máy rồi Reconnect: ống cứng không đổi, ống mềm ngắn lại.
+  4. Một `U` hoàn tác cả lần Reconnect (ống cứng, các chi tiết dời theo, ống mềm). Commit: `HVACQTO` đếm ống cứng theo chiều dài mới.
+- Tự động: `UnitCoreTests` (`AssemblyStretch`); cần người: `Distance3` thật, MOVE bằng chuột, `U`, Commit.

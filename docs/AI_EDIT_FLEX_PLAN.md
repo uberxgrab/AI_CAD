@@ -73,3 +73,19 @@ None open (Q1-Q3 answered 04/12, section 1 items 8-10).
   Python 147; new scenarios `flexduct`, `flexduct_bend`, `loadunits_reconnect` and the touched unit / review / bridge scenarios pass on
   AutoCAD 2023 (16 scenarios) and ZWCAD 2026 (116 checks). User decision 04/12: P2 is no longer a milestone; the one full two-CAD run
   moves to the end of P4. Manual T82-T83.
+- 04/12: P3 done except the unit part of (b) (open question below). `reach_mm` = unit body face to the centre of the farthest supply
+  diffuser, along the flow (`AssemblyFit.SupplyReach`); 0 / absent = as the sample places it (nothing changes). (a) `AssemblyFit.Place`
+  (when the supply side was not shortened for a shallow room): a longer reach lengthens the farthest straight `REC_` duct of the supply
+  side (`Distance3`, set by the writer after the clone like the U4b cut), everything beyond its far half moves out; what is left goes to
+  the supply flexible ducts (only if their diffuser gains at least 0.5 mm per mm, at most 3000 mm); both stop at the room; a shorter reach
+  cuts the rigid duct only (200 mm minimum). The U4b cut now moves the same parts (it left the diffusers beside the far end of a `REC_`
+  duct behind). (b) `reconnect_flex` (`AssemblyStretch`, `UnitMover.ReconnectFlex`): when every diffuser served past a straight `REC_` duct
+  was moved further along it, the duct is lengthened by the smallest gain and its far end carries the VCDs / branch outlines / ducts
+  beyond; the flexes take the rest (one diffuser moved alone: flex only, as P2). Set per room type (`set_unit_profile`, file
+  `unit_profiles.json`), per room (`rooms` of `propose_units` / `propose_load_units`) and in `HVACLOADUNITS` (op `set_reach`, column
+  "Reach mm", `review_edit`); `propose_units` items report the reach as placed. Checks: `UnitCoreTests` 8,088, `LoadCoreTests` 1,509,
+  `HvacQtoCoreTests` 19,533, `BridgeCoreTests` 2,859, Python 149, add-in build (AutoCAD 2021 here); new scenario `loadunits_reach` NOT RUN
+  (two checks core-derived, to confirm in the P4 run; no AutoCAD / ZWCAD run in this step, user rule 04/12). Manual T84-T86.
+  Open (user): `move_unit` and the `move_unit` op move the unit WITH all its parts, so a unit is never "further" from its diffusers;
+  (b) for a moved unit needs a decision (e.g. an option that leaves the diffusers and the parts beyond the rigid duct where they are and
+  lengthens the duct between).

@@ -244,6 +244,48 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
   box / VCD / diffuser moved, as MOVE) and op / button `reconnect_flex` (`UnitMover.ReconnectFlex`: the sample says which parts end
   each flex and where on them, `FlexDuctCore.Reconnect` carries the ends with the drawn part poses); both also in `review_edit`.
   `HVACQTO` reads the part kind with `TakeoffClassifier.UnitPartKind`. Scenarios `flexduct`, `flexduct_bend`, `loadunits_reconnect`.
+- Rigid duct extension (P3 of `docs/AI_EDIT_FLEX_PLAN.md`, 04/12; `UnitAssemblyCore.cs`, `UnitPlacementWriter.cs`). `reach_mm` = the
+  distance along the flow from the supply face of the unit body to the centre of its farthest supply diffuser (`AssemblyFit.SupplyReach`;
+  samples: about 1.8-2.2 m for the box + flex samples, 3.7-4.1 m for 2c, 7.5 m for 22.4 / 28 kW and IDU-100000, 13.3 / 18.9 m for the
+  larger IDU). 0 / absent = as the sample places it with its `flex_mm`: nothing changes until it is set (no profile of the repository file
+  has one). Order of the value: the room's own (`rooms` entry / op `set_reach`), else the room type's profile, else the sample.
+  - Placement (`AssemblyFit.Place(..., reachMm)`, used by `DuctedPlacement.Place` for `HVACPLACEUNITS` / `propose_units` / the
+    `HVACLOADUNITS` drafts and by `UnitOperation.Assemble` when the review redraws an assembly where the unit stands). Only when the supply
+    side was not shortened for a shallow room (U4b first). Longer: 1) the farthest straight `REC_` duct of the supply side (block X axis
+    along the flow, `Distance3` known) is lengthened (`AssemblyPart.AddedMm`; the writer sets `Distance3` on the template clone, as for
+    the U4b cut, `AssemblyPart.Resized`); every supply part that starts at its far end or whose middle lies beyond the duct's middle
+    (`AssemblyFit.Downstream`: branch outlines, VCDs, flexes, diffusers beside the end) moves out with it; the room stops it (up to 4
+    passes on the excess); 2) the rest goes to the supply flexible ducts (bisection on their length, the diffuser no farther than the reach
+    and inside the room, at most 3000 mm; skipped when the duct already met the wall or when the diffuser gains under 0.5 mm per mm of
+    flex, i.e. a flex going sideways). Shorter: the rigid duct parts are cut (`TrimRigid`, 200 mm minimum); the box and the flexes are
+    never touched for a reach. Notes in Vietnamese ("Khoảng cách máy tới cửa gió cấp ...": lengthened / cut / not reached) join the
+    placement warnings. Samples without a `REC_` (FCU 2.2-16 kW variants 1 / 2 / 2b) only lengthen their flex; the IU-DUCT samples (boxes
+    only) have no supply diffuser and ignore the reach. Two-row samples (22.4 / 28 kW, IDU) lengthen the far duct: the far row moves, the
+    near row stays. The return side is never changed for a reach.
+  - Shared rule, also a fix of U4b: the cut of a `REC_` duct used to move only the parts starting beyond its far end, so the diffusers
+    drawn beside the end of the duct (variant 2c, 22.4 / 28 kW, IDU) stayed behind their VCDs; both cut and lengthening now move the
+    `Downstream` parts.
+  - `reconnect_flex` (`AssemblyStretch.ForMovedEnds`, `UnitMover.ReconnectFlex`; button "Reconnect flex ducts" and `review_edit`): for each
+    straight `REC_` duct of the drawn assembly, nearest the unit first, the flexes that start past it and end at a diffuser are measured: how
+    far each diffuser now stands, along the drawn duct, beyond the end of its flex as drawn. The smallest of these gains (> 5 mm) lengthens
+    the duct (`Distance3` on the drawn block, `SetDuctLength`), and the parts past it (`Downstream`, not the moved diffusers) move by it;
+    then the flexes are drawn again between their ends and take the rest. One diffuser of two moved: the gain is 0, the flex alone takes it
+    (P2 behaviour). Moved closer: no rigid change. Return ducts drawn toward the unit (insertion at the far end, as in 22.4 kW) are left
+    alone, as U4b does not cut them. The command line says "rigid duct p8 lengthened by ... mm to ... mm".
+  - Tags: the room's `HVACAI_LOADDRAFT` gets the reach as an eleventh value (offset -1 when the room has none); `LoadUnitsRow.ReachMm`.
+    Palette column "Reach mm" after "Flex mm" (empty = the profile's, shown when the profile has one; bold = the room's own; read-only for
+    families without an assembly). Op `set_reach` {id, value} (300-30000, 0 / none = the profile's; an assembly edit: the units' assemblies
+    are drawn again where they stand).
+  - AI host: `set_unit_profile(room_type, reach_mm=...)` writes `unit_profiles.json` (0 removes the key; `get_unit_profiles` shows 0 =
+    the sample's); `propose_units` / `propose_load_units` `rooms = [{room, reach_mm, ...}]` (300-30000; ducted / packaged families only,
+    refused for the others); `review_edit` op `set_reach`; `review_read` rows carry `reach_mm` when set; `propose_units` items carry
+    `reach_mm` = the distance as placed (how the AI learns the sample's). The user sees the drafts / preview in CAD, edits the Reach mm
+    cell, moves diffusers with MOVE and presses Reconnect flex ducts, and still answers Yes/No or Commit / Cancel.
+  - Open: `move_unit` and the review's `move_unit` move the unit with every part, so moving a unit never asks for a longer duct; the user
+    has to decide whether a move that leaves the diffusers should exist.
+  - Checks: `UnitCoreTests` (reach on the synthetic sample, room limit, shorter, rotated, flex-only real sample, 2c and two-row samples with
+    a `Distance3`, profile field, `AssemblyStretch` cases), `LoadCoreTests` (op, tags), `BridgeCoreTests` (args), Python (`units`,
+    `test_bridge`). Scenario `loadunits_reach` (not yet run). Manual T84-T86.
 - `HVACDUCTLINE`: headless-verified on both CADs; dialogs / pick need in-CAD tests (T57-T58). `HVACWATERSIZE`: T59-T60.
   `HVACDUCTCHECK`: core and scenario `ductcheck` verified on AutoCAD; colours and the Enter wait need T63.
 - `HVACSTRETCH`: works in AutoCAD and (by hand) ZWCAD.

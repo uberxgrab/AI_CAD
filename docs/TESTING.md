@@ -299,7 +299,8 @@ prompts, on a scenario drawing, and compares the resulting model space with revi
   0.01, lists element by element, `re:` regular expressions) with `count`/`min`/`max`; also `orthogonal`
   and `xml_checks` (rows of the HVACQTO workbook). They are written from the specs (the old AGENTS.md, now `docs/COMMAND_SPECS.md`; CLAUDE.md,
   the Daikin tables); checks marked `[run-derived]` could only be taken from a run (then reviewed
-  against the tables). `compare.py` also compares the two CADs' dumps entity by entity (0.01 mm) when both
+  against the tables); checks marked `[core-derived]` (04/12, `loadunits_reach` of plan P3, written while CAD runs were paused) were
+  computed with the AutoCAD-free core on `tests/UnitCoreTests/template_entities.json` and are confirmed or corrected at the next run. `compare.py` also compares the two CADs' dumps entity by entity (0.01 mm) when both
   dumps exist (`run-acad-scripted.ps1 -ZwDump <folder>`). `known-failures.json` lists understood failures
   per scenario and CAD (`match` is a regular expression over the check name); a failing check they cover
   prints as `KNOWN` with the reason and does not fail the run unless `-StrictKnown`. Nothing is skipped.
