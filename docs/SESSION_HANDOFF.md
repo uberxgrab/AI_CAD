@@ -1,6 +1,13 @@
 # Bàn giao các session Claude Code: hvac_ai (AI_CAD)
 
-**Cập nhật mới nhất: 03/12/2026, máy `Admin`, session `f196b7b5`.** Làm xong trong ngày 03/12:
+**Cập nhật mới nhất: 04/12/2026 chiều, máy `Admin`, session `a05b8068`.** Làm xong trong ngày 04/12 (chi tiết ở mục 4.0):
+- **Sửa lỗi `HVACLOADUNITS` / `HVACPLACEUNITS` thiếu cửa gió của máy giấu trần từ 9 kW** (`b6661ad`, `5c4eaf1`, thử tay T81): phần đọc cụm mẫu
+  coi ống cứng `REC_` là cửa gió (điểm cuối) nên bỏ mọi thứ sau đoạn ống cứng đầu tiên. Tên cụm mẫu đổi (FCU-9…16 mẫu 1 → `2c`, FCU-22.4 / 28 → `4`, IDU → `4` / `6` / `8`).
+- **Hướng dẫn nối host ChatGPT** (qua OpenAI Codex): chưa chạy bước `-WriteCodexConfig` (mục 4.0).
+- **Ô nhập khoảng cách giữa các máy / máy cách tường: người dùng HOÃN** (mục 4.0).
+- Session khác cùng ngày (máy `Admin`, `f196b7b5`): kế hoạch `docs/AI_EDIT_FLEX_PLAN.md` (đã duyệt), P1 xong (`3dce7fd`, `4cbf3c6`, T78–T80), P2 chờ người dùng.
+
+Bản trước: 03/12/2026, máy `Admin`, session `f196b7b5`. Làm xong trong ngày 03/12:
 - **U6** (`d846b98`, `8e1ebe2`): `HVACQTO` đếm máy 9 loại, dàn nóng cục bộ, hộp / cửa gió / VCD, chiều dài ống mềm. **Kế hoạch `docs/UNIT_FAMILIES_PLAN.md` xong hết (U1–U6).** Lần chạy đủ ở mốc đều qua (mục 4.0).
 - **Host AI mới: Claude Code và OpenAI Codex** (`docs/AI_HOSTS_PLAN.md`, H1–H3 xong): thư mục host `C:\Users\Admin\HVAC_AI_HOST` tạo bằng `hosts\setup-ai-hosts.ps1`, chỉ dùng được tool `hvac-cad` (cấm sửa file / chạy lệnh); hướng dẫn ở mục 7 của `docs/AI_BRIDGE_GUIDE.md`; thử tay T74–T75.
 - **Phím tắt lệnh CAD của người dùng** lưu trong git ở `cad_config\acad.pgp` (AutoCAD 2023, đầu file ghi các alias đã đổi và cách cài) và `cad_config\ZWCAD.pgp` (bản đã gộp cho ZWCAD 30/11).
@@ -329,12 +336,46 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 | 03/12 | `f196b7b5` (máy `Admin`, agent con) | U6 (`d846b98`, `8e1ebe2`, mốc chạy đủ qua). Người dùng thấy Copilot yếu: kế hoạch host AI `docs/AI_HOSTS_PLAN.md` (chọn Codex thay cho connector ChatGPT web), H1–H3 (`1d4f2b0`, `37ae409`, `f495d29`, `26a3a20`). Ước lượng token của host Claude Code: mở phiên khoảng 20–30 nghìn token (phần lớn là phần nền của Claude Code; brief 12 KB khoảng 4–5 nghìn), mô tả 27 tool khoảng 19 nghìn nếu nạp hết (Claude Code chỉ nạp tool được dùng). Lưu phím tắt CAD vào `cad_config\`; push theo lời người dùng. |
 | 04/12 | `f196b7b5` (máy `Admin`) | `/init`: rút gọn `CLAUDE.md` 32,8 KB → khoảng 25 KB (bảng lệnh mỗi lệnh một câu, phần bổ sung sang `docs/COMMANDS.md`; quyết định `HVACSTRETCH` sang `docs/COMMANDS.md`; sự kiện API template và số test sang `docs/TESTING.md`); `AGENTS.md` 106 KB chuyển thành `docs/COMMAND_SPECS.md`, `AGENTS.md` mới chỉ trỏ sang `CLAUDE.md` (cho Codex). |
 | 03/12 chiều | `5673cecc` (máy `PC`, agent con) | Hỏi đáp chuỗi phòng → tải → đặt máy → đi ống nháp (tải lấy từ xdata `HVACAI_LOAD`; `HVACPLACEUNITS` không có nháp, dùng `HVACLOADUNITS` để dời máy trước khi Commit; code chưa có khái niệm tầng, `Shaft` lấy shaft gần nhất trên cả bản vẽ; hành lang nhận theo tên phòng; mái không được nhận diện; giải thích từng dòng dialog `HVACROUTEDRAFT`). **Pick cổng kết nối theo model**: nút "Pick ports from a unit..." trong dialog `HVACROUTEDRAFT` (`f6e12a4`, T76) và tham số `pick_ports` = none / missing / all của `propose_routes`, gộp vào tool có sẵn theo ý người dùng, vẫn 27 tool (`ac15e1a`, T77). Quyết định mới: mọi kế hoạch có mục "AI host" (mục 5). |
+| 04/12 | `f196b7b5` (máy `Admin`, agent con) | Kế hoạch `docs/AI_EDIT_FLEX_PLAN.md` (AI sửa bảng / cửa sổ duyệt, tải và máy theo từng phòng, ống mềm `HVACFLEXDUCT`, nối dài ống cứng; `c0f64f2`, trả lời Q1–Q3 `92cbebb`); P1 xong (`3dce7fd`, `4cbf3c6`: 29 tool MCP, `review_read` / `review_edit`, `offset_mm` theo phòng; T78–T80). |
+| 04/12 chiều | `a05b8068` (máy `Admin`, agent con tách từ phiên) | Hỏi đáp công cụ và host: tóm tắt 27 tool; hướng dẫn nối ChatGPT qua Codex (máy đã cài Codex 0.158.0 và đăng nhập ChatGPT, nhưng `~/.codex/config.toml` chưa có `hvac-cad`). Người dùng báo `HVACLOADUNITS` thiếu cửa gió của máy giấu trần ≥ 9 kW: chẩn đoán bằng lệnh `TPLDIAG` (DLL tạm, chạy accoreconsole trên bản sao template), sửa `AssemblyExtractor` (`b6661ad`, `5c4eaf1`, T81). Yêu cầu ô khoảng cách giữa máy / cách tường: hoãn. |
 
 ## 4. Việc đang dở
 
-### 4.0 Tiếp tục từ đâu (03/12 chiều, máy `PC`)
+### 4.0 Tiếp tục từ đâu (04/12 chiều, máy `Admin`)
 
-**Không có kế hoạch nào đã duyệt mà chưa làm.** Việc mới cần người dùng chọn (mục 4.2). Không có phần dở chưa commit.
+**Kế hoạch đã duyệt còn dở:** `docs/AI_EDIT_FLEX_PLAN.md` P2–P4 (P2 = `FlexDuctCore` + `HVACFLEXDUCT`, mốc chạy đủ), chỉ làm khi
+người dùng bảo. Không có phần dở chưa commit. `origin/main` = `f798883`; mọi commit 04/12 (từ `4b4301c`) chưa push.
+
+**Đã xong 04/12 chiều (máy `Admin`, session `a05b8068`):**
+1. **Lỗi thiếu cửa gió của máy giấu trần ≥ 9 kW** (người dùng báo trong `HVACLOADUNITS`; cùng phần đọc nên `HVACPLACEUNITS` và tool AI cũng bị):
+   - Nguyên nhân trong `AssemblyExtractor` (`UnitAssemblyCore.cs`): insert trên lớp gió không phải hộp / VCD đều bị coi là cửa gió (điểm cuối,
+     không tìm tiếp), kể cả ống cứng `REC_`, nên mọi thứ sau đoạn ống cứng đầu tiên bị bỏ. Ngoài ra VCD block động `HVAC_VCD` (tên `*U…`) không được
+     nhận, và phạm vi tìm 9 m cắt mất đuôi cụm IDU. Lỗi có từ bản Python gốc; bảng đối chiếu test được lập từ chính kết quả sai đó nên test không thấy.
+     Template không có lỗi (38 cụm đọc ra giống bảng 02/12).
+   - Sửa (`b6661ad`): phân loại theo tên thật của block (`REC_` / `Round D` = ống, tên chứa `VCD` = VCD), phạm vi tìm 25 m (IDU-180k / 200k dài khoảng 21 m);
+     lập lại `tests/UnitCoreTests/template_entities.json` (990 thực thể) và `unit_assemblies_golden.txt`.
+   - Số chi tiết trước → sau: FCU-9.0 / 11.2 / 14 / 16 mẫu 1: 11 → 19 (tên mới `2c`, 2 cấp + 2 hồi); FCU-22.4 / 28: 4 → 40 (`4`, 4 cấp + 4 hồi);
+     IDU-100k: 2 → 20 (`4`); IDU-120k / 160k: 4 → 32 (`6`); IDU-180k / 200k: 4 → 42 (`8`). 27 cụm còn lại không đổi.
+   - Hệ quả: phòng có `variant` "1" (phòng ngủ, hành lang, khác) gặp máy ≥ 9 kW hoặc IDU sẽ có cảnh báo "Không có cụm "1"" rồi lấy mẫu gần nhất;
+     có thể sửa `unit_profiles.json` nếu người dùng muốn (chưa hỏi). Cụm lớn hơn nên phòng nhỏ có thêm cảnh báo "cửa gió nằm ngoài phòng" và rút ngắn.
+   - Test: core Unit 3 897, Qto 19 518; ZWCAD `-Suite unit` 105; 6 kịch bản `units_ducted*` / `loadunits_ducted*` / `qto_units_ducted`
+     59 / 0 trên cả AutoCAD và ZWCAD. Thử tay T81.
+   - **DLL:** `bin\x64` build lại 04/12 14:57. **`bin\Zw` CŨ (03/12 09:09)**: ZWCAD của người dùng đang mở khoá DLL; đóng ZWCAD rồi
+     `dotnet build cad_addin\HvacAiCadAddin.Zw.csproj -p:Configuration=Debug -p:Platform=x64`.
+   - Công cụ chẩn đoán `TPLDIAG` (liệt kê từng cụm mẫu, chi tiết được nhận và chi tiết bị bỏ kèm lý do) chỉ nằm trong scratchpad của session, không ở git.
+     Muốn dùng lại: một DLL accoreconsole link `UnitAssemblyCore.cs`, `UnitPlacementCore.cs`, `LoadCore.cs`, `UnitPlacementWriter.cs`,
+     `TemplateImport.cs`, `TestMode.cs` như `tests/UnitCoreTests/Acad/UnitAcadTests.csproj`.
+2. **Ô khoảng cách (người dùng HOÃN, chưa có kế hoạch duyệt).** Người dùng không muốn chỉnh ống mềm nữa; muốn trong cửa sổ `HVACLOADUNITS` có ô khoảng cách
+   giữa các máy và khoảng cách cassette / FCU giấu trần tới tường. Hiện trạng: khe giữa các máy cố định 300 mm (`UnitPlacer.UnitGap`); cassette cách tường 600 mm
+   chỉ sửa trong dialog `HVACPLACEUNITS` ("Wall clearance"); FCU giấu trần cách tường = `offset_mm` theo loại phòng trong `unit_profiles.json` (P1 của
+   `AI_EDIT_FLEX_PLAN` đã cho AI sửa `offset_mm` theo phòng). Đề xuất đã nêu: một hàng 3 ô + nút Set trong cửa sổ, nhớ giá trị, thêm vào `HVACPLACEUNITS` và
+   tool AI, bỏ cột Flex. Câu hỏi còn mở: khoảng cách mép–mép hay tâm–tâm; ô FCU trống = theo loại phòng; bỏ hẳn cột Flex?; máy treo tường giữ sát tường.
+   Nên gộp với P2/P3 của `AI_EDIT_FLEX_PLAN` khi làm.
+3. **Host ChatGPT:** chỉ qua OpenAI Codex (connector ChatGPT web không nằm trong kế hoạch). Máy `Admin`: Codex 0.158.0, đã đăng nhập ChatGPT, thư mục host có sẵn
+   nhưng brief cũ hơn `mcp_server.py`; `~/.codex/config.toml` **chưa có** `hvac-cad`. Bước còn lại (người dùng tự chạy hoặc bảo AI chạy):
+   `powershell -File C:\Users\Admin\AI_CAD\hosts\setup-ai-hosts.ps1 -Claude -Codex -WriteCodexConfig`, rồi `codex mcp list`, rồi
+   `cd C:\Users\Admin\HVAC_AI_HOST; codex -s read-only` (T75).
+4. **Số thử tay:** T81 dùng cho lỗi trên; kế hoạch `AI_EDIT_FLEX_PLAN` P2 phải lấy số từ T82.
 
 **Đã xong 03/12 chiều (máy `PC`, session `5673cecc`):**
 1. **Pick cổng kết nối theo model máy** (thay cho cổng cassette giả định):
