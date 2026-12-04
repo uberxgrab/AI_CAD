@@ -37,13 +37,17 @@ namespace HvacAiCadAddin.Commands
         /// <summary>Ducted units: the unit to wall offset in mm (null: the room type's profile; plan P1 of docs/AI_EDIT_FLEX_PLAN.md).</summary>
         public double? OffsetMm;
 
+        /// <summary>Ducted units: the distance from the unit to the supply diffusers in mm (0: the room type's profile; plan P3).</summary>
+        public double ReachMm;
+
         /// <summary>The room-type key of unit_profiles.json (null: from the room name).</summary>
         public string ProfileKey;
     }
 
     /// <summary>
     /// One room's own choices from the AI bridge: family / variant / flexible duct length (unit-families plan U5), and since plan P1 the model
-    /// (kW of the family), the number of units and the unit to wall offset; the room type and W/m2 only for propose_load_units. null / 0 = not given.
+    /// (kW of the family), the number of units and the unit to wall offset, since plan P3 the unit to supply diffuser distance; the room type and W/m2
+    /// only for propose_load_units. null / 0 = not given.
     /// </summary>
     internal sealed class RoomUnitOverride
     {
@@ -53,6 +57,7 @@ namespace HvacAiCadAddin.Commands
         public double? ModelKw;
         public int Units;
         public double? OffsetMm;
+        public double ReachMm;
         public string Type;
         public double? WPerM2;
     }

@@ -2223,7 +2223,7 @@ namespace HvacAiCadAddin.Bridge
         public static readonly string[] LoadUnitsOps =
         {
             "set_type", "set_wm2", "set_safety", "set_model", "auto_model", "skip", "reset_units", "move_unit", "set_family", "set_variant", "set_flex",
-            "set_offset", "move_part", "reconnect_flex"
+            "set_offset", "move_part", "reconnect_flex", "set_reach"
         };
 
         [DataMember(Name = "op", EmitDefaultValue = false)] public string Op;
@@ -2558,6 +2558,9 @@ namespace HvacAiCadAddin.Bridge
         [DataMember(Name = "units", EmitDefaultValue = false)] public int? Units;
         [DataMember(Name = "offset_mm", EmitDefaultValue = false)] public double? OffsetMm;
 
+        /// <summary>Plan P3: the distance from the unit to its supply diffusers in mm (ducted units; rigid duct first, then the flexible ducts).</summary>
+        [DataMember(Name = "reach_mm", EmitDefaultValue = false)] public double? ReachMm;
+
         /// <summary>Plan P1, propose_load_units only: the room type (a key of the W/m2 table) and the W/m2 of this room.</summary>
         [DataMember(Name = "type", EmitDefaultValue = false)] public string Type;
         [DataMember(Name = "w_per_m2", EmitDefaultValue = false)] public double? WPerM2;
@@ -2822,6 +2825,8 @@ namespace HvacAiCadAddin.Bridge
 
         public const double MaxRoomWPerM2 = 2000;
         public const double MaxRoomOffsetMm = 5000;
+        public const double MinRoomReachMm = 300;
+        public const double MaxRoomReachMm = 30000;
 
         /// <summary>The per-room choices of U5: a room id each, at most one entry per room, a flexible duct length of 300 to 3000 mm. The family names are checked by the add-in (UnitCatalog).</summary>
         public static string CheckRoomUnits(BridgeRoomUnitArgs[] rooms, bool loads = false)
@@ -2843,15 +2848,17 @@ namespace HvacAiCadAddin.Bridge
                     return at + ": type and w_per_m2 are not taken by propose_units: the rooms already carry their load (HVACAI_LOAD). Set them " +
                         "with propose_loads (rooms) first, or use propose_load_units.";
                 if (item.Family == null && item.Variant == null && !item.FlexMm.HasValue && !item.Model.HasValue && !item.Units.HasValue
-                    && !item.OffsetMm.HasValue && item.Type == null && !item.WPerM2.HasValue)
-                    return at + (loads ? " needs type, w_per_m2, family, model, units, variant, flex_mm or offset_mm."
-                        : " needs family, model, units, variant, flex_mm or offset_mm.");
+                    && !item.OffsetMm.HasValue && !item.ReachMm.HasValue && item.Type == null && !item.WPerM2.HasValue)
+                    return at + (loads ? " needs type, w_per_m2, family, model, units, variant, flex_mm, offset_mm or reach_mm."
+                        : " needs family, model, units, variant, flex_mm, offset_mm or reach_mm.");
                 if (item.Model.HasValue && !(Finite(item.Model.Value) && item.Model.Value > 0 && item.Model.Value <= 100))
                     return at + ": model must be the unit capacity in kW (more than 0, at most 100).";
                 if (item.Units.HasValue && (item.Units.Value < 1 || item.Units.Value > 50))
                     return at + ": units must be 1 to 50.";
                 if (item.OffsetMm.HasValue && !(Finite(item.OffsetMm.Value) && item.OffsetMm.Value >= 0 && item.OffsetMm.Value <= MaxRoomOffsetMm))
                     return at + ": offset_mm must be between 0 and 5000 mm.";
+                if (item.ReachMm.HasValue && !(Finite(item.ReachMm.Value) && item.ReachMm.Value >= MinRoomReachMm && item.ReachMm.Value <= MaxRoomReachMm))
+                    return at + ": reach_mm must be between 300 and 30000 mm.";
                 if (item.Type != null && (item.Type.Trim().Length == 0 || item.Type.Length > 40))
                     return at + ": type must be a room type of the W/m2 table.";
                 if (item.WPerM2.HasValue && !(Finite(item.WPerM2.Value) && item.WPerM2.Value >= 0 && item.WPerM2.Value <= MaxRoomWPerM2))

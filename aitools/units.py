@@ -2,7 +2,7 @@
 
 Python side only (no CAD needed): the family names of the add-in's catalog (UnitCatalog.AllFamilies, checked against the C#
 source by tests/test_aitools.py), the per-room options of propose_units / propose_load_units, and the read / edit of
-unit_profiles.json (room type -> family, variant, flex_mm, offset_mm) that the add-in reads for ducted and packaged units.
+unit_profiles.json (room type -> family, variant, flex_mm, offset_mm, reach_mm) that the add-in reads for ducted and packaged units.
 The file keeps its one-line-per-profile layout when it is written back.
 """
 from __future__ import annotations
@@ -18,11 +18,13 @@ FAMILY_NAMES = ("FCU-CAS", "FCU-WALL", "FCU-DUCT", "IU-CAS", "IU-WALL", "IU-DUCT
 MIN_FLEX_MM = 300.0
 MAX_FLEX_MM = 3000.0
 MAX_OFFSET_MM = 5000.0
+MIN_REACH_MM = 300.0     # plan P3: unit to the supply diffusers (AssemblyLibrary.MinReachMm / MaxReachMm); 0 in a profile: the sample's
+MAX_REACH_MM = 30000.0
 MAX_MODEL_KW = 100.0
 MAX_UNITS = 50
 MAX_W_PER_M2 = 2000.0
 _VARIANT = re.compile(r"^[0-9]{1,2}[a-z]?$")
-_FIELDS = ("family", "variant", "flex_mm", "offset_mm")
+_FIELDS = ("family", "variant", "flex_mm", "offset_mm", "reach_mm")
 
 
 class UnitsError(ValueError):
@@ -57,14 +59,15 @@ def variant_id(value, what: str = "variant") -> str:
 
 
 def room_options(rooms, loads: bool = False, room_types=None) -> list[dict] | None:
-    """[{room, family?, variant?, flex_mm?, model?, units?, offset_mm?}] -> the add-in's `rooms` (a family name of the catalog,
-    flex 300-3000 mm, model = unit kW of the room's family, units 1-50, offset_mm 0-5000). loads=True (propose_load_units) also
+    """[{room, family?, variant?, flex_mm?, model?, units?, offset_mm?, reach_mm?}] -> the add-in's `rooms` (a family name of the
+    catalog, flex 300-3000 mm, model = unit kW of the room's family, units 1-50, offset_mm 0-5000, reach_mm 300-30000 = unit to the
+    supply diffusers, plan P3: rigid duct first, then the flexible ducts). loads=True (propose_load_units) also
     takes type (a key of `room_types`, the W/m2 table) and w_per_m2 (0-2000); propose_units refuses them (its rooms carry a load).
     The add-in checks that the model belongs to the room's family (plan P1 of docs/AI_EDIT_FLEX_PLAN.md)."""
     if rooms is None:
         return None
     if not isinstance(rooms, (list, tuple)) or len(rooms) > 500:
-        raise UnitsError("rooms must be a list of {room, family, model, units, variant, flex_mm, offset_mm} (at most 500).")
+        raise UnitsError("rooms must be a list of {room, family, model, units, variant, flex_mm, offset_mm, reach_mm} (at most 500).")
     rows, seen = [], set()
     for i, item in enumerate(rooms):
         at = f"rooms[{i}]"
@@ -90,6 +93,8 @@ def room_options(rooms, loads: bool = False, room_types=None) -> list[dict] | No
             row["units"] = int(count)
         if item.get("offset_mm") is not None:
             row["offset_mm"] = _number(item["offset_mm"], f"{at}.offset_mm", 0, MAX_OFFSET_MM)
+        if item.get("reach_mm") is not None:
+            row["reach_mm"] = _number(item["reach_mm"], f"{at}.reach_mm", MIN_REACH_MM, MAX_REACH_MM)
         if not loads and (item.get("type") is not None or item.get("w_per_m2") is not None):
             raise UnitsError(f"{at}: type and w_per_m2 are not taken by propose_units (the rooms already carry their load). Set "
                              "them with propose_loads(rooms=[{room, type, w_per_m2}]) first, or use propose_load_units.")
@@ -100,11 +105,12 @@ def room_options(rooms, loads: bool = False, room_types=None) -> list[dict] | No
             row["type"] = key
         if item.get("w_per_m2") is not None:
             row["w_per_m2"] = _number(item["w_per_m2"], f"{at}.w_per_m2", 0, MAX_W_PER_M2)
-        unknown = sorted(set(item) - {"room", "family", "variant", "flex_mm", "model", "units", "offset_mm", "type", "w_per_m2"})
+        unknown = sorted(set(item) - {"room", "family", "variant", "flex_mm", "model", "units", "offset_mm", "reach_mm", "type", "w_per_m2"})
         if unknown:
             raise UnitsError(f"{at}: unknown field(s) {unknown}.")
         if len(row) == 1:
-            raise UnitsError(f"{at} needs " + ("type, w_per_m2, " if loads else "") + "family, model, units, variant, flex_mm or offset_mm.")
+            raise UnitsError(f"{at} needs " + ("type, w_per_m2, " if loads else "") + "family, model, units, variant, flex_mm, offset_mm "
+                             "or reach_mm.")
         rows.append(row)
     return rows
 
@@ -138,7 +144,9 @@ def _write(data: dict) -> None:
 
 
 def _row(key: str, profile: dict) -> dict:
-    return {"room_type": key, **{k: profile.get(k) for k in ("label_vi",) + _FIELDS}}
+    row = {"room_type": key, **{k: profile.get(k) for k in ("label_vi",) + _FIELDS}}
+    row["reach_mm"] = row["reach_mm"] or 0   # plan P3: absent = 0 = as the sample assembly places its supply diffusers
+    return row
 
 
 def get_profiles() -> dict:
@@ -148,16 +156,17 @@ def get_profiles() -> dict:
             "room_types": [_row(k, v) for k, v in data["profiles"].items()]}
 
 
-def set_profile(room_type: str, family=None, variant=None, flex_mm=None, offset_mm=None) -> dict:
+def set_profile(room_type: str, family=None, variant=None, flex_mm=None, offset_mm=None, reach_mm=None) -> dict:
     """Edits one room type of unit_profiles.json: the given fields only. Known room types (the file's keys), a catalog
-    family, a variant id, flex_mm 300 to max_flex_mm (3000), offset_mm 0-5000. Nothing is written when a value is refused."""
+    family, a variant id, flex_mm 300 to max_flex_mm (3000), offset_mm 0-5000, reach_mm 300-30000 (unit to the supply diffusers,
+    plan P3) or 0 (as the sample: the key is removed). Nothing is written when a value is refused."""
     data = _read()
     key = str(room_type or "").strip().lower()
     profiles = data["profiles"]
     if key not in profiles:
         raise UnitsError(f"room_type must be one of {', '.join(profiles)}.")
-    if family is None and variant is None and flex_mm is None and offset_mm is None:
-        raise UnitsError("Pass at least one of family, variant, flex_mm, offset_mm.")
+    if family is None and variant is None and flex_mm is None and offset_mm is None and reach_mm is None:
+        raise UnitsError("Pass at least one of family, variant, flex_mm, offset_mm, reach_mm.")
     new = dict(profiles[key])
     if family is not None:
         new["family"] = family_name(family)
@@ -167,11 +176,19 @@ def set_profile(room_type: str, family=None, variant=None, flex_mm=None, offset_
         new["flex_mm"] = _number(flex_mm, "flex_mm", MIN_FLEX_MM, float(data.get("max_flex_mm", MAX_FLEX_MM)))
     if offset_mm is not None:
         new["offset_mm"] = _number(offset_mm, "offset_mm", 0, MAX_OFFSET_MM)
-    for name in ("flex_mm", "offset_mm"):
+    if reach_mm is not None:
+        reach = _number(reach_mm, "reach_mm", 0, MAX_REACH_MM)
+        if 0 < reach < MIN_REACH_MM:
+            raise UnitsError(f"reach_mm must be 0 (as the sample assembly) or between {MIN_REACH_MM:g} and {MAX_REACH_MM:g}.")
+        if reach > 0:
+            new["reach_mm"] = reach
+        else:
+            new.pop("reach_mm", None)
+    for name in ("flex_mm", "offset_mm", "reach_mm"):
         if isinstance(new.get(name), float) and new[name] == int(new[name]):
             new[name] = int(new[name])
-    before = _row(key, profiles[key])
+    before, after = _row(key, profiles[key]), _row(key, new)
     profiles[key] = new
     _write(data)
-    return {"file": PROFILES_PATH.name, "before": before, "after": _row(key, new),
-            "changed": [k for k in _FIELDS if before.get(k) != new.get(k)]}
+    return {"file": PROFILES_PATH.name, "before": before, "after": after,
+            "changed": [k for k in _FIELDS if before.get(k) != after.get(k)]}

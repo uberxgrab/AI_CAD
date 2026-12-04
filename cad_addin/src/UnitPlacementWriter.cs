@@ -33,6 +33,9 @@ namespace HvacAiCadAddin.Units
         /// <summary>The assembly variant and the flexible duct length (mm) it was placed with (0 / null: the profile's).</summary>
         public string Variant;
         public double FlexMm;
+
+        /// <summary>The distance from the unit to its farthest supply diffuser as placed (AssemblyFit.SupplyReach, mm; NaN: none; plan P3).</summary>
+        public double ReachMm = double.NaN;
     }
 
     internal sealed class UnitWriteResult
@@ -267,7 +270,7 @@ namespace HvacAiCadAddin.Units
                 block.Position = new Point3d(part.X, part.Y, old.Z);
                 block.Rotation = part.Rotation;
                 block.ScaleFactors = new Scale3d(part.ScaleX, part.ScaleY, scale.Z);
-                if (part.Source.CutMm > 0)
+                if (part.Source.Resized)
                     SetDuctLength(block, part.Source.LengthMm);
                 ok = true;
             }
@@ -362,8 +365,9 @@ namespace HvacAiCadAddin.Units
             return 0;
         }
 
-        // A REC_ duct block that the fit shortened (AssemblyFit): its Distance3 becomes the shortened length.
-        private static void SetDuctLength(BlockReference reference, double length)
+        // A REC_ duct block that the fit shortened or lengthened (AssemblyFit), or that reconnect_flex lengthened (plan P3): its Distance3 becomes
+        // the new length, as HVACDUCT sets it. The block must be in the database (after AppendEntity, or a clone) and open for write.
+        internal static void SetDuctLength(BlockReference reference, double length)
         {
             if (!reference.IsDynamicBlock)
                 return;
@@ -867,10 +871,14 @@ namespace HvacAiCadAddin.Units
 
         /// <summary>
         /// reconnect_flex (plan P2): each flexible duct of the unit's assembly drawn again by FlexDuctCore between its end parts where they are drawn
-        /// now; <paramref name="sample"/> (the assembly the unit was placed with) says which parts end each duct and where on them. Returns the number
-        /// of ducts drawn again; <paramref name="warnings"/> gets those over the maximum (or under the minimum), with the part id.
+        /// now; <paramref name="sample"/> (the assembly the unit was placed with) says which parts end each duct and where on them. Plan P3, rigid duct
+        /// first (answer 9): when diffusers were moved further from the unit, the straight REC_ duct before them is lengthened first
+        /// (AssemblyStretch: Distance3, and what its far end carries moves with it) and the flexible ducts take the rest; <paramref name="notes"/> gets
+        /// one line per lengthened duct. Returns the number of ducts drawn again; <paramref name="warnings"/> gets those over the maximum (or under
+        /// the minimum), with the part id.
         /// </summary>
-        internal static int ReconnectFlex(Database db, MovableUnit unit, AssemblySample sample, double maxFlexMm, List<string> warnings)
+        internal static int ReconnectFlex(Database db, MovableUnit unit, AssemblySample sample, double maxFlexMm, List<string> warnings,
+            List<string> notes = null)
         {
             string app = unit.Draft ? UnitSettings.PartDraftApp : UnitSettings.PartApp;
             int redrawn = 0;
@@ -878,6 +886,9 @@ namespace HvacAiCadAddin.Units
             {
                 Dictionary<string, PartPose> poses = new Dictionary<string, PartPose>(StringComparer.OrdinalIgnoreCase);
                 Dictionary<string, ObjectId> flexes = new Dictionary<string, ObjectId>(StringComparer.OrdinalIgnoreCase);
+                Dictionary<string, ObjectId> parts = new Dictionary<string, ObjectId>(StringComparer.OrdinalIgnoreCase);
+                Dictionary<string, double> ductLengths = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+                Dictionary<string, IList<double[]>> polylines = new Dictionary<string, IList<double[]>>(StringComparer.OrdinalIgnoreCase);
                 foreach (ObjectId id in unit.Parts)
                 {
                     Entity entity = transaction.GetObject(id, OpenMode.ForRead) as Entity;
@@ -885,24 +896,51 @@ namespace HvacAiCadAddin.Units
                     if (values == null || values.Length < 5)
                         continue;
                     string partId = values[4].Value as string ?? "";
+                    parts[partId] = id;
                     BlockReference block = entity as BlockReference;
+                    Polyline polyline = entity as Polyline;
                     if (block != null)
+                    {
                         poses[partId] = new PartPose(block.Position.X, block.Position.Y, block.Rotation, block.ScaleFactors.X, block.ScaleFactors.Y);
-                    else if (entity is Polyline && (values[3].Value as string) == "flex")
-                        flexes[partId] = id;
+                        double length = block.IsDynamicBlock ? UnitPlacementWriter.DuctLength(block) : 0;
+                        if (length > 0)
+                            ductLengths[partId] = length;
+                    }
+                    else if (polyline != null)
+                    {
+                        polylines[partId] = Points(polyline);
+                        if ((values[3].Value as string) == "flex")
+                            flexes[partId] = id;
+                    }
+                }
+
+                // plan P3: the rigid ducts first, then the flexible ducts are drawn from where the carried parts now stand
+                foreach (DuctStretch stretch in AssemblyStretch.ForMovedEnds(sample, poses, ductLengths, polylines))
+                {
+                    BlockReference duct = (BlockReference)transaction.GetObject(parts[stretch.DuctId], OpenMode.ForWrite);
+                    UnitPlacementWriter.SetDuctLength(duct, stretch.LengthMm);
+                    Matrix3d shift = Matrix3d.Displacement(new Vector3d(stretch.Dx, stretch.Dy, 0));
+                    foreach (string carried in stretch.Carried)
+                    {
+                        ObjectId id;
+                        if (!parts.TryGetValue(carried, out id))
+                            continue;
+                        Entity entity = (Entity)transaction.GetObject(id, OpenMode.ForWrite);
+                        entity.TransformBy(shift);
+                        BlockReference block = entity as BlockReference;
+                        if (block != null)
+                            poses[carried] = new PartPose(block.Position.X, block.Position.Y, block.Rotation, block.ScaleFactors.X, block.ScaleFactors.Y);
+                    }
+
+                    if (notes != null)
+                        notes.Add(stretch.DuctId + ": rigid duct lengthened by " + stretch.AddedMm.ToString("0", System.Globalization.CultureInfo.InvariantCulture)
+                                  + " mm to " + stretch.LengthMm.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " mm");
                 }
 
                 foreach (KeyValuePair<string, ObjectId> pair in flexes)
                 {
                     Polyline polyline = (Polyline)transaction.GetObject(pair.Value, OpenMode.ForRead);
-                    List<double[]> vertices = new List<double[]>();
-                    for (int i = 0; i < polyline.NumberOfVertices; i++)
-                    {
-                        Point2d p = polyline.GetPoint2dAt(i);
-                        vertices.Add(new[] { p.X, p.Y });
-                    }
-
-                    FlexDuct flex = FlexDuctCore.Reconnect(sample, pair.Key, poses, vertices, maxFlexMm);
+                    FlexDuct flex = FlexDuctCore.Reconnect(sample, pair.Key, poses, Points(polyline), maxFlexMm);
                     if (flex == null)
                         continue;
                     polyline.UpgradeOpen();
@@ -916,6 +954,18 @@ namespace HvacAiCadAddin.Units
             }
 
             return redrawn;
+        }
+
+        private static List<double[]> Points(Polyline polyline)
+        {
+            List<double[]> vertices = new List<double[]>();
+            for (int i = 0; i < polyline.NumberOfVertices; i++)
+            {
+                Point2d p = polyline.GetPoint2dAt(i);
+                vertices.Add(new[] { p.X, p.Y });
+            }
+
+            return vertices;
         }
 
         /// <summary>Rotates the unit and its parts about (pivotX, pivotY) by <paramref name="rotateRad"/>, then moves them by (dx, dy), in one transaction.</summary>

@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -1097,6 +1098,30 @@ class Step6Tests(Base):
         with self.assertRaises(cad_tools.CadToolError):
             cad_tools.propose_load_units(rooms=[{"room": "R1", "type": "spaceship"}])
         self.assertEqual(len(self.cad.requests), sent)
+
+    def test_units_per_room_reach_p3(self):
+        # plan P3 of docs/AI_EDIT_FLEX_PLAN.md: reach_mm per room (unit to supply diffusers, 300-30000 mm), sent as a number
+        self.cad.handlers["propose_units"] = lambda a: (["waiting_yes_no"], {"data": {"answer": "yes", "rooms": 1, "units": 1, "items": [
+            {"room": "R1", "load_kw": 6.0, "units": 1, "unit_kw": 7.1, "model": "FCU-7.1 kW", "variant": "1", "flex_mm": 1500, "reach_mm": 4500}]}})
+        out = cad_tools.propose_units(rooms=[{"room": "R1", "family": "FCU-DUCT", "reach_mm": 4500}])
+        self.assertEqual(self.cad.requests[-1][1], {"rooms": [{"room": "R1", "family": "FCU-DUCT", "reach_mm": 4500.0}]})
+        self.assertEqual(out["items"][0]["reach_mm"], 4500)
+        self.cad.handlers["propose_load_units"] = self.load_units_handler()
+        cad_tools.propose_load_units(rooms=[{"room": "R3", "reach_mm": "3200"}])
+        self.assertEqual(self.cad.requests[-1][1], {"rooms": [{"room": "R3", "reach_mm": 3200.0}]})
+        sent = len(self.cad.requests)
+        for bad in ({"rooms": [{"room": "R1", "reach_mm": 299}]}, {"rooms": [{"room": "R1", "reach_mm": 30001}]},
+                    {"rooms": [{"room": "R1", "reach_mm": "far"}]}, {"rooms": [{"room": "R1", "reach": 3000}]}):
+            for call in (cad_tools.propose_units, cad_tools.propose_load_units):
+                with self.subTest(bad=bad, tool=call.__name__):
+                    with self.assertRaises(cad_tools.CadToolError):
+                        call(**bad)
+        self.assertEqual(len(self.cad.requests), sent)
+        self.assertIn("set_reach", cad_tools.LOAD_UNITS_REVIEW_OPS)
+        source = (Path(__file__).resolve().parent.parent / "cad_addin" / "src" / "BridgeCore.cs").read_text(encoding="utf-8")
+        start = source.index("LoadUnitsOps =")
+        listed = re.findall(r'"([a-z0-9_]+)"', source[start:source.index("};", start)])
+        self.assertEqual(set(listed), set(cad_tools.LOAD_UNITS_REVIEW_OPS))                # the two op lists agree
 
     def test_review_read_and_edit_p1(self):
         seen = []

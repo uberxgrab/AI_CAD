@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -694,6 +695,17 @@ namespace LoadCoreTests
             Check.False("negative: the profile's", PlanOk(model, new LoadUnitsOp { Op = "set_offset", Id = "R1", Value = -1 }).Row.OffsetMm.HasValue);
             Check.True("above 5000 mm is refused", model.Plan(new LoadUnitsOp { Op = "set_offset", Id = "R1", Value = 5001 }, out error) == null);
 
+            // plan P3: set_reach, ducted / packaged rows only, 300-30000 mm, 0 or none = the profile's; the assemblies are drawn again where the units stand
+            edit = PlanOk(model, new LoadUnitsOp { Op = "set_reach", Id = "R1", Value = 4500 });
+            Check.Near("reach set", 4500, edit.Row.ReachMm);
+            Check.True("an assembly edit (drawn again where the units stand)", edit.Kind == LoadUnitsEditKind.Assembly);
+            Check.Near("0: the profile's", 0, PlanOk(model, new LoadUnitsOp { Op = "set_reach", Id = "R1", Value = 0 }).Row.ReachMm);
+            Check.Near("none: the profile's", 0, PlanOk(model, new LoadUnitsOp { Op = "set_reach", Id = "R1" }).Row.ReachMm);
+            foreach (double bad in new[] { 299, 30001, -1, double.NaN })
+                Check.True("reach " + bad.ToString(CultureInfo.InvariantCulture) + " is refused", model.Plan(new LoadUnitsOp { Op = "set_reach", Id = "R1", Value = bad }, out error) == null);
+            Check.Contains("the refusal gives the range", error, "300 to 30000 mm");
+            Check.Near("a copy keeps the reach", 4500, edit.Row.CloneValues().ReachMm);
+
             // plan P2: reconnect_flex and move_part (ducted / packaged rows with a draft unit)
             Check.True("reconnect without a draft unit is refused", model.Plan(new LoadUnitsOp { Op = "reconnect_flex", Id = "R1" }, out error) == null);
             r1.Units.Add(new LoadUnitsUnit { Number = 1, Of = 1 });
@@ -706,6 +718,7 @@ namespace LoadCoreTests
             r1.Family = "FCU-CAS";
             model.Compute(r1);
             Check.True("reconnect of a cassette row is refused", model.Plan(new LoadUnitsOp { Op = "reconnect_flex", Id = "R1" }, out error) == null);
+            Check.True("reach of a cassette row is refused", model.Plan(new LoadUnitsOp { Op = "set_reach", Id = "R1", Value = 4000 }, out error) == null);
             Check.True("move_part of a cassette row is refused", model.Plan(new LoadUnitsOp { Op = "move_part", Id = "R1", Part = "p4", X = 1, Y = 1 }, out error) == null);
             r1.Units.Clear();
             r1.Family = "FCU-DUCT";
@@ -729,6 +742,24 @@ namespace LoadCoreTests
             Check.True("read nine", LoadUnitsTags.ReadRoom(list, back, out safety));
             Check.False("nine values: no offset", back.OffsetMm.HasValue);
             Check.Near("a copy keeps the offset", 650, row.CloneValues().OffsetMm.Value);
+
+            // plan P3: the reach is an eleventh value (the offset -1 when the room has none); without it the earlier layouts are unchanged
+            values = LoadUnitsTags.RoomValues(new LoadUnitsRow { Type = "office", Family = "FCU-DUCT", OffsetMm = 650, ReachMm = 5200 }, 1.1);
+            Check.Equal("eleven values with a reach", 11, values.Length);
+            list = new List<object> { LoadUnitsTags.RoomDraftApp };
+            list.AddRange(values);
+            back = new LoadUnitsRow();
+            Check.True("read eleven", LoadUnitsTags.ReadRoom(list, back, out safety));
+            Check.True("reach and offset back", back.ReachMm == 5200 && back.OffsetMm == 650);
+            list = new List<object> { LoadUnitsTags.RoomDraftApp };
+            list.AddRange(LoadUnitsTags.RoomValues(new LoadUnitsRow { Type = "office", ReachMm = 3000 }, 1.1));
+            back = new LoadUnitsRow { OffsetMm = 10, ReachMm = 99 };
+            Check.True("read a reach without an offset", LoadUnitsTags.ReadRoom(list, back, out safety));
+            Check.True("no offset (-1), the reach", !back.OffsetMm.HasValue && back.ReachMm == 3000);
+            list = new List<object> { LoadUnitsTags.RoomDraftApp };
+            list.AddRange(LoadUnitsTags.RoomValues(new LoadUnitsRow { Type = "office", OffsetMm = 650 }, 1.1));
+            Check.True("ten values: no reach", LoadUnitsTags.ReadRoom(list, back, out safety) && back.ReachMm == 0 && list.Count == 11);
+            Check.Near("the script reads a reach", 4500, LoadUnitsScript.Parse("{\"ops\":[{\"op\":\"set_reach\",\"id\":\"R1\",\"value\":4500}]}").Ops[0].Value.Value);
 
             // move_unit from the AI path without a point (NaN) is refused
             Check.True("move_unit without x, y", model.Plan(new LoadUnitsOp { Op = "move_unit", Id = "R1", Index = 1, X = double.NaN, Y = 0 }, out error) == null);

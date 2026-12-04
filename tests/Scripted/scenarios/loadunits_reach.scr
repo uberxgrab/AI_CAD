@@ -1,0 +1,5 @@
+; HVACLOADUNITS with the operations of loadunits_reach.review.json (plan P3): family FCU-DUCT, then the unit to supply diffuser distance of R1 set to
+; 2500 mm in the Reach mm column (the sample FCU-7.1 kW variant 1 has no rigid duct, so its supply flexible duct is lengthened), then commit.
+HVACLOADUNITS
+ALL
+

@@ -203,6 +203,7 @@ namespace HvacAiCadAddin.Commands
                     plan.Variant = string.IsNullOrEmpty(own.Variant) ? null : own.Variant;
                     plan.FlexMm = own.FlexMm;
                     plan.OffsetMm = own.OffsetMm;
+                    plan.ReachMm = own.ReachMm;
                 }
 
                 plans.Add(plan);
@@ -292,22 +293,24 @@ namespace HvacAiCadAddin.Commands
                 return units;
             }
 
-            // ducted: the profile of the room type gives the variant, the flexible duct length and the wall offset
+            // ducted: the profile of the room type gives the variant, the flexible duct length, the wall offset and the reach (plan P3)
             AssemblyLibrary library = UnitAssets.Library(log);
             RoomAssemblyProfile profile = library == null ? null : library.ProfileFor(plan.ProfileKey ?? RoomProfiles.OfName(plan.Room.Name, table));
             string variant = !string.IsNullOrEmpty(plan.Variant) ? plan.Variant : profile == null ? "1" : profile.Variant;
             double flex = plan.FlexMm > 0 ? plan.FlexMm : profile == null ? 0 : profile.FlexMm;
             double offset = plan.OffsetMm.HasValue ? plan.OffsetMm.Value : profile == null ? 500 : profile.OffsetMm;
+            double reach = plan.ReachMm > 0 ? plan.ReachMm : profile == null ? 0 : profile.ReachMm;
             AssemblyPick pick = library == null ? null : library.Pick(family, model, variant);
             double maxFlex = library == null ? AssemblyLibrary.MaxFlexMm : library.MaxFlex;
             List<DuctedPlacement> ducted = DuctedPlacement.Place(
-                wall, family, model, pick == null ? null : pick.Sample, count, offset, flex, maxFlex, plan.Room.Polygon);
+                wall, family, model, pick == null ? null : pick.Sample, count, offset, flex, maxFlex, plan.Room.Polygon, reach);
             for (int i = 0; i < ducted.Count; i++)
             {
                 PlannedUnit unit = NewUnit(plan, family, model, i, ducted.Count, ducted[i].Pose);
                 unit.Assembly = ducted[i].Assembly;
                 unit.Variant = pick != null && pick.Sample != null ? pick.Sample.Variant : variant;
                 unit.FlexMm = flex;
+                unit.ReachMm = unit.Assembly == null ? double.NaN : AssemblyFit.SupplyReach(unit.Assembly, unit.Pose.Rotation);
                 if (i == 0 && pick != null)
                     unit.Warnings.AddRange(pick.Warnings);
                 if (unit.Assembly != null)
@@ -323,11 +326,13 @@ namespace HvacAiCadAddin.Commands
         }
 
         /// <summary>
-        /// The assembly of a ducted unit that stands where it is (HVACLOADUNITS: a model, variant or flexible duct length changed): the
+        /// The assembly of a ducted unit that stands where it is (HVACLOADUNITS: a model, variant, flexible duct length or reach changed): the
         /// sample of its model and <paramref name="variant"/> (null: the profile's) at its insertion, flexible ducts at <paramref name="flexMm"/>
-        /// (0: the profile's); the warnings of the pick and the checks go to the unit.
+        /// (0: the profile's), supply diffusers at <paramref name="reachMm"/> from the unit (0: the profile's; plan P3); the warnings of the pick
+        /// and the checks go to the unit.
         /// </summary>
-        internal static void Assemble(PlannedUnit unit, double[][] room, string profileKey, string variant, double flexMm, Action<string> log)
+        internal static void Assemble(PlannedUnit unit, double[][] room, string profileKey, string variant, double flexMm, Action<string> log,
+            double reachMm = 0)
         {
             AssemblyLibrary library = UnitAssets.Library(log);
             if (library == null)
@@ -335,14 +340,16 @@ namespace HvacAiCadAddin.Commands
             RoomAssemblyProfile profile = library.ProfileFor(profileKey);
             string wanted = string.IsNullOrEmpty(variant) ? profile.Variant : variant;
             double flex = flexMm > 0 ? flexMm : profile.FlexMm;
+            double reach = reachMm > 0 ? reachMm : profile.ReachMm;
             AssemblyPick pick = library.Pick(unit.Family, unit.Model, wanted);
             unit.Warnings.AddRange(pick.Warnings);
             if (pick.Sample == null)
                 return;
             double[] at = UnitPlacer.InsertionPoint(unit.Pose, unit.Family, unit.Model);
-            unit.Assembly = AssemblyFit.Place(pick.Sample, at[0], at[1], unit.Pose.Rotation, false, flex, library.MaxFlex, room);
+            unit.Assembly = AssemblyFit.Place(pick.Sample, at[0], at[1], unit.Pose.Rotation, false, flex, library.MaxFlex, room, reach);
             unit.Variant = pick.Sample.Variant;
             unit.FlexMm = flex;
+            unit.ReachMm = AssemblyFit.SupplyReach(unit.Assembly, unit.Pose.Rotation);
             unit.Warnings.AddRange(unit.Assembly.Warnings);
             unit.Warnings.AddRange(AssemblyChecks.Run(unit.Assembly, room, library.MaxFlex));
         }

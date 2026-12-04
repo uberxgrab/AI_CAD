@@ -66,8 +66,9 @@ review_open at once; the user edits and presses Commit / Cancel in CAD, which ca
 time: do not call the next step, ask the user, then read the end with cad_result(review_id)
 (review_open = still reviewing, committed, cancelled, abandoned). review=false keeps the Yes/No. propose_load_units works the same
 way for loads and indoor units (one review window; no Yes/No path). propose_units / propose_load_units also take
-family (the project default unit family) and rooms = [{room, family, model, units, variant, flex_mm, offset_mm}] (per room;
-model = unit kW; propose_load_units also type, w_per_m2); review_read / review_edit(review_id) read and edit an OPEN
+family (the project default unit family) and rooms = [{room, family, model, units, variant, flex_mm, offset_mm, reach_mm}]
+(per room; model = unit kW; reach_mm = unit to supply diffusers, the rigid duct is lengthened first, then the flexible
+ducts; propose_load_units also type, w_per_m2); review_read / review_edit(review_id) read and edit an OPEN
 review window (Commit / Cancel stay the user's); get_unit_profiles / set_unit_profile read and edit
 the room-type assembly profiles (unit_profiles.json; no CAD needed, the file is in the repository: say so); move_unit
 moves the ONE selected unit with its assembly (target pick / [x, y] / a wall side with offset_mm; Yes/No in CAD);
@@ -486,9 +487,12 @@ def propose_units(max_kw: float | None = None, max_units: int | None = None, cle
     IU-DUCT, IU-AP-TRAN, IU-TU-DUNG, IDU; default the dialog's, the cassette); rooms = [{room: id, family, variant,
     flex_mm}] gives a room its own family, and for a ducted / packaged unit the assembly variant (1, 2, ...; default the
     room type's profile) and the flexible duct length (300-3000 mm); also model (unit kW of the room's family, e.g. 7.1; smaller
-    than the load = placed with a warning), units (count) and offset_mm (ducted unit to wall). type / w_per_m2 are refused
-    (use propose_loads rooms). Ids not found are listed in rooms_not_found.
-    The user still decides in CAD (Yes/No). Returns per room the family, model and count, and `answer`."""
+    than the load = placed with a warning), units (count), offset_mm (ducted unit to wall) and reach_mm (300-30000: distance
+    from the unit body to its farthest supply diffuser; the straight rigid REC_ duct is lengthened first, then the flexible
+    ducts, only as far as the room allows; shorter than the sample = the rigid duct is cut, never below 200 mm; default the
+    profile's, else as the sample). type / w_per_m2 are refused (use propose_loads rooms). Ids not found are listed in
+    rooms_not_found. The user still decides in CAD (Yes/No). Returns per room the family, model and count (ducted: variant,
+    flex_mm and reach_mm = the distance as placed, so the AI can tell the sample's), and `answer`."""
     return cad_tools.propose_units(max_kw, max_units, clearance, tolerance_pct, session, privacy_mode, _progress(ctx),
                                    family, rooms)
 
@@ -512,7 +516,7 @@ def propose_load_units(safety_factor: float | None = None, max_kw: float | None 
     (written: rooms, units, total_kw, csv_file) | cancelled | abandoned (drafts erased / undone, the drawing closed).
     A second review is refused while one is open in the drawing. safety_factor 0.5-3, max_kw, max_units, clearance,
     tolerance_pct as in propose_loads / propose_units (not passed = the dialogs' remembered values; nothing is saved).
-    family and rooms = [{room: id, type, w_per_m2, family, model, units, variant, flex_mm, offset_mm}] as in propose_units
+    family and rooms = [{room: id, type, w_per_m2, family, model, units, variant, flex_mm, offset_mm, reach_mm}] as in propose_units
     plus the room type and W/m2 per room; they are applied as the window's own edits, the user changes them there;
     room_options_refused / rooms_not_found list what could not be applied.
     review=false is refused: propose_loads then propose_units stay as the Yes/No flow."""
@@ -553,9 +557,12 @@ def review_edit(review_id: str, ops: list[dict], session: int | None = None, pri
     {op: "set_wm2", id: "R2", value: 200}. rooms: rename(name), shaft, set_type(kind room|shaft), delete,
     move_vertex(index, x, y). load_units: set_type(type), set_wm2(value), set_safety(value), set_model(model kW, count),
     auto_model, skip, reset_units, move_unit(index, x, y), set_family(family), set_variant(variant), set_flex(value mm),
-    set_offset(value mm), move_part(index, part e.g. "p4", x, y: one box / VCD / diffuser of the unit's assembly),
-    reconnect_flex (redraw the row's flexible ducts between their moved end parts; over 3000 mm is warned). No commit /
-    cancel: the user presses them. Returns per-op results and the touched rows."""
+    set_offset(value mm), set_reach(value mm 300-30000, 0 = the profile's: unit to supply diffusers, the assemblies are
+    redrawn where the units stand, rigid duct first then flexible ducts, within the room), move_part(index, part e.g. "p4",
+    x, y: one box / VCD / diffuser of the unit's assembly), reconnect_flex (redraw the row's flexible ducts between their
+    moved end parts; when ALL diffusers after a straight rigid duct were moved further, that duct is lengthened first and the
+    flexible ducts keep the rest; over 3000 mm is warned). No commit / cancel: the user presses them. Returns per-op results
+    and the touched rows."""
     return cad_tools.review_edit(review_id, ops, session, privacy_mode, _progress(ctx))
 
 
@@ -587,20 +594,24 @@ def propose_risers(kind: str, pair: bool | None = None, preset: str | None = Non
 def get_unit_profiles() -> UnitProfilesResult:
     """unit_profiles.json (no CAD needed): per room type (bedroom, living, office, meeting, corridor, other) the unit
     family, the assembly variant (id = number of supply diffusers, 1, 2, ...), the flexible duct length flex_mm
-    (300-3000) and the unit offset from the wall offset_mm that ducted / packaged units use when placed by
-    propose_units / propose_load_units. Also lists the catalog family names."""
+    (300-3000), the unit offset from the wall offset_mm and the unit to supply diffuser distance reach_mm (0 = as the
+    sample assembly) that ducted / packaged units use when placed by propose_units / propose_load_units. Also lists the
+    catalog family names."""
     return cad_tools.get_unit_profiles()
 
 
 @cad_tool(read_only=False, idempotent=True)
 def set_unit_profile(room_type: str, family: str | None = None, variant: str | None = None,
-                     flex_mm: float | None = None, offset_mm: float | None = None) -> UnitProfileEditResult:
+                     flex_mm: float | None = None, offset_mm: float | None = None,
+                     reach_mm: float | None = None) -> UnitProfileEditResult:
     """Edits one room type of unit_profiles.json (no CAD needed; this writes the file in the repository, say so):
     room_type bedroom | living | office | meeting | corridor | other; family a catalog name (see get_unit_profiles),
-    variant the assembly id (1, 2, 4, 1b), flex_mm 300-3000, offset_mm 0-5000 (distance of the unit from the wall).
+    variant the assembly id (1, 2, 4, 1b), flex_mm 300-3000, offset_mm 0-5000 (distance of the unit from the wall),
+    reach_mm 300-30000 (distance from the unit to its farthest supply diffuser: the rigid duct is lengthened first, then the
+    flexible ducts, within the room) or 0 (as the sample assembly).
     Only the fields passed change; a refused value changes nothing. The new values apply to the NEXT placement (units
     already placed or drafted are not redone). Returns before / after and the changed fields."""
-    return cad_tools.set_unit_profile(room_type, family, variant, flex_mm, offset_mm)
+    return cad_tools.set_unit_profile(room_type, family, variant, flex_mm, offset_mm, reach_mm)
 
 
 @cad_tool(read_only=False)
@@ -714,10 +725,13 @@ Làm việc trên bản vẽ ĐANG MỞ trong CAD (cầu nối AI):
       FCU-DUCT, IU-CAS, IU-WALL, IU-DUCT, IU-AP-TRAN, IU-TU-DUNG, IDU) và rooms=[room, family, variant, flex_mm] cho từng
       phòng (máy giấu trần: variant = số miệng gió cấp, flex_mm = ống mềm 300-3000 mm; không nêu thì lấy hồ sơ của loại
       phòng). Người dùng vẫn quyết định trong CAD (Yes/No hoặc cửa sổ duyệt). get_unit_profiles xem hồ sơ từng loại phòng
-      (bedroom, living, office, meeting, corridor, other); set_unit_profile(room_type, family, variant, flex_mm, offset_mm)
+      (bedroom, living, office, meeting, corridor, other); set_unit_profile(room_type, family, variant, flex_mm, offset_mm,
+      reach_mm)
       sửa file unit_profiles.json trong kho (nói rõ với người dùng; áp dụng cho lần đặt kế tiếp, không làm lại dàn đã đặt).
       Theo từng phòng (chỉ lần gọi này): propose_loads rooms=[room, type, w_per_m2]; propose_units rooms thêm model (kW của
-      họ dàn), units, offset_mm; propose_load_units nhận cả type, w_per_m2. Dàn nhỏ hơn tải vẫn đặt, có cảnh báo: nói lại.
+      họ dàn), units, offset_mm, reach_mm (khoảng cách máy tới miệng gió cấp xa nhất, 300-30000 mm: kéo dài ống gió cứng
+      trước, rồi ống mềm, trong giới hạn phòng; trong cửa sổ duyệt là op set_reach, cột Reach mm); propose_load_units nhận
+      cả type, w_per_m2. Dàn nhỏ hơn tải vẫn đặt, có cảnh báo: nói lại.
       Khi cửa sổ duyệt đang mở: review_read(review_id) đọc các dòng, review_edit(review_id, ops) sửa theo yêu cầu của người
       dùng; Commit / Cancel luôn do NGƯỜI DÙNG bấm.
       Dời một dàn đã đặt cùng cụm hộp gió / miệng gió / ống mềm: người dùng chọn đúng block dàn đó rồi

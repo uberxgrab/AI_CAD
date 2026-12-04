@@ -515,6 +515,8 @@ namespace ScriptedTests
             new Scenario { Name = "flexduct", Build = BuildFlexDuct },
             new Scenario { Name = "flexduct_bend", Build = b => b.ImportLayers(ScenarioBuilder.SupplyLayer) },
             new Scenario { Name = "loadunits_reconnect", Build = BuildLoadUnitsDucted },
+            // Plan P3: the Reach mm column (op set_reach) of HVACLOADUNITS: the supply diffuser of the draft assembly set 2500 mm from the unit, then commit.
+            new Scenario { Name = "loadunits_reach", Build = BuildLoadUnitsDucted },
             new Scenario { Name = "bridge_routes", Build = BuildRouteDraft },
             // Plan P1 of docs/AI_EDIT_FLEX_PLAN.md: per-room loads and units through propose_load_units, and the AI inside the two review windows
             // (review_read / review_edit, then test_review presses Commit). bridge_review_edit's dump equals loadunits_edits.

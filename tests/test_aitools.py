@@ -128,6 +128,25 @@ class UnitProfileTests(Base):
         cad_tools.set_unit_profile("other", family="idu", offset_mm=0)
         self.assertEqual(json.loads(self.file.read_text(encoding="utf-8"))["profiles"]["other"]["family"], "IDU")
 
+    def test_set_profile_reach_mm_p3(self):
+        # plan P3 of docs/AI_EDIT_FLEX_PLAN.md: reach_mm absent = 0 = as the sample; set, it is written on the room type's line only
+        self.assertEqual({r["reach_mm"] for r in cad_tools.get_unit_profiles()["room_types"]}, {0})
+        before = self.file.read_text(encoding="utf-8")
+        out = cad_tools.set_unit_profile("office", reach_mm=4500)
+        self.assertEqual((out["changed"], out["before"]["reach_mm"], out["after"]["reach_mm"]), (["reach_mm"], 0, 4500))
+        old_lines, new_lines = before.splitlines(), self.file.read_text(encoding="utf-8").splitlines()
+        self.assertEqual([i for i, (a, b) in enumerate(zip(old_lines, new_lines)) if a != b], [7])
+        self.assertIn('"offset_mm": 600, "reach_mm": 4500}', new_lines[7])
+        self.assertEqual({r["room_type"]: r["reach_mm"] for r in cad_tools.get_unit_profiles()["room_types"]}["office"], 4500)
+        out = cad_tools.set_unit_profile("office", reach_mm=0)                             # back to the sample's: the key goes
+        self.assertEqual((out["changed"], out["after"]["reach_mm"]), (["reach_mm"], 0))
+        self.assertEqual(self.file.read_text(encoding="utf-8"), before)
+        for bad in (299, 30001, -1, "far"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(cad_tools.CadToolError):
+                    cad_tools.set_unit_profile("office", reach_mm=bad)
+        self.assertEqual(self.file.read_text(encoding="utf-8"), before)
+
     def test_set_profile_refuses_bad_values_and_writes_nothing(self):
         before = self.file.read_bytes()
         for bad in ({"room_type": "kitchen", "flex_mm": 900}, {"room_type": "bedroom"},

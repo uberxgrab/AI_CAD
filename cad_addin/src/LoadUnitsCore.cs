@@ -86,6 +86,9 @@ namespace HvacAiCadAddin.Load
         /// <summary>Ducted and packaged units: the distance from the unit to the wall in mm (null: the room type's profile; plan P1, op set_offset).</summary>
         public double? OffsetMm;
 
+        /// <summary>Ducted and packaged units: the distance from the unit to its supply diffusers in mm (0: the room type's profile; plan P3, op set_reach).</summary>
+        public double ReachMm;
+
         // ---- computed by LoadUnitsModel.Compute
         public bool Cooled;
         public double WPerM2;
@@ -122,7 +125,7 @@ namespace HvacAiCadAddin.Load
             {
                 Key = Key, Id = Id, Name = Name, Kind = Kind, AreaM2 = AreaM2, Polygon = Polygon,
                 Type = Type, TypeByUser = TypeByUser, WOverride = WOverride, Skipped = Skipped, PinIndex = PinIndex, PinCount = PinCount,
-                Family = Family, Variant = Variant, FlexMm = FlexMm, OffsetMm = OffsetMm, Units = Units
+                Family = Family, Variant = Variant, FlexMm = FlexMm, OffsetMm = OffsetMm, ReachMm = ReachMm, Units = Units
             };
         }
     }
@@ -154,7 +157,7 @@ namespace HvacAiCadAddin.Load
         /// <summary>The safety factor of every row.</summary>
         Safety,
 
-        /// <summary>Assembly variant or flexible duct length: the assemblies of the row's units are drawn again where the units stand.</summary>
+        /// <summary>Assembly variant, flexible duct length or reach (plan P3): the assemblies of the row's units are drawn again where the units stand.</summary>
         Assembly,
 
         /// <summary>"Reset units": the row's units are placed again by the program, moved ones too.</summary>
@@ -243,9 +246,11 @@ namespace HvacAiCadAddin.Load
         /// (index 0 / count 0: chosen by the program; or "model":7.1, the kW of a model of the row's family), {"op":"auto_model","id":"R3"}, {"op":"skip","id":"R1"} (again: included),
         /// {"op":"reset_units","id":"R2"}, {"op":"set_family","id":"R2","family":"FCU-DUCT"} (empty: the project default), {"op":"set_variant","id":"R2",
         /// "variant":"2"} (empty: the profile's), {"op":"set_flex","id":"R2","value":2000} (0: the profile's, mm), {"op":"set_offset","id":"R2","value":800}
-        /// (unit to wall in mm, ducted / packaged units; negative or none: the profile's), {"op":"move_unit","id":"R2","index":1,"x":2000,"y":3475} (the user's MOVE of unit 1),
+        /// (unit to wall in mm, ducted / packaged units; negative or none: the profile's), {"op":"set_reach","id":"R2","value":4500} (unit to the supply
+        /// diffusers in mm, plan P3; 0 or none: the profile's), {"op":"move_unit","id":"R2","index":1,"x":2000,"y":3475} (the user's MOVE of unit 1),
         /// {"op":"move_part","id":"R2","index":1,"part":"p4","x":5000,"y":3000} (the user's MOVE of a draft part of unit 1: the new insertion point),
-        /// {"op":"reconnect_flex","id":"R2"} (the flexible ducts drawn again between their end parts; plan P2), {"op":"commit"}]}. Without a final commit or cancel the review stays open.
+        /// {"op":"reconnect_flex","id":"R2"} (the flexible ducts drawn again between their end parts, the rigid duct lengthened first when diffusers
+        /// moved further; plans P2, P3), {"op":"commit"}]}. Without a final commit or cancel the review stays open.
         /// </summary>
         public static LoadUnitsScript Parse(string json)
         {
@@ -281,11 +286,30 @@ namespace HvacAiCadAddin.Load
         /// <summary>
         /// The values after the application name: type, W/m2 override (-1 none), safety, flags, pinned index, pinned count; then, only when
         /// the room has them (unit-families plan U3b), family name ("" = the project default), assembly variant ("" = the profile's) and flexible
-        /// duct length (0 = the profile's); then, only when the room has one (plan P1 of docs/AI_EDIT_FLEX_PLAN.md), the unit to wall offset in mm.
+        /// duct length (0 = the profile's); then, only when the room has one (plan P1 of docs/AI_EDIT_FLEX_PLAN.md), the unit to wall offset in mm
+        /// (-1 = the profile's when only a reach follows); then, only when the room has one (plan P3), the unit to supply diffuser distance in mm.
         /// </summary>
         public static object[] RoomValues(LoadUnitsRow row, double safety)
         {
             int flags = (row.TypeByUser ? FlagTypeByUser : 0) | (row.Skipped ? FlagSkipped : 0);
+            if (row.ReachMm > 0)
+            {
+                return new object[]
+                {
+                    row.Type ?? LoadCore.OtherType,
+                    row.WOverride.HasValue ? row.WOverride.Value : -1.0,
+                    safety,
+                    (short)flags,
+                    row.PinIndex,
+                    (short)row.PinCount,
+                    row.Family ?? "",
+                    row.Variant ?? "",
+                    row.FlexMm,
+                    row.OffsetMm.HasValue ? row.OffsetMm.Value : -1.0,
+                    row.ReachMm
+                };
+            }
+
             if (row.OffsetMm.HasValue)
             {
                 return new object[]
@@ -351,6 +375,7 @@ namespace HvacAiCadAddin.Load
             row.Variant = null;
             row.FlexMm = 0;
             row.OffsetMm = null;
+            row.ReachMm = 0;
             if (values.Count >= 10)
             {
                 string family = values[7] as string, variant = values[8] as string;
@@ -363,6 +388,9 @@ namespace HvacAiCadAddin.Load
             double offset;
             if (values.Count >= 11 && AsDouble(values[10], out offset) && offset >= 0)
                 row.OffsetMm = offset;
+            double reach;
+            if (values.Count >= 12 && AsDouble(values[11], out reach) && reach > 0)
+                row.ReachMm = reach;
 
             safety = s;
             return true;
@@ -899,6 +927,28 @@ namespace HvacAiCadAddin.Load
 
                     next.OffsetMm = value >= 0 ? (double?)value : null;
                     edit.Kind = LoadUnitsEditKind.Placement;
+                    break;
+                }
+                case "set_reach":
+                {
+                    double value = op.Value.HasValue ? op.Value.Value : 0;
+                    if (!IsAssemblyFamily(FamilyOf(row)))
+                    {
+                        error = "the family " + FamilyOf(row).Name + " has no supply diffusers of its own (ducted and packaged units only)";
+                        return null;
+                    }
+
+                    if (double.IsNaN(value) || double.IsInfinity(value) || value < 0
+                        || (value > 0 && (value < AssemblyLibrary.MinReachMm || value > AssemblyLibrary.MaxReachMm)))
+                    {
+                        error = "the unit to supply diffuser distance must be " + AssemblyLibrary.MinReachMm.ToString("0", CultureInfo.InvariantCulture)
+                            + " to " + AssemblyLibrary.MaxReachMm.ToString("0", CultureInfo.InvariantCulture) + " mm (0: the profile's)";
+                        return null;
+                    }
+
+                    // plan P3: the assemblies are drawn again where the units stand (rigid duct first, then the flexible ducts, within the room)
+                    next.ReachMm = value;
+                    edit.Kind = LoadUnitsEditKind.Assembly;
                     break;
                 }
                 case "skip":

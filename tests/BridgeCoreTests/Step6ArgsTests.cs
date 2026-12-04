@@ -217,6 +217,13 @@ namespace BridgeCoreTests
             Check.Equal("units: 51 units", "bad_args", units("{\"rooms\":[{\"room\":\"R1\",\"units\":51}]}"));
             Check.Equal("units: offset -1", "bad_args", units("{\"rooms\":[{\"room\":\"R1\",\"offset_mm\":-1}]}"));
             Check.Equal("units: offset 5001", "bad_args", units("{\"rooms\":[{\"room\":\"R1\",\"offset_mm\":5001}]}"));
+            // plan P3: reach_mm per room, 300-30000 mm, alone a choice of its own
+            Check.Equal("units: reach", "ack", units("{\"rooms\":[{\"room\":\"R1\",\"reach_mm\":4500}]}"));
+            Check.Equal("load units: reach", "ack", loadUnits("{\"rooms\":[{\"room\":\"R1\",\"reach_mm\":300}]}"));
+            Check.Equal("units: reach 299", "bad_args", units("{\"rooms\":[{\"room\":\"R1\",\"reach_mm\":299}]}"));
+            Check.Equal("units: reach 30001", "bad_args", units("{\"rooms\":[{\"room\":\"R1\",\"reach_mm\":30001}]}"));
+            Check.Contains("units: the refusal names reach_mm", Answer(hub, "propose_units", "{\"rooms\":[{\"room\":\"R1\"}]}"), "reach_mm");
+            Check.Near("reach read", 4500, BridgeJson.FromJson<BridgeUnitsArgs>("{\"rooms\":[{\"room\":\"R1\",\"reach_mm\":4500}]}").Rooms[0].ReachMm.Value);
             Check.Equal("load units: type and W/m2", "ack", loadUnits("{\"rooms\":[{\"room\":\"R1\",\"type\":\"meeting\",\"w_per_m2\":180,\"model\":7.1}]}"));
             Check.Equal("load units: W/m2 alone is a choice", "ack", loadUnits("{\"rooms\":[{\"room\":\"R1\",\"w_per_m2\":0}]}"));
             Check.Equal("load units: W/m2 2001", "bad_args", loadUnits("{\"rooms\":[{\"room\":\"R1\",\"w_per_m2\":2001}]}"));
@@ -232,6 +239,7 @@ namespace BridgeCoreTests
             Check.Equal("review_read without an id", "bad_args", read("{}"));
             Check.Equal("review_edit", "ack", edit("{\"review_id\":\"r1\",\"ops\":[{\"op\":\"set_wm2\",\"id\":\"R2\",\"value\":200},{\"op\":\"set_safety\",\"value\":1.2}," +
                 "{\"op\":\"set_model\",\"id\":\"R3\",\"model\":7.1,\"count\":2},{\"op\":\"rename\",\"id\":\"R1\",\"name\":\"Kho\"},{\"op\":\"set_offset\",\"id\":\"R1\",\"value\":800}]}"));
+            Check.Equal("review_edit set_reach (plan P3)", "ack", edit("{\"review_id\":\"r1\",\"ops\":[{\"op\":\"set_reach\",\"id\":\"R1\",\"value\":4500}]}"));
             Check.Equal("review_edit without ops", "bad_args", edit("{\"review_id\":\"r1\"}"));
             Check.Equal("review_edit with no op", "bad_args", edit("{\"review_id\":\"r1\",\"ops\":[]}"));
             Check.Contains("commit is the user's", Answer(hub, "review_edit", "{\"review_id\":\"r1\",\"ops\":[{\"op\":\"commit\"}]}"), "user's buttons");

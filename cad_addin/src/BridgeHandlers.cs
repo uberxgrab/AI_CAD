@@ -1072,6 +1072,8 @@ namespace HvacAiCadAddin.Commands
                     json.Prop("flex_mm", row.FlexMm);
                 if (row.OffsetMm.HasValue)
                     json.Prop("offset_mm", row.OffsetMm.Value);
+                if (row.ReachMm > 0)
+                    json.Prop("reach_mm", row.ReachMm);
                 string flags = model.FlagTextOf(row);
                 if (flags.Length > 0)
                     json.Prop("flags", flags);
@@ -1083,8 +1085,9 @@ namespace HvacAiCadAddin.Commands
 
         /// <summary>
         /// U5: the AI's family / variant / flexible duct length per room, as the review's own operations (set_family, set_variant, set_flex), in command
-        /// context. Plan P1 adds the room type, W/m2, model (kW) and number of units and the wall offset (set_type, set_wm2, set_model, set_offset), in an
-        /// order where each one reads the row as the one before left it (type before W/m2, family before model).
+        /// context. Plan P1 adds the room type, W/m2, model (kW) and number of units and the wall offset (set_type, set_wm2, set_model, set_offset), plan P3
+        /// the unit to supply diffuser distance (set_reach), in an order where each one reads the row as the one before left it (type before W/m2, family
+        /// before model).
         /// </summary>
         private static void ApplyRoomOverrides(LoadUnitsApp app, Dictionary<string, RoomUnitOverride> overrides, Action<string> log,
             List<string> notFound, List<string> refused)
@@ -1114,6 +1117,8 @@ namespace HvacAiCadAddin.Commands
                     ops.Add(new LoadUnitsOp { Op = "set_flex", Id = row.Key, Value = own.FlexMm });
                 if (own.OffsetMm.HasValue)
                     ops.Add(new LoadUnitsOp { Op = "set_offset", Id = row.Key, Value = own.OffsetMm });
+                if (own.ReachMm > 0)
+                    ops.Add(new LoadUnitsOp { Op = "set_reach", Id = row.Key, Value = own.ReachMm });
                 foreach (LoadUnitsOp op in ops)
                 {
                     string error = RunLoadUnitsOp(app, op, log);
@@ -1741,10 +1746,16 @@ namespace HvacAiCadAddin.Commands
                     return null;
                 }
 
+                if (item.ReachMm.HasValue && effective != null && !LoadUnitsModel.IsAssemblyFamily(effective))
+                {
+                    error = "room " + room + ": reach_mm is for ducted and packaged units only (the family " + effective.Name + " has no supply diffusers of its own).";
+                    return null;
+                }
+
                 result[room] = new RoomUnitOverride
                 {
                     Family = family == null ? null : family.Name, Variant = item.Variant == null ? null : item.Variant.Trim(), FlexMm = flex,
-                    ModelKw = item.Model, Units = item.Units ?? 0, OffsetMm = item.OffsetMm,
+                    ModelKw = item.Model, Units = item.Units ?? 0, OffsetMm = item.OffsetMm, ReachMm = item.ReachMm ?? 0,
                     Type = item.Type == null ? null : item.Type.Trim(), WPerM2 = item.WPerM2
                 };
             }
@@ -1859,7 +1870,11 @@ namespace HvacAiCadAddin.Commands
                     .Prop("not_fitting", (long)units.Count(u => u.RoomId == plan.Room.Id && !u.Pose.Fits));
                 PlannedUnit first = units.FirstOrDefault(u => u.RoomId == plan.Room.Id && u.Assembly != null);
                 if (first != null)
+                {
                     json.Prop("variant", first.Variant).Prop("flex_mm", first.FlexMm);
+                    if (!double.IsNaN(first.ReachMm))
+                        json.Prop("reach_mm", Math.Round(first.ReachMm));
+                }
                 if (keepText && !string.IsNullOrWhiteSpace(plan.Room.Name))
                     json.Prop("name", plan.Room.Name);
                 json.EndObject();

@@ -850,7 +850,7 @@ def propose_loads(type_overrides: dict | None = None, w_per_m2: dict | None = No
 
 def _family_args(args: dict, family, rooms, loads: bool = False) -> None:
     """U5: the project default family and the per-room family / variant / flex_mm, validated against the catalog names;
-    plan P1: model (unit kW), units, offset_mm, and for propose_load_units type (W/m2 table key) and w_per_m2."""
+    plan P1: model (unit kW), units, offset_mm, and for propose_load_units type (W/m2 table key) and w_per_m2; plan P3: reach_mm."""
     room_types = None
     if loads and rooms is not None:
         import heat_load
@@ -886,7 +886,7 @@ def propose_units(max_kw: float | None = None, max_units: int | None = None, cle
                   tolerance_pct: float | None = None, session: int | None = None, mode: str | None = None,
                   progress=None, family: str | None = None, rooms: list[dict] | None = None) -> dict:
     """HVACPLACEUNITS on the room outlines the user selected (rooms with an HVACAI_LOAD load): units chosen and
-    placed in the add-in (family = the project default, rooms = [{room, family, model, units, variant, flex_mm, offset_mm}]
+    placed in the add-in (family = the project default, rooms = [{room, family, model, units, variant, flex_mm, offset_mm, reach_mm}]
     per room; type / w_per_m2 are refused: the rooms already carry their load), preview + Yes/No in CAD (one undo group)."""
     mode = privacy.effective_mode(mode)
     sess = _session(session)
@@ -988,7 +988,7 @@ def move_unit(room: str | None = None, unit: int | None = None, target="pick", o
 
 ROOM_REVIEW_OPS = ("rename", "shaft", "set_type", "delete", "move_vertex")
 LOAD_UNITS_REVIEW_OPS = ("set_type", "set_wm2", "set_safety", "set_model", "auto_model", "skip", "reset_units", "move_unit",
-                         "set_family", "set_variant", "set_flex", "set_offset", "move_part", "reconnect_flex")
+                         "set_family", "set_variant", "set_flex", "set_offset", "move_part", "reconnect_flex", "set_reach")
 _OP_FIELDS = {"op": str, "id": str, "name": str, "kind": str, "type": str, "family": str, "variant": str, "part": str,
               "value": float, "model": float, "x": float, "y": float, "index": int, "count": int}
 REVIEW_EDITED = ("Đã sửa trong cửa sổ duyệt (một nhóm Undo cho lần gọi này); cửa sổ trong CAD hiện thay đổi. Commit / Cancel vẫn là "
@@ -1150,16 +1150,17 @@ def propose_risers(kind: str, pair: bool | None = None, preset: str | None = Non
 
 
 def get_unit_profiles() -> dict:
-    """unit_profiles.json: per room type the family, assembly variant, flexible duct length and wall offset (U5, no CAD)."""
+    """unit_profiles.json: per room type the family, assembly variant, flexible duct length, wall offset and unit to supply diffuser
+    distance (U5, plan P3; no CAD)."""
     return units.get_profiles()
 
 
 def set_unit_profile(room_type: str, family: str | None = None, variant: str | None = None, flex_mm: float | None = None,
-                     offset_mm: float | None = None) -> dict:
+                     offset_mm: float | None = None, reach_mm: float | None = None) -> dict:
     """Edits one room type of unit_profiles.json (the given fields only; refused values change nothing). The add-in uses
     the new values from its next placement; units already placed or drafted are not redone."""
     try:
-        return units.set_profile(room_type, family, variant, flex_mm, offset_mm)
+        return units.set_profile(room_type, family, variant, flex_mm, offset_mm, reach_mm)
     except units.UnitsError as exc:
         raise CadToolError(str(exc)) from None
 

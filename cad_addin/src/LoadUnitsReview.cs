@@ -40,6 +40,10 @@ namespace HvacAiCadAddin.Review
         internal string ProfileVariant;
         internal double ProfileFlexMm;
         internal bool HasAssembly;
+
+        /// <summary>Plan P3: the unit to supply diffuser distance of the room (0: the profile's, <see cref="ProfileReachMm"/>; 0 there too: the sample's).</summary>
+        internal double ReachMm;
+        internal double ProfileReachMm;
     }
 
     /// <summary>What HVACLOADUNITS needs from outside the drawing: heat_load.py, python.exe, the W/m2 table and the remembered settings.</summary>
@@ -317,6 +321,7 @@ namespace HvacAiCadAddin.Review
                 {
                     Family = row.Family, Variant = row.Variant, FlexMm = row.FlexMm, HasAssembly = assembly,
                     ProfileVariant = profile == null ? null : profile.Variant, ProfileFlexMm = profile == null ? 0 : profile.FlexMm,
+                    ReachMm = row.ReachMm, ProfileReachMm = profile == null ? 0 : profile.ReachMm,
                     Key = row.Key, Id = row.Id, Name = row.Name, Type = row.Type, AreaM2 = row.AreaM2, Cooled = row.Cooled,
                     WPerM2 = row.WPerM2, WByUser = row.WOverride.HasValue, LoadKw = row.LoadKw, PinIndex = row.PinIndex, PinCount = row.PinCount,
                     UnitsText = LoadUnitsModel.UnitsText(row), Flags = Model.FlagTextOf(row), Skipped = row.Skipped
@@ -565,7 +570,8 @@ namespace HvacAiCadAddin.Review
             return null;
         }
 
-        // reconnect_flex (plan P2): the flexible ducts of every draft unit of the row drawn again between their end parts where they stand; the
+        // reconnect_flex (plan P2): the flexible ducts of every draft unit of the row drawn again between their end parts where they stand (plan P3: a
+        // straight REC_ duct before diffusers moved further is lengthened first, see UnitMover.ReconnectFlex); the
         // sample (model, variant of the row or of its room type's profile) tells which parts end each duct. Warnings on the command line.
         private string Reconnect(LoadUnitsRow row, Action<string> log)
         {
@@ -583,8 +589,10 @@ namespace HvacAiCadAddin.Review
                 AssemblyPick pick = model == null ? null : library.Pick(family, model, variant);
                 if (mover == null || pick == null || pick.Sample == null)
                     continue;
-                List<string> warnings = new List<string>();
-                redrawn += UnitMover.ReconnectFlex(_document.Database, mover, pick.Sample, library.MaxFlex, warnings);
+                List<string> warnings = new List<string>(), notes = new List<string>();
+                redrawn += UnitMover.ReconnectFlex(_document.Database, mover, pick.Sample, library.MaxFlex, warnings, notes);
+                foreach (string note in notes)
+                    log(string.Format(CultureInfo.InvariantCulture, "\nHVACLOADUNITS: room {0}, unit {1}: {2}.", row.Id, unit.Number, note));
                 foreach (string warning in warnings)
                     log(string.Format(CultureInfo.CurrentCulture, "\nWarning: room {0}, unit {1}: {2}", row.Id, unit.Number, warning));
             }
@@ -617,7 +625,7 @@ namespace HvacAiCadAddin.Review
             return values.Length < 9 ? tag : WithAssembly(tag, values);
         }
 
-        // The family, assembly variant and flexible duct length (and the wall offset, plan P1) follow the six values when the room has them
+        // The family, assembly variant and flexible duct length (and the wall offset, plan P1, and the reach, plan P3) follow the six values when the room has them
         // (see LoadUnitsTags.RoomValues).
         private static ResultBuffer WithAssembly(ResultBuffer six, object[] values)
         {
@@ -628,6 +636,8 @@ namespace HvacAiCadAddin.Review
             all.Add(new TypedValue((int)DxfCode.ExtendedDataReal, (double)values[8]));
             if (values.Length > 9)
                 all.Add(new TypedValue((int)DxfCode.ExtendedDataReal, (double)values[9]));
+            if (values.Length > 10)
+                all.Add(new TypedValue((int)DxfCode.ExtendedDataReal, (double)values[10]));
             return new ResultBuffer(all.ToArray());
         }
 
@@ -652,7 +662,7 @@ namespace HvacAiCadAddin.Review
                     };
                     if (LoadUnitsModel.IsAssemblyFamily(family))
                     {
-                        UnitOperation.Assemble(swapped, row.Polygon, RoomProfiles.OfType(row.Type), row.Variant, row.FlexMm, log);
+                        UnitOperation.Assemble(swapped, row.Polygon, RoomProfiles.OfType(row.Type), row.Variant, row.FlexMm, log, row.ReachMm);
                         foreach (string warning in swapped.Warnings)
                             log(string.Format(CultureInfo.CurrentCulture, "\nWarning: room {0}: {1}", row.Id, warning));
                     }
@@ -991,7 +1001,7 @@ namespace HvacAiCadAddin.Review
             RoomUnitPlan plan = new RoomUnitPlan
             {
                 Room = new RoomUnitInput { Id = row.Id, Name = row.Name, AreaM2 = row.AreaM2, Polygon = row.Polygon },
-                Choice = row.Choice, Family = row.Family, Variant = row.Variant, FlexMm = row.FlexMm, OffsetMm = row.OffsetMm,
+                Choice = row.Choice, Family = row.Family, Variant = row.Variant, FlexMm = row.FlexMm, OffsetMm = row.OffsetMm, ReachMm = row.ReachMm,
                 ProfileKey = RoomProfiles.OfType(row.Type)
             };
             List<RoomUnitInput> neighbours = new List<RoomUnitInput>();
@@ -1424,6 +1434,11 @@ namespace HvacAiCadAddin.Review
             Edit(new LoadUnitsOp { Op = "set_flex", Id = key, Value = mm });
         }
 
+        public void SetReach(string key, double mm)
+        {
+            Edit(new LoadUnitsOp { Op = "set_reach", Id = key, Value = mm });
+        }
+
         public void AutoModel(string key)
         {
             Edit(new LoadUnitsOp { Op = "auto_model", Id = key });
@@ -1711,6 +1726,13 @@ namespace HvacAiCadAddin.Review
                 if (op.IsOp("set_flex"))
                 {
                     palette.SimulateEdit(row, LoadUnitsPalette.FlexColumn,
+                        op.Value.HasValue && op.Value.Value > 0 ? op.Value.Value.ToString("R", CultureInfo.InvariantCulture) : "");
+                    return;
+                }
+
+                if (op.IsOp("set_reach"))
+                {
+                    palette.SimulateEdit(row, LoadUnitsPalette.ReachColumn,
                         op.Value.HasValue && op.Value.Value > 0 ? op.Value.Value.ToString("R", CultureInfo.InvariantCulture) : "");
                     return;
                 }

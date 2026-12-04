@@ -453,6 +453,9 @@ namespace HvacAiCadAddin.Review
         /// <summary>The flexible duct length in mm (0: the profile's).</summary>
         void SetFlex(string key, double mm);
 
+        /// <summary>The distance from the unit to its supply diffusers in mm (0: the profile's; plan P3: rigid duct first, then the flexible ducts).</summary>
+        void SetReach(string key, double mm);
+
         /// <summary>The flexible ducts of the row's ducted units drawn again between their end parts (after a unit, box or diffuser was moved; plan P2).</summary>
         void ReconnectFlex(string key);
 
@@ -482,7 +485,8 @@ namespace HvacAiCadAddin.Review
         internal const int FamilyColumn = 9;
         internal const int VariantColumn = 10;
         internal const int FlexColumn = 11;
-        internal const int FlagsColumn = 12;
+        internal const int ReachColumn = 12;
+        internal const int FlagsColumn = 13;
 
         internal const string Auto = "auto";
 
@@ -559,9 +563,10 @@ namespace HvacAiCadAddin.Review
             _grid.Columns.Add(_family);
             _grid.Columns.Add("variant", "Var.");
             _grid.Columns.Add("flex", "Flex mm");
+            _grid.Columns.Add("reach", "Reach mm");
             _grid.Columns.Add("flags", "Warnings");
             _grid.Columns[KeyColumn].Visible = false;
-            float[] weights = { 1, 34, 30, 14, 14, 14, 22, 9, 22, 22, 9, 12, 50 };
+            float[] weights = { 1, 34, 30, 14, 14, 14, 22, 9, 22, 22, 9, 12, 13, 50 };
             for (int i = 0; i < weights.Length; i++)
                 _grid.Columns[i].FillWeight = weights[i];
             foreach (int index in new[] { KeyColumn, RoomColumn, AreaColumn, KwColumn, UnitsColumn, FlagsColumn })
@@ -585,7 +590,7 @@ namespace HvacAiCadAddin.Review
             edits.Controls.Add(_reconnect);
             edits.Controls.Add(_refresh);
             FlowLayoutPanel ends = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.LeftToRight };
-            ends.Controls.Add(new Label { AutoSize = true, Text = "Edit Type, W/m2, Model, n, Family, Var. and Flex in the list; move or rotate units in the drawing.", Margin = new Padding(3, 8, 12, 3), MaximumSize = new Size(280, 0) });
+            ends.Controls.Add(new Label { AutoSize = true, Text = "Edit Type, W/m2, Model, n, Family, Var., Flex and Reach in the list; move or rotate units in the drawing.", Margin = new Padding(3, 8, 12, 3), MaximumSize = new Size(280, 0) });
             ends.Controls.Add(_commit);
             ends.Controls.Add(_cancel);
             Controls.Add(_grid);
@@ -743,6 +748,17 @@ namespace HvacAiCadAddin.Review
                         _actions.SetFlex(key, value);
                     else
                         SetStatus("Flex mm: type a length in mm (300 to 3000; empty: the room type's profile).");
+                    break;
+                }
+                case ReachColumn:
+                {
+                    double value;
+                    if (text.Length == 0 || string.Equals(text, Auto, StringComparison.OrdinalIgnoreCase))
+                        _actions.SetReach(key, 0);
+                    else if (TryNumber(text, out value) && value >= 0)
+                        _actions.SetReach(key, value);
+                    else
+                        SetStatus("Reach mm: type the unit to supply diffuser distance in mm (300 to 30000; empty: the room type's profile, else the sample's).");
                     break;
                 }
                 case CountColumn:
@@ -957,6 +973,8 @@ namespace HvacAiCadAddin.Review
                         row.Variant ?? row.ProfileVariant ?? "",
                         row.FlexMm > 0 ? row.FlexMm.ToString("0.##", CultureInfo.InvariantCulture)
                             : row.ProfileFlexMm > 0 ? row.ProfileFlexMm.ToString("0.##", CultureInfo.InvariantCulture) : "",
+                        row.ReachMm > 0 ? row.ReachMm.ToString("0.##", CultureInfo.InvariantCulture)
+                            : row.ProfileReachMm > 0 ? row.ProfileReachMm.ToString("0.##", CultureInfo.InvariantCulture) : "",
                         row.Flags);
                     DataGridViewRow gridRow = _grid.Rows[index];
                     bool unitsEditable = row.Cooled && !row.Skipped && row.LoadKw > 0;
@@ -967,10 +985,13 @@ namespace HvacAiCadAddin.Review
                     gridRow.Cells[FamilyColumn].ReadOnly = row.Skipped;
                     gridRow.Cells[VariantColumn].ReadOnly = !row.HasAssembly || !unitsEditable;
                     gridRow.Cells[FlexColumn].ReadOnly = !row.HasAssembly || !unitsEditable;
+                    gridRow.Cells[ReachColumn].ReadOnly = !row.HasAssembly || !unitsEditable;
                     if (row.Variant != null)
                         gridRow.Cells[VariantColumn].Style.Font = new Font(_grid.Font, FontStyle.Bold);
                     if (row.FlexMm > 0)
                         gridRow.Cells[FlexColumn].Style.Font = new Font(_grid.Font, FontStyle.Bold);
+                    if (row.ReachMm > 0)
+                        gridRow.Cells[ReachColumn].Style.Font = new Font(_grid.Font, FontStyle.Bold);
                     if (row.WByUser)
                         gridRow.Cells[WColumn].Style.Font = new Font(_grid.Font, FontStyle.Bold);
                     if (row.Skipped)

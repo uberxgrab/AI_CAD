@@ -72,6 +72,12 @@ namespace HvacAiCadAddin.Units
         /// <summary>How much <see cref="AssemblyFit"/> shortened the length of a REC_ duct block (the writer sets Distance3 to <see cref="LengthMm"/> when above 0).</summary>
         public double CutMm;
 
+        /// <summary>How much <see cref="AssemblyFit"/> lengthened a REC_ duct block toward reach_mm (plan P3; the writer sets Distance3 as for a cut).</summary>
+        public double AddedMm;
+
+        /// <summary>True when the fit changed the length of this REC_ duct block: the writer sets its Distance3 to <see cref="LengthMm"/>.</summary>
+        public bool Resized { get { return CutMm > 0 || AddedMm > 0; } }
+
         public bool IsInsert { get { return Vertices == null; } }
 
         public AssemblyPart Copy()
@@ -140,6 +146,12 @@ namespace HvacAiCadAddin.Units
 
         /// <summary>Distance of the unit from the wall behind it, mm.</summary>
         [DataMember(Name = "offset_mm")] public double OffsetMm;
+
+        /// <summary>
+        /// Plan P3 of docs/AI_EDIT_FLEX_PLAN.md: distance from the unit body's supply face to the centre of the farthest supply diffuser, mm,
+        /// along the flow axis (<see cref="AssemblyFit.SupplyReach"/>); 0 or absent: as the sample places it (nothing changes).
+        /// </summary>
+        [DataMember(Name = "reach_mm")] public double ReachMm;
     }
 
     [DataContract]
@@ -166,6 +178,10 @@ namespace HvacAiCadAddin.Units
         public const double MaxFlexMm = 3000;
 
         public const double MinFlexMm = 300;
+
+        /// <summary>The limits of reach_mm (plan P3: unit to the supply diffusers; the IDU samples reach about 20 m); 0 means the sample's.</summary>
+        public const double MinReachMm = 300;
+        public const double MaxReachMm = 30000;
 
         public AssemblyFile Assemblies;
         public ProfileFile Profiles;
@@ -663,11 +679,15 @@ namespace HvacAiCadAddin.Units
     /// <summary>
     /// Fits a placed assembly into the room along the flow axis (step U4b). When parts of a side lie outside the room polygon, in this
     /// order: 1) the rigid duct parts of that side are shortened (REC_ duct blocks with a known length, straight duct outlines; down to
-    /// <see cref="MinRigidMm"/> each; everything beyond a cut moves toward the unit), 2) when that side has a reducer (a tapered duct
+    /// <see cref="MinRigidMm"/> each; everything beyond a cut, or beside its far half (<see cref="Downstream"/>), moves toward the unit), 2) when that side has a reducer (a tapered duct
     /// outline between the unit and the duct) the box is dropped and the reducer joins the unit, 3) only last the flexible ducts of that
     /// side are shortened (down to <see cref="AssemblyLibrary.MinFlexMm"/>, never above the profile length). Supply first, then return.
     /// What still does not fit stays as the shortest arrangement, with a warning in Vietnamese (the checks of <see cref="AssemblyChecks"/>
     /// report the parts left outside).
+    /// Plan P3 (docs/AI_EDIT_FLEX_PLAN.md): with <c>reachMm</c> above 0 and a supply side that was not shortened, the supply diffusers are set
+    /// at that distance from the unit (<see cref="SupplyReach"/>): a longer reach lengthens the farthest REC_ duct block of the supply side
+    /// first (everything beyond it moves out), then the supply flexible ducts take the rest (at most the maximum length), both only as far as
+    /// the room allows; a shorter reach shortens the rigid duct only (down to <see cref="MinRigidMm"/>; never the box or the flexible ducts).
     /// </summary>
     public static class AssemblyFit
     {
@@ -676,20 +696,27 @@ namespace HvacAiCadAddin.Units
 
         private const double Tol = AssemblyChecks.Tolerance;
 
+        /// <summary>A flexible duct is lengthened for reach_mm only when its diffuser gains at least this much reach per mm of duct (not a duct sideways).</summary>
+        public const double MinFlexReachGain = 0.5;
+
         public static PlacedAssembly Place(AssemblySample sample, double x, double y, double rotation, bool mirror, double flexMm,
-            double maxFlexMm, double[][] room)
+            double maxFlexMm, double[][] room, double reachMm = 0)
         {
             Dictionary<string, double> flexBy = null;
             PlacedAssembly placed = AssemblyPlacer.Place(sample, x, y, rotation, mirror, flexMm, maxFlexMm);
-            if (room == null || room.Length < 3)
+            bool hasRoom = room != null && room.Length >= 3;
+            if (!hasRoom && !(reachMm > 0))
                 return placed;
             AssemblySample work = sample;
             List<string> notes = new List<string>();
-            foreach (string role in new[] { "supply", "return" })
+            bool supplyShortened = false;
+            foreach (string role in hasRoom ? new[] { "supply", "return" } : new string[0])
             {
                 double excess = Excess(placed, room, role, rotation);
                 if (excess <= Tol)
                     continue;
+                if (role == "supply")
+                    supplyShortened = true;
                 string side = role == "supply" ? "cấp" : "hồi";
                 if (ReferenceEquals(work, sample))
                     work = sample.Copy();
@@ -737,8 +764,190 @@ namespace HvacAiCadAddin.Units
                     notes.Add("Cụm ống gió phía " + side + " không vừa phòng: giữ phương án ngắn nhất, còn thừa " + Mm(excess) + " mm.");
             }
 
+            if (reachMm > 0 && !supplyShortened)
+                placed = ToReach(placed, ref work, x, y, rotation, mirror, flexMm, maxFlexMm, hasRoom ? room : null, reachMm, ref flexBy, notes);
             placed.Warnings.AddRange(notes);
             return placed;
+        }
+
+        // ---- plan P3: the supply diffusers at reach_mm from the unit (rigid duct first, then the flexible ducts)
+
+        /// <summary>
+        /// The distance (mm) along the flow axis from the supply face of the unit body to the centre of the farthest supply diffuser of a placed
+        /// assembly whose unit has the block rotation <paramref name="rotation"/>; NaN when it has no supply diffuser.
+        /// </summary>
+        public static double SupplyReach(PlacedAssembly placed, double rotation)
+        {
+            if (placed == null || placed.UnitCorners == null)
+                return double.NaN;
+            double dx = -Math.Sin(rotation), dy = Math.Cos(rotation);
+            double face = placed.UnitCorners.Max(c => c[0] * dx + c[1] * dy);
+            double best = double.NaN;
+            foreach (PlacedPart part in placed.Parts)
+            {
+                if (part.Source.Kind != "diffuser" || part.Source.Role != "supply" || part.Corners == null)
+                    continue;
+                double cx = part.Corners.Average(c => c[0]), cy = part.Corners.Average(c => c[1]);
+                double reach = cx * dx + cy * dy - face;
+                if (double.IsNaN(best) || reach > best)
+                    best = reach;
+            }
+
+            return best;
+        }
+
+        private static PlacedAssembly ToReach(PlacedAssembly placed, ref AssemblySample work, double x, double y, double rotation, bool mirror,
+            double flexMm, double maxFlexMm, double[][] room, double reachMm, ref Dictionary<string, double> flexBy, List<string> notes)
+        {
+            double current = SupplyReach(placed, rotation);
+            if (double.IsNaN(current))
+                return placed;
+            double want = reachMm - current;
+            string asked = "Khoảng cách máy tới cửa gió cấp " + Mm(reachMm) + " mm";
+            if (Math.Abs(want) <= Tol)
+                return placed;
+
+            if (want < 0)
+            {
+                // a shorter reach: the rigid duct only (the box and the flexible ducts stay as the profile has them)
+                AssemblySample shorter = work.Copy();
+                double cut = TrimRigid(shorter, "supply", -want);
+                if (cut > 0)
+                {
+                    work = shorter;
+                    placed = AssemblyPlacer.Place(work, x, y, rotation, mirror, flexMm, maxFlexMm, flexBy);
+                    notes.Add(asked + ": rút ngắn ống gió cứng phía cấp " + Mm(cut) + " mm.");
+                }
+
+                double now = SupplyReach(placed, rotation);
+                if (now - reachMm > Tol)
+                    notes.Add(asked + " ngắn hơn cụm mẫu: không rút ngắn thêm được ống gió cứng, cửa gió cấp cách máy " + Mm(now) + " mm.");
+                return placed;
+            }
+
+            // 1) the rigid duct: as far as asked, less what would leave the room
+            bool roomFull = false;
+            if (FarthestRigid(work, "supply") != null)
+            {
+                double extend = want;
+                for (int pass = 0; pass < 4 && extend > Tol; pass++)
+                {
+                    AssemblySample longer = work.Copy();
+                    ExtendRigid(longer, "supply", extend);
+                    PlacedAssembly trial = AssemblyPlacer.Place(longer, x, y, rotation, mirror, flexMm, maxFlexMm, flexBy);
+                    double excess = room == null ? 0 : Excess(trial, room, "supply", rotation);
+                    if (excess <= Tol)
+                    {
+                        work = longer;
+                        placed = trial;
+                        roomFull = extend < want - Tol;
+                        notes.Add(asked + ": kéo dài ống gió cứng phía cấp " + Mm(extend) + " mm" + (roomFull ? " (phòng chỉ cho đến đó)." : "."));
+                        break;
+                    }
+
+                    extend -= excess;
+                    roomFull = true;
+                }
+            }
+
+            // 2) the flexible ducts of the supply side take the rest (not when the room already stopped the rigid duct: the far parts are at the wall)
+            double rest = reachMm - SupplyReach(placed, rotation);
+            double flexNow = FlexLength(placed, "supply");
+            if (!roomFull && rest > Tol && flexNow > 0 && flexNow < maxFlexMm - 1)
+            {
+                AssemblySample fixedWork = work;
+                Dictionary<string, double> baseFlex = flexBy;
+                Func<double, PlacedAssembly> at = length =>
+                {
+                    Dictionary<string, double> by = baseFlex == null ? new Dictionary<string, double>() : new Dictionary<string, double>(baseFlex);
+                    by["supply"] = length;
+                    return AssemblyPlacer.Place(fixedWork, x, y, rotation, mirror, flexMm, maxFlexMm, by);
+                };
+                Func<PlacedAssembly, bool> fits = p => (room == null || Excess(p, room, "supply", rotation) <= Tol)
+                                                      && SupplyReach(p, rotation) <= reachMm + 0.5;
+                double step = Math.Min(100, maxFlexMm - flexNow);
+                double gain = (SupplyReach(at(flexNow + step), rotation) - (reachMm - rest)) / step;
+                if (gain >= MinFlexReachGain)
+                {
+                    // the longest flexible duct that keeps the diffusers in the room and not beyond the reach (both grow with the length)
+                    double lo = flexNow, hi = Math.Min(maxFlexMm, flexNow + rest / gain + Tol);
+                    if (fits(at(hi)))
+                        lo = hi;
+                    else
+                    {
+                        for (int i = 0; i < 16 && hi - lo > 1; i++)
+                        {
+                            double mid = (lo + hi) / 2;
+                            if (fits(at(mid)))
+                                lo = mid;
+                            else
+                                hi = mid;
+                        }
+                    }
+
+                    if (lo > flexNow + Tol)
+                    {
+                        if (flexBy == null)
+                            flexBy = new Dictionary<string, double>();
+                        flexBy["supply"] = lo;
+                        placed = at(lo);
+                        notes.Add(asked + ": kéo dài ống mềm phía cấp từ " + Mm(flexNow) + " lên " + Mm(FlexLength(placed, "supply")) + " mm.");
+                    }
+                }
+            }
+
+            double reached = SupplyReach(placed, rotation);
+            if (reachMm - reached > Tol)
+                notes.Add(asked + " chưa đạt: cửa gió cấp cách máy " + Mm(reached) + " mm (giới hạn của phòng, của ống mềm "
+                          + Mm(maxFlexMm) + " mm hoặc cụm không có ống gió cứng thẳng theo hướng gió).");
+            return placed;
+        }
+
+        /// <summary>The REC_ duct block of a side that is lengthened for reach_mm: the farthest one along the flow whose length is known.</summary>
+        private static AssemblyPart FarthestRigid(AssemblySample work, string role)
+        {
+            double s = role == "supply" ? 1 : -1;
+            return work.Parts.Where(p => p.Role == role && IsStraightRec(p, s)).OrderByDescending(p => Hi(p, s)).FirstOrDefault();
+        }
+
+        // A REC_ duct block of known length whose X axis (the way it grows) points along the flow of its side.
+        internal static bool IsStraightRec(AssemblyPart p, double s)
+        {
+            if (!p.IsInsert || p.LengthMm <= 0 || p.TrueName == null || !p.TrueName.StartsWith("REC_", StringComparison.OrdinalIgnoreCase))
+                return false;
+            double rel = p.Rotation * Math.PI / 180.0;
+            return Math.Sin(rel) * s >= 0.99;
+        }
+
+        /// <summary>Lengthens the farthest REC_ duct block of the side by <paramref name="mm"/> and moves everything beyond it out by as much.</summary>
+        private static void ExtendRigid(AssemblySample work, string role, double mm)
+        {
+            double s = role == "supply" ? 1 : -1;
+            AssemblyPart part = FarthestRigid(work, role);
+            if (part == null || mm <= 0)
+                return;
+            List<AssemblyPart> beyond = work.Parts.Where(p => Downstream(part, p, s)).ToList();
+            part.LengthMm += mm;
+            part.AddedMm += mm;
+            if (s > 0)
+                part.Footprint[3] += mm;
+            else
+                part.Footprint[1] -= mm;
+            foreach (AssemblyPart other in beyond)
+                Shift(other, s, -mm);
+        }
+
+        /// <summary>
+        /// True when <paramref name="part"/> is carried by the far end of the rigid duct part <paramref name="duct"/> (same side): it starts at or
+        /// beyond the far end, or its middle lies beyond the duct's middle (the branch outlines, VCDs and diffusers drawn beside the end of the
+        /// duct). These parts move when the duct is cut or lengthened (plan P3; also the cut of step U4b).
+        /// </summary>
+        internal static bool Downstream(AssemblyPart duct, AssemblyPart part, double s)
+        {
+            if (ReferenceEquals(duct, part) || part.Role != duct.Role)
+                return false;
+            double far = Hi(duct, s), mid = (Lo(duct, s) + far) / 2;
+            return Lo(part, s) >= far - Tol || (Lo(part, s) + Hi(part, s)) / 2 > mid;
         }
 
         // ---- measuring
@@ -804,12 +1013,12 @@ namespace HvacAiCadAddin.Units
 
         // ---- the sample, in the unit's local frame: the flow axis is +Y for the supply side and -Y for the return side
 
-        private static double Lo(AssemblyPart p, double s)
+        internal static double Lo(AssemblyPart p, double s)
         {
             return s > 0 ? p.Footprint[1] : -p.Footprint[3];
         }
 
-        private static double Hi(AssemblyPart p, double s)
+        internal static double Hi(AssemblyPart p, double s)
         {
             return s > 0 ? p.Footprint[3] : -p.Footprint[1];
         }
@@ -851,16 +1060,7 @@ namespace HvacAiCadAddin.Units
         private static double RigidCapacity(AssemblyPart p, double s)
         {
             if (p.IsInsert)
-            {
-                if (p.LengthMm <= 0 || p.TrueName == null || !p.TrueName.StartsWith("REC_", StringComparison.OrdinalIgnoreCase))
-                    return 0;
-                // the duct grows along the block's X axis: it must point along the flow
-                double rel = p.Rotation * Math.PI / 180.0;
-                double along = Math.Sin(rel) * s;
-                if (along < 0.99)
-                    return 0;
-                return Math.Max(0, p.LengthMm - MinRigidMm);
-            }
+                return IsStraightRec(p, s) ? Math.Max(0, p.LengthMm - MinRigidMm) : 0;   // the duct grows along the block's X axis: along the flow
 
             if (p.Kind != "duct" || !p.Closed || p.Vertices.Count < 4 || IsTaper(p, s))
                 return 0;
@@ -877,7 +1077,8 @@ namespace HvacAiCadAddin.Units
                 if (part == null)
                     break;
                 double c = Math.Min(RigidCapacity(part, s), need - total);
-                double far = Hi(part, s), mid = (Lo(part, s) + far) / 2;
+                double mid = (Lo(part, s) + Hi(part, s)) / 2;
+                List<AssemblyPart> beyond = work.Parts.Where(p => Downstream(part, p, s)).ToList();
                 if (part.IsInsert)
                 {
                     part.LengthMm -= c;
@@ -893,7 +1094,7 @@ namespace HvacAiCadAddin.Units
                     part.Footprint[3] -= c;
                 else
                     part.Footprint[1] += c;
-                foreach (AssemblyPart other in work.Parts.Where(p => !ReferenceEquals(p, part) && p.Role == role && Lo(p, s) >= far - Tol))
+                foreach (AssemblyPart other in beyond)
                     Shift(other, s, c);
                 total += c;
             }
@@ -947,10 +1148,11 @@ namespace HvacAiCadAddin.Units
         /// Ducted units (VRV FCU, local IU, packaged IDU) inside a room: the supply side (block +Y) faces into the room, the rear of the
         /// assembly (the unit body, the boxes and the grilles behind it) is <paramref name="offsetMm"/> from the wall, spread at equal spacing along the
         /// edge, each with the assembly of <paramref name="sample"/> at <paramref name="flexMm"/>; a <paramref name="room"/> that is too
-        /// shallow shortens the assembly (<see cref="AssemblyFit"/>).
+        /// shallow shortens the assembly (<see cref="AssemblyFit"/>); <paramref name="reachMm"/> above 0 sets the supply diffusers at that
+        /// distance from the unit (plan P3: rigid duct first, then the flexible ducts, within the room).
         /// </summary>
         public static List<DuctedPlacement> Place(WallChoice wall, UnitFamily family, UnitModel model, AssemblySample sample, int count,
-            double offsetMm, double flexMm, double maxFlexMm = AssemblyLibrary.MaxFlexMm, double[][] room = null)
+            double offsetMm, double flexMm, double maxFlexMm = AssemblyLibrary.MaxFlexMm, double[][] room = null, double reachMm = 0)
         {
             List<DuctedPlacement> result = new List<DuctedPlacement>();
             if (wall == null || count < 1)
@@ -993,7 +1195,7 @@ namespace HvacAiCadAddin.Units
                     X = ox + mcx * cos - mcy * sin, Y = oy + mcx * sin + mcy * cos, Rotation = theta, Fits = fits
                 };
                 if (sample != null)
-                    item.Assembly = AssemblyFit.Place(sample, ox, oy, theta, false, flexMm, maxFlexMm, room);
+                    item.Assembly = AssemblyFit.Place(sample, ox, oy, theta, false, flexMm, maxFlexMm, room, reachMm);
                 result.Add(item);
             }
 
@@ -1638,6 +1840,132 @@ namespace HvacAiCadAddin.Units
             {
                 new[] { box[0], box[1] }, new[] { box[2], box[1] }, new[] { box[2], box[3] }, new[] { box[0], box[3] }
             };
+        }
+    }
+
+    /// <summary>One REC_ duct block of a drawn assembly lengthened by reconnect_flex (plan P3): its new Distance3 and the parts its far end carries.</summary>
+    public sealed class DuctStretch
+    {
+        public string DuctId;
+
+        /// <summary>The new Distance3 of the block, mm.</summary>
+        public double LengthMm;
+        public double AddedMm;
+
+        /// <summary>The world displacement of the carried parts (along the duct, away from the unit).</summary>
+        public double Dx;
+        public double Dy;
+
+        /// <summary>The part ids carried with the far end (VCDs, branch outlines, boxes, ducts beyond it, flexible ducts; not the moved diffusers).</summary>
+        public List<string> Carried = new List<string>();
+    }
+
+    /// <summary>
+    /// reconnect_flex after the user (or the AI) moved diffusers further from their unit (plan P3 (b) of docs/AI_EDIT_FLEX_PLAN.md, answer 9:
+    /// rigid duct first, then the flexible duct). For each straight REC_ duct block of the drawn assembly, nearest the unit first, the flexible
+    /// ducts that start beyond it (<see cref="AssemblyFit.Downstream"/>) and end at a diffuser are measured: how far each diffuser now stands,
+    /// along the duct, beyond the end of its flexible duct as drawn. The duct is lengthened by the smallest of these gains (all its diffusers
+    /// moved at least that far; a diffuser left where it was gives 0 and nothing is lengthened), and what its far end carries moves with it;
+    /// the flexible ducts are then drawn again between their ends (<see cref="FlexDuctCore.Reconnect"/>) and take the rest. A diffuser moved
+    /// closer changes no rigid duct.
+    /// </summary>
+    public static class AssemblyStretch
+    {
+        private const double Tol = AssemblyChecks.Tolerance;
+
+        /// <param name="sample">The assembly the unit was placed with (part ids, which part ends each flexible duct).</param>
+        /// <param name="drawn">The world pose of each drawn insert part, by part id.</param>
+        /// <param name="ductLengths">The drawn Distance3 of the REC_ duct blocks, by part id.</param>
+        /// <param name="polylines">The drawn vertices {x, y} of the polyline parts (flexible ducts, duct outlines), by part id.</param>
+        public static List<DuctStretch> ForMovedEnds(AssemblySample sample, IDictionary<string, PartPose> drawn, IDictionary<string, double> ductLengths,
+            IDictionary<string, IList<double[]>> polylines)
+        {
+            List<DuctStretch> result = new List<DuctStretch>();
+            if (sample == null || drawn == null || ductLengths == null || polylines == null)
+                return result;
+            Dictionary<string, PartPose> poses = new Dictionary<string, PartPose>(StringComparer.OrdinalIgnoreCase);
+            foreach (KeyValuePair<string, PartPose> pair in drawn)
+                poses[pair.Key] = pair.Value;
+            Dictionary<string, List<double[]>> vertices = new Dictionary<string, List<double[]>>(StringComparer.OrdinalIgnoreCase);
+            foreach (KeyValuePair<string, IList<double[]>> pair in polylines)
+            {
+                if (pair.Value != null)
+                    vertices[pair.Key] = pair.Value.Select(v => new[] { v[0], v[1] }).ToList();
+            }
+
+            double length;
+            List<AssemblyPart> ducts = sample.Parts
+                .Where(p => (p.Role == "supply" || p.Role == "return") && AssemblyFit.IsStraightRec(p, Sign(p)) && poses.ContainsKey(p.Id)
+                            && ductLengths.TryGetValue(p.Id, out length) && length > 0)
+                .OrderBy(p => AssemblyFit.Lo(p, Sign(p)))
+                .ToList();
+            foreach (AssemblyPart duct in ducts)
+            {
+                double s = Sign(duct);
+                PartPose pose = poses[duct.Id];
+                double angle = pose.Rotation + (pose.ScaleX < 0 ? Math.PI : 0);
+                double ux = Math.Cos(angle), uy = Math.Sin(angle);
+                List<AssemblyPart> flexes = new List<AssemblyPart>();
+                foreach (AssemblyPart flex in sample.Parts.Where(p => p.Kind == "flex" && p.Vertices != null && vertices.ContainsKey(p.Id)))
+                {
+                    AssemblyPart start = sample.Part(flex.Start), end = sample.Part(flex.End);
+                    if (start != null && end != null && end.Kind == "diffuser" && end.IsInsert && poses.ContainsKey(end.Id) && AssemblyFit.Downstream(duct, start, s))
+                        flexes.Add(flex);
+                }
+
+                if (flexes.Count == 0)
+                    continue;
+                double gain = double.MaxValue;
+                foreach (AssemblyPart flex in flexes)
+                {
+                    AssemblyPart end = sample.Part(flex.End);
+                    FlexEnds own = FlexDuctCore.EndsOf(flex.Vertices), now = FlexDuctCore.EndsOf(vertices[flex.Id]);
+                    if (own == null || now == null)
+                    {
+                        gain = 0;
+                        break;
+                    }
+
+                    // where the diffuser asks the duct to end now, against where the drawn duct ends
+                    FlexEnds wanted = FlexDuctCore.Carry(own, null, null, PartPose.OfSample(end), poses[end.Id]);
+                    gain = Math.Min(gain, (wanted.End[0] - now.End[0]) * ux + (wanted.End[1] - now.End[1]) * uy);
+                }
+
+                if (!(gain > Tol) || gain == double.MaxValue)
+                    continue;
+                HashSet<string> moved = new HashSet<string>(flexes.Select(f => f.End), StringComparer.OrdinalIgnoreCase);
+                DuctStretch stretch = new DuctStretch
+                {
+                    DuctId = duct.Id, AddedMm = gain, LengthMm = ductLengths[duct.Id] + gain, Dx = gain * ux, Dy = gain * uy
+                };
+                foreach (AssemblyPart part in sample.Parts.Where(p => AssemblyFit.Downstream(duct, p, s) && !moved.Contains(p.Id)))
+                {
+                    PartPose at;
+                    List<double[]> points;
+                    if (poses.TryGetValue(part.Id, out at))
+                        poses[part.Id] = new PartPose(at.X + stretch.Dx, at.Y + stretch.Dy, at.Rotation, at.ScaleX, at.ScaleY);
+                    else if (vertices.TryGetValue(part.Id, out points))
+                    {
+                        foreach (double[] v in points)
+                        {
+                            v[0] += stretch.Dx;
+                            v[1] += stretch.Dy;
+                        }
+                    }
+                    else
+                        continue;
+                    stretch.Carried.Add(part.Id);
+                }
+
+                result.Add(stretch);
+            }
+
+            return result;
+        }
+
+        private static double Sign(AssemblyPart part)
+        {
+            return part.Role == "supply" ? 1 : -1;
         }
     }
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -52,6 +53,255 @@ namespace UnitCoreTests
             Check.Case("flexible duct symbol: the template samples' rule (P2)", FlexSampleRule);
             Check.Case("flexible duct symbol: straight, bend, limits, names (P2)", FlexBuildCase);
             Check.Case("flexible duct reconnect after a part moved (P2)", FlexReconnectCase);
+            Check.Case("assembly reach: rigid duct first, then flexible ducts, room limit (P3)", AssemblyReachCase);
+            Check.Case("rigid duct lengthened after diffusers moved further (P3)", AssemblyStretchCase);
+        }
+
+        // ---- step P3 of docs/AI_EDIT_FLEX_PLAN.md: rigid duct extension (reach_mm, reconnect_flex)
+
+        // The fixture has no Distance3 (the light entities were read without it): a copy of a sample with the drawn length of a REC_ block and the
+        // footprint the reader gives it at run time (from the base point along the block's X axis, rotated 90 degrees: along +Y).
+        private static AssemblySample WithRecLength(AssemblySample sample, string id, double length)
+        {
+            AssemblySample copy = sample.Copy();
+            AssemblyPart part = copy.Part(id);
+            double w = double.Parse(part.TrueName.Substring(4).Split('x')[0], CultureInfo.InvariantCulture) / 2;
+            part.LengthMm = length;
+            part.Footprint = new[] { part.Offset[0] - w, part.Offset[1], part.Offset[0] + w, part.Offset[1] + length };
+            return copy;
+        }
+
+        private static double[] CentreOf(PlacedAssembly placed, string id)
+        {
+            double[][] c = placed.Parts.First(p => p.Source.Id == id).Corners;
+            return new[] { c.Average(p => p[0]), c.Average(p => p[1]) };
+        }
+
+        private static void AssemblyReachCase()
+        {
+            // the synthetic sample: box, REC_ duct of 500 mm, flexible duct of 1000 mm, diffuser; the unit face is at y = 300
+            AssemblySample withFlex = SyntheticSample(false, 500, true);
+            double[][] deep = RoomUpTo(20000);
+            PlacedAssembly drawn = AssemblyFit.Place(withFlex, 0, 0, 0, false, 1000, 3000, deep);
+            double r0 = AssemblyFit.SupplyReach(drawn, 0);
+            Check.Near("reach of the sample: unit face 300 to the diffuser centre 2250", 1950, r0, 1e-6);
+            PlacedAssembly zero = AssemblyFit.Place(withFlex, 0, 0, 0, false, 1000, 3000, deep, 0);
+            Check.True("reach 0: as the sample (nothing changes)", zero.Warnings.Count == 0 && zero.Sample.Part("p3").LengthMm == 500);
+            PlacedAssembly same = AssemblyFit.Place(withFlex, 0, 0, 0, false, 1000, 3000, deep, r0 + 3);
+            Check.True("reach within 5 mm of the sample: nothing changes", same.Warnings.Count == 0 && same.Sample.Part("p3").LengthMm == 500);
+
+            // (a) a longer reach: the rigid duct takes it all, the flexible duct keeps its length, everything beyond moves out
+            PlacedAssembly longer = AssemblyFit.Place(withFlex, 0, 0, 0, false, 1000, 3000, deep, r0 + 800);
+            Check.Near("longer: the REC_ duct 800 mm longer", 1300, longer.Sample.Part("p3").LengthMm);
+            Check.Near("longer: the lengthening is recorded for the writer", 800, longer.Sample.Part("p3").AddedMm);
+            Check.True("longer: the writer sets Distance3", longer.Sample.Part("p3").Resized && !drawn.Sample.Part("p3").Resized);
+            Check.Near("longer: the reach is reached", r0 + 800, AssemblyFit.SupplyReach(longer, 0), 1e-6);
+            Check.Near("longer: the flexible duct keeps 1000 mm", 1000, Chord(longer, "p4"), 1e-6);
+            Check.Near("longer: the flexible duct starts at the new duct end", 1200 + 800, longer.Parts.First(p => p.Source.Id == "p4").Vertices[0][1], 1e-6);
+            Check.True("longer: noted", HasNote(longer, "kéo dài ống gió cứng phía cấp 800 mm"));
+            Check.True("longer: the library sample is not changed", withFlex.Part("p3").LengthMm == 500 && withFlex.Part("p3").AddedMm == 0);
+            Check.True("longer: the box stays", Math.Abs(longer.Sample.Part("p1").Footprint[1] - 300) < 1e-9);
+
+            // the room stops the duct: the deepest it allows, with a note that the reach was not reached
+            double top = MaxY(drawn, "supply");
+            double[][] room = RoomUpTo(top + 300);
+            PlacedAssembly stopped = AssemblyFit.Place(withFlex, 0, 0, 0, false, 1000, 3000, room, r0 + 800);
+            Check.Near("room limit: the duct only 300 mm longer", 800, stopped.Sample.Part("p3").LengthMm, 1e-6);
+            Check.Near("room limit: the assembly ends at the wall", top + 300, MaxY(stopped, "supply"), 1e-6);
+            Check.True("room limit: noted", HasNote(stopped, "phòng chỉ cho đến đó") && HasNote(stopped, "chưa đạt"));
+            Check.True("room limit: nothing outside the room", !OutsideWarning(stopped, room));
+
+            // a shallow room shortens first and the reach is not used
+            PlacedAssembly shallow = AssemblyFit.Place(withFlex, 0, 0, 0, false, 1000, 3000, RoomUpTo(top - 250), r0 + 1000);
+            Check.Near("shallow: the duct is cut as before", 250, shallow.Sample.Part("p3").LengthMm);
+            Check.True("shallow: no reach note", !HasNote(shallow, "Khoảng cách máy"));
+
+            // a shorter reach: the rigid duct only, down to its minimum; the flexible duct keeps its length
+            PlacedAssembly nearer = AssemblyFit.Place(withFlex, 0, 0, 0, false, 1000, 3000, deep, r0 - 200);
+            Check.Near("shorter: the duct 200 mm shorter", 300, nearer.Sample.Part("p3").LengthMm);
+            Check.Near("shorter: reached", r0 - 200, AssemblyFit.SupplyReach(nearer, 0), 1e-6);
+            Check.Near("shorter: flexible duct kept", 1000, Chord(nearer, "p4"), 1e-6);
+            PlacedAssembly floor = AssemblyFit.Place(withFlex, 0, 0, 0, false, 1000, 3000, deep, r0 - 1000);
+            Check.Near("much shorter: the duct at its minimum", AssemblyFit.MinRigidMm, floor.Sample.Part("p3").LengthMm);
+            Check.True("much shorter: the box is never dropped for a reach", floor.Sample.Part("p1") != null);
+            Check.True("much shorter: noted", HasNote(floor, "không rút ngắn thêm được"));
+
+            // without a room the reach still applies
+            Check.Near("no room: lengthened all the same", 1300, AssemblyFit.Place(withFlex, 0, 0, 0, false, 1000, 3000, null, r0 + 800).Sample.Part("p3").LengthMm);
+
+            // rotated and away from the origin: the supply flows east, the reach is measured along it
+            PlacedAssembly east = AssemblyFit.Place(withFlex, 1000, 2000, -Math.PI / 2, false, 1000, 3000, null, r0 + 500);
+            Check.Near("rotated: reached along the flow", r0 + 500, AssemblyFit.SupplyReach(east, -Math.PI / 2), 1e-6);
+            Check.Near("rotated: the diffuser 500 mm further east", CentreOf(AssemblyFit.Place(withFlex, 1000, 2000, -Math.PI / 2, false, 1000, 3000, null), "p5")[0] + 500,
+                CentreOf(east, "p5")[0], 1e-6);
+
+            // (a) answer 9: no rigid duct (the real FCU-7.1 variant 1: box, flexible duct, diffuser): the flexible duct takes it
+            AssemblyLibrary library = Library();
+            AssemblySample boxes = Sample(library, "IU-7.1 kW", "0");
+            Check.True("no supply diffuser (IU-DUCT boxes): NaN, the reach is not used", double.IsNaN(AssemblyFit.SupplyReach(AssemblyFit.Place(boxes, 0, 0, 0, false, 0, 3000, deep), 0))
+                && AssemblyFit.Place(boxes, 0, 0, 0, false, 0, 3000, deep, 5000).Warnings.Count == 0);
+            AssemblySample real = Sample(library, "FCU-7.1 kW", "1");
+            PlacedAssembly realDrawn = AssemblyFit.Place(real, 0, 0, 0, false, 1500, 3000, deep);
+            double realReach = AssemblyFit.SupplyReach(realDrawn, 0);
+            PlacedAssembly flexed = AssemblyFit.Place(real, 0, 0, 0, false, 1500, 3000, deep, realReach + 600);
+            Check.Near("no rigid duct: the flexible duct reaches it", realReach + 600, AssemblyFit.SupplyReach(flexed, 0), 5);
+            Check.True("no rigid duct: the supply flexible duct is longer", Chord(flexed, "p6") > 1500 + 500 && Chord(flexed, "p6") < 3000);
+            Check.Near("no rigid duct: the return flexible duct is untouched", 1500, Chord(flexed, "p5"), 1.0);
+            Check.True("no rigid duct: noted", HasNote(flexed, "kéo dài ống mềm phía cấp"));
+            PlacedAssembly capped = AssemblyFit.Place(real, 0, 0, 0, false, 1500, 3000, deep, realReach + 5000);
+            Check.True("beyond the longest flexible duct: 3000 mm at most", Chord(capped, "p6") <= 3000 + 1 && Chord(capped, "p6") > 2900);
+            Check.True("beyond the longest flexible duct: noted", HasNote(capped, "chưa đạt"));
+            Check.True("beyond: no flexible duct over the maximum", !AssemblyChecks.Run(capped, deep).Any(w => w.Contains("vượt")));
+
+            // a real sample with a REC_ duct (FCU-9.0 variant 2c, its Distance3 as the template has it at run time): the branch outlines, VCDs,
+            // flexible ducts and diffusers beside the far end of the duct move out with it
+            AssemblySample c2 = WithRecLength(Sample(library, "FCU-9.0 kW", "2c"), "p8", 3045);
+            PlacedAssembly c2Drawn = AssemblyFit.Place(c2, 0, 0, 0, false, 0, 3000, deep);
+            double c2Reach = AssemblyFit.SupplyReach(c2Drawn, 0);
+            PlacedAssembly c2Long = AssemblyFit.Place(c2, 0, 0, 0, false, 0, 3000, deep, c2Reach + 1000);
+            Check.Near("2c: the REC_ duct 1000 mm longer", 4045, c2Long.Sample.Part("p8").LengthMm);
+            foreach (string id in new[] { "p4", "p6", "p7", "p9", "p17", "p18" })
+                Check.Near("2c: " + id + " moved out 1000 mm", CentreOf(c2Drawn, id)[1] + 1000, CentreOf(c2Long, id)[1], 1e-6);
+            foreach (string id in new[] { "p2", "p10", "p11", "p3", "p5" })
+                Check.Near("2c: " + id + " stays", CentreOf(c2Drawn, id)[1], CentreOf(c2Long, id)[1], 1e-6);
+            Check.Near("2c: the supply flexible duct keeps its length", Chord(c2Drawn, "p13"), Chord(c2Long, "p13"), 1e-6);
+
+            // the shared rule fixes the cut of U4b for such samples: the diffusers beside the far end move back with the VCDs
+            double c2Top = MaxY(c2Drawn, "supply");
+            PlacedAssembly c2Cut = AssemblyFit.Place(c2, 0, 0, 0, false, 0, 3000, RoomUpTo(c2Top - 500));
+            double vcdBack = CentreOf(c2Drawn, "p17")[1] - CentreOf(c2Cut, "p17")[1];
+            Check.True("2c shallow: the VCD moves back", vcdBack > 100, vcdBack.ToString(CultureInfo.InvariantCulture));
+            Check.Near("2c shallow: the diffuser moves back with its VCD", vcdBack, CentreOf(c2Drawn, "p4")[1] - CentreOf(c2Cut, "p4")[1], 1e-6);
+            Check.Near("2c shallow: the other diffuser too", CentreOf(c2Drawn, "p18")[1] - CentreOf(c2Cut, "p18")[1],
+                CentreOf(c2Drawn, "p6")[1] - CentreOf(c2Cut, "p6")[1], 1e-6);
+
+            // two rows (FCU-22.4 kW): the farthest duct is lengthened, the first row stays
+            AssemblySample rows = WithRecLength(WithRecLength(Sample(library, "FCU-22.4 kW", "4"), "p19", 1960), "p20", 4900);
+            PlacedAssembly rowsDrawn = AssemblyFit.Place(rows, 0, 0, 0, false, 0, 3000, deep);
+            PlacedAssembly rowsLong = AssemblyFit.Place(rows, 0, 0, 0, false, 0, 3000, deep, AssemblyFit.SupplyReach(rowsDrawn, 0) + 700);
+            Check.Near("two rows: the far duct 700 mm longer", 5600, rowsLong.Sample.Part("p20").LengthMm);
+            Check.Near("two rows: the near duct unchanged", 1960, rowsLong.Sample.Part("p19").LengthMm);
+            Check.Near("two rows: the far row moves", CentreOf(rowsDrawn, "p6")[1] + 700, CentreOf(rowsLong, "p6")[1], 1e-6);
+            Check.Near("two rows: the near row stays", CentreOf(rowsDrawn, "p5")[1], CentreOf(rowsLong, "p5")[1], 1e-6);
+            Check.Near("two rows: the return side stays", CentreOf(rowsDrawn, "p3")[1], CentreOf(rowsLong, "p3")[1], 1e-6);
+
+            // the ducted placement passes the reach on; the profile field reads, 0 when absent
+            WallChoice wall = UnitWalls.Choose(RoomUpTo(20000).Select(p => new[] { p[0], p[1] }).ToArray(), new List<RoomNeighbour>());
+            UnitModel model = UnitCatalog.VrvDucted.Models.First(m => m.Kw == 7.1);
+            DuctedPlacement plain = DuctedPlacement.Place(wall, UnitCatalog.VrvDucted, model, real, 1, 400, 1500, 3000, deep)[0];
+            DuctedPlacement reached = DuctedPlacement.Place(wall, UnitCatalog.VrvDucted, model, real, 1, 400, 1500, 3000, deep,
+                AssemblyFit.SupplyReach(plain.Assembly, wall.SupplyRotation) + 400)[0];
+            Check.Near("ducted placement: the reach is used", AssemblyFit.SupplyReach(plain.Assembly, wall.SupplyRotation) + 400,
+                AssemblyFit.SupplyReach(reached.Assembly, wall.SupplyRotation), 5);
+            Check.Near("ducted placement: the unit stays where the wall offset put it", plain.Origin[0], reached.Origin[0], 1e-9);
+            Check.Near("profiles: no reach_mm in the repository file", 0, library.ProfileFor(RoomProfiles.Office).ReachMm);
+            AssemblyLibrary withReach = AssemblyLibrary.Create(library.Assemblies,
+                "{\"version\":1,\"max_flex_mm\":3000,\"profiles\":{\"other\":{\"family\":\"FCU-DUCT\",\"variant\":\"1\",\"flex_mm\":1500,\"offset_mm\":500,\"reach_mm\":4200}}}");
+            Check.Near("profiles: reach_mm read", 4200, withReach.ProfileFor("office").ReachMm);
+        }
+
+        // The poses, REC_ lengths and polyline vertices (flexible ducts and duct outlines) of a placed assembly, as UnitMover reads them from the drawing.
+        private static void Drawn(PlacedAssembly placed, out Dictionary<string, PartPose> poses, out Dictionary<string, double> lengths,
+            out Dictionary<string, IList<double[]>> flexes)
+        {
+            poses = placed.Parts.Where(p => p.Source.IsInsert).ToDictionary(p => p.Source.Id, p => new PartPose(p.X, p.Y, p.Rotation, p.ScaleX, p.ScaleY));
+            lengths = placed.Parts.Where(p => p.Source.IsInsert && p.Source.LengthMm > 0).ToDictionary(p => p.Source.Id, p => p.Source.LengthMm);
+            flexes = placed.Parts.Where(p => p.Vertices != null).ToDictionary(p => p.Source.Id, p => (IList<double[]>)p.Vertices);
+        }
+
+        private static PartPose MovedBy(PartPose pose, double dx, double dy)
+        {
+            return new PartPose(pose.X + dx, pose.Y + dy, pose.Rotation, pose.ScaleX, pose.ScaleY);
+        }
+
+        private static void AssemblyStretchCase()
+        {
+            AssemblyLibrary library = Library();
+            AssemblySample c2 = WithRecLength(Sample(library, "FCU-9.0 kW", "2c"), "p8", 3045);
+            PlacedAssembly placed = AssemblyFit.Place(c2, 1000, 2000, 0, false, 1500, 3000, null);
+            Dictionary<string, PartPose> poses;
+            Dictionary<string, double> lengths;
+            Dictionary<string, IList<double[]>> flexes;
+            Drawn(placed, out poses, out lengths, out flexes);
+            Check.Equal("nothing moved: nothing lengthened", 0, AssemblyStretch.ForMovedEnds(c2, poses, lengths, flexes).Count);
+
+            // both supply diffusers moved 700 mm further along the flow (+Y): the duct takes the 700 mm, its far end carries the rest
+            Dictionary<string, PartPose> moved = new Dictionary<string, PartPose>(poses);
+            moved["p4"] = MovedBy(poses["p4"], 0, 700);
+            moved["p6"] = MovedBy(poses["p6"], 0, 700);
+            List<DuctStretch> both = AssemblyStretch.ForMovedEnds(c2, moved, lengths, flexes);
+            Check.Equal("both moved: one duct", 1, both.Count);
+            Check.Equal("both moved: the REC_ duct p8", "p8", both.Count > 0 ? both[0].DuctId : null);
+            Check.Near("both moved: 700 mm longer", 3045 + 700, both[0].LengthMm, 1e-6);
+            Check.True("both moved: along +Y", Math.Abs(both[0].Dx) < 1e-6 && Math.Abs(both[0].Dy - 700) < 1e-6);
+            foreach (string id in new[] { "p7", "p9", "p17", "p18", "p13", "p15" })
+                Check.True("both moved: " + id + " is carried", both[0].Carried.Contains(id));
+            foreach (string id in new[] { "p4", "p6", "p2", "p3", "p5", "p12", "p16" })
+                Check.False("both moved: " + id + " is not carried", both[0].Carried.Contains(id));
+
+            // the flexible ducts drawn again from the carried VCDs keep their length (rigid first: nothing left for them)
+            Dictionary<string, PartPose> after = new Dictionary<string, PartPose>(moved);
+            foreach (string id in both[0].Carried.Where(after.ContainsKey).ToList())
+                after[id] = MovedBy(after[id], both[0].Dx, both[0].Dy);
+            foreach (string id in new[] { "p13", "p15" })
+            {
+                IList<double[]> carried = flexes[id].Select(v => new[] { v[0] + both[0].Dx, v[1] + both[0].Dy }).ToList();
+                FlexDuct again = FlexDuctCore.Reconnect(c2, id, after, carried);
+                Check.Near(id + ": the flexible duct keeps its length", FlexDuctCore.Chord(flexes[id]), again.ChordMm, 1e-6);
+            }
+
+            // only one diffuser moved: its flexible duct takes it (the other diffuser would be dragged otherwise)
+            Dictionary<string, PartPose> one = new Dictionary<string, PartPose>(poses);
+            one["p4"] = MovedBy(poses["p4"], 0, 700);
+            Check.Equal("one moved: no rigid duct lengthened", 0, AssemblyStretch.ForMovedEnds(c2, one, lengths, flexes).Count);
+            // the smaller of two gains, a sideways part ignored; moved closer: nothing
+            one["p6"] = MovedBy(poses["p6"], 300, 400);
+            List<DuctStretch> least = AssemblyStretch.ForMovedEnds(c2, one, lengths, flexes);
+            Check.Near("the smaller gain", 3045 + 400, least.Count == 1 ? least[0].LengthMm : 0, 1e-6);
+            Dictionary<string, PartPose> closer = new Dictionary<string, PartPose>(poses);
+            closer["p4"] = MovedBy(poses["p4"], 0, -400);
+            closer["p6"] = MovedBy(poses["p6"], 0, -400);
+            Check.Equal("moved closer: no rigid duct changes", 0, AssemblyStretch.ForMovedEnds(c2, closer, lengths, flexes).Count);
+            // reconnecting a second time finds nothing more (the drawn flexible ducts already end at the diffusers)
+            Dictionary<string, IList<double[]>> redrawn = new Dictionary<string, IList<double[]>>(flexes);
+            foreach (string id in new[] { "p13", "p15" })
+                redrawn[id] = FlexDuctCore.Reconnect(c2, id, after, flexes[id].Select(v => new[] { v[0], v[1] + 700 }).ToList()).Vertices.Select(v => new[] { v[0], v[1] }).ToList();
+            Dictionary<string, double> longer = new Dictionary<string, double>(lengths);
+            longer["p8"] = 3745;
+            Check.Equal("again: nothing more", 0, AssemblyStretch.ForMovedEnds(c2, after, longer, redrawn).Count);
+            Check.Equal("no Distance3 known: nothing", 0, AssemblyStretch.ForMovedEnds(c2, moved, new Dictionary<string, double>(), flexes).Count);
+
+            // a unit turned 90 degrees (supply toward -X): the duct direction comes from the drawn block
+            PlacedAssembly turned = AssemblyFit.Place(c2, 0, 0, Math.PI / 2, false, 1500, 3000, null);
+            Drawn(turned, out poses, out lengths, out flexes);
+            moved = new Dictionary<string, PartPose>(poses);
+            moved["p4"] = MovedBy(poses["p4"], -600, 0);
+            moved["p6"] = MovedBy(poses["p6"], -600, 0);
+            List<DuctStretch> west = AssemblyStretch.ForMovedEnds(c2, moved, lengths, flexes);
+            Check.True("turned: 600 mm toward -X", west.Count == 1 && Math.Abs(west[0].AddedMm - 600) < 1e-6 && Math.Abs(west[0].Dx + 600) < 1e-6);
+
+            // two rows (FCU-22.4 kW): the far row moved lengthens the far duct only; all four moved lengthen the near duct only
+            AssemblySample rows = WithRecLength(WithRecLength(Sample(library, "FCU-22.4 kW", "4"), "p19", 1960), "p20", 4900);
+            PlacedAssembly rowsPlaced = AssemblyFit.Place(rows, 0, 0, 0, false, 1500, 3000, null);
+            Drawn(rowsPlaced, out poses, out lengths, out flexes);
+            Dictionary<string, PartPose> far = new Dictionary<string, PartPose>(poses);
+            far["p6"] = MovedBy(poses["p6"], 0, 500);
+            far["p10"] = MovedBy(poses["p10"], 0, 500);
+            List<DuctStretch> farOnly = AssemblyStretch.ForMovedEnds(rows, far, lengths, flexes);
+            Check.True("far row: the far duct only", farOnly.Count == 1 && farOnly[0].DuctId == "p20" && Math.Abs(farOnly[0].LengthMm - 5400) < 1e-6);
+            Check.False("far row: the near row is not carried", farOnly.Count == 1 && farOnly[0].Carried.Contains("p34"));
+            Dictionary<string, PartPose> all = new Dictionary<string, PartPose>(far);
+            all["p5"] = MovedBy(poses["p5"], 0, 500);
+            all["p9"] = MovedBy(poses["p9"], 0, 500);
+            List<DuctStretch> allFour = AssemblyStretch.ForMovedEnds(rows, all, lengths, flexes);
+            Check.True("all four: the near duct only (the far row rides on it)", allFour.Count == 1 && allFour[0].DuctId == "p19"
+                && Math.Abs(allFour[0].LengthMm - 2460) < 1e-6 && allFour[0].Carried.Contains("p20") && allFour[0].Carried.Contains("p38"));
+            // the return ducts of this sample are drawn toward the unit (insertion at the far end): not lengthened, as U4b does not cut them
+            Dictionary<string, PartPose> back = new Dictionary<string, PartPose>(poses);
+            back["p3"] = MovedBy(poses["p3"], 0, -300);
+            back["p7"] = MovedBy(poses["p7"], 0, -300);
+            Check.Equal("return ducts drawn toward the unit: left alone", 0, AssemblyStretch.ForMovedEnds(WithRecLength(WithRecLength(rows, "p17", 4900), "p18", 2900), back,
+                new Dictionary<string, double>(lengths) { { "p17", 4900 }, { "p18", 2900 } }, flexes).Count);
         }
 
         // ---- step P2 of docs/AI_EDIT_FLEX_PLAN.md: the flexible duct symbol (FlexDuctCore)
