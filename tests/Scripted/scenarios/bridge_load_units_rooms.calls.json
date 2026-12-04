@@ -1,0 +1,2 @@
+[{"id": "loadunits", "tool": "propose_load_units", "args": {"rooms": [{"room": "R2", "w_per_m2": 300, "model": 5.6, "units": 1}, {"room": "R3", "type": "meeting", "model": 7.1, "units": 2}]}},
+ {"id": "result", "tool": "cad_result", "args": {"request_id": "@loadunits.review_id"}, "until": ["committed", "cancelled", "abandoned"]}]

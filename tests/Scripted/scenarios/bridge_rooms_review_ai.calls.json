@@ -1,0 +1,10 @@
+[{"id": "rooms", "tool": "propose_rooms", "args": {"wall_layers": ["A-WALL"]}},
+ {"id": "read", "tool": "review_read", "args": {"review_id": "@rooms.review_id"}},
+ {"id": "edit", "tool": "review_edit", "args": {"review_id": "@rooms.review_id", "ops": [
+   {"op": "rename", "id": "R2", "name": "Phòng ngủ 1"},
+   {"op": "shaft", "id": "R1"},
+   {"op": "move_vertex", "id": "R3", "index": 2, "x": 9000, "y": 6000},
+   {"op": "move_vertex", "id": "R3", "index": 3, "x": 9000, "y": 0},
+   {"op": "delete", "id": "R9"}]}},
+ {"id": "user", "tool": "test_review", "args": {"action": "commit"}},
+ {"id": "result", "tool": "cad_result", "args": {"request_id": "@rooms.review_id"}, "until": ["committed", "cancelled", "abandoned"]}]

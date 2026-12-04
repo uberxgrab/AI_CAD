@@ -37,7 +37,7 @@ DRAWING = "bridge_work.dwg"
 CAD = "AutoCAD"          # "ZWCAD" with --cad ZWCAD (run-zw-tests.ps1 -Suite bridge)
 TOOLS = ["cad_drawing_info", "cad_selection", "cad_tagged", "cad_result", "apply_norm", "propose_ductline", "export_boq",
          "apply_rooms", "apply_loads", "propose_units", "propose_routes", "propose_load_units", "propose_water_sizes",
-         "move_unit", "propose_risers", "test_review", "test_confirm"]
+         "move_unit", "propose_risers", "review_read", "review_edit", "test_review", "test_confirm"]
 REPO = Path(__file__).resolve().parents[3]
 NORM_MAP = {"M-P-WS": "WS", "M-HVAC-CHWS": "CHWS"}
 

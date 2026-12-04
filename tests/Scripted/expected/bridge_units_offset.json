@@ -1,0 +1,18 @@
+{
+ "scenario": "bridge_units_offset",
+ "about": "propose_units with a per-room wall offset (plan P1 of docs/AI_EDIT_FLEX_PLAN.md) on the units_ducted drawing: R1 family FCU-DUCT, offset_mm 900 instead of the bedroom profile's 400. The assembly is the one of units_ducted moved 500 mm south (away from the north wall): the positions are those of units_ducted minus 500 in y.",
+ "checks": [
+  {"name": "the ducted unit FCU-7.1 kW in R1, supply side facing south", "where": {"type": "INSERT", "block": "FCU-7.1 kW", "rot": 180, "xdata": {"HVACAI_PLACED": ["R1", 63, 7.1, 1, 1]}}, "count": 1},
+  {"name": "the unit 500 mm further from the north wall than in units_ducted (5372.99)", "where": {"type": "INSERT", "block": "FCU-7.1 kW", "pos": [3988.05, 4872.99, 0]}, "count": 1},
+  {"name": "the supply box moved with it", "where": {"type": "INSERT", "block": "Sa box-500x800x400", "pos": [3938.05, 4382.49, 0], "rot": 180}, "count": 1},
+  {"name": "the return grille moved with it (y 7300)", "where": {"type": "INSERT", "block": "Return Air Grill", "pos": [4310.64, 7300, 0], "rot": 270}, "count": 1},
+  {"name": "the supply diffuser moved with it", "where": {"type": "INSERT", "block": "Supply Air Diffuser", "pos": [4366.26, 2507.49, 0], "rot": 270}, "count": 1},
+  {"name": "2 outlines, 2 labels, 1 unit, 6 parts", "where": {}, "count": 11}
+ ],
+ "reply_checks": [
+  {"name": "answer yes: the ducted unit of R1", "id": "offset", "data": {
+   "answer": "yes", "rooms": 1, "units": 1,
+   "items": [{"room": "R1", "family": "FCU-DUCT", "model": "FCU-7.1 kW", "units": 1, "variant": "1", "flex_mm": 1500}],
+   "written": {"inserted": 1}}}
+ ]
+}

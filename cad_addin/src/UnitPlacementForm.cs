@@ -34,16 +34,27 @@ namespace HvacAiCadAddin.Commands
         public string Variant;
         public double FlexMm;
 
+        /// <summary>Ducted units: the unit to wall offset in mm (null: the room type's profile; plan P1 of docs/AI_EDIT_FLEX_PLAN.md).</summary>
+        public double? OffsetMm;
+
         /// <summary>The room-type key of unit_profiles.json (null: from the room name).</summary>
         public string ProfileKey;
     }
 
-    /// <summary>One room's own family / variant / flexible duct length (unit-families plan U5: the AI bridge); null / 0 = not given.</summary>
+    /// <summary>
+    /// One room's own choices from the AI bridge: family / variant / flexible duct length (unit-families plan U5), and since plan P1 the model
+    /// (kW of the family), the number of units and the unit to wall offset; the room type and W/m2 only for propose_load_units. null / 0 = not given.
+    /// </summary>
     internal sealed class RoomUnitOverride
     {
         public string Family;
         public string Variant;
         public double FlexMm;
+        public double? ModelKw;
+        public int Units;
+        public double? OffsetMm;
+        public string Type;
+        public double? WPerM2;
     }
 
     /// <summary>Reads and writes the HVACPLACEUNITS values in %APPDATA%\HvacAiCadAddin\HVACPLACEUNITS.settings.</summary>

@@ -194,16 +194,17 @@ def _filter_items(data: dict, mode: str) -> dict:
     if mode == "normal":
         return data
     data = dict(data)
-    if isinstance(data.get("items"), list):
-        items = []
-        for item in data["items"]:
-            item = dict(item)
-            if "name" in item:
-                name = _mask(item.pop("name"), mode)
-                if name is not None:
-                    item["name"] = name
-            items.append(item)
-        data["items"] = items
+    for key in ("items", "rows"):
+        if isinstance(data.get(key), list):
+            items = []
+            for item in data[key]:
+                item = dict(item)
+                if "name" in item:
+                    name = _mask(item.pop("name"), mode)
+                    if name is not None:
+                        item["name"] = name
+                items.append(item)
+            data[key] = items
     data.pop("csv_path", None)
     return data
 
@@ -215,7 +216,7 @@ def _filter_by_tool(tool: str | None, data: dict, mode: str) -> dict:
         return _filter_tagged(data, mode)
     if tool == "export_boq":
         return _filter_boq(data, mode)
-    if tool in ("apply_rooms", "apply_loads", "propose_units", "propose_routes", LOAD_UNITS_TOOL):
+    if tool in ("apply_rooms", "apply_loads", "propose_units", "propose_routes", LOAD_UNITS_TOOL, "review_read", "review_edit"):
         return _filter_items(data, mode)
     if isinstance(data, dict) and "path" in data:
         return _filter_boq(data, mode)
@@ -734,12 +735,45 @@ def _snapshot_rooms(folder: Path) -> list[dict]:
     return rooms
 
 
+def _room_loads(rooms, types: dict) -> dict:
+    """propose_loads rooms = [{room, type?, w_per_m2?}] (plan P1) -> {room id or handle: {type?, w_per_m2?}}."""
+    if rooms is None:
+        return {}
+    if not isinstance(rooms, (list, tuple)) or len(rooms) > 500:
+        raise CadToolError("rooms must be a list of {room, type, w_per_m2} (at most 500).")
+    out: dict = {}
+    for i, item in enumerate(rooms):
+        at = f"rooms[{i}]"
+        if not isinstance(item, dict) or not str(item.get("room") or "").strip():
+            raise CadToolError(f"{at} needs room: the room id or handle.")
+        unknown = sorted(set(item) - {"room", "type", "w_per_m2"})
+        if unknown:
+            raise CadToolError(f"{at}: unknown field(s) {unknown}; propose_loads takes room, type and w_per_m2 (units: propose_units).")
+        room = str(item["room"]).strip()
+        if room in out:
+            raise CadToolError(f"{at}: the room {room} is named twice.")
+        entry: dict = {}
+        if item.get("type") is not None:
+            key = str(item["type"]).strip().lower()
+            if key not in types:
+                raise CadToolError(f"{at}.type: unknown room type {item['type']!r}. Types: {sorted(types)}.")
+            entry["type"] = key
+        if item.get("w_per_m2") is not None:
+            entry["w_per_m2"] = _range(f"{at}.w_per_m2", item["w_per_m2"], 0, 2000)
+        if not entry:
+            raise CadToolError(f"{at} needs type or w_per_m2.")
+        out[room] = entry
+    return out
+
+
 def propose_loads(type_overrides: dict | None = None, w_per_m2: dict | None = None, safety_factor: float | None = None,
-                  dry_run: bool = False, session: int | None = None, mode: str | None = None, progress=None) -> dict:
+                  dry_run: bool = False, session: int | None = None, mode: str | None = None, progress=None,
+                  rooms: list[dict] | None = None) -> dict:
     """HVACLOAD on the room outlines the user selected: snapshot -> heat_load.py HERE (type from the room name, area x
     W/m2 x safety factor) -> apply_loads in CAD (table on the command line, Yes/No, one undo group, CSV as HVACLOAD).
     type_overrides = {room id or handle: type}; w_per_m2 = {type: W/m2} for this call only (the table file is never
-    changed); safety_factor defaults to the HVACLOAD dialog's remembered value. The W/m2 table is a PLACEHOLDER."""
+    changed); rooms = [{room, type, w_per_m2}] per room (plan P1: the W/m2 of ONE room, heat_load's w_per_m2_override; this
+    call only); safety_factor defaults to the HVACLOAD dialog's remembered value. The W/m2 table is a PLACEHOLDER."""
     import copy
 
     import heat_load
@@ -757,6 +791,10 @@ def propose_loads(type_overrides: dict | None = None, w_per_m2: dict | None = No
     for key, value in (type_overrides or {}).items():
         if value not in types:
             raise CadToolError(f"type_overrides[{key!r}]: unknown room type {value!r}. Types: {sorted(types)}.")
+    per_room = _room_loads(rooms, types)
+    for key, entry in per_room.items():
+        if "type" in entry and (type_overrides or {}).get(key) not in (None, entry["type"]):
+            raise CadToolError(f"rooms: the room {key} has another type in type_overrides; give it once.")
 
     selection, folder, defaults = _snapshot(sess, mode, report)
     out = {"session": sess["pid"], "cad": sess.get("cad"), "privacy": mode, "snapshot_id": folder.name,
@@ -772,15 +810,21 @@ def propose_loads(type_overrides: dict | None = None, w_per_m2: dict | None = No
     missing = [k for k in (type_overrides or {}) if k not in known]
     if missing:
         raise CadToolError(f"type_overrides: no selected room has the id or handle {missing}.")
+    missing = [k for k in per_room if k not in known]
+    if missing:
+        raise CadToolError(f"rooms: no selected room has the id or handle {missing}.")
     safety = safety_factor if safety_factor is not None else float((defaults.get("load") or {}).get("safety_factor", 1.1))
 
     report(0.3, "heat_load.py on the selected rooms")
     request = {"version": 1, "safety_factor": safety, "rooms": []}
     for r in rooms:
         item = {"id": r["id"], "name": r["name"], "kind": r["kind"], "area_m2": r["area_m2"]}
-        override = (type_overrides or {}).get(r["handle"]) or (type_overrides or {}).get(r["id"])
+        own = per_room.get(r["handle"]) or per_room.get(r["id"]) or {}
+        override = own.get("type") or (type_overrides or {}).get(r["handle"]) or (type_overrides or {}).get(r["id"])
         if override:
             item["room_type_override"] = override
+        if "w_per_m2" in own:
+            item["w_per_m2_override"] = own["w_per_m2"]
         request["rooms"].append(item)
     result = heat_load.calculate(request, table)
     (folder / "table_final.json").write_text(json.dumps(table, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -804,24 +848,46 @@ def propose_loads(type_overrides: dict | None = None, w_per_m2: dict | None = No
     return _apply(sess, mode, "apply_loads", {"snapshot": folder.name, "result": "loads.json"}, progress, out)
 
 
-def _family_args(args: dict, family, rooms) -> None:
-    """U5: the project default family and the per-room family / variant / flex_mm, validated against the catalog names."""
+def _family_args(args: dict, family, rooms, loads: bool = False) -> None:
+    """U5: the project default family and the per-room family / variant / flex_mm, validated against the catalog names;
+    plan P1: model (unit kW), units, offset_mm, and for propose_load_units type (W/m2 table key) and w_per_m2."""
+    room_types = None
+    if loads and rooms is not None:
+        import heat_load
+        from . import load as load_tool
+        room_types = heat_load.load_table(load_tool.TABLE)["types"]
     try:
         if family is not None:
             args["family"] = units.family_name(family)
-        rows = units.room_options(rooms)
+        rows = units.room_options(rooms, loads, room_types)
     except units.UnitsError as exc:
         raise CadToolError(str(exc)) from None
     if rows is not None:
         args["rooms"] = rows
 
 
+UNDERSIZED_FLAG = "dàn nhỏ hơn tải"
+
+
+def _unit_warnings(out: dict) -> dict:
+    """Plan P1: a model smaller than the room load is still placed; the model is told so in Vietnamese (`warnings`)."""
+    warnings = []
+    for row in (out.get("items") or []) + (out.get("rows") or []):
+        if row.get("undersized") or UNDERSIZED_FLAG in str(row.get("flags") or ""):
+            count = row.get("units") or 1
+            warnings.append(f"Phòng {row.get('room') or row.get('id')}: dàn đã chọn ({count} x {row.get('unit_kw')} kW) nhỏ hơn tải "
+                            f"{row.get('load_kw')} kW; vẫn đặt theo yêu cầu. Nhắc người dùng kiểm tra.")
+    if warnings:
+        out["warnings"] = warnings
+    return out
+
+
 def propose_units(max_kw: float | None = None, max_units: int | None = None, clearance: float | None = None,
                   tolerance_pct: float | None = None, session: int | None = None, mode: str | None = None,
                   progress=None, family: str | None = None, rooms: list[dict] | None = None) -> dict:
     """HVACPLACEUNITS on the room outlines the user selected (rooms with an HVACAI_LOAD load): units chosen and
-    placed in the add-in (family = the project default, rooms = [{room, family, variant, flex_mm}] per room),
-    preview + Yes/No in CAD (one undo group)."""
+    placed in the add-in (family = the project default, rooms = [{room, family, model, units, variant, flex_mm, offset_mm}]
+    per room; type / w_per_m2 are refused: the rooms already carry their load), preview + Yes/No in CAD (one undo group)."""
     mode = privacy.effective_mode(mode)
     sess = _session(session)
     args: dict = {}
@@ -831,7 +897,7 @@ def propose_units(max_kw: float | None = None, max_units: int | None = None, cle
     if max_units is not None:
         args["max_units"] = int(max_units)
     _family_args(args, family, rooms)
-    return _done(sess, mode, _call(sess, "propose_units", args, mode, progress), "propose_units")
+    return _unit_warnings(_done(sess, mode, _call(sess, "propose_units", args, mode, progress), "propose_units"))
 
 
 def propose_load_units(safety_factor: float | None = None, max_kw: float | None = None, max_units: int | None = None,
@@ -861,8 +927,8 @@ def propose_load_units(safety_factor: float | None = None, max_kw: float | None 
             args[key] = float(value)
     if max_units is not None:
         args["max_units"] = int(max_units)
-    _family_args(args, family, rooms)
-    out = _done(sess, mode, _call(sess, LOAD_UNITS_TOOL, args, mode, progress), LOAD_UNITS_TOOL)
+    _family_args(args, family, rooms, loads=True)
+    out = _unit_warnings(_done(sess, mode, _call(sess, LOAD_UNITS_TOOL, args, mode, progress), LOAD_UNITS_TOOL))
     if out.get("answer") == "review_open":
         # The request is finished, the review is not: the status says so and the meaning tells the model to wait.
         out["status"] = "review_open"
@@ -916,6 +982,79 @@ def move_unit(room: str | None = None, unit: int | None = None, target="pick", o
     if rotation is not None:
         args["rotation"] = _range("rotation", rotation, -360, 360)
     return _done(sess, mode, _call(sess, "move_unit", args, mode, progress), "move_unit")
+
+
+# ---- plan P1 of docs/AI_EDIT_FLEX_PLAN.md: the AI inside the two review windows -----------------------------------
+
+ROOM_REVIEW_OPS = ("rename", "shaft", "set_type", "delete", "move_vertex")
+LOAD_UNITS_REVIEW_OPS = ("set_type", "set_wm2", "set_safety", "set_model", "auto_model", "skip", "reset_units", "move_unit",
+                         "set_family", "set_variant", "set_flex", "set_offset")
+_OP_FIELDS = {"op": str, "id": str, "name": str, "kind": str, "type": str, "family": str, "variant": str,
+              "value": float, "model": float, "x": float, "y": float, "index": int, "count": int}
+REVIEW_EDITED = ("Đã sửa trong cửa sổ duyệt (một nhóm Undo cho lần gọi này); cửa sổ trong CAD hiện thay đổi. Commit / Cancel vẫn là "
+                 "nút của NGƯỜI DÙNG: nói với họ kiểm tra rồi bấm, sau đó đọc kết quả bằng cad_result(review_id).")
+
+
+def _review_session(review_id, session: int | None) -> tuple[str, dict, str | None]:
+    if not isinstance(review_id, str) or not review_id.strip():
+        raise CadToolError("review_id must be the review_id that propose_rooms / propose_load_units returned.")
+    review_id = review_id.strip()
+    known = bridge.sent_tool(review_id)
+    sess = _session(session if session is not None else (known[0] if known else None))
+    return review_id, sess, known[1] if known else None
+
+
+def _review_ops(ops, tool: str | None) -> list[dict]:
+    """The ops of review_edit, checked here (names, fields, numbers); the add-in checks them against the open review."""
+    if not isinstance(ops, (list, tuple)) or not ops or len(ops) > 50:
+        raise CadToolError("ops must be a list of 1 to 50 operations such as {op: \"set_wm2\", id: \"R2\", value: 200}.")
+    allowed = ROOM_REVIEW_OPS if tool == "propose_rooms" or tool == "apply_rooms" else         LOAD_UNITS_REVIEW_OPS if tool == LOAD_UNITS_TOOL else ROOM_REVIEW_OPS + LOAD_UNITS_REVIEW_OPS
+    out = []
+    for i, item in enumerate(ops):
+        at = f"ops[{i}]"
+        if not isinstance(item, dict):
+            raise CadToolError(f"{at} must be an object {{op, id, ...}}.")
+        name = str(item.get("op") or "").strip().lower()
+        if name in ("commit", "cancel"):
+            raise CadToolError(f"{at}: commit / cancel là nút của NGƯỜI DÙNG trong cửa sổ duyệt; AI chỉ sửa. (Commit and cancel are "
+                               "the user's buttons.)")
+        if name not in allowed:
+            raise CadToolError(f"{at}: op must be one of {', '.join(dict.fromkeys(allowed))}.")
+        op: dict = {"op": name}
+        for key, value in item.items():
+            if key == "op" or value is None:
+                continue
+            kind = _OP_FIELDS.get(key)
+            if kind is None:
+                raise CadToolError(f"{at}: unknown field {key!r} (fields: {', '.join(k for k in _OP_FIELDS if k != 'op')}).")
+            try:
+                op[key] = str(value).strip() if kind is str else kind(value)
+            except (TypeError, ValueError):
+                raise CadToolError(f"{at}.{key} must be a {kind.__name__}.") from None
+            if kind is float and op[key] != op[key]:
+                raise CadToolError(f"{at}.{key} must be a finite number.")
+        if name != "set_safety" and not op.get("id"):
+            raise CadToolError(f"{at}: {name} needs id: the room id of the row.")
+        out.append(op)
+    return out
+
+
+def review_read(review_id: str, session: int | None = None, mode: str | None = None, progress=None) -> dict:
+    """The rows, flags and summary of an open review window (propose_rooms / propose_load_units): read only."""
+    mode = privacy.effective_mode(mode)
+    review_id, sess, _ = _review_session(review_id, session)
+    return _unit_warnings(_done(sess, mode, _call(sess, "review_read", {"review_id": review_id}, mode, progress), "review_read"))
+
+
+def review_edit(review_id: str, ops: list[dict], session: int | None = None, mode: str | None = None, progress=None) -> dict:
+    """Edits an open review window with its own operations (one undo group per call); commit / cancel stay the user's."""
+    mode = privacy.effective_mode(mode)
+    review_id, sess, tool = _review_session(review_id, session)
+    args = {"review_id": review_id, "ops": _review_ops(ops, tool)}
+    out = _unit_warnings(_done(sess, mode, _call(sess, "review_edit", args, mode, progress), "review_edit"))
+    if out.get("applied"):
+        out["answer_meaning"] = REVIEW_EDITED
+    return out
 
 
 RISER_KINDS = ("duct", "water", "drain")

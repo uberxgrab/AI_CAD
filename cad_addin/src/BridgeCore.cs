@@ -2121,6 +2121,18 @@ namespace HvacAiCadAddin.Bridge
         /// </summary>
         public const string ProposeRisers = "propose_risers";
 
+        /// <summary>
+        /// Reads the rows, flags and summary of the review window that a request opened and that is still open (propose_rooms or
+        /// propose_load_units; plan P1 of docs/AI_EDIT_FLEX_PLAN.md). Changes nothing.
+        /// </summary>
+        public const string ReviewRead = "review_read";
+
+        /// <summary>
+        /// Edits an open review window with its own operations (the ops of the review scripts, without commit / cancel, which stay the user's
+        /// buttons), in HVACAIRUN: one undo group per call; the window shows the change (plan P1).
+        /// </summary>
+        public const string ReviewEdit = "review_edit";
+
         /// <summary>Test mode only (HVACAI_TEST=1): a command tool that asks Yes/No in HVACAIRUN and changes nothing.</summary>
         public const string TestConfirm = "test_confirm";
 
@@ -2178,6 +2190,55 @@ namespace HvacAiCadAddin.Bridge
     public sealed class BridgeResultArgs
     {
         [DataMember(Name = "id", EmitDefaultValue = false)] public string Id;
+    }
+
+    /// <summary>review_read (plan P1): the review id (the id of the request that opened the review).</summary>
+    [DataContract]
+    public sealed class BridgeReviewReadArgs
+    {
+        [DataMember(Name = "review_id", EmitDefaultValue = false)] public string ReviewId;
+    }
+
+    /// <summary>review_edit (plan P1): the review id and the operations, run in order (a refused one is reported, the others still run).</summary>
+    [DataContract]
+    public sealed class BridgeReviewEditArgs
+    {
+        public const int MaxOps = 50;
+
+        [DataMember(Name = "review_id", EmitDefaultValue = false)] public string ReviewId;
+        [DataMember(Name = "ops", EmitDefaultValue = false)] public BridgeReviewOpArgs[] Ops;
+    }
+
+    /// <summary>
+    /// One operation of review_edit: the fields of the review scripts (ReviewOp of HVACREVIEW, LoadUnitsOp of HVACLOADUNITS) in one shape;
+    /// each review reads the fields of its own operations.
+    /// </summary>
+    [DataContract]
+    public sealed class BridgeReviewOpArgs
+    {
+        /// <summary>The operations of the room review (HVACREVIEW).</summary>
+        public static readonly string[] RoomOps = { "rename", "shaft", "set_type", "delete", "move_vertex" };
+
+        /// <summary>The operations of the loads and units review (HVACLOADUNITS).</summary>
+        public static readonly string[] LoadUnitsOps =
+        {
+            "set_type", "set_wm2", "set_safety", "set_model", "auto_model", "skip", "reset_units", "move_unit", "set_family", "set_variant", "set_flex",
+            "set_offset"
+        };
+
+        [DataMember(Name = "op", EmitDefaultValue = false)] public string Op;
+        [DataMember(Name = "id", EmitDefaultValue = false)] public string Id;
+        [DataMember(Name = "name", EmitDefaultValue = false)] public string Name;
+        [DataMember(Name = "kind", EmitDefaultValue = false)] public string Kind;
+        [DataMember(Name = "type", EmitDefaultValue = false)] public string Type;
+        [DataMember(Name = "value", EmitDefaultValue = false)] public double? Value;
+        [DataMember(Name = "index", EmitDefaultValue = false)] public int? Index;
+        [DataMember(Name = "count", EmitDefaultValue = false)] public int? Count;
+        [DataMember(Name = "model", EmitDefaultValue = false)] public double? Model;
+        [DataMember(Name = "family", EmitDefaultValue = false)] public string Family;
+        [DataMember(Name = "variant", EmitDefaultValue = false)] public string Variant;
+        [DataMember(Name = "x", EmitDefaultValue = false)] public double? X;
+        [DataMember(Name = "y", EmitDefaultValue = false)] public double? Y;
     }
 
     // ---- Proposal tools: args (docs/PHASE2_PLAN.md section 3, step 4) ---------------------------------------
@@ -2488,6 +2549,15 @@ namespace HvacAiCadAddin.Bridge
         [DataMember(Name = "family", EmitDefaultValue = false)] public string Family;
         [DataMember(Name = "variant", EmitDefaultValue = false)] public string Variant;
         [DataMember(Name = "flex_mm", EmitDefaultValue = false)] public double? FlexMm;
+
+        /// <summary>Plan P1: the model as the unit kW of the room's family (7.1), the number of units and the unit to wall offset (ducted units).</summary>
+        [DataMember(Name = "model", EmitDefaultValue = false)] public double? Model;
+        [DataMember(Name = "units", EmitDefaultValue = false)] public int? Units;
+        [DataMember(Name = "offset_mm", EmitDefaultValue = false)] public double? OffsetMm;
+
+        /// <summary>Plan P1, propose_load_units only: the room type (a key of the W/m2 table) and the W/m2 of this room.</summary>
+        [DataMember(Name = "type", EmitDefaultValue = false)] public string Type;
+        [DataMember(Name = "w_per_m2", EmitDefaultValue = false)] public double? WPerM2;
     }
 
     /// <summary>
@@ -2747,8 +2817,11 @@ namespace HvacAiCadAddin.Bridge
             return CheckRoomUnits(args.Rooms);
         }
 
+        public const double MaxRoomWPerM2 = 2000;
+        public const double MaxRoomOffsetMm = 5000;
+
         /// <summary>The per-room choices of U5: a room id each, at most one entry per room, a flexible duct length of 300 to 3000 mm. The family names are checked by the add-in (UnitCatalog).</summary>
-        public static string CheckRoomUnits(BridgeRoomUnitArgs[] rooms)
+        public static string CheckRoomUnits(BridgeRoomUnitArgs[] rooms, bool loads = false)
         {
             if (rooms == null)
                 return null;
@@ -2763,8 +2836,23 @@ namespace HvacAiCadAddin.Bridge
                     return at + " needs room: the room id.";
                 if (!seen.Add(item.Room.Trim()))
                     return at + ": the room " + item.Room.Trim() + " is named twice.";
-                if (item.Family == null && item.Variant == null && !item.FlexMm.HasValue)
-                    return at + " needs family, variant or flex_mm.";
+                if (!loads && (item.Type != null || item.WPerM2.HasValue))
+                    return at + ": type and w_per_m2 are not taken by propose_units: the rooms already carry their load (HVACAI_LOAD). Set them " +
+                        "with propose_loads (rooms) first, or use propose_load_units.";
+                if (item.Family == null && item.Variant == null && !item.FlexMm.HasValue && !item.Model.HasValue && !item.Units.HasValue
+                    && !item.OffsetMm.HasValue && item.Type == null && !item.WPerM2.HasValue)
+                    return at + (loads ? " needs type, w_per_m2, family, model, units, variant, flex_mm or offset_mm."
+                        : " needs family, model, units, variant, flex_mm or offset_mm.");
+                if (item.Model.HasValue && !(Finite(item.Model.Value) && item.Model.Value > 0 && item.Model.Value <= 100))
+                    return at + ": model must be the unit capacity in kW (more than 0, at most 100).";
+                if (item.Units.HasValue && (item.Units.Value < 1 || item.Units.Value > 50))
+                    return at + ": units must be 1 to 50.";
+                if (item.OffsetMm.HasValue && !(Finite(item.OffsetMm.Value) && item.OffsetMm.Value >= 0 && item.OffsetMm.Value <= MaxRoomOffsetMm))
+                    return at + ": offset_mm must be between 0 and 5000 mm.";
+                if (item.Type != null && (item.Type.Trim().Length == 0 || item.Type.Length > 40))
+                    return at + ": type must be a room type of the W/m2 table.";
+                if (item.WPerM2.HasValue && !(Finite(item.WPerM2.Value) && item.WPerM2.Value >= 0 && item.WPerM2.Value <= MaxRoomWPerM2))
+                    return at + ": w_per_m2 must be between 0 and 2000.";
                 if (item.Family != null && item.Family.Trim().Length == 0)
                     return at + ": family must be a unit family name.";
                 if (item.Variant != null && (item.Variant.Trim().Length == 0 || item.Variant.Length > 8))
@@ -2781,7 +2869,44 @@ namespace HvacAiCadAddin.Bridge
         {
             if (args.SafetyFactor.HasValue && !(Finite(args.SafetyFactor.Value) && args.SafetyFactor.Value >= 0.5 && args.SafetyFactor.Value <= 3))
                 return "safety_factor must be between 0.5 and 3.";
-            return CheckUnits(args.ToUnitsArgs());
+            BridgeUnitsArgs units = args.ToUnitsArgs();
+            units.Rooms = null;
+            return CheckUnits(units) ?? CheckRoomUnits(args.Rooms, true);
+        }
+
+        /// <summary>review_read: the id of the request that opened the review.</summary>
+        public static string CheckReviewRead(BridgeReviewReadArgs args)
+        {
+            return BridgeProtocol.IsValidId(args.ReviewId) ? null : "review_read needs review_id: the id of the propose_rooms / propose_load_units request that opened the review.";
+        }
+
+        /// <summary>review_edit: the review id and 1 to 50 operations of the review windows; commit and cancel are refused (the user's buttons).</summary>
+        public static string CheckReviewEdit(BridgeReviewEditArgs args)
+        {
+            if (!BridgeProtocol.IsValidId(args.ReviewId))
+                return "review_edit needs review_id: the id of the propose_rooms / propose_load_units request that opened the review.";
+            if (args.Ops == null || args.Ops.Length == 0 || args.Ops.Length > BridgeReviewEditArgs.MaxOps)
+                return "review_edit needs ops: 1 to 50 operations.";
+            for (int i = 0; i < args.Ops.Length; i++)
+            {
+                BridgeReviewOpArgs op = args.Ops[i];
+                string at = "ops[" + i.ToString(CultureInfo.InvariantCulture) + "]";
+                string name = op == null || op.Op == null ? "" : op.Op.Trim().ToLowerInvariant();
+                if (name == "commit" || name == "cancel")
+                    return at + ": commit and cancel are the user's buttons in the review window; the AI only edits.";
+                if (Array.IndexOf(BridgeReviewOpArgs.RoomOps, name) < 0 && Array.IndexOf(BridgeReviewOpArgs.LoadUnitsOps, name) < 0)
+                    return at + ": op must be one of " + string.Join(", ", BridgeReviewOpArgs.RoomOps) + " (rooms) or " +
+                        string.Join(", ", BridgeReviewOpArgs.LoadUnitsOps) + " (loads and units).";
+                if (name != "set_safety" && string.IsNullOrWhiteSpace(op.Id))
+                    return at + ": " + name + " needs id: the room id of the row.";
+                foreach (double? number in new[] { op.Value, op.Model, op.X, op.Y })
+                {
+                    if (number.HasValue && !Finite(number.Value))
+                        return at + ": numbers must be finite.";
+                }
+            }
+
+            return null;
         }
 
         public static readonly string[] RiserKinds = { BridgeRisersArgs.KindDuct, BridgeRisersArgs.KindWater, BridgeRisersArgs.KindDrain };
@@ -3015,7 +3140,11 @@ namespace HvacAiCadAddin.Bridge
                 BridgeToolSpec.Create<BridgeMoveUnitArgs>(BridgeToolNames.MoveUnit, BridgeToolKind.Command, true,
                     BridgeProposalArgs.CheckMoveUnit),
                 BridgeToolSpec.Create<BridgeRisersArgs>(BridgeToolNames.ProposeRisers, BridgeToolKind.Command, false,
-                    BridgeProposalArgs.CheckRisers)
+                    BridgeProposalArgs.CheckRisers),
+                BridgeToolSpec.Create<BridgeReviewReadArgs>(BridgeToolNames.ReviewRead, BridgeToolKind.Read, false,
+                    BridgeProposalArgs.CheckReviewRead),
+                BridgeToolSpec.Create<BridgeReviewEditArgs>(BridgeToolNames.ReviewEdit, BridgeToolKind.Command, false,
+                    BridgeProposalArgs.CheckReviewEdit)
             };
             if (includeTestTools)
             {

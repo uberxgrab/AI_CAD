@@ -60,9 +60,11 @@ namespace HvacAiCadAddin.Commands
                 Units = args =>
                 {
                     string error;
-                    if (UnitSettingsFor(new UnitSettings(), args, out error) == null)
+                    UnitSettings settings = UnitSettingsFor(new UnitSettings(), args, out error);
+                    if (settings == null)
                         return error;
-                    return RoomOverridesFor(args.Rooms, out error) == null ? error : null;
+                    // the project default family is only known here when the AI passes it (else the dialog's remembered one, read in CAD)
+                    return RoomOverridesFor(args.Rooms, args.Family == null ? null : settings, out error) == null ? error : null;
                 },
                 Routes = args =>
                 {
@@ -853,6 +855,7 @@ namespace HvacAiCadAddin.Commands
             string id = work.Id;
             string tool = work.Tool.Name;
             app.Watch(document, end => ReportReviewEnd(hub, id, tool, end));
+            ReviewKinds[id] = RoomsReviewKind;
 
             json.Prop("answer", BridgeReviewStates.Open)
                 .Prop("review_id", id)
@@ -937,7 +940,7 @@ namespace HvacAiCadAddin.Commands
             if (unitSettings == null)
                 throw new BridgeException(BridgeErrorCodes.BadArgs, error);
             environment.Units = unitSettings;
-            Dictionary<string, RoomUnitOverride> overrides = RoomOverridesFor(args.Rooms, out error);
+            Dictionary<string, RoomUnitOverride> overrides = RoomOverridesFor(args.Rooms, unitSettings, out error);
             if (overrides == null)
                 throw new BridgeException(BridgeErrorCodes.BadArgs, error);
 
@@ -996,6 +999,7 @@ namespace HvacAiCadAddin.Commands
             string id = work.Id;
             string tool = work.Tool.Name;
             app.Watch(document, end => ReportLoadUnitsEnd(hub, id, tool, end));
+            ReviewKinds[id] = LoadUnitsReviewKind;
 
             bool keepText = BridgeReadJson.KeepsText(work.Privacy);
             int flagged = model == null ? 0 : model.Rows.Count(r => model.FlagsOf(r).Count > 0);
@@ -1025,28 +1029,7 @@ namespace HvacAiCadAddin.Commands
                 .EndObject()
                 .Name("items").BeginArray();
             if (model != null)
-            {
-                foreach (LoadUnitsRow row in model.Rows.Take(MaxRows))
-                {
-                    json.BeginObject().Prop("id", row.Id).Prop("type", row.Type).Prop("cooled", row.Cooled)
-                        .Prop("area_m2", Math.Round(row.AreaM2, 2)).Prop("w_per_m2", row.WPerM2).Prop("load_kw", Math.Round(row.LoadKw, 3))
-                        .Prop("units", (long)row.Units.Count);
-                    if (row.Choice != null)
-                        json.Prop("model", row.Choice.Model.BlockName);
-                    json.Prop("family", model.FamilyOf(row).Name);
-                    if (!string.IsNullOrEmpty(row.Variant))
-                        json.Prop("variant", row.Variant);
-                    if (row.FlexMm > 0)
-                        json.Prop("flex_mm", row.FlexMm);
-                    string flags = model.FlagTextOf(row);
-                    if (flags.Length > 0)
-                        json.Prop("flags", flags);
-                    if (keepText && !string.IsNullOrWhiteSpace(row.Name))
-                        json.Prop("name", row.Name);
-                    json.EndObject();
-                }
-            }
-
+                WriteLoadUnitsRows(json, model, model.Rows, keepText);
             json.EndArray();
             WriteTexts(json, "rooms_not_found", notFound);
             WriteTexts(json, "room_options_refused", refused);
@@ -1059,41 +1042,107 @@ namespace HvacAiCadAddin.Commands
             LoadUnitsTestDriver.Run(document, log.Add);
         }
 
-        /// <summary>U5: the AI's family / variant / flexible duct length per room, as the review's own operations (set_family, set_variant, set_flex), in command context.</summary>
+        /// <summary>The rows of a loads and units review as the AI reads them (propose_load_units, review_read, review_edit).</summary>
+        private static void WriteLoadUnitsRows(BridgeJsonWriter json, LoadUnitsModel model, IEnumerable<LoadUnitsRow> rows, bool keepText)
+        {
+            foreach (LoadUnitsRow row in rows.Take(MaxRows))
+            {
+                json.BeginObject().Prop("id", row.Id).Prop("type", row.Type).Prop("cooled", row.Cooled)
+                    .Prop("area_m2", Math.Round(row.AreaM2, 2)).Prop("w_per_m2", row.WPerM2).Prop("load_kw", Math.Round(row.LoadKw, 3))
+                    .Prop("units", (long)row.Units.Count);
+                if (row.Choice != null)
+                    json.Prop("model", row.Choice.Model.BlockName).Prop("unit_kw", Math.Round(row.Choice.Model.Kw, 3));
+                json.Prop("family", model.FamilyOf(row).Name);
+                if (row.WOverride.HasValue)
+                    json.Prop("w_by_user", true);
+                if (row.Pinned)
+                {
+                    UnitModel pinned = model.ModelOf(row.PinIndex, model.FamilyOf(row));
+                    if (pinned != null)
+                        json.Prop("pinned_kw", Math.Round(pinned.Kw, 3));
+                    if (row.PinCount > 0)
+                        json.Prop("pinned_units", (long)row.PinCount);
+                }
+
+                if (row.Skipped)
+                    json.Prop("skipped", true);
+                if (!string.IsNullOrEmpty(row.Variant))
+                    json.Prop("variant", row.Variant);
+                if (row.FlexMm > 0)
+                    json.Prop("flex_mm", row.FlexMm);
+                if (row.OffsetMm.HasValue)
+                    json.Prop("offset_mm", row.OffsetMm.Value);
+                string flags = model.FlagTextOf(row);
+                if (flags.Length > 0)
+                    json.Prop("flags", flags);
+                if (keepText && !string.IsNullOrWhiteSpace(row.Name))
+                    json.Prop("name", row.Name);
+                json.EndObject();
+            }
+        }
+
+        /// <summary>
+        /// U5: the AI's family / variant / flexible duct length per room, as the review's own operations (set_family, set_variant, set_flex), in command
+        /// context. Plan P1 adds the room type, W/m2, model (kW) and number of units and the wall offset (set_type, set_wm2, set_model, set_offset), in an
+        /// order where each one reads the row as the one before left it (type before W/m2, family before model).
+        /// </summary>
         private static void ApplyRoomOverrides(LoadUnitsApp app, Dictionary<string, RoomUnitOverride> overrides, Action<string> log,
             List<string> notFound, List<string> refused)
         {
             foreach (KeyValuePair<string, RoomUnitOverride> pair in overrides)
             {
-                LoadUnitsRow row = app.Session.Model.Rows.FirstOrDefault(r => string.Equals(r.Id, pair.Key, StringComparison.OrdinalIgnoreCase));
+                LoadUnitsRow row = app.Session.Model.Find(pair.Key);
                 if (row == null)
                 {
                     notFound.Add(pair.Key);
                     continue;
                 }
 
+                RoomUnitOverride own = pair.Value;
                 List<LoadUnitsOp> ops = new List<LoadUnitsOp>();
-                if (pair.Value.Family != null)
-                    ops.Add(new LoadUnitsOp { Op = "set_family", Id = row.Key, Family = pair.Value.Family });
-                if (pair.Value.Variant != null)
-                    ops.Add(new LoadUnitsOp { Op = "set_variant", Id = row.Key, Variant = pair.Value.Variant });
-                if (pair.Value.FlexMm > 0)
-                    ops.Add(new LoadUnitsOp { Op = "set_flex", Id = row.Key, Value = pair.Value.FlexMm });
+                if (own.Type != null)
+                    ops.Add(new LoadUnitsOp { Op = "set_type", Id = row.Key, Type = own.Type });
+                if (own.WPerM2.HasValue)
+                    ops.Add(new LoadUnitsOp { Op = "set_wm2", Id = row.Key, Value = own.WPerM2 });
+                if (own.Family != null)
+                    ops.Add(new LoadUnitsOp { Op = "set_family", Id = row.Key, Family = own.Family });
+                if (own.ModelKw.HasValue || own.Units > 0)
+                    ops.Add(new LoadUnitsOp { Op = "set_model", Id = row.Key, Model = own.ModelKw, Count = own.Units });
+                if (own.Variant != null)
+                    ops.Add(new LoadUnitsOp { Op = "set_variant", Id = row.Key, Variant = own.Variant });
+                if (own.FlexMm > 0)
+                    ops.Add(new LoadUnitsOp { Op = "set_flex", Id = row.Key, Value = own.FlexMm });
+                if (own.OffsetMm.HasValue)
+                    ops.Add(new LoadUnitsOp { Op = "set_offset", Id = row.Key, Value = own.OffsetMm });
                 foreach (LoadUnitsOp op in ops)
                 {
-                    string error;
-                    LoadUnitsEdit edit = app.Session.Model.Plan(op, out error);
-                    if (edit == null)
-                    {
+                    string error = RunLoadUnitsOp(app, op, log);
+                    if (error != null)
                         refused.Add(pair.Key + ": " + error);
-                        continue;
-                    }
-
-                    string problem = app.Session.Apply(edit, log);
-                    if (problem != null)
-                        refused.Add(pair.Key + ": " + problem);
-                    app.Refresh();   // the next operation of the room reads the row as the drawing now holds it (family first, then variant / flex)
                 }
+            }
+        }
+
+        /// <summary>
+        /// One operation of the loads and units review, as the window runs it (LoadUnitsApp.Edit: plan, then the write of HVACREVIEWDO's queue run at
+        /// once inside this command, then the window refreshed). Returns null, or why it was refused.
+        /// </summary>
+        private static string RunLoadUnitsOp(LoadUnitsApp app, LoadUnitsOp op, Action<string> log)
+        {
+            if (app.Session == null)
+                return "the review has ended";
+            string error;
+            if (app.Session.Model.Plan(op, out error) == null)
+                return error;
+            bool before = ReviewActions.Inline;
+            ReviewActions.Inline = true;
+            try
+            {
+                return app.Edit(op) ? null : "refused by the review window";
+            }
+            finally
+            {
+                ReviewActions.Inline = before;
             }
         }
 
@@ -1129,6 +1178,196 @@ namespace HvacAiCadAddin.Commands
             }
 
             hub.EndReview(id, tool, end.State, json.EndObject().ToString(), new BridgeOutcome { Answer = end.State, Counts = counts });
+        }
+
+        // ---- review_read / review_edit (plan P1 of docs/AI_EDIT_FLEX_PLAN.md) ------------------------------------
+
+        private const string RoomsReviewKind = "rooms";
+        private const string LoadUnitsReviewKind = "load_units";
+
+        /// <summary>The kind of each review a request of this session opened (its id = the request id): rooms or load_units.</summary>
+        private static readonly Dictionary<string, string> ReviewKinds = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        /// <summary>
+        /// The review a review_read / review_edit names, if it is still open in this drawing: its kind, else a refusal that says how it ended
+        /// (the states of cad_result) or why it cannot be reached.
+        /// </summary>
+        private static string OpenReviewKind(BridgeHub hub, string id, Document document)
+        {
+            string state;
+            string data;
+            string kind;
+            if (!hub.Queue.TryGetReview(id, out state, out data) || !ReviewKinds.TryGetValue(id, out kind))
+                throw new BridgeException(BridgeErrorCodes.Failed, "No review window was opened by the request " + id + " in this CAD session " +
+                    "(the id is not a review_id of propose_rooms / propose_load_units, or CAD was restarted). Nothing was changed.");
+            if (state != BridgeReviewStates.Open)
+                throw new BridgeException(BridgeErrorCodes.Failed, "The review " + id + " has ended: " + state + " (as cad_result says). Nothing was " +
+                    "changed; the review window and its drafts are gone.");
+            Document reviewed = kind == RoomsReviewKind
+                ? (ReviewApp.Instance.Session == null ? null : ReviewApp.Instance.Session.Document)
+                : (LoadUnitsApp.Instance.Session == null ? null : LoadUnitsApp.Instance.Session.Document);
+            if (reviewed == null)
+                throw new BridgeException(BridgeErrorCodes.Failed, "The review " + id + " has no window session now (" +
+                    (kind == RoomsReviewKind ? "HVACREVIEW" : "HVACLOADUNITS") + " reopens it). Nothing was changed; ask the user to reopen it.");
+            if (reviewed != document)
+                throw new BridgeException(BridgeErrorCodes.Failed, "The review " + id + " is open in another drawing; ask the user to make that " +
+                    "drawing the active one. Nothing was changed.");
+            return kind;
+        }
+
+        /// <summary>review_read: the rows, flags and summary of an open review (read tool: nothing is changed).</summary>
+        internal static string ReviewRead(BridgeHub hub, BridgeWork work, Document document)
+        {
+            BridgeReviewReadArgs args = work.ArgsAs<BridgeReviewReadArgs>();
+            string kind = OpenReviewKind(hub, args.ReviewId, document);
+            if (kind == RoomsReviewKind)
+                ReviewApp.Instance.RefreshIfDirty(true);
+            else
+                LoadUnitsApp.Instance.RefreshIfDirty(true);
+            kind = OpenReviewKind(hub, args.ReviewId, document);   // a refresh that found the drafts gone ended the review
+            BridgeJsonWriter json = new BridgeJsonWriter().BeginObject();
+            WriteReview(json, args.ReviewId, kind, null, BridgeReadJson.KeepsText(work.Privacy));
+            return json.EndObject().ToString();
+        }
+
+        /// <summary>
+        /// review_edit: the operations of the review scripts, run in order through the window's own Edit (HVACREVIEWDO's queue, run at once in this
+        /// command: one undo group for the call). A refused operation is reported and the others still run; commit / cancel were refused before.
+        /// </summary>
+        internal static void ReviewEdit(BridgeHub hub, BridgeWork work, Document document)
+        {
+            BridgeReviewEditArgs args = work.ArgsAs<BridgeReviewEditArgs>();
+            string kind = OpenReviewKind(hub, args.ReviewId, document);
+            string[] allowed = kind == RoomsReviewKind ? BridgeReviewOpArgs.RoomOps : BridgeReviewOpArgs.LoadUnitsOps;
+            Messages log = new Messages(document.Editor);
+            log.Add("\nAI bridge, review_edit (" + kind + "): " + args.Ops.Length.ToString(CultureInfo.InvariantCulture) + " operation(s).");
+            List<string> touched = new List<string>();
+            bool all = false;
+            BridgeJsonWriter results = new BridgeJsonWriter().BeginArray();
+            int applied = 0;
+            foreach (BridgeReviewOpArgs item in args.Ops)
+            {
+                string name = item.Op.Trim().ToLowerInvariant();
+                string error;
+                if (Array.IndexOf(allowed, name) < 0)
+                    error = "not an operation of the " + (kind == RoomsReviewKind ? "room" : "loads and units") + " review (" + string.Join(", ", allowed) + ")";
+                else if (kind == RoomsReviewKind)
+                    error = RunRoomsOp(new ReviewOp
+                    {
+                        Op = name, Id = item.Id, Name = item.Name, Kind = item.Kind ?? item.Type,
+                        Index = item.Index ?? -1, X = item.X ?? double.NaN, Y = item.Y ?? double.NaN
+                    });
+                else
+                    error = RunLoadUnitsOp(LoadUnitsApp.Instance, new LoadUnitsOp
+                    {
+                        Op = name, Id = item.Id, Type = item.Type, Value = item.Value, Index = item.Index ?? 0, Count = item.Count ?? 0, Model = item.Model,
+                        Family = item.Family, Variant = item.Variant, X = item.X ?? double.NaN, Y = item.Y ?? double.NaN
+                    }, log.Add);
+                results.BeginObject().Prop("op", name);
+                if (item.Id != null)
+                    results.Prop("id", item.Id);
+                results.Prop("ok", error == null);
+                if (error != null)
+                    results.Prop("error", error);
+                results.EndObject();
+                if (error == null)
+                    applied++;
+                if (item.Id != null && !touched.Contains(item.Id, StringComparer.OrdinalIgnoreCase))
+                    touched.Add(item.Id);
+                all |= name == "set_safety";   // every row may change: the reply lists them all
+            }
+
+            results.EndArray();
+            log.Add(string.Format(CultureInfo.InvariantCulture, "\nAI bridge, review_edit: {0} of {1} operation(s) applied.", applied, args.Ops.Length));
+            BridgeJsonWriter json = new BridgeJsonWriter().BeginObject()
+                .Prop("answer", applied > 0 ? "edited" : "nothing_to_do")
+                .Prop("applied", (long)applied)
+                .Prop("refused", (long)(args.Ops.Length - applied))
+                .PropRaw("results", results.ToString());
+            bool open = true;
+            try
+            {
+                OpenReviewKind(hub, args.ReviewId, document);
+            }
+            catch (BridgeException)
+            {
+                open = false;   // the edits ended the review (every row deleted)
+            }
+
+            if (open)
+                WriteReview(json, args.ReviewId, kind, all ? null : touched, BridgeReadJson.KeepsText(work.Privacy));
+            else
+                json.Prop("review_id", args.ReviewId).Prop("state", "ended");
+            if (applied > 0)
+                json.Prop("undo", Undo);
+            log.Write(json);
+            hub.Succeed(work, json.EndObject().ToString(), Outcome(applied > 0 ? "edited" : "nothing_to_do",
+                new Dictionary<string, double> { { "applied", applied }, { "refused", args.Ops.Length - applied } }));
+        }
+
+        /// <summary>One operation of the room review, as the window runs it (ReviewApp.Edit with HVACREVIEWDO's queue run at once in this command).</summary>
+        private static string RunRoomsOp(ReviewOp op)
+        {
+            ReviewApp app = ReviewApp.Instance;
+            if (app.Session == null)
+                return "the review has ended";
+            string error;
+            if (app.Session.Model.Plan(op, out error) == null)
+                return error;
+            bool before = ReviewActions.Inline;
+            ReviewActions.Inline = true;
+            try
+            {
+                return app.Edit(op) ? null : "refused by the review window";
+            }
+            finally
+            {
+                ReviewActions.Inline = before;
+            }
+        }
+
+        /// <summary>The state of an open review for the AI: summary and rows (all, or only <paramref name="only"/>: ids of the rows an edit touched).</summary>
+        private static void WriteReview(BridgeJsonWriter json, string id, string kind, List<string> only, bool keepText)
+        {
+            json.Prop("review_id", id).Prop("kind", kind).Prop("state", BridgeReviewStates.Open);
+            if (kind == RoomsReviewKind)
+            {
+                ReviewModel model = ReviewApp.Instance.Session.Model;
+                json.Prop("summary", model.Summary())
+                    .Prop("rooms", (long)model.RoomCount)
+                    .Prop("shafts", (long)model.ShaftCount)
+                    .Prop("total_area_m2", Math.Round(model.TotalAreaM2, 2))
+                    .Name("rows").BeginArray();
+                foreach (DraftRoom room in model.Rooms.Where(r => only == null || only.Contains(r.Id, StringComparer.OrdinalIgnoreCase)).Take(MaxRows))
+                {
+                    json.BeginObject().Prop("id", room.Id).Prop("kind", room.IsShaft ? "shaft" : "room").Prop("area_m2", room.AreaM2)
+                        .Prop("source", room.Source);
+                    if (keepText && !string.IsNullOrWhiteSpace(room.Name))
+                        json.Prop("name", room.Name);
+                    string flags = model.FlagTextOf(room);
+                    if (flags.Length > 0)
+                        json.Prop("flags", flags);
+                    json.Name("vertices").BeginArray();
+                    foreach (double[] point in room.Polygon.Take(64))
+                        json.Numbers(Math.Round(point[0], 1), Math.Round(point[1], 1));
+                    json.EndArray().EndObject();
+                }
+
+                json.EndArray();
+                return;
+            }
+
+            LoadUnitsModel units = LoadUnitsApp.Instance.Session.Model;
+            json.Prop("summary", units.Summary())
+                .Prop("safety_factor", units.Safety)
+                .Prop("total_kw", Math.Round(units.TotalKw, 3))
+                .Prop("units", (long)units.UnitCount)
+                .Prop("family", units.Family.Name)
+                .Prop("models_kw", UnitCatalog.KwListText(units.Family))
+                .Prop("table_is_placeholder", units.Placeholder)
+                .Name("rows").BeginArray();
+            WriteLoadUnitsRows(json, units, units.Rows.Where(r => only == null || only.Contains(r.Id, StringComparer.OrdinalIgnoreCase)), keepText);
+            json.EndArray();
         }
 
         // ---- test_review (test mode) ---------------------------------------------------------------------------
@@ -1459,8 +1698,12 @@ namespace HvacAiCadAddin.Commands
             return what + " must be one of " + string.Join(", ", UnitCatalog.AllFamilies.Select(f => f.Name)) + ".";
         }
 
-        /// <summary>U5: the per-room choices by room id (family names checked against the catalog, flexible duct length against the profile limits), or null + error.</summary>
-        internal static Dictionary<string, RoomUnitOverride> RoomOverridesFor(BridgeRoomUnitArgs[] rooms, out string error)
+        /// <summary>
+        /// U5: the per-room choices by room id (family names checked against the catalog, flexible duct length against the profile limits), or null +
+        /// error. Plan P1: the model (kW) must be one of the room's family (its own, else <paramref name="settings"/>' default; not checked when
+        /// both are unknown), the wall offset is for ducted / packaged units only.
+        /// </summary>
+        internal static Dictionary<string, RoomUnitOverride> RoomOverridesFor(BridgeRoomUnitArgs[] rooms, UnitSettings settings, out string error)
         {
             error = null;
             Dictionary<string, RoomUnitOverride> result = new Dictionary<string, RoomUnitOverride>(StringComparer.OrdinalIgnoreCase);
@@ -1484,7 +1727,26 @@ namespace HvacAiCadAddin.Commands
                     return null;
                 }
 
-                result[room] = new RoomUnitOverride { Family = family == null ? null : family.Name, Variant = item.Variant == null ? null : item.Variant.Trim(), FlexMm = flex };
+                UnitFamily effective = family ?? (settings == null ? null : UnitCatalog.Find(settings.Family));
+                if (item.Model.HasValue && effective != null && UnitCatalog.ModelOfKw(effective, item.Model.Value) == null)
+                {
+                    error = string.Format(CultureInfo.InvariantCulture, "room {0}: model {1:0.0##} kW is not a {2} model; the models are {3}.",
+                        room, item.Model.Value, effective.Name, UnitCatalog.KwListText(effective));
+                    return null;
+                }
+
+                if (item.OffsetMm.HasValue && effective != null && !LoadUnitsModel.IsAssemblyFamily(effective))
+                {
+                    error = "room " + room + ": offset_mm is for ducted and packaged units only (the family " + effective.Name + " has no wall offset).";
+                    return null;
+                }
+
+                result[room] = new RoomUnitOverride
+                {
+                    Family = family == null ? null : family.Name, Variant = item.Variant == null ? null : item.Variant.Trim(), FlexMm = flex,
+                    ModelKw = item.Model, Units = item.Units ?? 0, OffsetMm = item.OffsetMm,
+                    Type = item.Type == null ? null : item.Type.Trim(), WPerM2 = item.WPerM2
+                };
             }
 
             return result;
@@ -1500,7 +1762,7 @@ namespace HvacAiCadAddin.Commands
             UnitSettings settings = UnitSettingsFor(UnitSettingsStore.Load(), args, out error);
             if (settings == null)
                 throw new BridgeException(BridgeErrorCodes.BadArgs, error);
-            Dictionary<string, RoomUnitOverride> overrides = RoomOverridesFor(args.Rooms, out error);
+            Dictionary<string, RoomUnitOverride> overrides = RoomOverridesFor(args.Rooms, settings, out error);
             if (overrides == null)
                 throw new BridgeException(BridgeErrorCodes.BadArgs, error);
 

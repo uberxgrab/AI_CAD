@@ -66,8 +66,9 @@ review_open at once; the user edits and presses Commit / Cancel in CAD, which ca
 time: do not call the next step, ask the user, then read the end with cad_result(review_id)
 (review_open = still reviewing, committed, cancelled, abandoned). review=false keeps the Yes/No. propose_load_units works the same
 way for loads and indoor units (one review window; no Yes/No path). propose_units / propose_load_units also take
-family (the project default unit family) and rooms = [{room, family, variant, flex_mm}] (per room: the family, the
-assembly variant and the flexible duct length of a ducted unit); get_unit_profiles / set_unit_profile read and edit
+family (the project default unit family) and rooms = [{room, family, model, units, variant, flex_mm, offset_mm}] (per room;
+model = unit kW; propose_load_units also type, w_per_m2); review_read / review_edit(review_id) read and edit an OPEN
+review window (Commit / Cancel stay the user's); get_unit_profiles / set_unit_profile read and edit
 the room-type assembly profiles (unit_profiles.json; no CAD needed, the file is in the repository: say so); move_unit
 moves the ONE selected unit with its assembly (target pick / [x, y] / a wall side with offset_mm; Yes/No in CAD);
 propose_risers (HVACMEPRISER: duct / water / drain risers) needs no selection: the AI passes kind, pair, settings and
@@ -457,16 +458,18 @@ def propose_rooms(wall_layers: list[str] | None = None, max_opening: float | Non
 @cad_tool(read_only=False)
 def propose_loads(type_overrides: dict[str, str] | None = None, w_per_m2: dict[str, float] | None = None,
                   safety_factor: float | None = None, dry_run: bool = False, session: int | None = None,
-                  privacy_mode: str | None = None, ctx: Context | None = None) -> CadToolResult:
+                  privacy_mode: str | None = None, ctx: Context | None = None,
+                  rooms: list[dict] | None = None) -> CadToolResult:
     """HVACLOAD on the room outlines (HVAC-ROOM, made by propose_rooms / HVACROOMS) the user selected in CAD: the room
     type comes from the room name, load = area x W/m2 of the type x safety factor, computed here with heat_load; CAD
     prints the table and the user answers Yes/No there (one undo group): HVACAI_LOAD data on each room, a kW line on
     its label and the CSV summary next to the drawing, as HVACLOAD. The W/m2 table holds PLACEHOLDER values until the
     user sends theirs: always say so. type_overrides = {room id or handle: type key}, w_per_m2 = {type key: W/m2} for
     this call only (the table file is never changed), safety_factor 0.5-3 (default: the HVACLOAD dialog's remembered
-    value). dry_run = compute only, nothing sent to CAD. Returns found (rows, total kW), room_types and `answer`."""
+    value). rooms = [{room: id or handle, type, w_per_m2}] per room (this call only). dry_run = compute only, nothing sent
+    to CAD. Returns found (rows, total kW), room_types and `answer`."""
     return cad_tools.propose_loads(type_overrides, w_per_m2, safety_factor, dry_run, session, privacy_mode,
-                                   _progress(ctx))
+                                   _progress(ctx), rooms)
 
 
 @cad_tool(read_only=False)
@@ -482,7 +485,9 @@ def propose_units(max_kw: float | None = None, max_units: int | None = None, cle
     remembered ones. family = the project default unit family (FCU-CAS cassette, FCU-WALL, FCU-DUCT, IU-CAS, IU-WALL,
     IU-DUCT, IU-AP-TRAN, IU-TU-DUNG, IDU; default the dialog's, the cassette); rooms = [{room: id, family, variant,
     flex_mm}] gives a room its own family, and for a ducted / packaged unit the assembly variant (1, 2, ...; default the
-    room type's profile) and the flexible duct length (300-3000 mm); ids not found are listed in rooms_not_found.
+    room type's profile) and the flexible duct length (300-3000 mm); also model (unit kW of the room's family, e.g. 7.1; smaller
+    than the load = placed with a warning), units (count) and offset_mm (ducted unit to wall). type / w_per_m2 are refused
+    (use propose_loads rooms). Ids not found are listed in rooms_not_found.
     The user still decides in CAD (Yes/No). Returns per room the family, model and count, and `answer`."""
     return cad_tools.propose_units(max_kw, max_units, clearance, tolerance_pct, session, privacy_mode, _progress(ctx),
                                    family, rooms)
@@ -507,9 +512,9 @@ def propose_load_units(safety_factor: float | None = None, max_kw: float | None 
     (written: rooms, units, total_kw, csv_file) | cancelled | abandoned (drafts erased / undone, the drawing closed).
     A second review is refused while one is open in the drawing. safety_factor 0.5-3, max_kw, max_units, clearance,
     tolerance_pct as in propose_loads / propose_units (not passed = the dialogs' remembered values; nothing is saved).
-    family and rooms = [{room: id, family, variant, flex_mm}] as in propose_units (project default family, per-room
-    family, assembly variant and flexible duct length); they fill the review's Family / Var. / Flex columns, the user
-    changes them in the window; room_options_refused / rooms_not_found list what could not be applied.
+    family and rooms = [{room: id, type, w_per_m2, family, model, units, variant, flex_mm, offset_mm}] as in propose_units
+    plus the room type and W/m2 per room; they are applied as the window's own edits, the user changes them there;
+    room_options_refused / rooms_not_found list what could not be applied.
     review=false is refused: propose_loads then propose_units stay as the Yes/No flow."""
     return cad_tools.propose_load_units(safety_factor, max_kw, max_units, clearance, tolerance_pct, review, session,
                                         privacy_mode, _progress(ctx), family, rooms)
@@ -531,6 +536,25 @@ def move_unit(room: str | None = None, unit: int | None = None, target: str | li
     problems come back in new_warnings. CAD previews the group and the user answers Yes/No there (one undo group: U
     once). The parts' footprints are their extents. Returns `answer`, the unit, from / to, the rotation and the warnings."""
     return cad_tools.move_unit(room, unit, target, offset_mm, rotation, session, privacy_mode, _progress(ctx))
+
+
+@cad_tool(read_only=True)
+def review_read(review_id: str, session: int | None = None, privacy_mode: str | None = None,
+                ctx: Context | None = None) -> CadToolResult:
+    """Rows (values, flags), summary and kind (rooms | load_units) of the OPEN review window of review_id. Refused
+    when it has ended (committed / cancelled / abandoned)."""
+    return cad_tools.review_read(review_id, session, privacy_mode, _progress(ctx))
+
+
+@cad_tool(read_only=False)
+def review_edit(review_id: str, ops: list[dict], session: int | None = None, privacy_mode: str | None = None,
+                ctx: Context | None = None) -> CadToolResult:
+    """Edits the OPEN review window of review_id, the window shows it; one undo group per call. ops in order, e.g.
+    {op: "set_wm2", id: "R2", value: 200}. rooms: rename(name), shaft, set_type(kind room|shaft), delete,
+    move_vertex(index, x, y). load_units: set_type(type), set_wm2(value), set_safety(value), set_model(model kW, count),
+    auto_model, skip, reset_units, move_unit(index, x, y), set_family(family), set_variant(variant), set_flex(value mm),
+    set_offset(value mm). No commit / cancel: the user presses them. Returns per-op results and the touched rows."""
+    return cad_tools.review_edit(review_id, ops, session, privacy_mode, _progress(ctx))
 
 
 @cad_tool(read_only=False)
@@ -690,6 +714,10 @@ Làm việc trên bản vẽ ĐANG MỞ trong CAD (cầu nối AI):
       phòng). Người dùng vẫn quyết định trong CAD (Yes/No hoặc cửa sổ duyệt). get_unit_profiles xem hồ sơ từng loại phòng
       (bedroom, living, office, meeting, corridor, other); set_unit_profile(room_type, family, variant, flex_mm, offset_mm)
       sửa file unit_profiles.json trong kho (nói rõ với người dùng; áp dụng cho lần đặt kế tiếp, không làm lại dàn đã đặt).
+      Theo từng phòng (chỉ lần gọi này): propose_loads rooms=[room, type, w_per_m2]; propose_units rooms thêm model (kW của
+      họ dàn), units, offset_mm; propose_load_units nhận cả type, w_per_m2. Dàn nhỏ hơn tải vẫn đặt, có cảnh báo: nói lại.
+      Khi cửa sổ duyệt đang mở: review_read(review_id) đọc các dòng, review_edit(review_id, ops) sửa theo yêu cầu của người
+      dùng; Commit / Cancel luôn do NGƯỜI DÙNG bấm.
       Dời một dàn đã đặt cùng cụm hộp gió / miệng gió / ống mềm: người dùng chọn đúng block dàn đó rồi
       move_unit(target="pick" | [x, y] | "north" / "south" / "east" / "west" kèm offset_mm, rotation tùy chọn; room / unit
       khi vùng chọn có nhiều dàn). CAD hiện preview, người dùng bấm Yes/No; new_warnings là các cảnh báo MỚI do việc dời.

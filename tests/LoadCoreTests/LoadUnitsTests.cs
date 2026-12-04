@@ -64,6 +64,7 @@ namespace LoadCoreTests
             Check.Case("room family", RoomFamily);
             Check.Case("assembly edits: family, variant, flexible duct", AssemblyEdits);
             Check.Case("moved units", MovedUnits);
+            Check.Case("AI edits (plan P1): model by kW, local pins, wall offset", AiEdits);
         }
 
         // ---- LoadCore.Classify
@@ -646,6 +647,76 @@ namespace LoadCoreTests
             Check.Equal("one moved", 1, model.MovedCount);
             Check.Equal("the row counts it", 1, model.Find("R2").MovedUnits);
             Check.Contains("the line for the window", model.MovedText(), "moved by hand: 1");
+        }
+
+        // Plan P1 of docs/AI_EDIT_FLEX_PLAN.md: the model as the kW of the row's family (set_model "model"), pins of the local families (index 0
+        // in the catalog: pin key 1000 + 10 x kW), the unit to wall offset (set_offset, kept as a tenth tag value) and move_unit without a point.
+        private static void AiEdits()
+        {
+            LoadTable table = Table();
+            LoadUnitsModel model = Sample(table, false);
+            string error;
+            // R1 8.3358 kW, cassette: model 7.1 by kW = the pin of index 63; two units cover it, as by the index
+            LoadUnitsEdit edit = PlanOk(model, new LoadUnitsOp { Op = "set_model", Id = "R1", Model = 7.1 });
+            Check.Equal("7.1 kW is index 63", 63, edit.Row.PinIndex);
+            Check.Equal("two units", 2, edit.Row.Choice.Units);
+            edit = PlanOk(model, new LoadUnitsOp { Op = "set_model", Id = "R1", Model = 5.6, Count = 1 });
+            Check.Equal("one 5.6 kW", "FCU-CAS-5.6 kW", edit.Row.Choice.Model.BlockName);
+            Check.True("smaller than the load: still chosen, undersized", edit.Row.Choice.Undersized);
+            Check.Contains("and flagged", model.FlagTextOf(edit.Row), LoadUnitsModel.FlagUndersized);
+            Check.True("7.5 kW is no cassette model", model.Plan(new LoadUnitsOp { Op = "set_model", Id = "R1", Model = 7.5 }, out error) == null);
+            Check.Contains("the refusal lists the kW values", error, "2.8, 3.6, 4.5, 5.6, 7.1, 9.0, 11.2, 14.0, 16.0 kW");
+            Check.Equal("model 0: the program chooses", 0, PlanOk(model, new LoadUnitsOp { Op = "set_model", Id = "R1", Model = 0, Count = 2 }).Row.PinIndex);
+
+            // a local family (every model has index 0 in the catalog): its models are pinned by 1000 + 10 x kW
+            Check.Equal("pin key of IU-CAS 7.1 kW", 1071, UnitCatalog.PinKeyOf(UnitCatalog.ModelOfKw(UnitCatalog.LocalCassette, 7.1)));
+            Check.Equal("pin key of a Daikin model is its index", 63, UnitCatalog.PinKeyOf(UnitCatalog.ModelOfKw(UnitCatalog.Cassette, 7.1)));
+            Check.Equal("IDU 100000 BTUH is 29.3 kW", "IDU-100000 BTUH", UnitCatalog.ModelOfKw(UnitCatalog.Packaged, 29.3).BlockName);
+            Check.True("no IU-CAS 8 kW", UnitCatalog.ModelOfKw(UnitCatalog.LocalCassette, 8) == null);
+            LoadUnitsRow r1 = model.Find("R1");
+            r1.Family = "IU-CAS";
+            model.Compute(r1);
+            edit = PlanOk(model, new LoadUnitsOp { Op = "set_model", Id = "R1", Model = 5.0 });
+            Check.Equal("local pin", 1050, edit.Row.PinIndex);
+            Check.Equal("the pinned local model", "IU-CAS 5.0 kW", edit.Row.Choice.Model.BlockName);
+            Check.Equal("as many as it needs (8.3358 kW over 5.0)", 2, edit.Row.Choice.Units);
+            Check.True("the pin key reads back", model.ModelOf(1050, UnitCatalog.LocalCassette).Kw == 5.0);
+            Check.True("an index pin of another family is refused", model.Plan(new LoadUnitsOp { Op = "set_model", Id = "R1", Index = 63 }, out error) == null);
+
+            // set_offset: ducted / packaged rows only, 0-5000 mm, negative = the profile's; the units are placed again
+            Check.True("offset of a cassette-like family is refused", model.Plan(new LoadUnitsOp { Op = "set_offset", Id = "R1", Value = 800 }, out error) == null);
+            Check.Contains("says why", error, "ducted and packaged");
+            r1.Family = "FCU-DUCT";
+            model.Compute(r1);
+            edit = PlanOk(model, new LoadUnitsOp { Op = "set_offset", Id = "R1", Value = 800 });
+            Check.Near("offset set", 800, edit.Row.OffsetMm.Value);
+            Check.True("a placement edit", edit.Kind == LoadUnitsEditKind.Placement);
+            Check.False("negative: the profile's", PlanOk(model, new LoadUnitsOp { Op = "set_offset", Id = "R1", Value = -1 }).Row.OffsetMm.HasValue);
+            Check.True("above 5000 mm is refused", model.Plan(new LoadUnitsOp { Op = "set_offset", Id = "R1", Value = 5001 }, out error) == null);
+
+            // the tag keeps the offset as a tenth value; without it the nine / six values are unchanged
+            LoadUnitsRow row = new LoadUnitsRow { Type = "bedroom", Family = "FCU-DUCT", OffsetMm = 650 };
+            object[] values = LoadUnitsTags.RoomValues(row, 1.1);
+            Check.Equal("ten values with an offset", 10, values.Length);
+            List<object> list = new List<object> { LoadUnitsTags.RoomDraftApp };
+            list.AddRange(values);
+            LoadUnitsRow back = new LoadUnitsRow();
+            double safety;
+            Check.True("read", LoadUnitsTags.ReadRoom(list, back, out safety));
+            Check.Near("offset back", 650, back.OffsetMm.Value);
+            Check.Equal("family back", "FCU-DUCT", back.Family);
+            Check.Equal("zero offset kept", 10, LoadUnitsTags.RoomValues(new LoadUnitsRow { Type = "office", OffsetMm = 0 }, 1.1).Length);
+            list = new List<object> { LoadUnitsTags.RoomDraftApp };
+            list.AddRange(LoadUnitsTags.RoomValues(new LoadUnitsRow { Type = "office", Family = "FCU-DUCT" }, 1.1));
+            back = new LoadUnitsRow { OffsetMm = 10 };
+            Check.True("read nine", LoadUnitsTags.ReadRoom(list, back, out safety));
+            Check.False("nine values: no offset", back.OffsetMm.HasValue);
+            Check.Near("a copy keeps the offset", 650, row.CloneValues().OffsetMm.Value);
+
+            // move_unit from the AI path without a point (NaN) is refused
+            Check.True("move_unit without x, y", model.Plan(new LoadUnitsOp { Op = "move_unit", Id = "R1", Index = 1, X = double.NaN, Y = 0 }, out error) == null);
+            LoadUnitsOp parsed = LoadUnitsScript.Parse("{\"ops\":[{\"op\":\"set_model\",\"id\":\"R1\",\"model\":7.1,\"count\":2}]}").Ops[0];
+            Check.Near("the script reads model", 7.1, parsed.Model.Value);
         }
 
         private static void AssemblyEdits()

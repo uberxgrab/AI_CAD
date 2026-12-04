@@ -1,0 +1,23 @@
+{
+ "scenario": "bridge_load_units_rooms",
+ "about": "propose_load_units with per-room loads and units (plan P1 of docs/AI_EDIT_FLEX_PLAN.md) on the rooms of 'load' (no loads yet; safety factor 1.1, the default in test mode). rooms = R2 300 W/m2 with model 5.6 kW and units 1: 36 x 300 x 1.1 = 11.88 kW, one 5.6 kW cassette (index 50) is smaller than the load: placed anyway, flagged and warned in Vietnamese; R3 type meeting (250 W/m2) with model 7.1 kW and units 2: 22.04 x 250 x 1.1 = 6.061 kW, two 7.1 kW cassettes (63). The add-in applies them as the review's own operations (set_wm2, set_type, set_model with the kW), the test answer commits, cad_result says committed. [run-derived]: the unit positions are not checked.",
+ "checks": [
+  {"name": "R2: bedroom, its own 300 W/m2, 11.88 kW, safety 1.1", "where": {"type": "LWPOLYLINE", "xdata": {"HVACAI_LOAD": ["bedroom", 300, 11.88, 1.1], "HVACAI_ROOM": ["R2", "room", "PHONG NGU", 36]}}, "count": 1},
+  {"name": "R3: meeting 250 W/m2, 6.06 kW (two decimals in the dump)", "where": {"type": "LWPOLYLINE", "xdata": {"HVACAI_LOAD": ["meeting", 250, 6.06, 1.1], "HVACAI_ROOM": ["R3", "room", "VAN PHONG", 22.04]}}, "count": 1},
+  {"name": "R2: ONE 5.6 kW cassette, smaller than the load (the AI's model)", "where": {"type": "INSERT", "block": "FCU-CAS-5.6 kW", "xdata": {"HVACAI_PLACED": ["R2", 50, 5.6, 1, 1]}}, "count": 1},
+  {"name": "R3 first of two 7.1 kW", "where": {"type": "INSERT", "block": "FCU-CAS-7.1 kW", "xdata": {"HVACAI_PLACED": ["R3", 63, 7.1, 1, 2]}}, "count": 1},
+  {"name": "R3 second of two 7.1 kW", "where": {"type": "INSERT", "block": "FCU-CAS-7.1 kW", "xdata": {"HVACAI_PLACED": ["R3", 63, 7.1, 2, 2]}}, "count": 1},
+  {"name": "no draft tag is left", "where": {"xdata_without": ["HVACAI_LOADDRAFT", "HVACAI_UNITDRAFT"]}, "count": 9},
+  {"name": "3 outlines, 3 labels, 3 units", "where": {}, "count": 9}
+ ],
+ "reply_checks": [
+  {"name": "review_open with the per-room values applied, R2 flagged and warned", "id": "loadunits", "data": {
+   "status": "review_open", "answer": "review_open", "kind": "load_units",
+   "items": [{"id": "R1"},
+             {"id": "R2", "type": "bedroom", "w_per_m2": 300, "load_kw": 11.88, "units": 1, "model": "FCU-CAS-5.6 kW", "unit_kw": 5.6, "pinned_kw": 5.6, "pinned_units": 1, "w_by_user": true, "flags": "re:dàn nhỏ hơn tải"},
+             {"id": "R3", "type": "meeting", "w_per_m2": 250, "units": 2, "model": "FCU-CAS-7.1 kW", "pinned_kw": 7.1, "pinned_units": 2}],
+   "warnings": ["re:^Phòng R2: .*nhỏ hơn tải"]}},
+  {"name": "cad_result: committed, two rooms with loads and three units", "id": "result", "data": {
+   "state": "committed", "status": "committed", "kind": "load_units", "written": {"units": 3}}}
+ ]
+}

@@ -1,0 +1,8 @@
+; The AI inside the room review (plan P1 of docs/AI_EDIT_FLEX_PLAN.md): propose_rooms opens the review (no test answer, it stays open),
+; review_read reads the drafts, review_edit renames R2, turns the shaft R1 into a room, moves two vertices of R3 and asks to delete R9 (no
+; such row: refused, the others still run), then the test tool test_review presses Commit as the user would.
+(setvar "PICKFIRST" 1)
+(sssetfirst nil (ssget "_C" '(-1000 -1000) '(11000 7000)))
+HVACAIBRIDGE
+_Serve
+120

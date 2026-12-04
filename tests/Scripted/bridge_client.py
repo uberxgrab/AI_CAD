@@ -10,7 +10,9 @@ one idle pipe connection so _Serve keeps serving while Python works between the 
 REAL MCP tool functions of aitools/cad_tools.py listed in the calls file ([{"id", "tool", "args"}]; only the tools in
 TOOLS). A string argument "@<id>.<key>" is the value of that key in the data returned by the call with that id (the review
 id of an earlier propose_rooms, for cad_result); "until": [states] repeats the call every 0.3 s until its "state" is one of
-them (the end of a review that the add-in's test answer commits or cancels a moment after the request answered review_open). Each result is written as a protocol-like result line {"type": "result", "id", "ok": true, "data"} (an error as
+them (the end of a review that the add-in's test answer commits or cancels a moment after the request answered review_open). The
+tool "test_review" is the add-in's test tool sent as it is (bridge.request: Commit / Cancel pressed as the user would, plan P1's
+bridge_review_edit / bridge_rooms_review_ai, whose review stays open for review_read / review_edit first). Each result is written as a protocol-like result line {"type": "result", "id", "ok": true, "data"} (an error as
 {"type": "error", "id", "code", "message"}) to the responses file, which HVACTESTDUMP copies next to the dump for the
 reply_checks of compare.py. The file is written BEFORE the idle connection is closed, so it exists when _Serve ends.
 AITOOLS_CONFIG (set by the runner) keeps the Python work folder in the run's work folder.
@@ -27,7 +29,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
 TOOLS = {"propose_rooms", "propose_loads", "propose_units", "propose_routes", "propose_load_units", "cad_selection",
-         "cad_tagged", "cad_drawing_info", "cad_result"}
+         "cad_tagged", "cad_drawing_info", "cad_result", "review_read", "review_edit", "test_review"}
 
 
 def resolve(value, data_by_id: dict):
@@ -75,7 +77,10 @@ def main(argv: list[str]) -> int:
                 continue
             try:
                 args = resolve(call.get("args") or {}, data_by_id)
-                data = getattr(cad_tools, tool)(**args)
+                if tool == "test_review":
+                    data = bridge.request(bridge.pick_session(), tool, args, "normal")["data"]
+                else:
+                    data = getattr(cad_tools, tool)(**args)
                 until = call.get("until")
                 while until and data.get("state") not in until and time.monotonic() < deadline:
                     time.sleep(0.3)

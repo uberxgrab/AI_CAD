@@ -23,6 +23,7 @@ namespace UnitCoreTests
             Check.Case("choose tolerance", ChooseTolerance);
             Check.Case("choose split", ChooseSplit);
             Check.Case("choose limits", ChooseLimits);
+            Check.Case("choose with a pinned model / number (plan P1)", ChoosePinnedCase);
             Check.Case("settings round trip", SettingsRoundTrip);
             Check.Case("settings bad values", SettingsBad);
             Check.Case("room and load tags", Tags);
@@ -1020,6 +1021,35 @@ namespace UnitCoreTests
             AssemblySample boxes = Sample(library, "FCU-2.8 kW", "0");
             PlacedAssembly b = AssemblyPlacer.Place(boxes, 0, 0, 0, false, 2000);
             Check.Equal("boxes only: parts kept", boxes.Parts.Count, b.Parts.Count);
+        }
+
+        // Plan P1 of docs/AI_EDIT_FLEX_PLAN.md: the model per room as the kW of its family, pinned with or without a number of units.
+        private static void ChoosePinnedCase()
+        {
+            UnitSettings s = new UnitSettings();
+            UnitModel cas71 = UnitCatalog.ModelOfKw(UnitCatalog.Cassette, 7.1);
+            Check.Equal("7.1 kW cassette by kW", "FCU-CAS-7.1 kW", cas71.BlockName);
+            Check.Equal("7.12 kW is still 7.1 (0.06 kW)", "FCU-CAS-7.1 kW", UnitCatalog.ModelOfKw(UnitCatalog.Cassette, 7.12).BlockName);
+            Check.True("7.5 kW is none", UnitCatalog.ModelOfKw(UnitCatalog.Cassette, 7.5) == null);
+            UnitChoice c = UnitSelector.ChoosePinned(10.0, UnitCatalog.Cassette, s, cas71, 0);
+            Check.Equal("10 kW over 7.1: two units", 2, c.Units);
+            Check.Equal("the pinned model", "FCU-CAS-7.1 kW", c.Model.BlockName);
+            Check.False("covered", c.Undersized);
+            c = UnitSelector.ChoosePinned(10.0, UnitCatalog.Cassette, s, cas71, 1);
+            Check.Equal("one pinned unit", 1, c.Units);
+            Check.True("smaller than the load: undersized but chosen", c.Undersized);
+            c = UnitSelector.ChoosePinned(10.0, UnitCatalog.Cassette, s, null, 3);
+            Check.Equal("only the number: three units", 3, c.Units);
+            Check.Equal("chosen for 3.33 kW each: 3.6", "FCU-CAS-3.6 kW", c.Model.BlockName);
+            c = UnitSelector.ChoosePinned(10.0, UnitCatalog.Cassette, s, null, 0);
+            UnitChoice plain = UnitSelector.Choose(10.0, UnitCatalog.Cassette, s, 0);
+            Check.True("nothing pinned = Choose", c.Units == plain.Units && ReferenceEquals(c.Model, plain.Model));
+            Check.True("no load: no choice", UnitSelector.ChoosePinned(0, UnitCatalog.Cassette, s, cas71, 1) == null);
+            UnitModel wall50 = UnitCatalog.ModelOfKw(UnitCatalog.LocalWall, 5.0);
+            Check.Equal("local wall pin key", 1050, UnitCatalog.PinKeyOf(wall50));
+            Check.True("pin key back", ReferenceEquals(wall50, UnitCatalog.ModelOfPin(UnitCatalog.LocalWall, 1050)));
+            Check.True("pin 0 is none", UnitCatalog.ModelOfPin(UnitCatalog.LocalWall, 0) == null);
+            Check.Equal("kW list", "2.5, 3.5, 5.0, 6.0, 7.1 kW", UnitCatalog.KwListText(UnitCatalog.LocalWall));
         }
 
         private static void AssemblyChecksCase()

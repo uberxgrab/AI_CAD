@@ -516,6 +516,8 @@ namespace HvacAiCadAddin.Review
             UnitAction action = LoadUnitsModel.ActionFor(next);
             if (edit.Kind == LoadUnitsEditKind.Assembly && (action == UnitAction.None || action == UnitAction.Swap))
                 action = UnitAction.Swap;
+            if (edit.Kind == LoadUnitsEditKind.Placement)
+                action = next.Choice == null ? UnitAction.Erase : UnitAction.Replace;   // another wall offset: the units are placed again
             if (action == UnitAction.Keep)
                 log(string.Format(CultureInfo.InvariantCulture,
                     "\nHVACLOADUNITS: room {0} asks for {1}, but its units were moved by hand: they stay. Reset units places them again.",
@@ -548,7 +550,8 @@ namespace HvacAiCadAddin.Review
             return values.Length < 9 ? tag : WithAssembly(tag, values);
         }
 
-        // The family, assembly variant and flexible duct length follow the six values when the room has them (see LoadUnitsTags.RoomValues).
+        // The family, assembly variant and flexible duct length (and the wall offset, plan P1) follow the six values when the room has them
+        // (see LoadUnitsTags.RoomValues).
         private static ResultBuffer WithAssembly(ResultBuffer six, object[] values)
         {
             List<TypedValue> all = new List<TypedValue>(six.AsArray());
@@ -556,6 +559,8 @@ namespace HvacAiCadAddin.Review
             all.Add(new TypedValue((int)DxfCode.ExtendedDataAsciiString, (string)values[6]));
             all.Add(new TypedValue((int)DxfCode.ExtendedDataAsciiString, (string)values[7]));
             all.Add(new TypedValue((int)DxfCode.ExtendedDataReal, (double)values[8]));
+            if (values.Length > 9)
+                all.Add(new TypedValue((int)DxfCode.ExtendedDataReal, (double)values[9]));
             return new ResultBuffer(all.ToArray());
         }
 
@@ -919,7 +924,8 @@ namespace HvacAiCadAddin.Review
             RoomUnitPlan plan = new RoomUnitPlan
             {
                 Room = new RoomUnitInput { Id = row.Id, Name = row.Name, AreaM2 = row.AreaM2, Polygon = row.Polygon },
-                Choice = row.Choice, Family = row.Family, Variant = row.Variant, FlexMm = row.FlexMm, ProfileKey = RoomProfiles.OfType(row.Type)
+                Choice = row.Choice, Family = row.Family, Variant = row.Variant, FlexMm = row.FlexMm, OffsetMm = row.OffsetMm,
+                ProfileKey = RoomProfiles.OfType(row.Type)
             };
             List<RoomUnitInput> neighbours = new List<RoomUnitInput>();
             foreach (LoadUnitsRow other in model.Rows)
@@ -1129,7 +1135,7 @@ namespace HvacAiCadAddin.Review
                 return;
             List<KeyValuePair<int, string>> models = new List<KeyValuePair<int, string>>();
             foreach (UnitModel model in Session.Model.Family.Models)
-                models.Add(new KeyValuePair<int, string>(model.Index, model.Kw.ToString("0.0##", CultureInfo.InvariantCulture) + " kW"));
+                models.Add(new KeyValuePair<int, string>(UnitCatalog.PinKeyOf(model), model.Kw.ToString("0.0##", CultureInfo.InvariantCulture) + " kW"));
             Palette.SetChoices(Session.Model.TypeKeys(), models);
             Palette.SetFamilies(new List<string>(UnitCatalog.Families.Select(f => f.Name)));
             Palette.SetRows(Session.Rows());
@@ -1607,7 +1613,7 @@ namespace HvacAiCadAddin.Review
                     return;
                 }
 
-                if (op.IsOp("set_model"))
+                if (op.IsOp("set_model") && !op.Model.HasValue)
                 {
                     // Two cells, as the user edits them: the model, then the number of units.
                     palette.SimulateEdit(row, LoadUnitsPalette.ModelColumn, palette.LabelOfIndex(op.Index));

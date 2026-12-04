@@ -1,0 +1,29 @@
+{
+ "scenario": "bridge_review_edit",
+ "about": "The AI inside the loads and units review (plan P1 of docs/AI_EDIT_FLEX_PLAN.md): propose_load_units opens it (no test answer: it stays open), review_read reads the three rows, review_edit runs the operations of loadunits_edits.review.json in one call (safety 1.2, R3 meeting, R2 200 W/m2, R2's unit moved to 2000,3000, R2 300 W/m2, R3 model 7.1 kW x 2 given by its kW, R1 skipped) plus two that are refused and change nothing (set_offset of a cassette row, a 7.5 kW model that the cassette family does not have), then test_review presses Commit as the user would. The drawing must equal the one of loadunits_edits (same_as); review_read after the end is refused.",
+ "same_as": "loadunits_edits",
+ "checks": [
+  {"name": "nine entities, as loadunits_edits", "where": {}, "count": 9},
+  {"name": "no draft tag is left", "where": {"xdata_without": ["HVACAI_LOADDRAFT", "HVACAI_UNITDRAFT"]}, "count": 9}
+ ],
+ "reply_checks": [
+  {"name": "propose_load_units: review_open", "id": "loadunits", "data": {"status": "review_open", "answer": "review_open", "kind": "load_units", "rooms": 3}},
+  {"name": "review_read: the open review's three rows", "id": "read", "data": {
+   "kind": "load_units", "state": "review_open", "safety_factor": 1.1, "family": "FCU-CAS",
+   "rows": [{"id": "R1"}, {"id": "R2", "type": "bedroom", "load_kw": 5.94, "units": 1, "model": "FCU-CAS-7.1 kW"}, {"id": "R3", "type": "office"}]}},
+  {"name": "review_edit: seven applied, two refused with their reasons, all rows back (set_safety)", "id": "edit", "data": {
+   "answer": "edited", "applied": 7, "refused": 2, "undo": "U once", "safety_factor": 1.2,
+   "results": [{"op": "set_safety", "ok": true}, {"op": "set_type", "id": "R3", "ok": true}, {"op": "set_wm2", "ok": true},
+               {"op": "move_unit", "ok": true}, {"op": "set_wm2", "ok": true}, {"op": "set_model", "id": "R3", "ok": true},
+               {"op": "skip", "id": "R1", "ok": true},
+               {"op": "set_offset", "id": "R2", "ok": false, "error": "re:ducted and packaged"},
+               {"op": "set_model", "id": "R2", "ok": false, "error": "re:7\\.5 kW; the models are 2\\.8, 3\\.6"}],
+   "rows": [{"id": "R1", "skipped": true},
+            {"id": "R2", "w_per_m2": 300, "load_kw": 12.96, "units": 1, "model": "FCU-CAS-14 kW"},
+            {"id": "R3", "type": "meeting", "units": 2, "model": "FCU-CAS-7.1 kW", "pinned_kw": 7.1, "pinned_units": 2}]}},
+  {"name": "test_review: Commit pressed", "id": "user", "data": {"action": "commit"}},
+  {"name": "cad_result: committed after the AI's edits, R1 skipped", "id": "result", "data": {
+   "state": "committed", "status": "committed", "kind": "load_units", "written": {"rooms": 2, "units": 3, "skipped_rooms": 1}}},
+  {"name": "review_read after Commit is refused", "id": "after", "type": "error"}
+ ]
+}

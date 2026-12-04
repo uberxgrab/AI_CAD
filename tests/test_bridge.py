@@ -1043,6 +1043,100 @@ class Step6Tests(Base):
                         call(**bad)
         self.assertEqual(len(self.cad.requests), sent)
 
+    # ---- plan P1 of docs/AI_EDIT_FLEX_PLAN.md: per-room loads and units, the AI in the review windows
+
+    def test_loads_per_room_w_per_m2_p1(self):
+        handles = build_tagged_rooms(self.snap / "selection.dxf")
+        (self.snap / "handles.json").write_text(json.dumps(handles), encoding="utf-8")
+        self.defaults(safety=1.0)
+        table_file = REPO / "heat_load_table.json"
+        before = table_file.read_bytes()
+        out = cad_tools.propose_loads(rooms=[{"room": "R2", "w_per_m2": 180}, {"room": "D3", "type": "meeting", "w_per_m2": 200}],
+                                      dry_run=True)
+        rows = {r["id"]: r for r in out["found"]["rows"]}
+        self.assertEqual((rows["R2"]["type"], rows["R2"]["w_per_m2"]), ("bedroom", 180))   # the room's own W/m2, its type kept
+        self.assertAlmostEqual(rows["R2"]["load_kw"], 36 * 180 / 1000)
+        self.assertEqual((rows["R3"]["type"], rows["R3"]["w_per_m2"]), ("meeting", 200))   # by handle, type and W/m2
+        self.assertEqual(table_file.read_bytes(), before)                                 # this call only
+        self.cad.requests.clear()
+        for bad in ({"rooms": [{"room": "R2"}]}, {"rooms": [{"room": "R2", "type": "spaceship"}]},
+                    {"rooms": [{"room": "R2", "w_per_m2": 2500}]}, {"rooms": [{"room": "R2", "model": 7.1}]},
+                    {"rooms": [{"room": "R2", "w_per_m2": 1}, {"room": "R2", "w_per_m2": 2}]}, {"rooms": "R2"},
+                    {"rooms": [{"room": "R2", "type": "office"}], "type_overrides": {"R2": "meeting"}}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(cad_tools.CadToolError):
+                    cad_tools.propose_loads(**bad)
+        self.assertEqual(self.cad.requests, [])
+        with self.assertRaises(cad_tools.CadToolError) as cm:
+            cad_tools.propose_loads(rooms=[{"room": "R7", "w_per_m2": 100}], dry_run=True)
+        self.assertIn("R7", str(cm.exception))
+
+    def test_units_per_room_model_units_offset_p1(self):
+        self.cad.handlers["propose_units"] = lambda a: (["waiting_yes_no"], {"data": {"answer": "yes", "rooms": 1, "units": 1, "items": [
+            {"room": "R2", "load_kw": 11.88, "units": 1, "unit_kw": 5.6, "undersized": True, "model": "FCU-CAS-5.6 kW"}]}})
+        out = cad_tools.propose_units(rooms=[{"room": "R2", "model": 5.6, "units": 1}, {"room": "R1", "family": "FCU-DUCT", "offset_mm": 600}])
+        self.assertEqual(self.cad.requests[-1][1], {"rooms": [{"room": "R2", "model": 5.6, "units": 1},
+                                                               {"room": "R1", "family": "FCU-DUCT", "offset_mm": 600.0}]})
+        self.assertEqual(len(out["warnings"]), 1)
+        self.assertIn("nhỏ hơn tải", out["warnings"][0])                                  # placed anyway, said in Vietnamese
+        self.cad.handlers["propose_load_units"] = self.load_units_handler()
+        cad_tools.propose_load_units(rooms=[{"room": "R3", "type": "Meeting", "w_per_m2": 250, "model": 7.1, "units": 2}])
+        self.assertEqual(self.cad.requests[-1][1], {"rooms": [{"room": "R3", "model": 7.1, "units": 2, "type": "meeting",
+                                                                "w_per_m2": 250.0}]})
+        sent = len(self.cad.requests)
+        with self.assertRaises(cad_tools.CadToolError) as cm:
+            cad_tools.propose_units(rooms=[{"room": "R2", "w_per_m2": 200}])
+        self.assertIn("propose_loads", str(cm.exception))                                  # the rooms already carry their load
+        for bad in ({"rooms": [{"room": "R1", "model": 0}]}, {"rooms": [{"room": "R1", "units": 0}]},
+                    {"rooms": [{"room": "R1", "units": 2.5}]}, {"rooms": [{"room": "R1", "offset_mm": 6000}]},
+                    {"rooms": [{"room": "R1", "modell": 7.1}]}):
+            for call in (cad_tools.propose_units, cad_tools.propose_load_units):
+                with self.subTest(bad=bad, tool=call.__name__):
+                    with self.assertRaises(cad_tools.CadToolError):
+                        call(**bad)
+        with self.assertRaises(cad_tools.CadToolError):
+            cad_tools.propose_load_units(rooms=[{"room": "R1", "type": "spaceship"}])
+        self.assertEqual(len(self.cad.requests), sent)
+
+    def test_review_read_and_edit_p1(self):
+        seen = []
+        self.cad.handlers["propose_load_units"] = self.load_units_handler()
+        review_id = cad_tools.propose_load_units()["review_id"]
+        rows = [{"id": "R2", "type": "bedroom", "load_kw": 11.88, "units": 1, "unit_kw": 5.6, "flags": "dàn nhỏ hơn tải",
+                 "name": "PHONG NGU ACME"}]
+        self.cad.handlers["review_read"] = lambda a: (seen.append(("read", a)) or [], {"data": {
+            "review_id": a["review_id"], "kind": "load_units", "state": "review_open", "summary": "3 rooms", "rows": rows}})
+        self.cad.handlers["review_edit"] = lambda a: (seen.append(("edit", a)) or [], {"data": {
+            "answer": "edited", "applied": 2, "refused": 0, "results": [], "review_id": a["review_id"], "kind": "load_units",
+            "rows": rows, "undo": "U once"}})
+        out = cad_tools.review_read(review_id, mode="redact")
+        self.assertEqual((out["kind"], out["state"]), ("load_units", "review_open"))
+        self.assertEqual(out["rows"][0]["name"], "[text]")                                  # names masked as in the other replies
+        self.assertIn("nhỏ hơn tải", out["warnings"][0])
+        out = cad_tools.review_edit(review_id, [{"op": "set_wm2", "id": "R2", "value": "300"},
+                                                {"op": "Set_Model", "id": "R3", "model": 7.1, "count": 2}])
+        self.assertEqual(seen[-1], ("edit", {"review_id": review_id, "ops": [
+            {"op": "set_wm2", "id": "R2", "value": 300.0}, {"op": "set_model", "id": "R3", "model": 7.1, "count": 2}]}))
+        self.assertEqual(out["answer"], "edited")
+        self.assertIn("NGƯỜI DÙNG", out["answer_meaning"])                                  # Commit / Cancel stay the user's
+        sent = len(seen)
+        for ops in ([{"op": "commit"}], [{"op": "cancel"}], [], [{"op": "rename", "id": "R1", "name": "x"}],   # rename: a rooms op
+                    [{"op": "skip"}], [{"op": "skip", "id": "R1", "colour": 3}], [{"op": "set_wm2", "id": "R1", "value": "abc"}],
+                    [{"op": "skip", "id": "R1"}] * 51, "skip"):
+            with self.subTest(ops=ops):
+                with self.assertRaises(cad_tools.CadToolError):
+                    cad_tools.review_edit(review_id, ops)
+        with self.assertRaises(cad_tools.CadToolError) as cm:
+            cad_tools.review_edit(review_id, [{"op": "commit"}])
+        self.assertIn("NGƯỜI DÙNG", str(cm.exception))
+        with self.assertRaises(cad_tools.CadToolError):
+            cad_tools.review_read("")
+        self.assertEqual(len(seen), sent)                                                  # refused here, before CAD
+        self.cad.handlers["review_edit"] = lambda a: ([], {"error": ("failed", "The review r1 has ended: committed (as cad_result says).")})
+        with self.assertRaises(cad_tools.CadToolError) as cm:
+            cad_tools.review_edit(review_id, [{"op": "skip", "id": "R1"}])
+        self.assertIn("committed", str(cm.exception))
+
 
 @unittest.skipUnless(FAKE_EXE.is_file(), "tests/BridgeCoreTests not built (run tests\\run-core-tests.ps1)")
 class CSharpFakeServerTests(Base):

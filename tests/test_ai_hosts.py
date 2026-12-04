@@ -45,6 +45,8 @@ class AiHostsTests(unittest.TestCase):
         for tool in ("Edit", "Write", "Bash", "NotebookEdit"):
             self.assertIn(tool, settings["permissions"]["deny"])
         self.assertIn("mcp__hvac-cad__cad_result", settings["permissions"]["allow"])
+        self.assertIn("mcp__hvac-cad__review_read", settings["permissions"]["allow"])  # read only (plan P1)
+        self.assertNotIn("mcp__hvac-cad__review_edit", settings["permissions"]["allow"])
         self.assertNotIn("mcp__hvac-cad__export_boq", settings["permissions"]["allow"])
         mcp = json.loads((self.target / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["hvac-cad"]
         for p in [mcp["command"], *mcp["args"]]:

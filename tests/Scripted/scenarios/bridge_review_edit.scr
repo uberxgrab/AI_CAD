@@ -1,0 +1,9 @@
+; The AI inside the loads and units review (plan P1 of docs/AI_EDIT_FLEX_PLAN.md): propose_load_units opens the review (no test answer, it stays
+; open), review_read reads its rows, review_edit runs the operations of loadunits_edits.review.json (safety, type, W/m2, a moved unit, model by kW
+; and number, skip) plus two refused ones (a wall offset of a cassette, a 7.5 kW model), then the test tool test_review presses Commit as the
+; user would. The dump must equal the one of "loadunits_edits"; review_read after the end is refused (committed).
+(setvar "PICKFIRST" 1)
+(sssetfirst nil (ssget "_X" '((0 . "LWPOLYLINE") (8 . "HVAC-ROOM"))))
+HVACAIBRIDGE
+_Serve
+120

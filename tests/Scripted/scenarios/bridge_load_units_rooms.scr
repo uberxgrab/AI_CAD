@@ -1,0 +1,8 @@
+; propose_load_units with per-room loads and units through the AI bridge (plan P1 of docs/AI_EDIT_FLEX_PLAN.md) on the rooms of "load" (no loads
+; yet): rooms = R2 300 W/m2 with ONE 5.6 kW unit (smaller than its load: placed with a warning), R3 type meeting with two 7.1 kW units. The add-in
+; applies them as the review's own operations (set_wm2, set_type, set_model with the kW), then the test answer (HVACAI_TEST_ANSWER=yes) commits.
+(setvar "PICKFIRST" 1)
+(sssetfirst nil (ssget "_X" '((0 . "LWPOLYLINE") (8 . "HVAC-ROOM"))))
+HVACAIBRIDGE
+_Serve
+120

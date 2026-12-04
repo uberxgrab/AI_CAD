@@ -511,6 +511,12 @@ namespace ScriptedTests
             new Scenario { Name = "bridge_move_unit_wall", Build = BuildDuctedRoom },
             new Scenario { Name = "loadunits_ducted_move", Build = BuildLoadUnitsDucted },
             new Scenario { Name = "bridge_routes", Build = BuildRouteDraft },
+            // Plan P1 of docs/AI_EDIT_FLEX_PLAN.md: per-room loads and units through propose_load_units, and the AI inside the two review windows
+            // (review_read / review_edit, then test_review presses Commit). bridge_review_edit's dump equals loadunits_edits.
+            new Scenario { Name = "bridge_load_units_rooms", Build = b => BuildTaggedRooms(b, false) },
+            new Scenario { Name = "bridge_review_edit", Build = b => BuildTaggedRooms(b, false) },
+            new Scenario { Name = "bridge_rooms_review_ai", Build = BuildRoomsPlan },
+            new Scenario { Name = "bridge_units_offset", Build = BuildDuctedRoom },
 
             // HVACMEPRISER (docs/MEP_RISER_PLAN.md, step R2): three floor plans side by side (reference points 0,0 / 30000,0 / 60000,0). The demand of
             // the first floors is read from the drawn terminals (a window in HVACMEPRISER.settings), the last one is typed. The shaft, the floors and the

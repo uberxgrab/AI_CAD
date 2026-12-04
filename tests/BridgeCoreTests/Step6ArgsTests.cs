@@ -23,6 +23,7 @@ namespace BridgeCoreTests
             Check.Case("sizing proposals (phase E)", SizingArgs);
             Check.Case("move_unit args (U5)", MoveUnitArgs);
             Check.Case("propose_risers args (R4)", RisersArgs);
+            Check.Case("per-room loads and units, review_read / review_edit args (plan P1)", ReviewArgs);
             Check.Case("snapshot meta box and tool", SnapshotMeta);
         }
 
@@ -198,6 +199,63 @@ namespace BridgeCoreTests
                 && !BridgeTools.CreateTable(false).Single(t => t.Name == BridgeToolNames.ProposeRisers).NeedsSelection);
         }
 
+        // Plan P1 of docs/AI_EDIT_FLEX_PLAN.md: model / units / offset_mm per room (both tools), type / w_per_m2 per room (propose_load_units only),
+        // and the args of review_read / review_edit (commit and cancel refused, the ops of both review windows).
+        private static void ReviewArgs()
+        {
+            BridgeHub hub = new BridgeHub(FakeTools.Hello, BridgeTools.CreateTable(false));
+            Func<string, string> units = args => Code(hub, "propose_units", args);
+            Func<string, string> loadUnits = args => Code(hub, "propose_load_units", args);
+            Check.Equal("units: model, units, offset", "ack", units("{\"rooms\":[{\"room\":\"R1\",\"model\":7.1,\"units\":2,\"offset_mm\":600}]}"));
+            Check.Equal("units: model alone is a choice", "ack", units("{\"rooms\":[{\"room\":\"R1\",\"model\":5.6}]}"));
+            Check.Equal("units: type refused", "bad_args", units("{\"rooms\":[{\"room\":\"R1\",\"type\":\"office\"}]}"));
+            Check.Contains("units: the refusal points to propose_loads", Answer(hub, "propose_units", "{\"rooms\":[{\"room\":\"R1\",\"w_per_m2\":200}]}"),
+                "propose_loads");
+            Check.Equal("units: model 0", "bad_args", units("{\"rooms\":[{\"room\":\"R1\",\"model\":0}]}"));
+            Check.Equal("units: model 101", "bad_args", units("{\"rooms\":[{\"room\":\"R1\",\"model\":101}]}"));
+            Check.Equal("units: 0 units", "bad_args", units("{\"rooms\":[{\"room\":\"R1\",\"units\":0}]}"));
+            Check.Equal("units: 51 units", "bad_args", units("{\"rooms\":[{\"room\":\"R1\",\"units\":51}]}"));
+            Check.Equal("units: offset -1", "bad_args", units("{\"rooms\":[{\"room\":\"R1\",\"offset_mm\":-1}]}"));
+            Check.Equal("units: offset 5001", "bad_args", units("{\"rooms\":[{\"room\":\"R1\",\"offset_mm\":5001}]}"));
+            Check.Equal("load units: type and W/m2", "ack", loadUnits("{\"rooms\":[{\"room\":\"R1\",\"type\":\"meeting\",\"w_per_m2\":180,\"model\":7.1}]}"));
+            Check.Equal("load units: W/m2 alone is a choice", "ack", loadUnits("{\"rooms\":[{\"room\":\"R1\",\"w_per_m2\":0}]}"));
+            Check.Equal("load units: W/m2 2001", "bad_args", loadUnits("{\"rooms\":[{\"room\":\"R1\",\"w_per_m2\":2001}]}"));
+            Check.Equal("load units: type blank", "bad_args", loadUnits("{\"rooms\":[{\"room\":\"R1\",\"type\":\" \"}]}"));
+            Check.Equal("load units: nothing for the room", "bad_args", loadUnits("{\"rooms\":[{\"room\":\"R1\"}]}"));
+            BridgeRoomUnitArgs room = BridgeJson.FromJson<BridgeUnitsArgs>(
+                "{\"rooms\":[{\"room\":\"R1\",\"model\":7.1,\"units\":2,\"offset_mm\":600,\"type\":\"office\",\"w_per_m2\":150}]}").Rooms[0];
+            Check.True("room fields read", room.Model == 7.1 && room.Units == 2 && room.OffsetMm == 600 && room.Type == "office" && room.WPerM2 == 150);
+
+            Func<string, string> read = args => Code(hub, "review_read", args);
+            Func<string, string> edit = args => Code(hub, "review_edit", args);
+            Check.Equal("review_read", "ack", read("{\"review_id\":\"r12345678\"}"));
+            Check.Equal("review_read without an id", "bad_args", read("{}"));
+            Check.Equal("review_edit", "ack", edit("{\"review_id\":\"r1\",\"ops\":[{\"op\":\"set_wm2\",\"id\":\"R2\",\"value\":200},{\"op\":\"set_safety\",\"value\":1.2}," +
+                "{\"op\":\"set_model\",\"id\":\"R3\",\"model\":7.1,\"count\":2},{\"op\":\"rename\",\"id\":\"R1\",\"name\":\"Kho\"},{\"op\":\"set_offset\",\"id\":\"R1\",\"value\":800}]}"));
+            Check.Equal("review_edit without ops", "bad_args", edit("{\"review_id\":\"r1\"}"));
+            Check.Equal("review_edit with no op", "bad_args", edit("{\"review_id\":\"r1\",\"ops\":[]}"));
+            Check.Contains("commit is the user's", Answer(hub, "review_edit", "{\"review_id\":\"r1\",\"ops\":[{\"op\":\"commit\"}]}"), "user's buttons");
+            Check.Equal("cancel is the user's", "bad_args", edit("{\"review_id\":\"r1\",\"ops\":[{\"op\":\"Cancel\"}]}"));
+            Check.Equal("an unknown op", "bad_args", edit("{\"review_id\":\"r1\",\"ops\":[{\"op\":\"explode\",\"id\":\"R1\"}]}"));
+            Check.Equal("add_polyline is not offered", "bad_args", edit("{\"review_id\":\"r1\",\"ops\":[{\"op\":\"add_polyline\",\"id\":\"R1\"}]}"));
+            Check.Equal("an op without the row", "bad_args", edit("{\"review_id\":\"r1\",\"ops\":[{\"op\":\"skip\"}]}"));
+            Check.Equal("set_safety needs no row", "ack", edit("{\"review_id\":\"r1\",\"ops\":[{\"op\":\"set_safety\",\"value\":1.1}]}"));
+            Check.Equal("a bad id", "bad_args", edit("{\"review_id\":\"bad id\",\"ops\":[{\"op\":\"skip\",\"id\":\"R1\"}]}"));
+            string many = "{\"review_id\":\"r1\",\"ops\":[" + string.Join(",", Enumerable.Repeat("{\"op\":\"skip\",\"id\":\"R1\"}", 51)) + "]}";
+            Check.Equal("51 ops", "bad_args", edit(many));
+            BridgeReviewOpArgs op = BridgeJson.FromJson<BridgeReviewEditArgs>(
+                "{\"review_id\":\"r1\",\"ops\":[{\"op\":\"move_vertex\",\"id\":\"R1\",\"index\":2,\"x\":10.5,\"y\":-3}]}").Ops[0];
+            Check.True("op fields read", op.Op == "move_vertex" && op.Index == 2 && op.X == 10.5 && op.Y == -3 && !op.Value.HasValue && !op.Count.HasValue);
+            BridgeToolSpec[] table = BridgeTools.CreateTable(false);
+            Check.True("review_read is a read tool without selection",
+                table.Single(t => t.Name == BridgeToolNames.ReviewRead).Kind == BridgeToolKind.Read && !table.Single(t => t.Name == BridgeToolNames.ReviewRead).NeedsSelection);
+            Check.True("review_edit is a command tool without selection (one undo group in HVACAIRUN)",
+                table.Single(t => t.Name == BridgeToolNames.ReviewEdit).Kind == BridgeToolKind.Command && !table.Single(t => t.Name == BridgeToolNames.ReviewEdit).NeedsSelection);
+            BridgeWork work;
+            while ((work = hub.TakeNext()) != null)
+                hub.Succeed(work, "{}");
+        }
+
         private static void Table()
         {
             int unitCalls = 0;
@@ -216,7 +274,7 @@ namespace BridgeCoreTests
             Check.True("propose_routes needs the pickfirst set", table.Single(t => t.Name == BridgeToolNames.ProposeRoutes).NeedsSelection);
             Check.False("no propose_rooms / propose_loads in the add-in (the Python tools send apply_*)",
                 table.Any(t => t.Name == "propose_rooms" || t.Name == "propose_loads"));
-            Check.Equal("fifteen tools without test tools (move_unit U5, propose_risers R4)", 15, table.Length);
+            Check.Equal("seventeen tools without test tools (move_unit U5, propose_risers R4, review_read / review_edit P1)", 17, table.Length);
             Check.True("propose_water_sizes is a command tool that needs the pickfirst set",
                 table.Single(t => t.Name == BridgeToolNames.ProposeWaterSizes).Kind == BridgeToolKind.Command
                 && table.Single(t => t.Name == BridgeToolNames.ProposeWaterSizes).NeedsSelection);
@@ -224,7 +282,7 @@ namespace BridgeCoreTests
                 table.Single(t => t.Name == BridgeToolNames.ProposeLoadUnits).Kind == BridgeToolKind.Command
                 && table.Single(t => t.Name == BridgeToolNames.ProposeLoadUnits).NeedsSelection);
             BridgeToolSpec[] withTest = BridgeTools.CreateTable(true);
-            Check.Equal("test mode adds test_review and test_confirm", 17, withTest.Length);
+            Check.Equal("test mode adds test_review and test_confirm", 19, withTest.Length);
             Check.True("test_review is a command tool that needs no selection",
                 withTest.Single(t => t.Name == BridgeToolNames.TestReview).Kind == BridgeToolKind.Command
                 && !withTest.Single(t => t.Name == BridgeToolNames.TestReview).NeedsSelection);

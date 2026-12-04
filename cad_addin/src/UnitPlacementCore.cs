@@ -268,6 +268,53 @@ namespace HvacAiCadAddin.Units
             return null;
         }
 
+        /// <summary>
+        /// The key a room pins a model with (HVACLOADUNITS, the AI's per-room model; plan P1 of docs/AI_EDIT_FLEX_PLAN.md): the Daikin index, or for a
+        /// family without one (the local units, index 0) 1000 + ten times the kW (7.1 kW = 1071), so every model of every family can be pinned.
+        /// </summary>
+        public static int PinKeyOf(UnitModel model)
+        {
+            return model == null ? 0 : model.Index > 0 ? model.Index : 1000 + (int)Math.Round(model.Kw * 10);
+        }
+
+        /// <summary>The model of a family with this pin key (<see cref="PinKeyOf"/>), or null (0: none).</summary>
+        public static UnitModel ModelOfPin(UnitFamily family, int pin)
+        {
+            if (family == null || pin <= 0)
+                return null;
+            foreach (UnitModel model in family.Models)
+            {
+                if (PinKeyOf(model) == pin)
+                    return model;
+            }
+
+            return null;
+        }
+
+        /// <summary>The model of a family with this capacity in kW (within 0.06 kW: 7.1, 29.3 for IDU-100000 BTUH), or null.</summary>
+        public static UnitModel ModelOfKw(UnitFamily family, double kw)
+        {
+            if (family == null || double.IsNaN(kw) || double.IsInfinity(kw))
+                return null;
+            UnitModel best = null;
+            foreach (UnitModel model in family.Models)
+            {
+                if (Math.Abs(model.Kw - kw) <= 0.06 && (best == null || Math.Abs(model.Kw - kw) < Math.Abs(best.Kw - kw)))
+                    best = model;
+            }
+
+            return best;
+        }
+
+        /// <summary>"2.8, 3.6, 4.5 kW": the capacities of a family, for the messages that refuse a model.</summary>
+        public static string KwListText(UnitFamily family)
+        {
+            List<string> values = new List<string>();
+            foreach (UnitModel model in family.Models)
+                values.Add(model.Kw.ToString("0.0##", CultureInfo.InvariantCulture));
+            return string.Join(", ", values.ToArray()) + " kW";
+        }
+
         /// <summary>The family of a name (case-insensitive), or null.</summary>
         public static UnitFamily TryFind(string name)
         {
@@ -540,6 +587,33 @@ namespace HvacAiCadAddin.Units
             }
 
             choice.Model = pick;
+            return choice;
+        }
+
+        /// <summary>
+        /// The units for a load with a pinned model and / or number (HVACLOADUNITS's Model and n columns, the AI's per-room model and units):
+        /// <see cref="Choose"/> first; a pinned model replaces the chosen one and, without a pinned number, the units are as many as that model needs
+        /// (at most the settings' most units per room). Undersized when the units together are smaller than the load, with the tolerance: such a
+        /// choice is still placed (the caller warns).
+        /// </summary>
+        public static UnitChoice ChoosePinned(double loadKw, UnitFamily family, UnitSettings settings, UnitModel pinned, int pinCount)
+        {
+            UnitChoice choice = Choose(loadKw, family, settings, pinCount);
+            if (choice == null || pinned == null)
+                return choice;
+            double slack = 1 + settings.Tolerance;
+            int units = pinCount;
+            if (units <= 0)
+            {
+                units = 1;
+                while (pinned.Kw * units * slack < loadKw && units < settings.MaxUnitsPerRoom)
+                    units++;
+            }
+
+            choice.Model = pinned;
+            choice.Units = units;
+            choice.PerUnitKw = loadKw / units;
+            choice.Undersized = pinned.Kw * units * slack < loadKw;
             return choice;
         }
     }

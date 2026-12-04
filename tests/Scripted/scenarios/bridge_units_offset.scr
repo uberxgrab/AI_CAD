@@ -1,0 +1,10 @@
+; propose_units with a per-room wall offset through the AI bridge (HVACAIBRIDGE _Replay; plan P1 of docs/AI_EDIT_FLEX_PLAN.md) on the drawing of
+; "units_ducted": R1 asks for the ducted FCU 900 mm from the wall (the bedroom profile says 400), Yes to the preview. The unit and its assembly
+; stand 500 mm further from the north wall than in units_ducted.
+(setvar "PICKFIRST" 1)
+(sssetfirst nil (ssget "_X" '((8 . "HVAC-ROOM"))))
+HVACAIBRIDGE
+_Replay
+%SCENARIOS%\bridge_units_offset.requests.jsonl
+bridge_units_offset.responses.jsonl
+Yes

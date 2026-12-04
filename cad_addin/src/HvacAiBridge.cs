@@ -757,7 +757,7 @@ namespace HvacAiCadAddin.Commands
                 BridgeExecution.Run(hub, work, w =>
                 {
                     using (document.LockDocument())
-                        hub.Succeed(w, BridgeReadTools.Run(w, document, selection));
+                        hub.Succeed(w, BridgeReadTools.Run(hub, w, document, selection));
                 });
                 return;
             }
@@ -910,10 +910,12 @@ namespace HvacAiCadAddin.Commands
     /// <summary>The read tools (no prompt, no change to the drawing). Called under LockDocument.</summary>
     internal static class BridgeReadTools
     {
-        internal static string Run(BridgeWork work, Document document, BridgeSelection selection)
+        internal static string Run(BridgeHub hub, BridgeWork work, Document document, BridgeSelection selection)
         {
             switch (work.Tool.Name)
             {
+                case BridgeToolNames.ReviewRead:
+                    return BridgeHandlers.ReviewRead(hub, work, document);
                 case BridgeToolNames.DrawingInfo:
                     return BridgeReadJson.DrawingInfo(CollectDrawing(document), work.Privacy);
                 case BridgeToolNames.Selection:
@@ -1246,6 +1248,9 @@ namespace HvacAiCadAddin.Commands
                     return;
                 case BridgeToolNames.ProposeRisers:
                     BridgeHandlers.ProposeRisers(hub, work, document);
+                    return;
+                case BridgeToolNames.ReviewEdit:
+                    BridgeHandlers.ReviewEdit(hub, work, document);
                     return;
             }
 

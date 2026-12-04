@@ -18,6 +18,9 @@ FAMILY_NAMES = ("FCU-CAS", "FCU-WALL", "FCU-DUCT", "IU-CAS", "IU-WALL", "IU-DUCT
 MIN_FLEX_MM = 300.0
 MAX_FLEX_MM = 3000.0
 MAX_OFFSET_MM = 5000.0
+MAX_MODEL_KW = 100.0
+MAX_UNITS = 50
+MAX_W_PER_M2 = 2000.0
 _VARIANT = re.compile(r"^[0-9]{1,2}[a-z]?$")
 _FIELDS = ("family", "variant", "flex_mm", "offset_mm")
 
@@ -53,12 +56,15 @@ def variant_id(value, what: str = "variant") -> str:
     return text
 
 
-def room_options(rooms) -> list[dict] | None:
-    """[{room, family?, variant?, flex_mm?}] -> the add-in's `rooms` (a family name of the catalog, flex 300-3000 mm)."""
+def room_options(rooms, loads: bool = False, room_types=None) -> list[dict] | None:
+    """[{room, family?, variant?, flex_mm?, model?, units?, offset_mm?}] -> the add-in's `rooms` (a family name of the catalog,
+    flex 300-3000 mm, model = unit kW of the room's family, units 1-50, offset_mm 0-5000). loads=True (propose_load_units) also
+    takes type (a key of `room_types`, the W/m2 table) and w_per_m2 (0-2000); propose_units refuses them (its rooms carry a load).
+    The add-in checks that the model belongs to the room's family (plan P1 of docs/AI_EDIT_FLEX_PLAN.md)."""
     if rooms is None:
         return None
     if not isinstance(rooms, (list, tuple)) or len(rooms) > 500:
-        raise UnitsError("rooms must be a list of {room, family, variant, flex_mm} (at most 500).")
+        raise UnitsError("rooms must be a list of {room, family, model, units, variant, flex_mm, offset_mm} (at most 500).")
     rows, seen = [], set()
     for i, item in enumerate(rooms):
         at = f"rooms[{i}]"
@@ -75,8 +81,30 @@ def room_options(rooms) -> list[dict] | None:
             row["variant"] = variant_id(item["variant"], f"{at}.variant")
         if item.get("flex_mm") is not None:
             row["flex_mm"] = _number(item["flex_mm"], f"{at}.flex_mm", MIN_FLEX_MM, MAX_FLEX_MM)
+        if item.get("model") is not None:
+            row["model"] = _number(item["model"], f"{at}.model (unit kW)", 0.1, MAX_MODEL_KW)
+        if item.get("units") is not None:
+            count = _number(item["units"], f"{at}.units", 1, MAX_UNITS)
+            if count != int(count):
+                raise UnitsError(f"{at}.units must be a whole number from 1 to {MAX_UNITS}.")
+            row["units"] = int(count)
+        if item.get("offset_mm") is not None:
+            row["offset_mm"] = _number(item["offset_mm"], f"{at}.offset_mm", 0, MAX_OFFSET_MM)
+        if not loads and (item.get("type") is not None or item.get("w_per_m2") is not None):
+            raise UnitsError(f"{at}: type and w_per_m2 are not taken by propose_units (the rooms already carry their load). Set "
+                             "them with propose_loads(rooms=[{room, type, w_per_m2}]) first, or use propose_load_units.")
+        if item.get("type") is not None:
+            key = str(item["type"]).strip().lower()
+            if room_types is not None and key not in room_types:
+                raise UnitsError(f"{at}.type must be one of {', '.join(sorted(room_types))}.")
+            row["type"] = key
+        if item.get("w_per_m2") is not None:
+            row["w_per_m2"] = _number(item["w_per_m2"], f"{at}.w_per_m2", 0, MAX_W_PER_M2)
+        unknown = sorted(set(item) - {"room", "family", "variant", "flex_mm", "model", "units", "offset_mm", "type", "w_per_m2"})
+        if unknown:
+            raise UnitsError(f"{at}: unknown field(s) {unknown}.")
         if len(row) == 1:
-            raise UnitsError(f"{at} needs family, variant or flex_mm.")
+            raise UnitsError(f"{at} needs " + ("type, w_per_m2, " if loads else "") + "family, model, units, variant, flex_mm or offset_mm.")
         rows.append(row)
     return rows
 

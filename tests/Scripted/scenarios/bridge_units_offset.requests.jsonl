@@ -1,0 +1,2 @@
+# propose_units (plan P1): R1 gets the ducted family with its own unit to wall offset, 900 mm instead of the bedroom profile's 400 mm.
+{"v":1,"type":"request","id":"offset","tool":"propose_units","args":{"rooms":[{"room":"R1","family":"FCU-DUCT","offset_mm":900}]},"privacy":"normal"}

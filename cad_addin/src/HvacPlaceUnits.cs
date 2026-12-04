@@ -190,7 +190,10 @@ namespace HvacAiCadAddin.Commands
                 if (overrides != null)
                     overrides.TryGetValue(room.Id, out own);
                 UnitFamily roomFamily = own != null && UnitCatalog.TryFind(own.Family) != null ? UnitCatalog.TryFind(own.Family) : family;
-                UnitChoice choice = UnitSelector.Choose(room.LoadKw, roomFamily, settings, 0);
+                // plan P1: a pinned model (kW of the room's family) and / or number of units, as HVACLOADUNITS pins them; a model smaller
+                // than the load is still placed (the choice says Undersized, the caller warns)
+                UnitModel pinned = own != null && own.ModelKw.HasValue ? UnitCatalog.ModelOfKw(roomFamily, own.ModelKw.Value) : null;
+                UnitChoice choice = UnitSelector.ChoosePinned(room.LoadKw, roomFamily, settings, pinned, own == null ? 0 : own.Units);
                 if (choice == null)
                     continue;
                 RoomUnitPlan plan = new RoomUnitPlan { Room = room, Choice = choice };
@@ -199,6 +202,7 @@ namespace HvacAiCadAddin.Commands
                     plan.Family = UnitCatalog.TryFind(own.Family) == null ? null : roomFamily.Name;
                     plan.Variant = string.IsNullOrEmpty(own.Variant) ? null : own.Variant;
                     plan.FlexMm = own.FlexMm;
+                    plan.OffsetMm = own.OffsetMm;
                 }
 
                 plans.Add(plan);
@@ -293,7 +297,7 @@ namespace HvacAiCadAddin.Commands
             RoomAssemblyProfile profile = library == null ? null : library.ProfileFor(plan.ProfileKey ?? RoomProfiles.OfName(plan.Room.Name, table));
             string variant = !string.IsNullOrEmpty(plan.Variant) ? plan.Variant : profile == null ? "1" : profile.Variant;
             double flex = plan.FlexMm > 0 ? plan.FlexMm : profile == null ? 0 : profile.FlexMm;
-            double offset = profile == null ? 500 : profile.OffsetMm;
+            double offset = plan.OffsetMm.HasValue ? plan.OffsetMm.Value : profile == null ? 500 : profile.OffsetMm;
             AssemblyPick pick = library == null ? null : library.Pick(family, model, variant);
             double maxFlex = library == null ? AssemblyLibrary.MaxFlexMm : library.MaxFlex;
             List<DuctedPlacement> ducted = DuctedPlacement.Place(

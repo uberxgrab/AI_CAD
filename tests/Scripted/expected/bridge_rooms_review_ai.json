@@ -1,0 +1,26 @@
+{
+ "scenario": "bridge_rooms_review_ai",
+ "about": "The AI inside the room review (plan P1 of docs/AI_EDIT_FLEX_PLAN.md) on the plan of 'rooms' (R1 the 1.96 m2 shaft HKT, R2 the 6 x 6 m room PHONG NGU, R3 the L room VAN PHONG 22.04 m2): propose_rooms opens the review (no test answer), review_read reads the three drafts, review_edit renames R2 to 'Phòng ngủ 1', switches the shaft R1 to a room, moves vertices 2 and 3 of R3 from x = 10000 to x = 9000 (3 x 6 - 1.4 x 1.4 = 16.04 m2) and asks to delete R9 (no such row: refused, the rest still runs), then test_review presses Commit. The three outlines are written on HVAC-ROOM as rooms_review_edits writes R1-R3.",
+ "checks": [
+  {"name": "three closed outlines on HVAC-ROOM", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "closed": true}, "count": 3},
+  {"name": "no draft is left on HVAC-ROOM-DRAFT", "where": {"layer": "HVAC-ROOM-DRAFT"}, "count": 0},
+  {"name": "R1: the shaft was switched to a room: 1.96 m2, ByLayer", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "color": null, "xdata": {"HVACAI_ROOM": ["R1", "room", "HKT", 1.96]}}, "count": 1},
+  {"name": "R2: renamed by the AI, still 36 m2", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "xdata": {"HVACAI_ROOM": ["R2", "room", "Phòng ngủ 1", 36]}}, "count": 1},
+  {"name": "R3: two vertices moved: 16.04 m2", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "xdata": {"HVACAI_ROOM": ["R3", "room", "VAN PHONG", 16.04]}}, "count": 1},
+  {"name": "R3's six corners after the move", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "vertices": [[7400, 4600, 0], [7400, 6000, 0], [9000, 6000, 0], [9000, 0, 0], [6000, 0, 0], [6000, 4600, 0]]}, "count": 1}
+ ],
+ "reply_checks": [
+  {"name": "propose_rooms: review_open with three drafts", "id": "rooms", "data": {"status": "review_open", "answer": "review_open", "drafts": 3}},
+  {"name": "review_read: three rows, the shaft R1 and R3 with its six vertices", "id": "read", "data": {
+   "kind": "rooms", "state": "review_open", "rooms": 2, "shafts": 1,
+   "rows": [{"id": "R1", "kind": "shaft", "area_m2": 1.96}, {"id": "R2", "kind": "room", "area_m2": 36},
+            {"id": "R3", "kind": "room", "area_m2": 22.04, "vertices": [[7400, 4600], [7400, 6000], [10000, 6000], [10000, 0], [6000, 0], [6000, 4600]]}]}},
+  {"name": "review_edit: four applied, the unknown row refused", "id": "edit", "data": {
+   "answer": "edited", "applied": 4, "refused": 1, "undo": "U once",
+   "results": [{"op": "rename", "ok": true}, {"op": "shaft", "ok": true}, {"op": "move_vertex", "ok": true}, {"op": "move_vertex", "ok": true},
+               {"op": "delete", "id": "R9", "ok": false, "error": "re:no row R9"}],
+   "rows": [{"id": "R1", "kind": "room"}, {"id": "R2", "name": "Phòng ngủ 1"}, {"id": "R3", "area_m2": 16.04}]}},
+  {"name": "cad_result: committed, three rooms written", "id": "result", "data": {
+   "state": "committed", "status": "committed", "written": {"rooms": 3, "layer": "HVAC-ROOM"}, "left_as_drafts": 0}}
+ ]
+}

@@ -14,7 +14,8 @@
       "mcp__hvac-cad__render_region",
       "mcp__hvac-cad__find_rooms",
       "mcp__hvac-cad__cooling_load",
-      "mcp__hvac-cad__get_unit_profiles"
+      "mcp__hvac-cad__get_unit_profiles",
+      "mcp__hvac-cad__review_read"
     ]
   },
   "enabledMcpjsonServers": ["hvac-cad"]

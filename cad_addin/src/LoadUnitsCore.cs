@@ -83,6 +83,9 @@ namespace HvacAiCadAddin.Load
         public string Variant;
         public double FlexMm;
 
+        /// <summary>Ducted and packaged units: the distance from the unit to the wall in mm (null: the room type's profile; plan P1, op set_offset).</summary>
+        public double? OffsetMm;
+
         // ---- computed by LoadUnitsModel.Compute
         public bool Cooled;
         public double WPerM2;
@@ -119,7 +122,7 @@ namespace HvacAiCadAddin.Load
             {
                 Key = Key, Id = Id, Name = Name, Kind = Kind, AreaM2 = AreaM2, Polygon = Polygon,
                 Type = Type, TypeByUser = TypeByUser, WOverride = WOverride, Skipped = Skipped, PinIndex = PinIndex, PinCount = PinCount,
-                Family = Family, Variant = Variant, FlexMm = FlexMm, Units = Units
+                Family = Family, Variant = Variant, FlexMm = FlexMm, OffsetMm = OffsetMm, Units = Units
             };
         }
     }
@@ -158,7 +161,10 @@ namespace HvacAiCadAddin.Load
         ResetUnits,
 
         /// <summary>Test only: a draft unit is moved, as the user does with MOVE.</summary>
-        MoveUnit
+        MoveUnit,
+
+        /// <summary>The unit to wall offset (plan P1): the row's units are placed again by the program, moved ones too.</summary>
+        Placement
     }
 
     /// <summary>A checked edit, ready to be applied in command context.</summary>
@@ -203,6 +209,9 @@ namespace HvacAiCadAddin.Load
         [DataMember(Name = "x")] public double X;
         [DataMember(Name = "y")] public double Y;
 
+        /// <summary>set_model: the model as its capacity in kW within the row's family (7.1), instead of the pin key in <see cref="Index"/> (plan P1).</summary>
+        [DataMember(Name = "model")] public double? Model;
+
         public bool IsEnd { get { return IsOp("commit") || IsOp("cancel"); } }
 
         public bool IsOp(string name)
@@ -219,9 +228,10 @@ namespace HvacAiCadAddin.Load
         /// <summary>
         /// {"ops": [{"op":"set_type","id":"R3","type":"meeting"} ("auto": the type by the name), {"op":"set_wm2","id":"R2","value":200}
         /// (no value or a negative one: the table's), {"op":"set_safety","value":1.2}, {"op":"set_model","id":"R3","index":50,"count":2}
-        /// (index 0 / count 0: chosen by the program), {"op":"auto_model","id":"R3"}, {"op":"skip","id":"R1"} (again: included),
+        /// (index 0 / count 0: chosen by the program; or "model":7.1, the kW of a model of the row's family), {"op":"auto_model","id":"R3"}, {"op":"skip","id":"R1"} (again: included),
         /// {"op":"reset_units","id":"R2"}, {"op":"set_family","id":"R2","family":"FCU-DUCT"} (empty: the project default), {"op":"set_variant","id":"R2",
-        /// "variant":"2"} (empty: the profile's), {"op":"set_flex","id":"R2","value":2000} (0: the profile's, mm), {"op":"move_unit","id":"R2","index":1,"x":2000,"y":3475} (the user's MOVE of unit 1),
+        /// "variant":"2"} (empty: the profile's), {"op":"set_flex","id":"R2","value":2000} (0: the profile's, mm), {"op":"set_offset","id":"R2","value":800}
+        /// (unit to wall in mm, ducted / packaged units; negative or none: the profile's), {"op":"move_unit","id":"R2","index":1,"x":2000,"y":3475} (the user's MOVE of unit 1),
         /// {"op":"commit"}]}. Without a final commit or cancel the review stays open.
         /// </summary>
         public static LoadUnitsScript Parse(string json)
@@ -258,11 +268,28 @@ namespace HvacAiCadAddin.Load
         /// <summary>
         /// The values after the application name: type, W/m2 override (-1 none), safety, flags, pinned index, pinned count; then, only when
         /// the room has them (unit-families plan U3b), family name ("" = the project default), assembly variant ("" = the profile's) and flexible
-        /// duct length (0 = the profile's).
+        /// duct length (0 = the profile's); then, only when the room has one (plan P1 of docs/AI_EDIT_FLEX_PLAN.md), the unit to wall offset in mm.
         /// </summary>
         public static object[] RoomValues(LoadUnitsRow row, double safety)
         {
             int flags = (row.TypeByUser ? FlagTypeByUser : 0) | (row.Skipped ? FlagSkipped : 0);
+            if (row.OffsetMm.HasValue)
+            {
+                return new object[]
+                {
+                    row.Type ?? LoadCore.OtherType,
+                    row.WOverride.HasValue ? row.WOverride.Value : -1.0,
+                    safety,
+                    (short)flags,
+                    row.PinIndex,
+                    (short)row.PinCount,
+                    row.Family ?? "",
+                    row.Variant ?? "",
+                    row.FlexMm,
+                    row.OffsetMm.Value
+                };
+            }
+
             if (!string.IsNullOrEmpty(row.Family) || !string.IsNullOrEmpty(row.Variant) || row.FlexMm > 0)
             {
                 return new object[]
@@ -310,6 +337,7 @@ namespace HvacAiCadAddin.Load
             row.Family = null;
             row.Variant = null;
             row.FlexMm = 0;
+            row.OffsetMm = null;
             if (values.Count >= 10)
             {
                 string family = values[7] as string, variant = values[8] as string;
@@ -318,6 +346,10 @@ namespace HvacAiCadAddin.Load
                 row.Variant = string.IsNullOrEmpty(variant) ? null : variant;
                 row.FlexMm = AsDouble(values[9], out flex) && flex > 0 ? flex : 0;
             }
+
+            double offset;
+            if (values.Count >= 11 && AsDouble(values[10], out offset) && offset >= 0)
+                row.OffsetMm = offset;
 
             safety = s;
             return true;
@@ -504,26 +536,7 @@ namespace HvacAiCadAddin.Load
             if (!cooled || double.IsNaN(loadKw) || loadKw <= 0)
                 return null;
             family = family ?? Family;
-            UnitChoice choice = UnitSelector.Choose(loadKw, family, Settings, pinCount);
-            if (choice == null || pinIndex <= 0)
-                return choice;
-            UnitModel pinned = ModelOf(pinIndex, family);
-            if (pinned == null)
-                return choice;
-            double slack = 1 + Settings.Tolerance;
-            int units = pinCount;
-            if (units <= 0)
-            {
-                units = 1;
-                while (pinned.Kw * units * slack < loadKw && units < Settings.MaxUnitsPerRoom)
-                    units++;
-            }
-
-            choice.Model = pinned;
-            choice.Units = units;
-            choice.PerUnitKw = loadKw / units;
-            choice.Undersized = pinned.Kw * units * slack < loadKw;
-            return choice;
+            return UnitSelector.ChoosePinned(loadKw, family, Settings, pinIndex > 0 ? ModelOf(pinIndex, family) : null, pinCount);
         }
 
         /// <summary>The family of a room: its own choice, else the project default.</summary>
@@ -532,15 +545,10 @@ namespace HvacAiCadAddin.Load
             return UnitCatalog.FamilyFor(row == null ? null : row.Family, Settings);
         }
 
+        /// <summary>The model of a pin key (the Daikin index, or 1000 + 10 x kW for the local units: UnitCatalog.PinKeyOf), or null.</summary>
         public UnitModel ModelOf(int index, UnitFamily family = null)
         {
-            foreach (UnitModel model in (family ?? Family).Models)
-            {
-                if (model.Index == index)
-                    return model;
-            }
-
-            return null;
+            return UnitCatalog.ModelOfPin(family ?? Family, index);
         }
 
         /// <summary>The row of an id (the first one when ids repeat) or of an outline handle.</summary>
@@ -692,6 +700,9 @@ namespace HvacAiCadAddin.Load
             return row.Choice.Units == 1 ? kw : row.Choice.Units.ToString(CultureInfo.InvariantCulture) + " x " + kw;
         }
 
+        /// <summary>The largest unit to wall offset of set_offset (mm), as set_unit_profile's offset_mm.</summary>
+        public const double MaxOffsetMm = 5000;
+
         /// <summary>Checks an operation against the rows; returns the edit, or null with the reason.</summary>
         public LoadUnitsEdit Plan(LoadUnitsOp op, out string error)
         {
@@ -768,9 +779,24 @@ namespace HvacAiCadAddin.Load
                 }
                 case "set_model":
                 {
-                    if (op.Index < 0 || (op.Index > 0 && ModelOf(op.Index, FamilyOf(row)) == null))
+                    int pin = op.Index;
+                    if (op.Model.HasValue)
                     {
-                        error = "no " + FamilyOf(row).Name + " model with the index " + op.Index.ToString(CultureInfo.InvariantCulture);
+                        UnitModel wanted = op.Model.Value > 0 ? UnitCatalog.ModelOfKw(FamilyOf(row), op.Model.Value) : null;
+                        if (op.Model.Value > 0 && wanted == null)
+                        {
+                            error = "no " + FamilyOf(row).Name + " model of " + op.Model.Value.ToString("0.0##", CultureInfo.InvariantCulture)
+                                + " kW; the models are " + UnitCatalog.KwListText(FamilyOf(row));
+                            return null;
+                        }
+
+                        pin = UnitCatalog.PinKeyOf(wanted);
+                    }
+
+                    if (pin < 0 || (pin > 0 && ModelOf(pin, FamilyOf(row)) == null))
+                    {
+                        error = "no " + FamilyOf(row).Name + " model with the index " + pin.ToString(CultureInfo.InvariantCulture)
+                            + "; the models are " + UnitCatalog.KwListText(FamilyOf(row));
                         return null;
                     }
 
@@ -786,7 +812,7 @@ namespace HvacAiCadAddin.Load
                         return null;
                     }
 
-                    next.PinIndex = op.Index;
+                    next.PinIndex = pin;
                     next.PinCount = op.Count;
                     break;
                 }
@@ -842,6 +868,26 @@ namespace HvacAiCadAddin.Load
                     edit.Kind = LoadUnitsEditKind.Assembly;
                     break;
                 }
+                case "set_offset":
+                {
+                    double value = op.Value.HasValue ? op.Value.Value : -1;
+                    if (!IsAssemblyFamily(FamilyOf(row)))
+                    {
+                        error = "the family " + FamilyOf(row).Name + " has no wall offset (ducted and packaged units only)";
+                        return null;
+                    }
+
+                    if (double.IsNaN(value) || double.IsInfinity(value) || value > MaxOffsetMm)
+                    {
+                        error = "the unit to wall offset must be 0 to " + MaxOffsetMm.ToString("0", CultureInfo.InvariantCulture)
+                            + " mm (negative: the profile's)";
+                        return null;
+                    }
+
+                    next.OffsetMm = value >= 0 ? (double?)value : null;
+                    edit.Kind = LoadUnitsEditKind.Placement;
+                    break;
+                }
                 case "skip":
                     next.Skipped = !row.Skipped;
                     break;
@@ -850,6 +896,12 @@ namespace HvacAiCadAddin.Load
                     break;
                 case "move_unit":
                 {
+                    if (double.IsNaN(op.X) || double.IsNaN(op.Y) || double.IsInfinity(op.X) || double.IsInfinity(op.Y))
+                    {
+                        error = "move_unit needs the new insertion point x, y (finite numbers, mm)";
+                        return null;
+                    }
+
                     bool found = false;
                     foreach (LoadUnitsUnit unit in row.Units)
                         found |= unit.Number == op.Index;
