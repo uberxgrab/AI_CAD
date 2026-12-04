@@ -844,14 +844,18 @@ namespace UnitCoreTests
             Check.True("real sample: the supply flexible duct is about 400 mm shorter", Chord(fitted, "p6") < 1150 && Chord(fitted, "p6") > 1000);
             Check.Near("real sample: the return flexible duct is untouched", 1500, Chord(fitted, "p5"), 1.0);
 
-            // a real sample with a reducer (FCU-9.0 variant 1: Sa box, two tapered outlines, a REC_ duct whose length the fixture does not know)
-            AssemblySample withReducer = Sample(Library(), "FCU-9.0 kW", "1");
-            Check.True("template: the reducer outlines are tapered ducts between the box and the REC_ duct",
-                withReducer.Parts.Count(p => p.Kind == "duct" && p.Role == "supply") == 2 && withReducer.Parts.Any(p => p.TrueName == "REC_400x300"));
+            // a real sample with a reducer (FCU-9.0 variant 2c, the former variant 1: Sa box p2, two tapered outlines p10 / p11, the REC_
+            // duct block p8 whose length the fixture does not know, then two branch outlines, VCDs, flexible ducts and the two diffusers)
+            AssemblySample withReducer = Sample(Library(), "FCU-9.0 kW", "2c");
+            Check.True("template: the reducer outlines are ducts between the box and the REC_ duct",
+                withReducer.Parts.Count(p => p.Kind == "duct" && p.Role == "supply" && !p.IsInsert && p.Footprint[1] >= withReducer.Part("p2").Footprint[3] - 1
+                    && p.Footprint[3] <= withReducer.Part("p8").Footprint[1] + 1) == 2
+                && withReducer.Part("p8").TrueName == "REC_400x300" && withReducer.Part("p8").Kind == "duct");
+            Check.Equal("template: the REC_ duct leads on to two supply diffusers", 2, withReducer.SupplyCount);
             double reducerTop = MaxY(AssemblyFit.Place(withReducer, 0, 0, 0, false, 1500, 3000, RoomUpTo(20000)), "supply");
             PlacedAssembly joined = AssemblyFit.Place(withReducer, 0, 0, 0, false, 1500, 3000, RoomUpTo(reducerTop - 300));
-            Check.True("template reducer: the supply box is dropped", joined.Sample.Part("p2") == null && joined.Sample.Part("p6") != null);
-            Check.Near("template reducer: the reducer outline now starts at the unit body", withReducer.Unit.Footprint[3], joined.Sample.Part("p7").Footprint[1], 1);
+            Check.True("template reducer: the supply box is dropped", joined.Sample.Part("p2") == null && joined.Sample.Part("p8") != null);
+            Check.Near("template reducer: the reducer outline now starts at the unit body", withReducer.Unit.Footprint[3], joined.Sample.Part("p11").Footprint[1], 1);
 
             // rotated and away from the origin: the unit faces east and the room ends 200 mm before the drawn end
             double[][] eastRoom = { new[] { -4000.0, -4000.0 }, new[] { 2200.0, -4000.0 }, new[] { 2200.0, 6000.0 }, new[] { -4000.0, 6000.0 } };
@@ -900,17 +904,34 @@ namespace UnitCoreTests
         private static void AssemblyPick()
         {
             AssemblyLibrary library = Library();
+            // below 9 kW every ducted FCU has a variant 1; from 9 kW on the samples have 2 supply diffusers (9.0-16: 2, 2b, 2c) or 4
+            // (22.4, 28): variant 1 takes the nearest plain variant of the same model, with a warning
+            Dictionary<string, string> nearestOfOne = new Dictionary<string, string>
+            {
+                { "FCU-9.0 kW", "2" }, { "FCU-11.2 kW", "2" }, { "FCU-14.0 kW", "2" }, { "FCU-16 kW", "2" }, { "FCU-22.4 kW", "4" }, { "FCU-28.0 kW", "4" }
+            };
             foreach (UnitModel model in UnitCatalog.VrvDucted.Models)
             {
                 AssemblyPick pick = library.Pick(UnitCatalog.VrvDucted, model, "1");
-                Check.True(model.BlockName + " has the exact variant 1", pick.Sample != null && pick.Sample.Model == model.BlockName
-                    && pick.Sample.Variant == "1" && pick.Warnings.Count == 0);
+                string expected;
+                if (!nearestOfOne.TryGetValue(model.BlockName, out expected))
+                    Check.True(model.BlockName + " has the exact variant 1", pick.Sample != null && pick.Sample.Model == model.BlockName
+                        && pick.Sample.Variant == "1" && pick.Warnings.Count == 0);
+                else
+                    Check.True(model.BlockName + " variant 1 takes its own variant " + expected + " with a warning", pick.Sample != null
+                        && pick.Sample.Model == model.BlockName && pick.Sample.Variant == expected && pick.Warnings.Count == 1
+                        && pick.Warnings[0].StartsWith("Không có cụm", StringComparison.Ordinal));
             }
 
+            // packaged IDU: one sample per model, named by its supply diffusers (100000: 4, 120000 / 160000: 6, 180000 / 200000: 8)
+            Dictionary<int, string> iduVariant = new Dictionary<int, string> { { 100000, "4" }, { 120000, "6" }, { 160000, "6" }, { 180000, "8" }, { 200000, "8" } };
             foreach (UnitModel model in UnitCatalog.Packaged.Models)
             {
                 AssemblyPick pick = library.Pick(UnitCatalog.Packaged, model, "1");
-                Check.True(model.BlockName + " has its assembly", pick.Sample != null && pick.Sample.Model == model.BlockName && pick.Warnings.Count == 0);
+                Check.True(model.BlockName + " has its own assembly", pick.Sample != null && pick.Sample.Model == model.BlockName
+                    && iduVariant.ContainsKey(model.Btuh) && pick.Sample.Variant == iduVariant[model.Btuh] && pick.Warnings.Count == 1);
+                AssemblyPick exact = library.Pick(UnitCatalog.Packaged, model, pick.Sample == null ? "" : pick.Sample.Variant);
+                Check.True(model.BlockName + " its variant has no warning", exact.Sample != null && exact.Warnings.Count == 0);
             }
 
             AssemblyPick two = library.Pick(UnitCatalog.VrvDucted, Named(UnitCatalog.VrvDucted, "FCU-2.2 kW"), "2");
@@ -918,8 +939,10 @@ namespace UnitCoreTests
             Check.True("and warns in Vietnamese", two.Warnings.Count == 1 && two.Warnings[0].StartsWith("Không có cụm", StringComparison.Ordinal));
             AssemblyPick outside = library.Pick(UnitCatalog.VrvDucted, Named(UnitCatalog.VrvDucted, "FCU-9.0 kW"), "2b");
             Check.True("9.0 kW 2b exists, with the outside-air line", outside.Sample.Variant == "2b" && outside.Sample.HasOutsideAir && outside.Warnings.Count == 0);
-            AssemblyPick plain = library.Pick(UnitCatalog.VrvDucted, Named(UnitCatalog.VrvDucted, "FCU-9.0 kW"), null);
-            Check.Equal("no variant means 1", "1", plain.Sample.Variant);
+            AssemblyPick plain = library.Pick(UnitCatalog.VrvDucted, Named(UnitCatalog.VrvDucted, "FCU-7.1 kW"), null);
+            Check.True("no variant means 1", plain.Sample.Variant == "1" && plain.Warnings.Count == 0);
+            AssemblyPick plain9 = library.Pick(UnitCatalog.VrvDucted, Named(UnitCatalog.VrvDucted, "FCU-9.0 kW"), null);
+            Check.True("no variant means 1: 9.0 kW takes 2", plain9.Sample.Variant == "2" && plain9.Warnings.Count == 1);
 
             // IU-<kW>: boxes only in the template, so a variant with diffusers comes from the FCU assembly of the nearest width
             AssemblyPick iuBoxes = library.Pick(UnitCatalog.LocalDucted, Named(UnitCatalog.LocalDucted, "IU-5.0 kW"), "0");
@@ -1055,8 +1078,8 @@ namespace UnitCoreTests
         private static void AssemblyChecksCase()
         {
             AssemblyLibrary library = Library();
-            double[][] big = Rect(-20000, -20000, 20000, 20000);
-            // every drawn sample, placed in a big room at the drawn length, passes
+            double[][] big = Rect(-30000, -30000, 30000, 30000);
+            // every drawn sample, placed in a big room at the drawn length, passes (IDU-180000 / 200000 reach about 21 m)
             foreach (AssemblySample sample in library.Assemblies.Assemblies)
             {
                 List<string> warnings = AssemblyChecks.Run(AssemblyPlacer.Place(sample, 0, 0, 0, false, 0), big);
@@ -1211,11 +1234,12 @@ namespace UnitCoreTests
             List<DuctedPlacement> bare = DuctedPlacement.Place(north, family, model, null, 1, 400, 0);
             Check.True("no sample: no assembly", bare[0].Assembly == null);
             Check.Near("no sample: the body rear is 400 from the wall", 9000 - 400, UnitPlacer.Corners(bare[0].Pose, family.WidthOf(model), family.HeightOf(model)).Max(c => c[1]), 1e-6);
-            // packaged IDU: the sample has an air box on the supply side
+            // packaged IDU: the sample has an air box on the supply side, then rigid ducts, VCDs, flexible ducts and 4 diffusers
             UnitFamily idu = UnitCatalog.Packaged;
             UnitModel iduModel = idu.Models[0];
             DuctedPlacement packaged = DuctedPlacement.Place(north, idu, iduModel, library.Pick(idu, iduModel, "1").Sample, 1, 500, 1500)[0];
-            Check.True("IDU assembly placed", packaged.Assembly != null && packaged.Assembly.Parts.Count == 2);
+            Check.True("IDU assembly placed", packaged.Assembly != null && packaged.Assembly.Parts.Count == 20
+                && packaged.Assembly.Parts.Count(p => p.Source.Kind == "diffuser") == 4);
         }
     }
 }

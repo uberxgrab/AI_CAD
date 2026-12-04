@@ -1029,7 +1029,7 @@ namespace HvacAiCadAddin.Units
     {
         public const double FlexEndTol = 120;      // the first / last vertex of a flexible duct is drawn up to ~75 mm from what it serves
         public const double ConnectTol = 10;       // bounding boxes closer than this touch
-        public const double MaxDistance = 9000;    // parts farther than this from the unit box are never searched
+        public const double MaxDistance = 25000;   // parts farther than this from the unit box are never searched (IDU-200000 samples reach ~20 m)
         public const int FlexMinVertices = 8;      // a zigzag flexible-duct symbol has dozens of vertices; fewer is a plain duct outline / transition
 
         private static readonly double[] FcuDuctKw = { 2.2, 2.8, 3.6, 4.5, 5.6, 7.1, 9.0, 11.2, 14.0, 16.0, 22.4, 28.0 };
@@ -1180,8 +1180,13 @@ namespace HvacAiCadAddin.Units
 
                     if (entity.Layer == null || !AirLayer.IsMatch(entity.Layer))
                         continue;
-                    string name = entity.Name ?? "";
-                    kind = BoxName.IsMatch(name) ? "box" : name.StartsWith("VCD", StringComparison.OrdinalIgnoreCase) ? "vcd" : "diffuser";
+                    // by the definition's name (a dynamic block's reference name is an anonymous *U..): a rigid duct block (REC_ / Round D)
+                    // is a duct, not a leaf, so the search goes on past it to the reducer, the VCD, the flexible duct and the diffuser
+                    string name = string.IsNullOrEmpty(entity.TrueName) ? (entity.Name ?? "") : entity.TrueName;
+                    kind = BoxName.IsMatch(name) ? "box"
+                        : name.IndexOf("VCD", StringComparison.OrdinalIgnoreCase) >= 0 ? "vcd"
+                        : name.StartsWith("REC_", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Round D", StringComparison.OrdinalIgnoreCase) ? "duct"
+                        : "diffuser";
                 }
                 else
                 {
