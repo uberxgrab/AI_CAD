@@ -15,6 +15,10 @@ AutoCAD 2023 and ZWCAD 2026.
    or a diffuser further away.
 6. A typed command for flexible ducts is wanted (`HVACFLEXDUCT`), besides the use inside the placement commands.
 7. New request: the AI must be able to set the load and the units per room (room A: 180 W/m2, model X; room B: 200 W/m2, model Y).
+8. (Q1) The AI must control the distances: unit to wall (`offset_mm`, exists) and unit to supply diffusers (new `reach_mm`), per
+   room type (`set_unit_profile`, saved in `unit_profiles.json`) and per room (`rooms` entries, review ops, `move_unit`).
+9. (Q2) Extension order: rigid duct first, flexible duct after.
+10. (Q3) Model per room = unit kW of the family; a model smaller than the room load is placed with a warning.
 
 ## 2. What exists today (checked 04/12)
 
@@ -34,9 +38,13 @@ AutoCAD 2023 and ZWCAD 2026.
 
 | Step | Content | Main files | Checks |
 | --- | --- | --- | --- |
-| P1 | **Per-room loads and units + AI in the review windows.** (a) `rooms` entries of `propose_units` / `propose_load_units` gain `type`, `w_per_m2`, `model` (unit kW of the family, e.g. 7.1) and `units` (count), next to `family` / `variant` / `flex_mm`; `propose_loads` gains `rooms = [{room, type, w_per_m2}]` (per-room W/m2 = the `w_per_m2_override` `heat_load.py` already has); values are for that call only, the table file is not changed. (b) New tools `review_read(review_id)` (rows, flags, summary) and `review_edit(review_id, ops)` for both review windows, running the existing op scripts through `HVACREVIEWDO`; the window shows each change; Commit / Cancel remain the user's. | `aitools/cad_tools.py`, `mcp_server.py`, `BridgeHandlers.cs`, `LoadUnitsCore.cs`, `LoadUnitsReview.cs`, `RoomsReview.cs`, `HvacReview.cs`, `UnitPlacementCore.cs` | core tests, Python tests, bridge suites and scripted scenarios on both CADs |
+| P1 | **Per-room loads and units + AI in the review windows.** (a) `rooms` entries of `propose_units` / `propose_load_units` gain `type`, `w_per_m2`, `model` (unit kW of the family, e.g. 7.1; smaller than the load = placed with a warning), `units` (count) and
+`offset_mm` (unit to wall), next to `family` / `variant` / `flex_mm`; `propose_loads` gains `rooms = [{room, type, w_per_m2}]` (per-room W/m2 = the `w_per_m2_override` `heat_load.py` already has); values are for that call only, the table file is not changed. (b) New tools `review_read(review_id)` (rows, flags, summary) and `review_edit(review_id, ops)` for both review windows, running the existing op scripts through `HVACREVIEWDO`; the window shows each change; Commit / Cancel remain the user's. | `aitools/cad_tools.py`, `mcp_server.py`, `BridgeHandlers.cs`, `LoadUnitsCore.cs`, `LoadUnitsReview.cs`, `RoomsReview.cs`, `HvacReview.cs`, `UnitPlacementCore.cs` | core tests, Python tests, bridge suites and scripted scenarios on both CADs |
 | P2 | **Flexible ducts.** AutoCAD-free `FlexDuctCore` (zigzag like the template sample between two points with an optional bend point, diameter from the diffuser neck or typed, 300-3000 mm, chord length); command `HVACFLEXDUCT` (pick start: box outlet / duct end, end: diffuser; layer by supply / return; tag `HVACAI_UNITPART` kind flex so `HVACQTO` counts it as now); `AssemblyPlacer` draws its flexible ducts with the core instead of stretching the sample; `HVACLOADUNITS` op `reconnect_flex` (button + `review_edit`) after a unit or diffuser moved. | new `FlexDuctCore.cs`, new `HvacFlexDuct.cs`, `UnitAssemblyCore.cs`, `UnitPlacementWriter.cs`, `LoadUnitsReview.cs` | core tests, scenarios `flexduct`, `units_ducted`, `loadunits_ducted`; **full run on both CADs (milestone)** |
-| P3 | **Rigid duct extension.** `AssemblyFit` lengthens the rigid `REC_` duct of a side (`Distance3`, as `HVACDUCT` sets it) (a) when the room is deeper than the sample (target in section 5, Q1) and (b) when a unit / diffuser is moved further (`move_unit`, `move_unit` op, `HVACFLEXDUCT` reconnect); assumption: rigid first, the flexible duct keeps its profile length (Q2). | `UnitAssemblyCore.cs`, `UnitPlacementWriter.cs` | core tests, scenarios |
+| P3 | **Rigid duct extension.** `AssemblyFit` lengthens the rigid `REC_` duct of a side (`Distance3`, as `HVACDUCT` sets it) (a) when the room is deeper than the sample, up to `reach_mm` (new profile field: distance from the unit to the supply diffusers;
+default = the sample's, so nothing changes until it is set) and (b) when a unit / diffuser is moved further (`move_unit`,
+`move_unit` op, `HVACFLEXDUCT` reconnect); rigid duct first, then the flexible duct (answer 9). The AI sets `reach_mm` per room
+type (`set_unit_profile`), per room (`rooms` entries) and in the review (op `set_reach`, column in `HVACLOADUNITS`). | `UnitAssemblyCore.cs`, `UnitPlacementWriter.cs` | core tests, scenarios |
 | P4 | **AI in the modal sizing tables.** Spike first on both CADs: can the open table's own timer take edits queued by the bridge (in memory only, nothing written until Apply)? If yes: `table_edit(request_id, ops)` for the duct A2, water B2, riser, refrigerant and drain tables (airflow / load per terminal, typed size per segment, settings, Recalculate); Apply / Cancel stay the user's. If no: report and keep the values passed before the table opens. | `DialogHost.cs`, `DuctSizingUi.cs`, `WaterSizingUi.cs`, `HvacMepRiser.cs`, `RefrigSizingUi.cs`, `DrainSizingUi.cs`, `BridgeHandlers.cs`, `aitools/cad_tools.py` | spike result, bridge suites; **full run on both CADs (milestone)** |
 
 Manual tests numbered from T78 (palette / dialog behaviour, picks of `HVACFLEXDUCT`, a real table edited by the AI).
@@ -48,13 +56,8 @@ needs one), `.vscode/mcp.json`.
 
 ## 5. Questions
 
-1. (P3 a) A deep room: how far should the supply diffusers go? Proposal: a new profile field `reach_mm` per room type (distance
-   from the unit to the supply diffusers; default = the sample's, so nothing changes until you set it).
-2. (P3) Extension order: rigid duct first and the flexible duct stays at the profile length (proposed), or flexible duct first up
-   to 3 m?
-3. (P1) Model per room given as the unit kW of the family (e.g. `FCU-DUCT` 7.1), with a warning when it is smaller than the room
-   load: all right?
+None open (Q1-Q3 answered 04/12, section 1 items 8-10).
 
 ## 6. Progress
 
-- 04/12: draft written.
+- 04/12: draft written; Q1-Q3 answered.
