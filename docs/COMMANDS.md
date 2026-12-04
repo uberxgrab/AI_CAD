@@ -281,11 +281,25 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
     refused for the others); `review_edit` op `set_reach`; `review_read` rows carry `reach_mm` when set; `propose_units` items carry
     `reach_mm` = the distance as placed (how the AI learns the sample's). The user sees the drafts / preview in CAD, edits the Reach mm
     cell, moves diffusers with MOVE and presses Reconnect flex ducts, and still answers Yes/No or Commit / Cancel.
-  - Open: `move_unit` and the review's `move_unit` move the unit with every part, so moving a unit never asks for a longer duct; the user
-    has to decide whether a move that leaves the diffusers should exist.
+  - `move_unit` option `keep_diffusers` (user answer 04/12; default false = the whole group moves rigidly as before). Bridge tool
+    `move_unit` (MCP `move_unit(..., keep_diffusers=True)`) and the `HVACLOADUNITS` op `move_unit` {id, index, x, y, keep_diffusers}
+    (also through `review_edit`): ducted / packaged units only, no rotation with it (refused). The unit moves by d; its SUPPLY diffusers
+    stay; the straight supply `REC_` duct nearest the unit (`AssemblyStretch.ForUnitMove`) changes by the part of d along it (longer when
+    the unit moves away from the diffusers, shorter down to 200 mm when it moves closer); its far end and the `Downstream` parts (VCDs,
+    branch outlines, ducts beyond, the far row's parts) move only sideways (plus the rest along it when the duct stops at 200 mm); every
+    other part (boxes, return side, reducer) moves with the unit; each flex moves with its start part and is then drawn again between its
+    ends (`UnitMover.ReconnectFlex`), so it takes the rest. Without a straight `REC_` (box + flex samples) only the flexes change. A wall
+    target is computed for the whole group as before (the side behind the unit is the one that matters). The bridge finds the sample
+    the unit was placed with from its drawn part ids and kinds (`AssemblyLibrary.SampleOfDrawn`, the unit's model first); the review uses
+    the row's model / variant (or the profile's). Warnings of the move with per-part displacements (`UnitMoveCore.NewWarnings` overload);
+    the reply adds `keep_diffusers`, `sample`, `kept` (part ids), `rigid_duct` {part, from_mm, to_mm, at_minimum}, `flex_redrawn`,
+    `flex_warnings`. AI host: the AI passes `keep_diffusers=true` when the user wants the diffusers to stay (e.g. "đẩy dàn sát tường, giữ
+    nguyên miệng gió"); the user sees the preview (unit moved, diffusers in place) and answers Yes/No; in the review the window refreshes
+    and Commit stays the user's. `HVACFLEXDUCT` is unchanged (it draws only the flex the user picks). Scenario
+    `loadunits_keep_diffusers` (not yet run); manual T87.
   - Checks: `UnitCoreTests` (reach on the synthetic sample, room limit, shorter, rotated, flex-only real sample, 2c and two-row samples with
     a `Distance3`, profile field, `AssemblyStretch` cases), `LoadCoreTests` (op, tags), `BridgeCoreTests` (args), Python (`units`,
-    `test_bridge`). Scenario `loadunits_reach` (not yet run). Manual T84-T86.
+    `test_bridge`). Scenarios `loadunits_reach`, `loadunits_keep_diffusers` (not yet run). Manual T84-T87.
 - `HVACDUCTLINE`: headless-verified on both CADs; dialogs / pick need in-CAD tests (T57-T58). `HVACWATERSIZE`: T59-T60.
   `HVACDUCTCHECK`: core and scenario `ductcheck` verified on AutoCAD; colours and the Enter wait need T63.
 - `HVACSTRETCH`: works in AutoCAD and (by hand) ZWCAD.

@@ -1300,3 +1300,16 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
   3. Dời miệng gió lại gần máy rồi Reconnect: ống cứng không đổi, ống mềm ngắn lại.
   4. Một `U` hoàn tác cả lần Reconnect (ống cứng, các chi tiết dời theo, ống mềm). Commit: `HVACQTO` đếm ống cứng theo chiều dài mới.
 - Tự động: `UnitCoreTests` (`AssemblyStretch`); cần người: `Distance3` thật, MOVE bằng chuột, `U`, Commit.
+
+### T87. Dời dàn nhưng giữ nguyên miệng gió cấp, `keep_diffusers` (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: một dàn `FCU-DUCT` 9 kW cụm `2c` đã đặt (`HVACPLACEUNITS`) trong phòng đủ sâu, và một dàn 7.1 kW cụm 1; Copilot đang nối.
+- Các bước và mong đợi:
+  1. Chọn block dàn 9 kW, nhờ Copilot "đẩy dàn lùi về tường 1000 mm, giữ nguyên miệng gió": `move_unit(target=[x, y], keep_diffusers=true)`. Preview: dàn và hộp gió dời, hai miệng gió cấp đứng yên; câu hỏi ghi "rigid duct p8 ... -> ... mm". Yes: `Distance3` của ống `REC_` tăng 1000, nhánh / VCD ở cuối ống giữ chỗ, ống mềm giữ chiều dài; phía hồi dời theo dàn. Một `U` hoàn tác cả lần dời.
+  2. Dời dàn lại gần miệng gió hơn chiều dài ống cứng: ống dừng ở 200 mm, phần cuối ống và VCD bị đẩy tiếp, ống mềm ngắn lại; `rigid_duct.at_minimum` = true.
+  3. Dàn 7.1 kW (không có ống cứng) với `keep_diffusers=true`: chỉ ống mềm cấp vẽ lại tới miệng gió đứng yên; vượt 3000 mm thì có `flex_warnings`.
+  4. Không có `keep_diffusers` (mặc định): cả cụm dời như trước (T72). `keep_diffusers` kèm `rotation`: bị từ chối, không dời gì.
+  5. Trong `HVACLOADUNITS`: "dời dàn 1 của R1 tới x, y, giữ miệng gió": `review_edit` op `move_unit` với `keep_diffusers: true`; cửa sổ cập nhật, Commit vẫn do bạn bấm.
+- Tự động: `UnitCoreTests` (`AssemblyStretch.ForUnitMove`, `SampleOfDrawn`), `LoadCoreTests`, `BridgeCoreTests`, `tests.test_bridge`; kịch bản `loadunits_keep_diffusers` (chưa chạy, chạy ở lần chạy đủ cuối P4); cần người: preview thật, `Distance3` thật của template, `U`, Yes/No.

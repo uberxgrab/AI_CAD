@@ -73,7 +73,7 @@ None open (Q1-Q3 answered 04/12, section 1 items 8-10).
   Python 147; new scenarios `flexduct`, `flexduct_bend`, `loadunits_reconnect` and the touched unit / review / bridge scenarios pass on
   AutoCAD 2023 (16 scenarios) and ZWCAD 2026 (116 checks). User decision 04/12: P2 is no longer a milestone; the one full two-CAD run
   moves to the end of P4. Manual T82-T83.
-- 04/12: P3 done except the unit part of (b) (open question below). `reach_mm` = unit body face to the centre of the farthest supply
+- 04/12: P3 done (the unit part of (b) followed on the user's answer, next entry). `reach_mm` = unit body face to the centre of the farthest supply
   diffuser, along the flow (`AssemblyFit.SupplyReach`); 0 / absent = as the sample places it (nothing changes). (a) `AssemblyFit.Place`
   (when the supply side was not shortened for a shallow room): a longer reach lengthens the farthest straight `REC_` duct of the supply
   side (`Distance3`, set by the writer after the clone like the U4b cut), everything beyond its far half moves out; what is left goes to
@@ -89,3 +89,12 @@ None open (Q1-Q3 answered 04/12, section 1 items 8-10).
   Open (user): `move_unit` and the `move_unit` op move the unit WITH all its parts, so a unit is never "further" from its diffusers;
   (b) for a moved unit needs a decision (e.g. an option that leaves the diffusers and the parts beyond the rigid duct where they are and
   lengthens the duct between).
+- 04/12: P3 complete. User answers: (1) an OPTION, default unchanged; (2) `HVACFLEXDUCT` unchanged (only the flex the user picks).
+  `move_unit` (bridge, Python / MCP) and the `HVACLOADUNITS` op `move_unit` (also in `review_edit`) take `keep_diffusers` (default
+  false): the unit moves without turning, its supply diffusers stay, the straight supply `REC_` duct nearest the unit takes the move along
+  it (longer when the unit moves away, cut to 200 mm at least when it moves closer; its far end and the parts past it follow sideways, and
+  on along it when the duct stops at 200 mm), the other parts move with the unit, then the flexes are drawn again and take the rest
+  (`AssemblyStretch.ForUnitMove`, `UnitMover.MoveKeepingDiffusers`; the bridge finds the sample from the drawn part ids / kinds,
+  `AssemblyLibrary.SampleOfDrawn`; the Yes/No preview shows the kept diffusers). Checks: `UnitCoreTests` 8,196, `LoadCoreTests` 1,530,
+  `HvacQtoCoreTests` 19,533, `BridgeCoreTests` 2,874, Python 149, add-in build; new scenario `loadunits_keep_diffusers` NOT RUN (pending
+  the P4 run). Manual T87.
