@@ -138,6 +138,12 @@ namespace BridgeCoreTests
             Check.Equal("unit 0", "bad_args", move("{\"unit\":0}"));
             Check.Equal("room empty", "bad_args", move("{\"room\":\" \"}"));
             Check.Equal("rotation 400", "bad_args", move("{\"rotation\":400}"));
+            // plan P3: keep_diffusers (no rotation with it)
+            Check.Equal("keep_diffusers", "ack", move("{\"target\":\"point\",\"point\":[1000,-250.5],\"keep_diffusers\":true}"));
+            Check.Equal("keep_diffusers with a wall", "ack", move("{\"target\":\"wall\",\"wall\":\"north\",\"keep_diffusers\":true}"));
+            Check.Equal("keep_diffusers with a turn", "bad_args", move("{\"rotation\":90,\"keep_diffusers\":true}"));
+            Check.Equal("keep_diffusers false with a turn", "ack", move("{\"rotation\":90,\"keep_diffusers\":false}"));
+            Check.True("review op reads keep_diffusers", BridgeJson.FromJson<BridgeReviewOpArgs>("{\"op\":\"move_unit\",\"keep_diffusers\":true}").KeepDiffusers == true);
             BridgeWork work;
             BridgeMoveUnitArgs kept = null;
             while ((work = hub.TakeNext()) != null)

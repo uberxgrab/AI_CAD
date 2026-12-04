@@ -880,39 +880,15 @@ namespace HvacAiCadAddin.Units
         internal static int ReconnectFlex(Database db, MovableUnit unit, AssemblySample sample, double maxFlexMm, List<string> warnings,
             List<string> notes = null)
         {
-            string app = unit.Draft ? UnitSettings.PartDraftApp : UnitSettings.PartApp;
             int redrawn = 0;
             using (Transaction transaction = db.TransactionManager.StartTransaction())
             {
-                Dictionary<string, PartPose> poses = new Dictionary<string, PartPose>(StringComparer.OrdinalIgnoreCase);
-                Dictionary<string, ObjectId> flexes = new Dictionary<string, ObjectId>(StringComparer.OrdinalIgnoreCase);
-                Dictionary<string, ObjectId> parts = new Dictionary<string, ObjectId>(StringComparer.OrdinalIgnoreCase);
-                Dictionary<string, double> ductLengths = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-                Dictionary<string, IList<double[]>> polylines = new Dictionary<string, IList<double[]>>(StringComparer.OrdinalIgnoreCase);
-                foreach (ObjectId id in unit.Parts)
-                {
-                    Entity entity = transaction.GetObject(id, OpenMode.ForRead) as Entity;
-                    TypedValue[] values = entity == null || entity.IsErased ? null : Tag(entity, app);
-                    if (values == null || values.Length < 5)
-                        continue;
-                    string partId = values[4].Value as string ?? "";
-                    parts[partId] = id;
-                    BlockReference block = entity as BlockReference;
-                    Polyline polyline = entity as Polyline;
-                    if (block != null)
-                    {
-                        poses[partId] = new PartPose(block.Position.X, block.Position.Y, block.Rotation, block.ScaleFactors.X, block.ScaleFactors.Y);
-                        double length = block.IsDynamicBlock ? UnitPlacementWriter.DuctLength(block) : 0;
-                        if (length > 0)
-                            ductLengths[partId] = length;
-                    }
-                    else if (polyline != null)
-                    {
-                        polylines[partId] = Points(polyline);
-                        if ((values[3].Value as string) == "flex")
-                            flexes[partId] = id;
-                    }
-                }
+                DrawnAssembly drawn = ReadAssembly(transaction, unit);
+                Dictionary<string, PartPose> poses = drawn.Poses;
+                Dictionary<string, ObjectId> flexes = drawn.Flexes;
+                Dictionary<string, ObjectId> parts = drawn.Parts;
+                Dictionary<string, double> ductLengths = drawn.DuctLengths;
+                Dictionary<string, IList<double[]>> polylines = drawn.Polylines;
 
                 // plan P3: the rigid ducts first, then the flexible ducts are drawn from where the carried parts now stand
                 foreach (DuctStretch stretch in AssemblyStretch.ForMovedEnds(sample, poses, ductLengths, polylines))
@@ -954,6 +930,116 @@ namespace HvacAiCadAddin.Units
             }
 
             return redrawn;
+        }
+
+        // The drawn parts of a unit's assembly by part id: entities, insert poses, REC_ lengths (Distance3), polyline vertices, kinds.
+        private sealed class DrawnAssembly
+        {
+            internal readonly Dictionary<string, PartPose> Poses = new Dictionary<string, PartPose>(StringComparer.OrdinalIgnoreCase);
+            internal readonly Dictionary<string, ObjectId> Flexes = new Dictionary<string, ObjectId>(StringComparer.OrdinalIgnoreCase);
+            internal readonly Dictionary<string, ObjectId> Parts = new Dictionary<string, ObjectId>(StringComparer.OrdinalIgnoreCase);
+            internal readonly Dictionary<string, double> DuctLengths = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            internal readonly Dictionary<string, IList<double[]>> Polylines = new Dictionary<string, IList<double[]>>(StringComparer.OrdinalIgnoreCase);
+            internal readonly Dictionary<string, string> Kinds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        private static DrawnAssembly ReadAssembly(Transaction transaction, MovableUnit unit)
+        {
+            string app = unit.Draft ? UnitSettings.PartDraftApp : UnitSettings.PartApp;
+            DrawnAssembly drawn = new DrawnAssembly();
+            foreach (ObjectId id in unit.Parts)
+            {
+                Entity entity = transaction.GetObject(id, OpenMode.ForRead) as Entity;
+                TypedValue[] values = entity == null || entity.IsErased ? null : Tag(entity, app);
+                if (values == null || values.Length < 5)
+                    continue;
+                string partId = values[4].Value as string ?? "";
+                drawn.Parts[partId] = id;
+                drawn.Kinds[partId] = values[3].Value as string ?? "";
+                BlockReference block = entity as BlockReference;
+                Polyline polyline = entity as Polyline;
+                if (block != null)
+                {
+                    drawn.Poses[partId] = new PartPose(block.Position.X, block.Position.Y, block.Rotation, block.ScaleFactors.X, block.ScaleFactors.Y);
+                    double length = block.IsDynamicBlock ? UnitPlacementWriter.DuctLength(block) : 0;
+                    if (length > 0)
+                        drawn.DuctLengths[partId] = length;
+                }
+                else if (polyline != null)
+                {
+                    drawn.Polylines[partId] = Points(polyline);
+                    if (drawn.Kinds[partId] == "flex")
+                        drawn.Flexes[partId] = id;
+                }
+            }
+
+            return drawn;
+        }
+
+        /// <summary>The kind of each drawn part of the unit's assembly, by part id (to find the sample it was placed with, AssemblyLibrary.SampleOfDrawn).</summary>
+        internal static Dictionary<string, string> PartKinds(Database db, MovableUnit unit)
+        {
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                Dictionary<string, string> kinds = ReadAssembly(transaction, unit).Kinds;
+                transaction.Commit();
+                return kinds;
+            }
+        }
+
+        /// <summary>move_unit keep_diffusers (plan P3): how each drawn part moves when the unit moves by (dx, dy) and its supply diffusers stay (AssemblyStretch.ForUnitMove).</summary>
+        internal static UnitMoveStretch KeepDiffusersPlan(Database db, MovableUnit unit, AssemblySample sample, double dx, double dy)
+        {
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                DrawnAssembly drawn = ReadAssembly(transaction, unit);
+                transaction.Commit();
+                return AssemblyStretch.ForUnitMove(sample, drawn.Poses, drawn.DuctLengths, drawn.Parts.Keys, dx, dy);
+            }
+        }
+
+        /// <summary>
+        /// move_unit keep_diffusers (plan P3, rigid duct first): the unit moves by (dx, dy), each part by its own displacement of <paramref name="plan"/>
+        /// (the supply diffusers stay), the REC_ duct in between gets its new Distance3, then the flexible ducts are drawn again between their ends
+        /// (<see cref="ReconnectFlex"/>). Returns the number of flexible ducts drawn again; <paramref name="notes"/> gets the duct change.
+        /// </summary>
+        internal static int MoveKeepingDiffusers(Database db, MovableUnit unit, AssemblySample sample, UnitMoveStretch plan, double dx, double dy,
+            double maxFlexMm, List<string> warnings, List<string> notes)
+        {
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                DrawnAssembly drawn = ReadAssembly(transaction, unit);
+                Entity block = transaction.GetObject(unit.Id, OpenMode.ForWrite) as Entity;
+                if (block != null && !block.IsErased)
+                    block.TransformBy(Matrix3d.Displacement(new Vector3d(dx, dy, 0)));
+                foreach (ObjectId id in unit.Parts)
+                {
+                    Entity entity = transaction.GetObject(id, OpenMode.ForWrite) as Entity;
+                    if (entity == null || entity.IsErased)
+                        continue;
+                    string partId = drawn.Parts.FirstOrDefault(p => p.Value == id).Key;
+                    double[] shift;
+                    if (partId == null || !plan.Shift.TryGetValue(partId, out shift))
+                        shift = new[] { dx, dy };
+                    if (Math.Abs(shift[0]) > 1e-12 || Math.Abs(shift[1]) > 1e-12)
+                        entity.TransformBy(Matrix3d.Displacement(new Vector3d(shift[0], shift[1], 0)));
+                }
+
+                ObjectId ductId;
+                if (plan.DuctId != null && drawn.Parts.TryGetValue(plan.DuctId, out ductId))
+                {
+                    UnitPlacementWriter.SetDuctLength((BlockReference)transaction.GetObject(ductId, OpenMode.ForWrite), plan.LengthMm);
+                    if (notes != null)
+                        notes.Add(plan.DuctId + ": rigid duct " + (plan.ChangeMm >= 0 ? "lengthened" : "shortened") + " by "
+                                  + Math.Abs(plan.ChangeMm).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " mm to "
+                                  + plan.LengthMm.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " mm"
+                                  + (plan.AtMinimum ? " (its minimum; the parts past it moved on)" : ""));
+                }
+
+                transaction.Commit();
+            }
+
+            return ReconnectFlex(db, unit, sample, maxFlexMm, warnings, notes);
         }
 
         private static List<double[]> Points(Polyline polyline)

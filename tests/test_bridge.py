@@ -981,11 +981,21 @@ class Step6Tests(Base):
         self.assertEqual(self.cad.requests[-1][1], {"target": "wall", "wall": "north", "offset_mm": 400.0})
         sent = len(self.cad.requests)
         for bad in ({"target": "roof"}, {"target": [1, 2, 3]}, {"offset_mm": 100}, {"target": [1, 2], "offset_mm": 5},
-                    {"target": "east", "offset_mm": -1}, {"rotation": 500}, {"unit": "x"}, {"room": " "}):
+                    {"target": "east", "offset_mm": -1}, {"rotation": 500}, {"unit": "x"}, {"room": " "},
+                    {"keep_diffusers": "yes"}, {"keep_diffusers": True, "rotation": 90}):
             with self.subTest(bad=bad):
                 with self.assertRaises(cad_tools.CadToolError):
                     cad_tools.move_unit(**bad)
         self.assertEqual(len(self.cad.requests), sent)
+        # plan P3: keep_diffusers is sent only when true (the default moves the whole group as before)
+        cad_tools.move_unit(target=[500, 0], keep_diffusers=True)
+        self.assertEqual(self.cad.requests[-1][1], {"target": "point", "point": [500.0, 0.0], "keep_diffusers": True})
+        cad_tools.move_unit(target=[500, 0], keep_diffusers=False)
+        self.assertEqual(self.cad.requests[-1][1], {"target": "point", "point": [500.0, 0.0]})
+        self.assertEqual(cad_tools._review_ops([{"op": "move_unit", "id": "R1", "index": 1, "x": 1, "y": 2, "keep_diffusers": "true"}],
+                                               "propose_load_units")[0]["keep_diffusers"], True)
+        with self.assertRaises(cad_tools.CadToolError):
+            cad_tools._review_ops([{"op": "move_unit", "id": "R1", "keep_diffusers": "maybe"}], "propose_load_units")
 
     def test_propose_risers_passes_inputs_only_r4(self):
         self.cad.handlers["propose_risers"] = lambda a: (["waiting_user_pick", "waiting_user_table", "waiting_yes_no"], {"data": {

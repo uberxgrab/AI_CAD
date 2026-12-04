@@ -1,0 +1,11 @@
+{
+ "scenario": "loadunits_keep_diffusers",
+ "about": "HVACLOADUNITS (plan P3, move_unit keep_diffusers) on the rooms of loadunits_ducted: the review sets R1 to FCU-DUCT (draft unit at 3988.05,5372.99, rotation 180, supply diffuser p4 at 4366.26,3007.49 as in loadunits_reconnect before its move), then moves the draft unit 600 mm away from its supply diffuser (+Y) with keep_diffusers: the unit, its boxes, the return grille and the return flexible duct move with it, the supply diffuser stays, the supply flexible duct is drawn again from the moved box to the diffuser (no REC_ duct in variant 1). Commit makes everything HVACAI_PLACED / HVACAI_UNITPART. NOT YET RUN (written while CAD runs were paused, 04/12): the length of the redrawn supply flexible duct is left for the full run at the end of P4 (add it then as [run-derived]).",
+ "checks": [
+  {"name": "the unit 600 mm further from its diffuser, committed", "where": {"type": "INSERT", "block": "FCU-7.1 kW", "rot": 180, "pos": [3988.05, 5972.99, 0], "xdata": {"HVACAI_PLACED": ["R1", 63, 7.1, 1, 1]}}, "count": 1},
+  {"name": "the supply diffuser p4 stays", "where": {"type": "INSERT", "block": "Supply Air Diffuser", "pos": [4366.26, 3007.49, 0], "xdata": {"HVACAI_UNITPART": ["R1", 1, "diffuser", "p4"]}}, "count": 1},
+  {"name": "the return flexible duct moved with the unit, still 1500 mm", "chord": {"type": "LWPOLYLINE", "layer": "EIA_1 RETURN AIR", "xdata_without": ["HVACAI_ROOM"]}, "length": 1500},
+  {"name": "no draft tag is left (unit, parts, rooms)", "where": {"xdata_without": ["HVACAI_LOADDRAFT", "HVACAI_UNITDRAFT", "HVACAI_UNITPARTDRAFT"]}, "count": 11},
+  {"name": "2 outlines, 2 labels, 1 unit, 6 parts", "where": {}, "count": 11}
+ ]
+}

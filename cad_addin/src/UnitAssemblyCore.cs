@@ -230,6 +230,25 @@ namespace HvacAiCadAddin.Units
             get { return Profiles.MaxFlexMm > 0 ? Math.Min(Profiles.MaxFlexMm, MaxFlexMm) : MaxFlexMm; }
         }
 
+        /// <summary>
+        /// The sample a drawn assembly was placed with (move_unit keep_diffusers, plan P3: the drawing keeps the part ids and kinds, not the variant):
+        /// among the samples whose parts include every drawn id with the same kind (ids `x..` added by HVACFLEXDUCT are ignored), the one of the
+        /// unit's own model first, then the one with the fewest parts beyond the drawn ones. Null when none matches.
+        /// </summary>
+        public AssemblySample SampleOfDrawn(string unitBlock, IDictionary<string, string> kindsById)
+        {
+            if (kindsById == null)
+                return null;
+            List<KeyValuePair<string, string>> own = kindsById.Where(p => !p.Key.StartsWith("x", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (own.Count == 0)
+                return null;
+            return Assemblies.Assemblies
+                .Where(s => own.All(p => { AssemblyPart part = s.Part(p.Key); return part != null && string.Equals(part.Kind, p.Value, StringComparison.Ordinal); }))
+                .OrderBy(s => string.Equals(s.Model, unitBlock, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+                .ThenBy(s => s.Parts.Count - own.Count)
+                .FirstOrDefault();
+        }
+
         /// <summary>Leading number of a variant id (`2b` gives 2); -1 when it has none.</summary>
         public static int VariantNumber(string variant)
         {
@@ -1834,6 +1853,36 @@ namespace HvacAiCadAddin.Units
             return after.Where(w => !before.Contains(w)).ToList();
         }
 
+        /// <summary>
+        /// keep_diffusers (plan P3): the warnings a move adds when each part moves by its own displacement (<paramref name="shifts"/> by part id,
+        /// <see cref="UnitMoveStretch.Shift"/>; a part not listed moves with the unit by dx, dy). No rotation.
+        /// </summary>
+        public static List<string> NewWarnings(IList<DrawnPart> parts, double[] unitBox, double[][] room, double maxFlexMm, double dx, double dy,
+            IDictionary<string, double[]> shifts)
+        {
+            List<string> before = Checks(parts, unitBox, room, maxFlexMm);
+            List<string> after = Checks(parts.Select(p => MovedBy(p, ShiftOf(p, dx, dy, shifts))).ToList(),
+                new[] { unitBox[0] + dx, unitBox[1] + dy, unitBox[2] + dx, unitBox[3] + dy }, room, maxFlexMm);
+            return after.Where(w => !before.Contains(w)).ToList();
+        }
+
+        /// <summary>The displacement of a drawn part under <paramref name="shifts"/> (by part id), else (dx, dy).</summary>
+        public static double[] ShiftOf(DrawnPart part, double dx, double dy, IDictionary<string, double[]> shifts)
+        {
+            double[] shift;
+            return shifts != null && part.Id != null && shifts.TryGetValue(part.Id, out shift) ? shift : new[] { dx, dy };
+        }
+
+        public static DrawnPart MovedBy(DrawnPart part, double[] shift)
+        {
+            return new DrawnPart
+            {
+                Kind = part.Kind, Id = part.Id, TrueName = part.TrueName,
+                Box = new[] { part.Box[0] + shift[0], part.Box[1] + shift[1], part.Box[2] + shift[0], part.Box[3] + shift[1] },
+                Vertices = part.Vertices == null ? null : part.Vertices.Select(v => new[] { v[0] + shift[0], v[1] + shift[1] }).ToArray()
+            };
+        }
+
         private static double[][] Corners(double[] box)
         {
             return new[]
@@ -1858,6 +1907,27 @@ namespace HvacAiCadAddin.Units
 
         /// <summary>The part ids carried with the far end (VCDs, branch outlines, boxes, ducts beyond it, flexible ducts; not the moved diffusers).</summary>
         public List<string> Carried = new List<string>();
+    }
+
+    /// <summary>
+    /// move_unit with keep_diffusers (plan P3, user answer 05/12): how each part of a drawn assembly moves when the unit moves by (dx, dy) but its
+    /// supply diffusers stay. Parts not in <see cref="Shift"/> move with the unit.
+    /// </summary>
+    public sealed class UnitMoveStretch
+    {
+        /// <summary>The displacement {dx, dy} of each drawn part, by part id (the kept diffusers: 0, 0).</summary>
+        public Dictionary<string, double[]> Shift = new Dictionary<string, double[]>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>The supply diffusers that stay where they are.</summary>
+        public List<string> Kept = new List<string>();
+
+        /// <summary>The REC_ duct between the unit and the kept parts (null: the sample has no straight one), its new Distance3 and the change.</summary>
+        public string DuctId;
+        public double LengthMm;
+        public double ChangeMm;
+
+        /// <summary>True when the duct would have been shorter than <see cref="AssemblyFit.MinRigidMm"/>: it stops there and the parts past it move on.</summary>
+        public bool AtMinimum;
     }
 
     /// <summary>
@@ -1958,6 +2028,71 @@ namespace HvacAiCadAddin.Units
                 }
 
                 result.Add(stretch);
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// move_unit keep_diffusers (plan P3): the unit moves by (dx, dy) without turning, its supply diffusers stay. The straight REC_ duct of the
+        /// supply side nearest the unit takes the move along it: it gets longer when the unit moves away, shorter (not below
+        /// <see cref="AssemblyFit.MinRigidMm"/>) when it moves closer; its start moves with the unit, its far end only sideways (and on along it when
+        /// the duct stops at its minimum), and the parts past it (<see cref="AssemblyFit.Downstream"/>: VCDs, branch outlines, ducts beyond, other
+        /// diffusers' flexes) move with that far end. Without such a duct everything but the supply diffusers moves with the unit. A flexible duct
+        /// moves with its start part; the caller then draws the flexes again between their ends (<see cref="FlexDuctCore.Reconnect"/>), so they take
+        /// the rest (rigid duct first, answer 9).
+        /// </summary>
+        /// <param name="drawnIds">The part ids of the drawn assembly (inserts and polylines).</param>
+        public static UnitMoveStretch ForUnitMove(AssemblySample sample, IDictionary<string, PartPose> drawn, IDictionary<string, double> ductLengths,
+            IEnumerable<string> drawnIds, double dx, double dy)
+        {
+            UnitMoveStretch result = new UnitMoveStretch();
+            if (sample == null || drawnIds == null)
+                return result;
+            double[] withUnit = { dx, dy };
+            double[] endShift = withUnit;
+            AssemblyPart duct = null;
+            double length = 0;
+            if (drawn != null && ductLengths != null)
+            {
+                duct = sample.Parts
+                    .Where(p => p.Role == "supply" && AssemblyFit.IsStraightRec(p, 1) && drawn.ContainsKey(p.Id) && ductLengths.TryGetValue(p.Id, out length) && length > 0)
+                    .OrderBy(p => AssemblyFit.Lo(p, 1))
+                    .FirstOrDefault();
+            }
+
+            if (duct != null)
+            {
+                length = ductLengths[duct.Id];
+                PartPose pose = drawn[duct.Id];
+                double angle = pose.Rotation + (pose.ScaleX < 0 ? Math.PI : 0);
+                double ux = Math.Cos(angle), uy = Math.Sin(angle);
+                double along = dx * ux + dy * uy;            // > 0: the unit moves toward its diffusers
+                double wanted = length - along;
+                double next = Math.Max(AssemblyFit.MinRigidMm, wanted);
+                result.DuctId = duct.Id;
+                result.LengthMm = next;
+                result.ChangeMm = next - length;
+                result.AtMinimum = wanted < AssemblyFit.MinRigidMm;
+                endShift = new[] { dx + (next - length) * ux, dy + (next - length) * uy };
+            }
+
+            HashSet<string> ids = new HashSet<string>(drawnIds, StringComparer.OrdinalIgnoreCase);
+            foreach (AssemblyPart part in sample.Parts.Where(p => ids.Contains(p.Id) && p.Kind != "flex"))
+            {
+                if (part.Kind == "diffuser" && part.Role == "supply")
+                {
+                    result.Kept.Add(part.Id);
+                    result.Shift[part.Id] = new[] { 0.0, 0.0 };
+                }
+                else
+                    result.Shift[part.Id] = (double[])(duct != null && AssemblyFit.Downstream(duct, part, 1) ? endShift : withUnit).Clone();
+            }
+
+            foreach (AssemblyPart flex in sample.Parts.Where(p => ids.Contains(p.Id) && p.Kind == "flex"))
+            {
+                double[] start;
+                result.Shift[flex.Id] = (double[])(flex.Start != null && result.Shift.TryGetValue(flex.Start, out start) ? start : withUnit).Clone();
             }
 
             return result;

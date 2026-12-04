@@ -71,7 +71,8 @@ family (the project default unit family) and rooms = [{room, family, model, unit
 ducts; propose_load_units also type, w_per_m2); review_read / review_edit(review_id) read and edit an OPEN
 review window (Commit / Cancel stay the user's); get_unit_profiles / set_unit_profile read and edit
 the room-type assembly profiles (unit_profiles.json; no CAD needed, the file is in the repository: say so); move_unit
-moves the ONE selected unit with its assembly (target pick / [x, y] / a wall side with offset_mm; Yes/No in CAD);
+moves the ONE selected unit with its assembly (target pick / [x, y] / a wall side with offset_mm; keep_diffusers=true
+leaves the supply diffusers and lengthens / cuts the rigid duct between; Yes/No in CAD);
 propose_risers (HVACMEPRISER: duct / water / drain risers) needs no selection: the AI passes kind, pair, settings and
 the floors' names / heights / demands, the USER picks the floors and the shaft in CAD and edits / Applies the riser
 table there, the AI never decides a size. propose_ductline asks the user to
@@ -527,7 +528,7 @@ def propose_load_units(safety_factor: float | None = None, max_kw: float | None 
 @cad_tool(read_only=False)
 def move_unit(room: str | None = None, unit: int | None = None, target: str | list[float] = "pick",
               offset_mm: float | None = None, rotation: float | None = None, session: int | None = None,
-              privacy_mode: str | None = None, ctx: Context | None = None) -> CadToolResult:
+              privacy_mode: str | None = None, ctx: Context | None = None, keep_diffusers: bool = False) -> CadToolResult:
     """Moves ONE unit block that the user selected in CAD (a placed indoor unit, HVACAI_PLACED, or a draft unit of an
     open loads and units review) together with the parts of its assembly (boxes, diffusers, VCDs, flexible ducts of a
     ducted / packaged unit) as one rigid group; the sample, the variant and the flexible duct lengths stay as they are.
@@ -537,9 +538,13 @@ def move_unit(room: str | None = None, unit: int | None = None, target: str | li
     degrees the unit ends with (default: it keeps its own; turned about its insertion point). room (the room id) and
     unit (the number in the room) name the unit when the selection holds several. The U4b checks run again on the
     moved parts (flexible duct over 3 m, diffuser outside the room, part crossing the wall, new overlap): the NEW
-    problems come back in new_warnings. CAD previews the group and the user answers Yes/No there (one undo group: U
+    problems come back in new_warnings. keep_diffusers=true (default false; ducted / packaged units, no rotation): the
+    SUPPLY DIFFUSERS stay where they are (and the parts past the straight rigid REC_ duct: VCDs, branches), that duct is
+    lengthened when the unit moves away from them or cut (200 mm at least) when it moves closer, then the flexible ducts
+    are drawn again and take the rest (rigid duct first); the reply has rigid_duct (from_mm / to_mm) and flex_warnings
+    (over 3000 mm). CAD previews the group and the user answers Yes/No there (one undo group: U
     once). The parts' footprints are their extents. Returns `answer`, the unit, from / to, the rotation and the warnings."""
-    return cad_tools.move_unit(room, unit, target, offset_mm, rotation, session, privacy_mode, _progress(ctx))
+    return cad_tools.move_unit(room, unit, target, offset_mm, rotation, session, privacy_mode, _progress(ctx), keep_diffusers)
 
 
 @cad_tool(read_only=True)
@@ -556,7 +561,8 @@ def review_edit(review_id: str, ops: list[dict], session: int | None = None, pri
     """Edits the OPEN review window of review_id, the window shows it; one undo group per call. ops in order, e.g.
     {op: "set_wm2", id: "R2", value: 200}. rooms: rename(name), shaft, set_type(kind room|shaft), delete,
     move_vertex(index, x, y). load_units: set_type(type), set_wm2(value), set_safety(value), set_model(model kW, count),
-    auto_model, skip, reset_units, move_unit(index, x, y), set_family(family), set_variant(variant), set_flex(value mm),
+    auto_model, skip, reset_units, move_unit(index, x, y, keep_diffusers: true = the supply diffusers stay, the rigid duct
+    between takes the move, then the flexes), set_family(family), set_variant(variant), set_flex(value mm),
     set_offset(value mm), set_reach(value mm 300-30000, 0 = the profile's: unit to supply diffusers, the assemblies are
     redrawn where the units stand, rigid duct first then flexible ducts, within the room), move_part(index, part e.g. "p4",
     x, y: one box / VCD / diffuser of the unit's assembly), reconnect_flex (redraw the row's flexible ducts between their
@@ -735,7 +741,8 @@ Làm việc trên bản vẽ ĐANG MỞ trong CAD (cầu nối AI):
       Khi cửa sổ duyệt đang mở: review_read(review_id) đọc các dòng, review_edit(review_id, ops) sửa theo yêu cầu của người
       dùng; Commit / Cancel luôn do NGƯỜI DÙNG bấm.
       Dời một dàn đã đặt cùng cụm hộp gió / miệng gió / ống mềm: người dùng chọn đúng block dàn đó rồi
-      move_unit(target="pick" | [x, y] | "north" / "south" / "east" / "west" kèm offset_mm, rotation tùy chọn; room / unit
+      move_unit(target="pick" | [x, y] | "north" / "south" / "east" / "west" kèm offset_mm, rotation tùy chọn;
+      keep_diffusers=true: giữ nguyên miệng gió cấp, ống gió cứng ở giữa dài ra / ngắn lại, ống mềm nhận phần còn lại; room / unit
       khi vùng chọn có nhiều dàn). CAD hiện preview, người dùng bấm Yes/No; new_warnings là các cảnh báo MỚI do việc dời.
    d. Người dùng chọn các block dàn lạnh: propose_routes(target="pick") -> báo người dùng BẤM ĐIỂM ĐÍCH
       (ống đứng / dàn nóng) trong CAD, hoặc gõ Shaft; target="shaft" dùng hộp kỹ thuật gần nhất; hoặc

@@ -198,6 +198,9 @@ namespace HvacAiCadAddin.Load
         /// <summary>MovePart: the part id of the assembly (p4).</summary>
         public string Part;
 
+        /// <summary>MoveUnit (plan P3): the supply diffusers stay, the rigid duct in between takes the move, then the flexible ducts.</summary>
+        public bool KeepDiffusers;
+
         public string Describe()
         {
             return Kind == LoadUnitsEditKind.Safety
@@ -227,6 +230,9 @@ namespace HvacAiCadAddin.Load
         /// <summary>move_part: the part id of the assembly (p4: a box, VCD or diffuser; plan P2).</summary>
         [DataMember(Name = "part")] public string Part;
 
+        /// <summary>move_unit (plan P3): keep the supply diffusers (and the parts past the rigid duct) where they are; the duct takes the move.</summary>
+        [DataMember(Name = "keep_diffusers")] public bool KeepDiffusers;
+
         public bool IsEnd { get { return IsOp("commit") || IsOp("cancel"); } }
 
         public bool IsOp(string name)
@@ -247,7 +253,8 @@ namespace HvacAiCadAddin.Load
         /// {"op":"reset_units","id":"R2"}, {"op":"set_family","id":"R2","family":"FCU-DUCT"} (empty: the project default), {"op":"set_variant","id":"R2",
         /// "variant":"2"} (empty: the profile's), {"op":"set_flex","id":"R2","value":2000} (0: the profile's, mm), {"op":"set_offset","id":"R2","value":800}
         /// (unit to wall in mm, ducted / packaged units; negative or none: the profile's), {"op":"set_reach","id":"R2","value":4500} (unit to the supply
-        /// diffusers in mm, plan P3; 0 or none: the profile's), {"op":"move_unit","id":"R2","index":1,"x":2000,"y":3475} (the user's MOVE of unit 1),
+        /// diffusers in mm, plan P3; 0 or none: the profile's), {"op":"move_unit","id":"R2","index":1,"x":2000,"y":3475} (the user's MOVE of unit 1;
+        /// "keep_diffusers":true, plan P3: its supply diffusers stay, the rigid duct between is lengthened or cut, then the flexible ducts),
         /// {"op":"move_part","id":"R2","index":1,"part":"p4","x":5000,"y":3000} (the user's MOVE of a draft part of unit 1: the new insertion point),
         /// {"op":"reconnect_flex","id":"R2"} (the flexible ducts drawn again between their end parts, the rigid duct lengthened first when diffusers
         /// moved further; plans P2, P3), {"op":"commit"}]}. Without a final commit or cancel the review stays open.
@@ -974,7 +981,14 @@ namespace HvacAiCadAddin.Load
                         return null;
                     }
 
+                    if (op.KeepDiffusers && !IsAssemblyFamily(FamilyOf(row)))
+                    {
+                        error = "keep_diffusers is for ducted and packaged units only (the family " + FamilyOf(row).Name + " has no diffusers of its own)";
+                        return null;
+                    }
+
                     edit.Kind = LoadUnitsEditKind.MoveUnit;
+                    edit.KeepDiffusers = op.KeepDiffusers;
                     edit.Unit = op.Index;
                     edit.X = op.X;
                     edit.Y = op.Y;

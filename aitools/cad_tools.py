@@ -939,13 +939,17 @@ def propose_load_units(safety_factor: float | None = None, max_kw: float | None 
 
 
 def move_unit(room: str | None = None, unit: int | None = None, target="pick", offset_mm: float | None = None,
-              rotation: float | None = None, session: int | None = None, mode: str | None = None, progress=None) -> dict:
+              rotation: float | None = None, session: int | None = None, mode: str | None = None, progress=None,
+              keep_diffusers: bool = False) -> dict:
     """move_unit (unit-families plan U5): the unit block the user selected in CAD (placed, or a draft of an open loads and
     units review) moves with the parts of its assembly as one rigid group. target = "pick" (the USER picks the new
     insertion point in CAD), [x, y] in mm (the insertion point goes there) or a wall side of its room, north | south |
     east | west, with offset_mm (default 0: the distance from that side of the room's bounding box to the nearest edge of
     the unit with its parts); rotation = the block rotation in degrees the unit ends with (default: it keeps its own).
-    room / unit name the unit when the selection holds several. Preview + Yes/No in CAD, one undo group."""
+    room / unit name the unit when the selection holds several. keep_diffusers=True (plan P3, ducted / packaged units): the
+    supply diffusers and the parts past the straight rigid duct stay where they are, that duct is lengthened or cut (200 mm
+    at least) by the move along it, then the flexible ducts are drawn again and take the rest; no rotation with it.
+    Preview + Yes/No in CAD, one undo group."""
     mode = privacy.effective_mode(mode)
     sess = _session(session)
     args: dict = {}
@@ -981,6 +985,12 @@ def move_unit(room: str | None = None, unit: int | None = None, target="pick", o
         args["offset_mm"] = _range("offset_mm", offset_mm, 0, 20000)
     if rotation is not None:
         args["rotation"] = _range("rotation", rotation, -360, 360)
+    if not isinstance(keep_diffusers, bool):
+        raise CadToolError("keep_diffusers must be true or false.")
+    if keep_diffusers:
+        if rotation is not None:
+            raise CadToolError("keep_diffusers moves the unit without turning it: leave rotation out.")
+        args["keep_diffusers"] = True
     return _done(sess, mode, _call(sess, "move_unit", args, mode, progress), "move_unit")
 
 
@@ -989,8 +999,17 @@ def move_unit(room: str | None = None, unit: int | None = None, target="pick", o
 ROOM_REVIEW_OPS = ("rename", "shaft", "set_type", "delete", "move_vertex")
 LOAD_UNITS_REVIEW_OPS = ("set_type", "set_wm2", "set_safety", "set_model", "auto_model", "skip", "reset_units", "move_unit",
                          "set_family", "set_variant", "set_flex", "set_offset", "move_part", "reconnect_flex", "set_reach")
+def boolean(value) -> bool:
+    """A review op flag (keep_diffusers): true / false, also as text; anything else is refused."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str) and value.strip().lower() in ("true", "false"):
+        return value.strip().lower() == "true"
+    raise ValueError(value)
+
+
 _OP_FIELDS = {"op": str, "id": str, "name": str, "kind": str, "type": str, "family": str, "variant": str, "part": str,
-              "value": float, "model": float, "x": float, "y": float, "index": int, "count": int}
+              "value": float, "model": float, "x": float, "y": float, "index": int, "count": int, "keep_diffusers": boolean}
 REVIEW_EDITED = ("Đã sửa trong cửa sổ duyệt (một nhóm Undo cho lần gọi này); cửa sổ trong CAD hiện thay đổi. Commit / Cancel vẫn là "
                  "nút của NGƯỜI DÙNG: nói với họ kiểm tra rồi bấm, sau đó đọc kết quả bằng cad_result(review_id).")
 

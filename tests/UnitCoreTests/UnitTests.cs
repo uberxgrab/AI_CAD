@@ -55,6 +55,74 @@ namespace UnitCoreTests
             Check.Case("flexible duct reconnect after a part moved (P2)", FlexReconnectCase);
             Check.Case("assembly reach: rigid duct first, then flexible ducts, room limit (P3)", AssemblyReachCase);
             Check.Case("rigid duct lengthened after diffusers moved further (P3)", AssemblyStretchCase);
+            Check.Case("move a unit keeping its supply diffusers (P3, keep_diffusers)", KeepDiffusersCase);
+        }
+
+        private static void KeepDiffusersCase()
+        {
+            AssemblyLibrary library = Library();
+            AssemblySample c2 = WithRecLength(Sample(library, "FCU-9.0 kW", "2c"), "p8", 3045);
+            PlacedAssembly placed = AssemblyFit.Place(c2, 1000, 2000, 0, false, 1500, 3000, null);
+            Dictionary<string, PartPose> poses;
+            Dictionary<string, double> lengths;
+            Dictionary<string, IList<double[]>> flexes;
+            Drawn(placed, out poses, out lengths, out flexes);
+            List<string> ids = placed.Parts.Select(p => p.Source.Id).ToList();
+
+            // the unit moves 1000 mm away from its diffusers (-Y, toward the wall behind it): the duct takes it
+            UnitMoveStretch away = AssemblyStretch.ForUnitMove(c2, poses, lengths, ids, 0, -1000);
+            Check.Equal("away: the REC_ duct", "p8", away.DuctId);
+            Check.Near("away: 1000 mm longer", 4045, away.LengthMm, 1e-6);
+            Check.Near("away: change", 1000, away.ChangeMm, 1e-6);
+            Check.True("away: the supply diffusers stay", away.Kept.Count == 2 && away.Kept.Contains("p4") && away.Kept.Contains("p6")
+                && away.Shift["p4"][0] == 0 && away.Shift["p4"][1] == 0);
+            foreach (string id in new[] { "p7", "p9", "p17", "p18", "p13", "p15" })
+                Check.True("away: " + id + " (past the duct) stays", Math.Abs(away.Shift[id][0]) < 1e-9 && Math.Abs(away.Shift[id][1]) < 1e-9);
+            foreach (string id in new[] { "p1", "p2", "p3", "p5", "p10", "p11", "p12", "p16" })
+                Check.True("away: " + id + " moves with the unit", Math.Abs(away.Shift[id][1] + 1000) < 1e-9);
+            Check.True("away: the reconnected flex keeps its length", Math.Abs(FlexDuctCore.Reconnect(c2, "p13", poses, flexes["p13"]).ChordMm
+                - FlexDuctCore.Chord(flexes["p13"])) < 1e-6);
+
+            // closer and sideways: the duct is cut by the part along it, the far end follows sideways only
+            UnitMoveStretch closer = AssemblyStretch.ForUnitMove(c2, poses, lengths, ids, 300, 500);
+            Check.Near("closer: 500 mm shorter", 2545, closer.LengthMm, 1e-6);
+            Check.True("closer: the parts past the duct move sideways only", Math.Abs(closer.Shift["p17"][0] - 300) < 1e-9 && Math.Abs(closer.Shift["p17"][1]) < 1e-9);
+            Check.True("closer: the unit side moves fully", Math.Abs(closer.Shift["p2"][0] - 300) < 1e-9 && Math.Abs(closer.Shift["p2"][1] - 500) < 1e-9);
+
+            // much closer: the duct stops at 200 mm and the parts past it are pushed on
+            UnitMoveStretch floor = AssemblyStretch.ForUnitMove(c2, poses, lengths, ids, 0, 3000);
+            Check.True("minimum: at 200 mm", floor.AtMinimum && Math.Abs(floor.LengthMm - AssemblyFit.MinRigidMm) < 1e-9);
+            Check.Near("minimum: the far end goes on by the rest", 3000 - (3045 - 200), floor.Shift["p17"][1], 1e-6);
+            Check.True("minimum: the diffusers still stay", floor.Shift["p4"][1] == 0);
+
+            // no rigid duct (FCU-7.1 variant 1): everything but the supply diffuser moves with the unit; its flex moves with its box
+            AssemblySample real = Sample(library, "FCU-7.1 kW", "1");
+            PlacedAssembly realPlaced = AssemblyPlacer.Place(real, 0, 0, 0, false, 1500);
+            UnitMoveStretch flexOnly = AssemblyStretch.ForUnitMove(real, null, null, realPlaced.Parts.Select(p => p.Source.Id), 0, -600);
+            Check.True("no rigid duct: no duct", flexOnly.DuctId == null);
+            Check.True("no rigid duct: the supply diffuser stays, the return grille moves", flexOnly.Shift["p4"][1] == 0 && flexOnly.Shift["p3"][1] == -600);
+            Check.True("no rigid duct: the flexes move with their boxes", flexOnly.Shift["p6"][1] == -600 && flexOnly.Shift["p5"][1] == -600);
+
+            // the sample of a drawn assembly from its part ids and kinds (the drawing does not keep the variant)
+            Dictionary<string, string> kinds = c2.Parts.ToDictionary(p => p.Id, p => p.Kind);
+            kinds["x1"] = "flex";
+            AssemblySample found = library.SampleOfDrawn("FCU-9.0 kW", kinds);
+            Check.True("drawn 2c: found", found != null && found.Model == "FCU-9.0 kW" && found.Variant == "2c");
+            kinds.Remove("p2");
+            Check.True("a dropped box: still found", library.SampleOfDrawn("FCU-9.0 kW", kinds) != null && library.SampleOfDrawn("FCU-9.0 kW", kinds).Variant == "2c");
+            Check.True("an unknown id: none", library.SampleOfDrawn("FCU-9.0 kW", new Dictionary<string, string> { { "p99", "box" } }) == null);
+            Check.Equal("7.1 variant 1 by its own parts", "1", library.SampleOfDrawn("FCU-7.1 kW", real.Parts.ToDictionary(p => p.Id, p => p.Kind)).Variant);
+
+            // the checks of the move with per-part displacements: the kept diffuser adds no warning in a room that ends just past it
+            List<DrawnPart> drawnParts = realPlaced.Parts.Select(p => new DrawnPart
+            {
+                Kind = p.Source.Kind, Id = p.Source.Id, Box = BoxOfPoints(p.Corners), Vertices = p.Vertices
+            }).ToList();
+            double[] unitBox = BoxOfPoints(realPlaced.UnitCorners);
+            double top = drawnParts.Max(p => p.Box[3]);
+            double[][] room = { new[] { -5000.0, -5000.0 }, new[] { 5000.0, -5000.0 }, new[] { 5000.0, top + 10 }, new[] { -5000.0, top + 10 } };
+            Check.Equal("kept: moving the unit back adds no warning", 0, UnitMoveCore.NewWarnings(drawnParts, unitBox, room, 3000, 0, -600, flexOnly.Shift).Count);
+            Check.True("rigid: moving the whole group forward puts the diffuser out", UnitMoveCore.NewWarnings(drawnParts, unitBox, room, 3000, 0, 600, null).Count > 0);
         }
 
         // ---- step P3 of docs/AI_EDIT_FLEX_PLAN.md: rigid duct extension (reach_mm, reconnect_flex)

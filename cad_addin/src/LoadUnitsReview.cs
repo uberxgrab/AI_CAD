@@ -501,6 +501,17 @@ namespace HvacAiCadAddin.Review
                         if (mover == null)
                             continue;
                         UnitMover.AttachParts(db, mover);
+                        if (edit.KeepDiffusers)
+                        {
+                            // plan P3: the supply diffusers stay, the rigid duct between takes the move, then the flexible ducts
+                            if (string.IsNullOrEmpty(mover.RoomKey))
+                                mover.RoomKey = row.Key;
+                            string problem = MoveKeepingDiffusers(row, unit, mover, edit.X, edit.Y, log);
+                            if (problem != null)
+                                return problem;
+                            continue;
+                        }
+
                         UnitMover.Apply(db, mover, edit.X - mover.X, edit.Y - mover.Y, 0, mover.X, mover.Y);
                     }
 
@@ -573,24 +584,50 @@ namespace HvacAiCadAddin.Review
         // reconnect_flex (plan P2): the flexible ducts of every draft unit of the row drawn again between their end parts where they stand (plan P3: a
         // straight REC_ duct before diffusers moved further is lengthened first, see UnitMover.ReconnectFlex); the
         // sample (model, variant of the row or of its room type's profile) tells which parts end each duct. Warnings on the command line.
+        // The sample assembly a draft unit of the row was placed with: its model and the row's variant (else the room type's profile's).
+        private AssemblySample SampleOf(LoadUnitsRow row, LoadUnitsUnit unit, AssemblyLibrary library)
+        {
+            UnitFamily family = Model.FamilyOf(row);
+            RoomAssemblyProfile profile = library.ProfileFor(RoomProfiles.OfType(row.Type));
+            string variant = string.IsNullOrEmpty(row.Variant) ? profile.Variant : row.Variant;
+            UnitModel model = ModelOf(family, unit);
+            AssemblyPick pick = model == null ? null : library.Pick(family, model, variant);
+            return pick == null ? null : pick.Sample;
+        }
+
+        // move_unit with keep_diffusers (plan P3): the draft unit moves, its supply diffusers stay, the rigid duct between takes the move along it,
+        // then the flexible ducts are drawn again (UnitMover.MoveKeepingDiffusers).
+        private string MoveKeepingDiffusers(LoadUnitsRow row, LoadUnitsUnit unit, MovableUnit mover, double x, double y, Action<string> log)
+        {
+            AssemblyLibrary library = UnitAssets.Library(log);
+            AssemblySample sample = library == null ? null : SampleOf(row, unit, library);
+            if (sample == null)
+                return "keep_diffusers: the sample assembly of unit " + unit.Number.ToString(CultureInfo.InvariantCulture) + " of room " + row.Id + " is not available";
+            double dx = x - mover.X, dy = y - mover.Y;
+            UnitMoveStretch plan = UnitMover.KeepDiffusersPlan(_document.Database, mover, sample, dx, dy);
+            List<string> warnings = new List<string>(), notes = new List<string>();
+            UnitMover.MoveKeepingDiffusers(_document.Database, mover, sample, plan, dx, dy, library.MaxFlex, warnings, notes);
+            foreach (string note in notes)
+                log(string.Format(CultureInfo.InvariantCulture, "\nHVACLOADUNITS: room {0}, unit {1}: {2}.", row.Id, unit.Number, note));
+            foreach (string warning in warnings)
+                log(string.Format(CultureInfo.CurrentCulture, "\nWarning: room {0}, unit {1}: {2}", row.Id, unit.Number, warning));
+            return null;
+        }
+
         private string Reconnect(LoadUnitsRow row, Action<string> log)
         {
             AssemblyLibrary library = UnitAssets.Library(log);
             if (library == null)
                 return "the sample assemblies of the template are not available";
-            UnitFamily family = Model.FamilyOf(row);
-            RoomAssemblyProfile profile = library.ProfileFor(RoomProfiles.OfType(row.Type));
-            string variant = string.IsNullOrEmpty(row.Variant) ? profile.Variant : row.Variant;
             int redrawn = 0;
             foreach (LoadUnitsUnit unit in row.Units)
             {
                 MovableUnit mover = DraftUnit(row, unit.Number);
-                UnitModel model = ModelOf(family, unit);
-                AssemblyPick pick = model == null ? null : library.Pick(family, model, variant);
-                if (mover == null || pick == null || pick.Sample == null)
+                AssemblySample sample = SampleOf(row, unit, library);
+                if (mover == null || sample == null)
                     continue;
                 List<string> warnings = new List<string>(), notes = new List<string>();
-                redrawn += UnitMover.ReconnectFlex(_document.Database, mover, pick.Sample, library.MaxFlex, warnings, notes);
+                redrawn += UnitMover.ReconnectFlex(_document.Database, mover, sample, library.MaxFlex, warnings, notes);
                 foreach (string note in notes)
                     log(string.Format(CultureInfo.InvariantCulture, "\nHVACLOADUNITS: room {0}, unit {1}: {2}.", row.Id, unit.Number, note));
                 foreach (string warning in warnings)

@@ -2242,6 +2242,9 @@ namespace HvacAiCadAddin.Bridge
 
         /// <summary>move_part (plan P2): the part id of the assembly (p4).</summary>
         [DataMember(Name = "part", EmitDefaultValue = false)] public string Part;
+
+        /// <summary>move_unit (plan P3): keep the supply diffusers where they are, the rigid duct takes the move.</summary>
+        [DataMember(Name = "keep_diffusers", EmitDefaultValue = false)] public bool? KeepDiffusers;
     }
 
     // ---- Proposal tools: args (docs/PHASE2_PLAN.md section 3, step 4) ---------------------------------------
@@ -2417,6 +2420,12 @@ namespace HvacAiCadAddin.Bridge
 
         /// <summary>The block rotation the unit ends with, in degrees (left out: it keeps its rotation).</summary>
         [DataMember(Name = "rotation", EmitDefaultValue = false)] public double? Rotation;
+
+        /// <summary>
+        /// Plan P3: the supply diffusers (and the parts past the rigid duct) stay where they are; the straight REC_ duct between is lengthened or cut
+        /// (200 mm at least) by the move along it, then the flexible ducts are drawn again and take the rest. Default false: the whole group moves.
+        /// </summary>
+        [DataMember(Name = "keep_diffusers", EmitDefaultValue = false)] public bool? KeepDiffusers;
     }
 
     [DataContract]
@@ -3005,6 +3014,8 @@ namespace HvacAiCadAddin.Bridge
                 return "offset_mm must be between 0 and 20000 mm.";
             if (args.Rotation.HasValue && !(Finite(args.Rotation.Value) && args.Rotation.Value >= -360 && args.Rotation.Value <= 360))
                 return "rotation must be between -360 and 360 degrees.";
+            if (args.KeepDiffusers == true && args.Rotation.HasValue)
+                return "keep_diffusers moves the unit without turning it: leave rotation out (or move the whole group).";
             return null;
         }
 

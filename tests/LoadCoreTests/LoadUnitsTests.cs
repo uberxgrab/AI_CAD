@@ -706,6 +706,21 @@ namespace LoadCoreTests
             Check.Contains("the refusal gives the range", error, "300 to 30000 mm");
             Check.Near("a copy keeps the reach", 4500, edit.Row.CloneValues().ReachMm);
 
+            // plan P3: move_unit with keep_diffusers (ducted / packaged rows only), read from a review script too
+            r1.Units.Add(new LoadUnitsUnit { Number = 1, Of = 1 });
+            edit = PlanOk(model, new LoadUnitsOp { Op = "move_unit", Id = "R1", Index = 1, X = 100, Y = 200, KeepDiffusers = true });
+            Check.True("move_unit keeps the diffusers", edit.Kind == LoadUnitsEditKind.MoveUnit && edit.KeepDiffusers && edit.X == 100);
+            Check.False("move_unit default: the whole group", PlanOk(model, new LoadUnitsOp { Op = "move_unit", Id = "R1", Index = 1, X = 1, Y = 2 }).KeepDiffusers);
+            Check.True("the script reads keep_diffusers", LoadUnitsScript.Parse(
+                "{\"ops\":[{\"op\":\"move_unit\",\"id\":\"R1\",\"index\":1,\"x\":1,\"y\":2,\"keep_diffusers\":true}]}").Ops[0].KeepDiffusers);
+            r1.Family = "FCU-CAS";
+            model.Compute(r1);
+            Check.True("keep_diffusers of a cassette row is refused", model.Plan(new LoadUnitsOp { Op = "move_unit", Id = "R1", Index = 1, X = 1, Y = 2, KeepDiffusers = true }, out error) == null);
+            Check.Contains("says why", error, "ducted and packaged");
+            r1.Family = "FCU-DUCT";
+            model.Compute(r1);
+            r1.Units.Clear();
+
             // plan P2: reconnect_flex and move_part (ducted / packaged rows with a draft unit)
             Check.True("reconnect without a draft unit is refused", model.Plan(new LoadUnitsOp { Op = "reconnect_flex", Id = "R1" }, out error) == null);
             r1.Units.Add(new LoadUnitsUnit { Number = 1, Of = 1 });

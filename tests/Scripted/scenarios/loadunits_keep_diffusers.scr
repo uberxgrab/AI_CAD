@@ -1,0 +1,5 @@
+; HVACLOADUNITS with the operations of loadunits_keep_diffusers.review.json (plan P3): family FCU-DUCT, then the draft unit moved 600 mm away from its
+; supply diffuser (move_unit with keep_diffusers: the diffuser stays, FCU-7.1 kW variant 1 has no rigid duct so its flexible duct takes it), then commit.
+HVACLOADUNITS
+ALL
+

@@ -1266,7 +1266,8 @@ namespace HvacAiCadAddin.Commands
                     error = RunLoadUnitsOp(LoadUnitsApp.Instance, new LoadUnitsOp
                     {
                         Op = name, Id = item.Id, Type = item.Type, Value = item.Value, Index = item.Index ?? 0, Count = item.Count ?? 0, Model = item.Model,
-                        Family = item.Family, Variant = item.Variant, X = item.X ?? double.NaN, Y = item.Y ?? double.NaN, Part = item.Part
+                        Family = item.Family, Variant = item.Variant, X = item.X ?? double.NaN, Y = item.Y ?? double.NaN, Part = item.Part,
+                        KeepDiffusers = item.KeepDiffusers == true
                     }, log.Add);
                 results.BeginObject().Prop("op", name);
                 if (item.Id != null)
@@ -2501,7 +2502,28 @@ namespace HvacAiCadAddin.Commands
             UnitMovePlan plan = UnitMoveCore.Plan(request, unit.X, unit.Y, unit.RotationDeg, group, room);
             if (!plan.Ok)
                 throw new BridgeException(BridgeErrorCodes.Failed, plan.Error + " Nothing was moved.");
-            List<string> warnings = UnitMoveCore.NewWarnings(parts, unitBox, room, AssemblyLibrary.MaxFlexMm, plan);
+
+            // plan P3, keep_diffusers: the supply diffusers stay, the rigid duct between takes the move along it, then the flexible ducts
+            bool keep = args.KeepDiffusers == true;
+            AssemblySample sample = null;
+            AssemblyLibrary library = null;
+            UnitMoveStretch kept = null;
+            if (keep)
+            {
+                if (Math.Abs(plan.RotateRad) > 1e-9)
+                    throw new BridgeException(BridgeErrorCodes.BadArgs, "keep_diffusers moves the unit without turning it. Nothing was moved.");
+                library = UnitAssets.Library(log.Add);
+                sample = library == null ? null : library.SampleOfDrawn(unit.BlockName, UnitMover.PartKinds(db, unit));
+                if (sample == null)
+                    throw new BridgeException(BridgeErrorCodes.BadArgs, "keep_diffusers needs a ducted or packaged unit with the parts of its assembly (the " +
+                        "sample it was placed with is not found). Nothing was moved.");
+                kept = UnitMover.KeepDiffusersPlan(db, unit, sample, plan.Dx, plan.Dy);
+            }
+
+            Func<DrawnPart, DrawnPart> movedPart = p => kept == null ? UnitMoveCore.Moved(p, plan) : UnitMoveCore.MovedBy(p, UnitMoveCore.ShiftOf(p, plan.Dx, plan.Dy, kept.Shift));
+            List<string> warnings = kept == null
+                ? UnitMoveCore.NewWarnings(parts, unitBox, room, AssemblyLibrary.MaxFlexMm, plan)
+                : UnitMoveCore.NewWarnings(parts, unitBox, room, AssemblyLibrary.MaxFlexMm, plan.Dx, plan.Dy, kept.Shift);
             log.Add(string.Format(CultureInfo.InvariantCulture, "\nAI bridge, move_unit: room {0} unit {1} ({2}, {3} parts) by {4:0.#}, {5:0.#}{6}.",
                 unit.RoomId, unit.Number, unit.BlockName, unit.Parts.Count, plan.Dx, plan.Dy,
                 Math.Abs(plan.RotateRad) > 1e-9 ? string.Format(CultureInfo.InvariantCulture, ", turned {0:0.#} degrees", plan.RotateRad * 180.0 / Math.PI) : ""));
@@ -2509,12 +2531,16 @@ namespace HvacAiCadAddin.Commands
                 log.Add("\nWarning: " + warning);
 
             hub.Progress(work, BridgeStages.WaitingYesNo);
-            string question = string.Format(CultureInfo.InvariantCulture, "\nMove unit {0} of room {1} with its {2} parts? [Yes/No] <Yes>: ",
-                unit.Number, unit.RoomId, unit.Parts.Count);
+            string question = keep
+                ? string.Format(CultureInfo.InvariantCulture, "\nMove unit {0} of room {1}, its {2} supply diffuser(s) staying{3}? [Yes/No] <Yes>: ",
+                    unit.Number, unit.RoomId, kept.Kept.Count, kept.DuctId == null ? ""
+                        : string.Format(CultureInfo.InvariantCulture, ", rigid duct {0} {1:0} -> {2:0} mm", kept.DuctId, kept.LengthMm - kept.ChangeMm, kept.LengthMm))
+                : string.Format(CultureInfo.InvariantCulture, "\nMove unit {0} of room {1} with its {2} parts? [Yes/No] <Yes>: ",
+                    unit.Number, unit.RoomId, unit.Parts.Count);
             short colour = warnings.Count > 0 ? (short)1 : (short)4;
             ConfirmAnswer answer = ProposalConfirm.Ask(editor, question, preview =>
             {
-                foreach (double[] box in new[] { UnitMoveCore.Moved(unitBox, plan) }.Concat(parts.Where(p => p.Vertices == null).Select(p => UnitMoveCore.Moved(p, plan).Box)))
+                foreach (double[] box in new[] { UnitMoveCore.Moved(unitBox, plan) }.Concat(parts.Where(p => p.Vertices == null).Select(p => movedPart(p).Box)))
                 {
                     Outline outline = new Outline { Closed = true };
                     outline.Add(new Vec2(box[0], box[1]));
@@ -2525,7 +2551,7 @@ namespace HvacAiCadAddin.Commands
                 }
 
                 foreach (DrawnPart flex in parts.Where(p => p.Vertices != null))
-                    preview.AddPolyline(UnitMoveCore.Moved(flex, plan).Vertices.Select(v => new Vec2(v[0], v[1])).ToArray(), 0, 3, 0);
+                    preview.AddPolyline(movedPart(flex).Vertices.Select(v => new Vec2(v[0], v[1])).ToArray(), 0, 3, 0);
             });
             string text = ProposalConfirm.ToText(answer);
             BridgeJsonWriter json = new BridgeJsonWriter().BeginObject().Prop("answer", text)
@@ -2540,6 +2566,15 @@ namespace HvacAiCadAddin.Commands
                 .Name("group_box").Numbers(Round(plan.Box[0]), Round(plan.Box[1]), Round(plan.Box[2]), Round(plan.Box[3]));
             if (how == BridgeMoveUnitArgs.TargetWall)
                 json.Prop("wall", args.Wall).Prop("offset_mm", request.OffsetMm);
+            if (keep)
+            {
+                json.Prop("keep_diffusers", true).Prop("sample", sample.Model + " " + sample.Variant);
+                WriteTexts(json, "kept", kept.Kept);
+                if (kept.DuctId != null)
+                    json.Name("rigid_duct").BeginObject().Prop("part", kept.DuctId).Prop("from_mm", Math.Round(kept.LengthMm - kept.ChangeMm, 1))
+                        .Prop("to_mm", Math.Round(kept.LengthMm, 1)).Prop("at_minimum", kept.AtMinimum).EndObject();
+            }
+
             WriteTexts(json, "new_warnings", warnings);
             Dictionary<string, double> counts = new Dictionary<string, double> { { "units", 1 }, { "parts", unit.Parts.Count } };
             if (answer != ConfirmAnswer.Yes)
@@ -2550,11 +2585,26 @@ namespace HvacAiCadAddin.Commands
                 return;
             }
 
-            UnitMover.Apply(db, unit, plan.Dx, plan.Dy, plan.RotateRad, plan.PivotX, plan.PivotY);
+            if (keep)
+            {
+                List<string> flexWarnings = new List<string>(), notes = new List<string>();
+                int redrawn = UnitMover.MoveKeepingDiffusers(db, unit, sample, kept, plan.Dx, plan.Dy, library.MaxFlex, flexWarnings, notes);
+                foreach (string note in notes)
+                    log.Add("\nAI bridge, move_unit: " + note + ".");
+                foreach (string warning in flexWarnings)
+                    log.Add("\nWarning: " + warning);
+                json.Prop("flex_redrawn", (long)redrawn);
+                WriteTexts(json, "flex_warnings", flexWarnings);
+            }
+            else
+                UnitMover.Apply(db, unit, plan.Dx, plan.Dy, plan.RotateRad, plan.PivotX, plan.PivotY);
             if (unit.Draft && LoadUnitsApp.Instance.Session != null)
                 LoadUnitsApp.Instance.Refresh();
-            json.Prop("note", "The unit and its parts moved as one rigid group: the assembly (variant, flexible duct lengths) is not fitted again. The checks above " +
-                "are the ones the move adds; the footprints of the parts are their extents.").Prop("undo", Undo);
+            json.Prop("note", keep
+                ? "The unit moved, its supply diffusers stayed; the rigid duct between took the move along it (rigid_duct) and the flexible ducts were drawn " +
+                  "again between their ends (flex_warnings: over 3000 mm). The checks above are the ones the move adds."
+                : "The unit and its parts moved as one rigid group: the assembly (variant, flexible duct lengths) is not fitted again. The checks above " +
+                  "are the ones the move adds; the footprints of the parts are their extents.").Prop("undo", Undo);
             log.Write(json);
             hub.Succeed(work, json.EndObject().ToString(), Outcome(text, counts));
         }
