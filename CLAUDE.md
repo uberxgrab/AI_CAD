@@ -2,9 +2,10 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-It is based on `AGENTS.md`, with details corrected against the code. Where the two differ, trust this file and
-verify against the source. Detail lives in `docs/COMMANDS.md` (every command's full behaviour, module notes) and
-`docs/TESTING.md` (test projects, scripted-test rules, ZWCAD facts and results, full pitfalls); keep this file lean.
+Detail lives in `docs/COMMANDS.md` (every command's full behaviour, module notes, `HVACSTRETCH` decisions) and
+`docs/TESTING.md` (test projects, scripted-test rules, ZWCAD facts and results, template API facts, full pitfalls); keep this file
+lean. `docs/COMMAND_SPECS.md` is the old long `AGENTS.md` (detailed specs written as the commands were built, to 01/12): where it
+differs, trust this file and verify against the source. `AGENTS.md` is now a short pointer here for Codex.
 
 ## Product
 
@@ -98,36 +99,37 @@ parser.load_dxf -> extract_entities      RawEntity
 
 ## AutoCAD commands
 
-One sentence each; full behaviour, files and test status per command: `docs/COMMANDS.md` ("read when working on X").
+One sentence each; full behaviour, files, test status and manual tests per command: `docs/COMMANDS.md` (its table and
+"Additions not yet folded into the table above"; read when working on X).
 The add-in registers these commands in `cad_addin/src/`:
 
-| Command | What it does / test status |
+| Command | What it does |
 | --- | --- |
-| `HVACSTRETCH` | Mixed native/dynamic stretch from one selection; the main current feature (design decisions below). Works in AutoCAD and (by hand) ZWCAD. |
-| `HVACQTO` | Selection to a SpreadsheetML quotation workbook with formulas and a contingency factor; also counts `HVACAI_MEPRISER` riser blocks (R3) and the unit-families output (U6: units of 9 families, local outdoor units, assembly boxes / grilles / VCDs, flexible duct length); classification rules in `docs/COMMANDS.md`. |
-| `HVACDUCTLINE` | Draws a single-line duct network of another office as `REC_`/`Round D` blocks and fittings. Sizes from `HVACNORM` tags, one fixed size, or (phase A2, 01/12) calculated from the airflow of the terminals with a settings dialog and an edit table (detail in `docs/COMMANDS.md`). Headless-verified on both CADs; dialogs/pick need in-CAD tests (T57-T58). |
-| `HVACWATERSIZE` | (phase B2, 01/12) Sizes a drawn single-line chilled / condenser / hot water network: select its lines, pick the plant end, settings dialog, edit table of terminal loads (kW, LPM) and segment sizes, Apply moves the pipes onto `EIA_1 <type> DN<n>` layers cutting only where the size changes (detail in `docs/COMMANDS.md`). Headless-verified on both CADs (`watersize`); dialogs/pick need in-CAD tests (T59-T60). |
-| `HVACDUCTCHECK` | (phase E, 01/12) Read-only check of drawn duct blocks: size, airflow (`HVACAI_FLOW` or typed), v, Pa/m and limit warnings of the system preset, listed on the command line and coloured green / yellow / red; writes nothing (detail in `docs/COMMANDS.md`). Core and scenario `ductcheck` verified on AutoCAD; colours and the Enter wait need in-CAD tests (T63). |
-| `HVACMEPRISER` | (R2, 02/12; plan `docs/MEP_RISER_PLAN.md`) Duct / water / drain risers through a shaft: reference point per floor, demand from the drawn network or typed, shaft corner + direction (optional outline), sizes by `MepRiserCore`, editable table, then one `REC-UP` (duct) or `c-sec` (pipe, scaled to the outside diameter) per riser per floor with xdata `HVACAI_MEPRISER`, labels and a schedule (detail in `docs/COMMANDS.md`). Scenarios `mepriser_duct`, `mepriser_water`, `mepriser_drain` (writer level; picks replaced by a settings file) pass on AutoCAD and ZWCAD; dialogs, picks, shaft fit and grips need in-CAD tests (T65-T66). |
-| `HVACNORM` | Normalises pipes and single-line ducts of another office's drawing (layers, size tags). Writer verified headless; dialog needs in-CAD tests. |
+| `HVACSTRETCH` | Mixed native/dynamic stretch from one selection; the main current feature (decisions below). |
+| `HVACQTO` | Selection to a SpreadsheetML quotation workbook with formulas and a contingency factor, including risers and unit-family parts. |
+| `HVACDUCTLINE` | Draws another office's single-line duct network as `REC_`/`Round D` blocks and fittings, sized from tags, one size or airflow. |
+| `HVACWATERSIZE` | Sizes a drawn single-line chilled / condenser / hot water network and moves the pipes onto `EIA_1 <type> DN<n>` layers. |
+| `HVACDUCTCHECK` | Read-only check of drawn duct blocks (airflow, velocity, Pa/m, limit warnings); writes nothing. |
+| `HVACMEPRISER` | Duct / water / drain risers through a shaft as `REC-UP` / `c-sec` blocks per floor with xdata `HVACAI_MEPRISER` (`docs/MEP_RISER_PLAN.md`). |
+| `HVACNORM` | Normalises pipes and single-line ducts of another office's drawing (layers, size tags). |
 | `HVACCOUNT` | Totals `Line`/`Polyline` lengths on layers starting with `!` and containing `x`. |
-| `HVACDUCT` | Draws duct runs as dynamic blocks with generated elbows/transitions/taps (polylines tagged `HVACAI_FITTING`). Partly tested in AutoCAD. |
+| `HVACDUCT` | Draws duct runs as dynamic blocks with generated elbows/transitions/taps (polylines tagged `HVACAI_FITTING`). |
 | `HVACDUCTALIGN` | Revit-style Align of duct edges; joins coaxial ducts, taps at right-angle faces. |
-| `HVACPIPESIZE` | Finds a pipe run from a picked line and moves it to a type/size layer by cutting curves. Needs in-CAD acceptance tests. |
-| `HVACREFRIG` | Cleans a rough refrigerant network, inserts refnets, sizes pipes by the Daikin VRV IV tables. Needs in-CAD tests. |
-| `HVACDRAIN` | Straightens a condensate network toward a drain point, 45 degree joints, sizes by indoor-unit kW. Needs in-CAD tests. |
-| `HVACPOWERWIRE` | Redraws a rough tree as the indoor-unit series power wire with hooks. Needs in-CAD tests. |
-| `HVACCTRLWIRE` | Control wires from a thermostat to many units, parallel offsets from one template route. Needs in-CAD tests. |
-| `HVACROOMS` | Rooms from a selected floor plan and ticked wall layers (separate python.exe); default is the review window. Pipeline verified headless. |
-| `HVACLOAD` | Area x W/m² x safety factor per room (user decision, PLACEHOLDER table); writes `HVACAI_LOAD` xdata and a CSV. Not yet hand-tested. |
-| `HVACPLACEUNITS` | Chooses indoor units per room from the load and places them: cassettes as before, since U3a (02/12) any of 9 families per room (wall units on the WC / exterior wall, ducted units with the assembly cloned from the template, `HVACAI_UNITPART`). Verified headless on both CADs (`units`, `units_wall`, `units_ducted`); T68-T69. |
-| `HVACROUTEDRAFT` | Rough orthogonal trees from units to a target or shaft (unit port offsets are ASSUMPTIONS; a dialog button picks one model's connection ports, 03/12, T76; AI `propose_routes` `pick_ports`, T77). |
-| `HVACPLACEODU` | Picks and places the outdoor unit for selected indoor units (`VrvTables`); local indoor units (U4c) get one `OU-NIV` / `OU-HP` plan view each, by picks or spaced along a picked line (clearance setting, 300 mm). |
-| `HVACRISER` | Multi-floor refrigerant riser: cumulative index, sizes, refnets, markers and schedule; option (R3, default off) draws gas + liquid as touching `c-sec` pairs that `HVACQTO` counts. |
-| `HVACREVIEW` | Room review window (drafts on `HVAC-ROOM-DRAFT`, palette is only a view; Commit/Cancel; phase C1-C3). Headless + ZWCAD verified; real mouse/grips need manual tests (T41-T44). |
-| `HVACLOADUNITS` | Loads and indoor units in one review window (phase D1; drafts `HVACAI_LOADDRAFT` / `HVACAI_UNITDRAFT`; Commit equals `HVACLOAD` + `HVACPLACEUNITS`). Verified headless on both CADs; manual tests T52-T54. Since U3b (02/12): Family / Var. / Flex mm columns, ducted drafts with `HVACAI_UNITPARTDRAFT` parts (`loadunits_ducted`; T70). |
-| `HVACAIBRIDGE` | `[Start/Stop/Status/Autostart]` the named-pipe AI bridge `\\.\pipe\HvacAiCad-<pid>` (current user only); dispatcher on Idle + 250 ms timer; read tools and command tools (U5 02/12: `move_unit`, `propose_risers`, per-room family options, unit profile tools). Headless on both CADs; Idle path needs manual tests. |
-| `HVACAIRUN` | Hidden: runs a bridge command tool (`apply_norm`, `propose_ductline`, `propose_water_sizes`, `export_boq`, `apply_rooms`, `apply_loads`, `propose_units`, `propose_routes`, `move_unit`, `propose_risers`) in command context, one undo group. Does nothing when typed. |
+| `HVACPIPESIZE` | Finds a pipe run from a picked line and moves it to a type/size layer by cutting curves. |
+| `HVACREFRIG` | Cleans a rough refrigerant network, inserts refnets, sizes pipes by the Daikin VRV IV tables. |
+| `HVACDRAIN` | Straightens a condensate network toward a drain point, 45 degree joints, sizes by indoor-unit kW. |
+| `HVACPOWERWIRE` | Redraws a rough tree as the indoor-unit series power wire with hooks. |
+| `HVACCTRLWIRE` | Control wires from a thermostat to many units, parallel offsets from one template route. |
+| `HVACROOMS` | Rooms from a selected floor plan and ticked wall layers (separate python.exe); default is the review window. |
+| `HVACLOAD` | Area x W/m² x safety factor per room (PLACEHOLDER table); writes `HVACAI_LOAD` xdata and a CSV. |
+| `HVACPLACEUNITS` | Chooses indoor units of 9 families per room from the load and places them (ducted units with template assemblies, `HVACAI_UNITPART`). |
+| `HVACROUTEDRAFT` | Rough orthogonal trees from units to a target or shaft (unit port offsets are ASSUMPTIONS unless picked). |
+| `HVACPLACEODU` | Places the VRV outdoor unit for selected indoor units, or one plan-view outdoor unit per local indoor unit. |
+| `HVACRISER` | Multi-floor refrigerant riser: cumulative index, sizes, refnets, markers and schedule. |
+| `HVACREVIEW` | Room review window (drafts on `HVAC-ROOM-DRAFT`, palette is only a view; Commit/Cancel). |
+| `HVACLOADUNITS` | Loads and indoor units in one review window (drafts `HVACAI_LOADDRAFT` / `HVACAI_UNITDRAFT`; Commit equals `HVACLOAD` + `HVACPLACEUNITS`). |
+| `HVACAIBRIDGE` | `[Start/Stop/Status/Autostart]` the named-pipe AI bridge `\\.\pipe\HvacAiCad-<pid>` (current user only). |
+| `HVACAIRUN` | Hidden: runs a bridge command tool in command context, one undo group; does nothing when typed. |
 
 Phase C2 rule worth knowing: `apply_rooms` with `review: true` answers `review_open` at once, the queue is free, and the end
 (`committed` / `cancelled` / `abandoned`) is read with `cad_result(review_id)`.
@@ -137,8 +139,9 @@ Phase C2 rule worth knowing: `apply_rooms` with `review: true` answers `review_o
 Stretch and the duct/pipe/wire/room commands are implemented; most need in-CAD acceptance testing (nothing is hand-tested since
 `HVACPIPESIZE` except `HVACSTRETCH` on ZWCAD; `docs/MANUAL_TESTS.md`). Heat load is area-based with a PLACEHOLDER table; no envelope
 model; no common MEP quantity schema yet; AI error detection is rule-based only. Rooms (tầng 0) are geometry only (open-plan spaces merge:
-use `HVAC-ROOM-SPLIT`; openings over 1800 mm and single-line walls leak). Automated tests (03/12 after U6, milestone run): 138 Python tests, 104,586 C# core checks, headless writer/bridge/scripted suites on AutoCAD 2023 (scripted 529 checks, replay 354, duct 516) and ZWCAD 2026 (`-Suite all` 1,874 checks, all pass); jigs, real-mouse previews,
-osnap and dialogs have no automated tests: test them manually. Counts and history: `docs/TESTING.md`.
+use `HVAC-ROOM-SPLIT`; openings over 1800 mm and single-line walls leak). Automated tests (Python, C# cores, headless suites on
+both CADs) all passed at the last milestone; jigs, real-mouse previews, osnap and dialogs have no automated tests: test them
+manually. Counts and history: `docs/TESTING.md` ("Latest counts").
 
 ## Next steps
 
@@ -154,46 +157,10 @@ osnap and dialogs have no automated tests: test them manually. Counts and histor
 
 ## `HVACSTRETCH` design decisions
 
-Do not reverse these without discussing it with the user. The two restore tags named
-below (`hvacstretch-before-selection`, `hvacstretch-before-s1`) were made on machine
-`Admin` and are neither in this clone nor on `origin` as of 2026-11-29.
-
-- Use native AutoCAD `STRETCH` for ordinary entities instead of reimplementing
-  grip behavior. This preserves AutoCAD's Crossing selection and entity-specific
-  stretch semantics.
-- Select objects once with `Editor.GetSelection`, so crossing/window by dragging,
-  polygons, repeated selections, single picks and Shift-removal behave as in native
-  STRETCH. Read back each object's selection area (crossing/window rectangle or
-  polygon, from `CrossingOrWindowSelectedObject.GetPickPoints`) and replay the
-  user's selection into native STRETCH: each area (`_C`, `_W`, `_CP`, `_WP`), then
-  `_R` with `(handent ...)` for objects the areas would select but the user
-  removed, then picked objects as `(handent ...)`. Users do not select ordinary
-  entities twice. The previous single-Crossing-rectangle behaviour is tagged
-  `hvacstretch-before-selection`.
-- Do not use `Editor.Command` with a pre-supplied second point when preview is
-  required. It completes STRETCH synchronously, leaving no rubber-band phase.
-  `SendStringToExecute` stops after the base point so STRETCH owns the
-  second-point prompt.
-- Use `Editor.PointMonitor` for temporary dynamic-block preview. Save original
-  property values and insertion points, restore them when STRETCH ends or
-  cancels, then commit the final property change after a successful STRETCH.
-- Choose the dynamic stretch axis by projecting the drag vector onto the block's
-  local X and Y axes. Take bounds from the visible entities of the reference's
-  current block record (its anonymous representation), measured in block
-  coordinates and projected through `BlockTransform`
-  (`DynamicBlockHelpers.TryGetDisplayedProjectionRange`). Do not use
-  `BlockReference.GeometricExtents`: it includes the 41 invisible fixed 3000-long
-  polylines in the `REC_`/`Round D` duct blocks, and is a world-aligned box that is
-  too wide for rotated references. It is only the fallback when nothing visible can
-  be measured. The previous behaviour is tagged `hvacstretch-before-s1`.
-- Detect which end is crossed by projecting the rectangle of the area that selected
-  the block (a polygon's bounding rectangle) and block extents onto the chosen axis.
-  A block selected by a pick counts as fully crossed and is moved whole. After
-  changing the distance property, align the unselected end back to its original
-  projection to keep it fixed.
-- Scope is limited to X/Y-aligned linear parameters.
-  `DynamicBlockReferenceProperty` does not expose parameter direction, so
-  arbitrary directions need per-block mapping or a more capable API strategy.
+Read "`HVACSTRETCH` design decisions" in `docs/COMMANDS.md` before touching `HvacStretch.cs`, and do not reverse any of them
+without discussing it with the user (native `STRETCH` for ordinary entities, one `GetSelection` replayed into it,
+`SendStringToExecute` stopping after the base point, `PointMonitor` preview, axis and bounds from the visible block entities, never
+`GeometricExtents`).
 
 ## Plan before major changes
 
@@ -289,49 +256,10 @@ hand in AutoCAD.
 
 ## AutoCAD API facts verified on the template
 
-Each of these was checked in `accoreconsole` on a copy of `CAD/MEP_DWT_3.dwg`.
-
-- **Block names.** In a live database, the template's dynamic definitions have
-  their real names, so `bt["REC_600x300"]` works and `DynamicBlockTableRecord.Name`
-  is `REC_600x300`. Only DXF readers see `*U544`; they need the
-  `AcDbDynamicBlockTrueName` xdata.
-- **Duct blocks.** Every `REC_*`/`Round D*` block has one parameter, `Distance3`,
-  along local +X from the base point (the duct start on the centreline).
-  - The visible outline is one closed LWPOLYLINE, W wide (±W/2), where W is the
-    first number in the name.
-  - The block also holds 41 invisible polylines fixed at 3000 long, so do not use
-    `GeometricExtents`.
-  - 61 template inserts are mirrored (X scale -1).
-- **Setting dynamic properties.** Call `AppendEntity`, then
-  `AddNewlyCreatedDBObject`, then set the dynamic property. A property set
-  before `AppendEntity` is silently ignored.
-- **New duct sizes.**
-  - Clone the master into a `new Database(true, true)` with `WblockCloneObjects`.
-  - Rename it there; AutoCAD rewrites the TrueName xdata itself.
-  - Move the visible outline's vertices with `SetPointAt`, keeping the vertex
-    count and order.
-  - Clone it back with `DuplicateRecordCloning.Ignore`.
-
-  The copy stays dynamic and independent after save and reopen. Use
-  `TemplateSource` (`cad_addin/src/TemplateImport.cs`) to import blocks and layers.
-  Imported layers bring their custom linetypes and text styles with them.
-- **Side databases.** Call `entity.SetDatabaseDefaults(db)` before setting
-  properties on an entity meant for a side database. Setting `Layer` by name
-  resolves against the working database and later fails with `eWrongDatabase`.
-- **`GetSplitCurves`.**
-  - The pieces keep layer, colour, linetype, xdata, elevation, widths and bulges.
-  - The pieces are not in the database; append them yourself.
-  - Sort the parameters first, or the pieces overlap.
-  - `GetParameterAtPoint` throws unless the point is within about 1e-10 of the
-    curve, so call `GetClosestPointTo` first.
-- **`IntersectWith` is not usable for connectivity.**
-  - Its gap tolerance grows with coordinate size: 1e-4 at the origin, 0.03 at the
-    template's 4e6.
-  - It returns no point for collinear touching or overlapping segments.
-  - The point it returns lies on only one of the two curves.
-
-  Use endpoint-distance checks with an explicit tolerance instead.
-- **Undo.** One command is one undo group, however many transactions it commits.
+Read "AutoCAD API facts verified on the template" in `docs/TESTING.md` before writing code that inserts or clones template blocks,
+sets dynamic properties, writes to side databases or cuts curves. The traps: set a dynamic property only after `AppendEntity` +
+`AddNewlyCreatedDBObject`; `SetDatabaseDefaults(db)` before setting properties for a side database; sort `GetSplitCurves`
+parameters and append the pieces yourself; never use `IntersectWith` for connectivity (use endpoint distances with a tolerance).
 
 ## ZWCAD 2026 (rules an agent must obey; facts and results: `docs/TESTING.md`)
 

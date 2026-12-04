@@ -30,7 +30,7 @@ Các bản trước: 01/12 tối (máy `PC`, `e7f2ec6`), 01/12 chiều (máy `Ad
 dở), 30/11 tối (`6fb88cf`).
 File này tóm tắt các session Claude Code của dự án, để có thể
 clone repo về máy khác và làm tiếp. Quy tắc và kiến trúc dự án nằm trong `CLAUDE.md`
-và `AGENTS.md`; kế hoạch phần AI nằm trong `docs/AI_MCP_PLAN.md`, bản chi tiết của Phase 2
+(`AGENTS.md` nay chỉ trỏ sang `CLAUDE.md`; bản dài cũ là `docs/COMMAND_SPECS.md`); kế hoạch phần AI nằm trong `docs/AI_MCP_PLAN.md`, bản chi tiết của Phase 2
 trong `docs/PHASE2_PLAN.md` (đã duyệt 29/11; tiến độ ở "Tiến độ" cuối mục 7), kế hoạch tính cỡ và
 cửa sổ duyệt trong `docs/SIZING_REVIEW_PLAN.md` (đã duyệt 30/11; quyết định ở mục 9, tiến độ ở mục 10).
 Hướng dẫn dùng cầu nối AI: `docs/AI_BRIDGE_GUIDE.md`; mọi việc thử tay còn nợ: `docs/MANUAL_TESTS.md` (T1–T64). Mô tả đầy đủ từng lệnh: `docs/COMMANDS.md`; test và
@@ -145,7 +145,7 @@ ngoài git.
    `aitools_config.example.json` thành `aitools_config.json` (bị `.gitignore`). Tool chạy trên
    bản vẽ đang mở cần gõ `HVACAIBRIDGE` → `Start` trong CAD: xem `docs/AI_BRIDGE_GUIDE.md`.
 8. Mở Claude Code trong thư mục repo và gửi câu mở đầu:
-   > Đọc CLAUDE.md, AGENTS.md, docs/SESSION_HANDOFF.md và docs/AI_MCP_PLAN.md. Tạo lại
+   > Đọc CLAUDE.md, docs/SESSION_HANDOFF.md và docs/AI_MCP_PLAN.md. Tạo lại
    > memory theo mục 6 của SESSION_HANDOFF.md, rồi báo cho tôi các việc đang dở ở mục 4.
 
 ### Những thứ không có trong git
@@ -327,6 +327,7 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 | 01/12 tối – 02/12 | `54890397` (máy `PC`, agent con) | **Người dùng báo: dòng ống đứng trong dialog `HVACQTO` không xoá được.** Nguyên nhân: grid `EditMode=EditOnEnter` và không có ô đầu dòng, nên Delete chỉ xoá một ký tự; các dòng được nhớ trong `%APPDATA%\HvacAiCadAddin\HVACQTO.settings` (dòng `shaft=`). Sửa `TakeoffSettingsForm.cs`: `EditOnKeystrokeOrF2`, hiện ô đầu dòng, chọn nhiều dòng; bấm ô chữ / ô đầu dòng chọn cả dòng, Delete xoá dòng; nút "Xóa dòng" và "Không có ống đứng"; bảng trống được lưu (không còn dòng `shaft=`) nên lần sau mở ra trống; bấm ô "Loại ống" mở danh sách (Delete không làm gì ở đó). Build AutoCAD 2021 0 lỗi 0 cảnh báo, core `Qto` 19 311; ZWCAD chưa build; T64 (`47f1524`). **Trả lời:** các lệnh vẽ ống gió / ống nước không vẽ trục đứng (mục 4.3). **Yêu cầu mới:** trục đứng ống gió / ống nước bằng block `REC_UP` / `c-sec` của template: kế hoạch nháp `HVACMEPRISER` (chưa duyệt, chưa viết mã), bị chặn vì template đã lưu không có hai block (mục 4.3). `d91e77b`: Copilot tự duyệt PowerShell chỉ đọc khi đọc kết quả lớn của tool MCP. Cập nhật file này. |
 | 02/12 | `f196b7b5` (máy `Admin`, agent con) | `HVACMEPRISER` R1–R4 (`docs/MEP_RISER_PLAN.md`); kế hoạch các loại máy `docs/UNIT_FAMILIES_PLAN.md` U1–U5; MCP 27 tool; bàn giao `ce3194a`, người dùng push tới đó. |
 | 03/12 | `f196b7b5` (máy `Admin`, agent con) | U6 (`d846b98`, `8e1ebe2`, mốc chạy đủ qua). Người dùng thấy Copilot yếu: kế hoạch host AI `docs/AI_HOSTS_PLAN.md` (chọn Codex thay cho connector ChatGPT web), H1–H3 (`1d4f2b0`, `37ae409`, `f495d29`, `26a3a20`). Ước lượng token của host Claude Code: mở phiên khoảng 20–30 nghìn token (phần lớn là phần nền của Claude Code; brief 12 KB khoảng 4–5 nghìn), mô tả 27 tool khoảng 19 nghìn nếu nạp hết (Claude Code chỉ nạp tool được dùng). Lưu phím tắt CAD vào `cad_config\`; push theo lời người dùng. |
+| 04/12 | `f196b7b5` (máy `Admin`) | `/init`: rút gọn `CLAUDE.md` 32,8 KB → khoảng 25 KB (bảng lệnh mỗi lệnh một câu, phần bổ sung sang `docs/COMMANDS.md`; quyết định `HVACSTRETCH` sang `docs/COMMANDS.md`; sự kiện API template và số test sang `docs/TESTING.md`); `AGENTS.md` 106 KB chuyển thành `docs/COMMAND_SPECS.md`, `AGENTS.md` mới chỉ trỏ sang `CLAUDE.md` (cho Codex). |
 | 03/12 chiều | `5673cecc` (máy `PC`, agent con) | Hỏi đáp chuỗi phòng → tải → đặt máy → đi ống nháp (tải lấy từ xdata `HVACAI_LOAD`; `HVACPLACEUNITS` không có nháp, dùng `HVACLOADUNITS` để dời máy trước khi Commit; code chưa có khái niệm tầng, `Shaft` lấy shaft gần nhất trên cả bản vẽ; hành lang nhận theo tên phòng; mái không được nhận diện; giải thích từng dòng dialog `HVACROUTEDRAFT`). **Pick cổng kết nối theo model**: nút "Pick ports from a unit..." trong dialog `HVACROUTEDRAFT` (`f6e12a4`, T76) và tham số `pick_ports` = none / missing / all của `propose_routes`, gộp vào tool có sẵn theo ý người dùng, vẫn 27 tool (`ac15e1a`, T77). Quyết định mới: mọi kế hoạch có mục "AI host" (mục 5). |
 
 ## 4. Việc đang dở

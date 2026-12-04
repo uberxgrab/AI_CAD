@@ -113,7 +113,7 @@ Columns: command, source files, behaviour and test status.
 | `HVACDUCTCHECK` | `cad_addin/src/HvacDuctCheck.cs` (command, `DuctCheckOperation`), `DuctSizingCore.cs` (`DuctChecker`, AutoCAD-free) | Phase E of `docs/SIZING_REVIEW_PLAN.md` (01/12), read-only. Select the duct blocks (`REC_WxH` / `Round D`) of one network (pickfirst or a new selection of `INSERT`s). The airflow of each duct is its `HVACAI_FLOW` xdata (CMH, written by `HVACDUCTLINE` calculate mode); ducts with no tag take one typed airflow (`3600`, `250 L/s`; Enter = unknown). The preset is the system of the ducts' layers (`EIA_1 SUPPLY AIR` -> SA ...; the last calculate-mode preset otherwise) with the remembered limits of `HVACDUCTSIZE.settings`. `DuctChecker.Check`: role from the airflow (a duct with at least half of the largest flow in the selection is main, else branch), then `DuctSizer.Evaluate` gives v and Pa/m; status Over (v over the cap of the role, or Pa/m over R when the preset uses R), Warning (v or Pa/m from 90 % of its limit, or aspect ratio over its limit), Ok, NoFlow. Prints the preset, one line per duct (`500x400  3.0 m  3600 CMH  5.0 m/s  0.61 Pa/m  ok`, at most 60) and a total, and shows transient colours (green / yellow / red / grey) until Enter (test mode does not wait). Writes nothing. Core checks: `tests/DuctCoreTests/DuctSizingTests.cs`; scenario `ductcheck`. |
 | `HVACNORM` | `cad_addin/src/HvacNorm.cs` (command, `NormOperation`), `ProposalConfirm.cs`, `NormCore.cs`, `NormExchange.cs`, `NormWriter.cs`, `NormForm.cs`, `SizeTagCore.cs`; back end `mep_normalize.py` | Normalises the pipes and single-line ducts of another office's drawing. Selection → DXF snapshot (with a snapshot-handle → drawing-object map) → `mep_normalize.py` with the saved project map (`%LOCALAPPDATA%\HvacAiCad\mep_maps\`, shared with the `mep_map` MCP tool) or a proposal → dialog (system per layer, map name, lowest confidence applied, fixes) → rerun if the map changed → preview (green moved, cyan tagged, red erased, magenta override reset, grey no size, yellow circle gap) → Yes, one undo group: duplicates erased, overrides reset to ByLayer, curves cut at size changes (`GetSplitCurves`), BOQ-material pipes moved to existing EIA_1 layers (imported from the template, never invented), others tagged with xdata `HVACAI_PIPE` / `HVACAI_DUCT` (see `SizeTagCore.cs`). Single-line ducts are only tagged, never moved (`HVACDUCTLINE` draws them). Writer verified headless on 2021/2024 and on copies of tender drawings; dialog and preview need in-AutoCAD testing. |
 | `HVACCOUNT` | `cad_addin/src/TQO.cs` | Totals `Line` and `Polyline` lengths on layers that start with `!` and contain `x` (case-insensitive). |
-| `HVACDUCT` | `cad_addin/src/HvacDuctDraw.cs`, `DuctRouteSession.cs`, `DuctDrawForm.cs`, `DuctBlockLibrary.cs`, `DuctGeometryCore.cs` | Draws duct runs as `REC_WxH`/`Round D` dynamic blocks on a template system layer (`Next point or [Size/Undo] <length>:` loop with `PointMonitor` preview). Continues from a duct end, branches with a tap from a side wall, and generates elbows, transitions and taps as polylines tagged `HVACAI_FITTING`, shortening `Distance3` by the takeups. Missing sizes are imported or cloned from the template. Fitting formulas (SMACNA-based) are in `AGENTS.md`. Partly tested in AutoCAD. |
+| `HVACDUCT` | `cad_addin/src/HvacDuctDraw.cs`, `DuctRouteSession.cs`, `DuctDrawForm.cs`, `DuctBlockLibrary.cs`, `DuctGeometryCore.cs` | Draws duct runs as `REC_WxH`/`Round D` dynamic blocks on a template system layer (`Next point or [Size/Undo] <length>:` loop with `PointMonitor` preview). Continues from a duct end, branches with a tap from a side wall, and generates elbows, transitions and taps as polylines tagged `HVACAI_FITTING`, shortening `Distance3` by the takeups. Missing sizes are imported or cloned from the template. Fitting formulas (SMACNA-based) are in `docs/COMMAND_SPECS.md`. Partly tested in AutoCAD. |
 | `HVACDUCTALIGN` | `cad_addin/src/HvacDuctAlign.cs`, `DuctAligner.cs` | Revit-style Align: pick a reference edge (nested in a duct or a plain curve), then a parallel duct edge, which is moved to be collinear (`Multiple` keeps the reference). Coaxial facing ducts are joined without asking (merged, resized, or with an eccentric transition); an end face at right angles to a side wall gets a tap. |
 | `HVACPIPESIZE` | `cad_addin/src/HvacPipeSize.cs`, `PipeDrawingLibrary.cs`, `PipeSizeForm.cs` | Pick a LINE/LWPOLYLINE; finds the pipe run (corners pass, T nodes and layer changes stop it), highlights it, and moves it to the chosen type and size layer by cutting curves with `GetSplitCurves`. Needs in-AutoCAD acceptance testing. |
 | `HVACREFRIG` | `cad_addin/src/HvacRefrig.cs`, `RefrigWriter.cs`, `RefrigSettingsForm.cs`, `NetworkTopologyCore.cs`, `RefrigSizingCore.cs`, `RefrigCapacityReader.cs`, `RefrigSizeWriter.cs`, `RefrigSizingUi.cs`, `SizingForm.cs` | Cleans a rough refrigerant LINE/LWPOLYLINE network (weld, orthogonalise, collapse jogs, merge collinear nodes; pipe ends never move), previews it, and inserts `Branch Connection (1)` refnets. With "Size pipes" on (default) it then sizes the pipes by the Daikin VRV IV tables: it reads each indoor unit's capacity (xdata of an earlier run, a block name with `x kW`, or an `HVAC-NAME OF EQUIPMENTS` label), shows `SizingForm`, and on Apply puts each segment on its `EIA_1 RP` layer, stores the capacity xdata and writes `%%C<gas>/<liquid>` labels (text height is a setting, default 150 mm). Cancel in the dialog writes nothing. Needs in-AutoCAD acceptance testing. |
@@ -170,7 +170,7 @@ Columns: command, source files, behaviour and test status.
   the next run starts empty (fix 01/12: the grid used to edit on click, so Delete never
   removed a row; manual test T64).
 - Quantities are Excel formulas (`l1+l2+...`, `2*(W+H)*L`) multiplied by the
-  factor cell `F6` on `DIEU HOA THONG GIO`. See `AGENTS.md` for details.
+  factor cell `F6` on `DIEU HOA THONG GIO`. See `docs/COMMAND_SPECS.md` for details.
 - Drawing units are assumed to be millimetres. Output is in metres and square
   metres.
 
@@ -181,6 +181,74 @@ Files: `cad_addin/src/HvacMepRiser.cs` (command, `MepRiserOperation` = sizing / 
 Writer: per riser and floor one block on the system layer. Duct: `REC-UP` (dynamic; imported from the template) inserted at scale 1 (Y scale -1 when the shaft frame is mirrored) with rotation = the picked direction + 180, at the base point 100 mm diagonally off the duct's fixed corner (probed: fixed corner (-100, 100) from the base, `Distance2` grows toward local -X, `Distance1` toward local -Y, so base = near corner + (-100 along the width, +100 along the depth) and the duct stands 50 mm off both near walls); `Distance1` / `Distance2` are set after `AppendEntity`. Pipe: `c-sec` scaled uniformly to the outside diameter (`WaterPipeTable.OuterMm`, condensate OD) on `EIA_1 <type> DN<n>`. Layers: duct SA / RA / SE / EA (process) from `DuctLinePlanner.LayerForSystem`. Xdata `HVACAI_MEPRISER`: `[1000 system code][1000 size][1040 segment length mm][1070 floor index][1000 floor name][1000 riser id]` (ids `SA-1`, `CHWS-1`, `DRAIN-1`: the first number no riser of the drawing has). Labels `"<id> <size> (<cumulative>)"` per floor on `EIA_1 Airflow+velocity` / `EIA_1 PIPE ANNOTATIONS` / `EIA_1 GAS ANNOTATIONS` and a schedule (Table, else MText) on `HVAC-RISER`, both with xdata `HVACAI_MEPRISERTXT` `[id or SCHEDULE][floor]`.
 
 Test mode (`HVACAI_TEST=1`): `HVACAI_TEST_SETTINGS\HVACMEPRISER.settings` replaces every pick (`kind=`, `pair=`, one `floor=name|refx|refy|height|demand|units|x1,y1,x2,y2` per floor, `shaft=x,y,angle,flip[,width,depth]`, `second=`, `schedule=`); the dialogs are accepted as usual. Scenarios `mepriser_duct`, `mepriser_water`, `mepriser_drain` (writer, xdata, `Distance1` / `Distance2`, `c-sec` scale, layers) on both CADs. Not covered automatically: the picks, the outline snapping, the real table, `REC-UP` grips (manual T65-T66).
+
+## Additions not yet folded into the table above
+
+Moved from the `CLAUDE.md` command table when it was cut to one sentence per command (04/12).
+
+- `HVACQTO`: also counts `HVACAI_MEPRISER` riser blocks (R3) and the unit-families output (U6: units of 9 families, local
+  outdoor units, assembly boxes / grilles / VCDs, flexible duct length).
+- `HVACPLACEUNITS`: since U3a (02/12) any of 9 families per room (wall units on the WC / exterior wall, ducted units with the
+  assembly cloned from the template, tag `HVACAI_UNITPART`). Verified headless on both CADs (`units`, `units_wall`,
+  `units_ducted`); T68-T69.
+- `HVACLOADUNITS`: since U3b (02/12) Family / Var. / Flex mm columns, ducted drafts with `HVACAI_UNITPARTDRAFT` parts
+  (`loadunits_ducted`; T70). Verified headless on both CADs; T52-T54.
+- `HVACPLACEODU`: local indoor units (U4c) get one `OU-NIV` / `OU-HP` plan view each, by picks or spaced along a picked line
+  (clearance setting, 300 mm).
+- `HVACRISER`: option (R3, default off) draws gas + liquid as touching `c-sec` pairs that `HVACQTO` counts.
+- `HVACROUTEDRAFT`: unit port offsets are ASSUMPTIONS; a dialog button picks one model's connection ports (03/12, T76); AI
+  `propose_routes` `pick_ports` (T77).
+- `HVACAIBRIDGE`: U5 (02/12) added `move_unit`, `propose_risers`, per-room family options and the unit profile tools. Headless on
+  both CADs; the Idle path needs manual tests.
+- `HVACAIRUN` runs these bridge command tools: `apply_norm`, `propose_ductline`, `propose_water_sizes`, `export_boq`,
+  `apply_rooms`, `apply_loads`, `propose_units`, `propose_routes`, `move_unit`, `propose_risers`.
+- `HVACREVIEW`: headless + ZWCAD verified; real mouse / grips need manual tests (T41-T44).
+- `HVACDUCTLINE`: headless-verified on both CADs; dialogs / pick need in-CAD tests (T57-T58). `HVACWATERSIZE`: T59-T60.
+  `HVACDUCTCHECK`: core and scenario `ductcheck` verified on AutoCAD; colours and the Enter wait need T63.
+- `HVACSTRETCH`: works in AutoCAD and (by hand) ZWCAD.
+
+## `HVACSTRETCH` design decisions
+
+Moved from `CLAUDE.md` (04/12). Do not reverse these without discussing it with the user. The two restore tags named
+below (`hvacstretch-before-selection`, `hvacstretch-before-s1`) were made on machine
+`Admin` and are neither in this clone nor on `origin` as of 2026-11-29.
+
+- Use native AutoCAD `STRETCH` for ordinary entities instead of reimplementing
+  grip behavior. This preserves AutoCAD's Crossing selection and entity-specific
+  stretch semantics.
+- Select objects once with `Editor.GetSelection`, so crossing/window by dragging,
+  polygons, repeated selections, single picks and Shift-removal behave as in native
+  STRETCH. Read back each object's selection area (crossing/window rectangle or
+  polygon, from `CrossingOrWindowSelectedObject.GetPickPoints`) and replay the
+  user's selection into native STRETCH: each area (`_C`, `_W`, `_CP`, `_WP`), then
+  `_R` with `(handent ...)` for objects the areas would select but the user
+  removed, then picked objects as `(handent ...)`. Users do not select ordinary
+  entities twice. The previous single-Crossing-rectangle behaviour is tagged
+  `hvacstretch-before-selection`.
+- Do not use `Editor.Command` with a pre-supplied second point when preview is
+  required. It completes STRETCH synchronously, leaving no rubber-band phase.
+  `SendStringToExecute` stops after the base point so STRETCH owns the
+  second-point prompt.
+- Use `Editor.PointMonitor` for temporary dynamic-block preview. Save original
+  property values and insertion points, restore them when STRETCH ends or
+  cancels, then commit the final property change after a successful STRETCH.
+- Choose the dynamic stretch axis by projecting the drag vector onto the block's
+  local X and Y axes. Take bounds from the visible entities of the reference's
+  current block record (its anonymous representation), measured in block
+  coordinates and projected through `BlockTransform`
+  (`DynamicBlockHelpers.TryGetDisplayedProjectionRange`). Do not use
+  `BlockReference.GeometricExtents`: it includes the 41 invisible fixed 3000-long
+  polylines in the `REC_`/`Round D` duct blocks, and is a world-aligned box that is
+  too wide for rotated references. It is only the fallback when nothing visible can
+  be measured. The previous behaviour is tagged `hvacstretch-before-s1`.
+- Detect which end is crossed by projecting the rectangle of the area that selected
+  the block (a polygon's bounding rectangle) and block extents onto the chosen axis.
+  A block selected by a pick counts as fully crossed and is moved whole. After
+  changing the distance property, align the unselected end back to its original
+  projection to keep it fixed.
+- Scope is limited to X/Y-aligned linear parameters.
+  `DynamicBlockReferenceProperty` does not expose parameter direction, so
+  arbitrary directions need per-block mapping or a more capable API strategy.
 
 ## Documents (full list)
 

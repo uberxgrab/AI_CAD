@@ -598,7 +598,7 @@ Kết quả:
 Không cần `#if ZWCAD`: `PaletteSet`, `Hatch.AppendLoop` (transient), `DBText` transient, `SetCurrentView`, `SendStringToExecute`, sự kiện database chạy như nhau trên hai CAD
 (khác biệt đã biết của ZWCAD không chạm tới đường này vì nút chỉ gửi chuỗi khi `CMDACTIVE` = 0 và không có dấu xuống dòng).
 
-Phát hiện và lựa chọn mở (chi tiết ở `AGENTS.md`, "HVACROOMS review window"): (1) cờ "hộp KT không có dấu X" **chưa làm** (`rooms.json` không có cờ X theo phòng; C3 thêm trường
+Phát hiện và lựa chọn mở (chi tiết ở `docs/COMMAND_SPECS.md`, "HVACROOMS review window"): (1) cờ "hộp KT không có dấu X" **chưa làm** (`rooms.json` không có cờ X theo phòng; C3 thêm trường
 Python). (2) Ngưỡng cờ là giả định: lệch nhãn `DT.` > 15 %, ≥ 150 m2, < 2 m2, hộp KT > 6 m2. (3) Tô mờ khi làm sáng dùng hatch đặc transient bọc try/catch (nếu CAD không vẽ thì chỉ còn viền).
 (4) `PipeTransients.cs` không sửa (làm sáng và nhãn nằm trong `RoomsReviewSession`). (5) Chọn trong bản vẽ → dòng sáng theo (`ImpliedSelectionChanged`) để sau, như mục 3.C cho phép.
 (6) Nháp nằm trong model space. (7) Vùng tìm kiếm và chiều cao chữ lưu trong tag của mỗi nháp (không có từ điển NOD). (8) Đĩa C: của máy `Admin` gần đầy (có lúc còn 20 MB; hai file 500 MB trong `%TEMP%` có từ 27/11 không phải của test): một lần chạy accoreconsole treo tới hết 240 s vì `Copy-Item` hết chỗ (không phải lỗi mã; hồ sơ `/isolate` của accoreconsole cần ~500 MB). Các lần chạy cuối đặt `TEMP` của tiến trình PowerShell sang `D:\hvac_tmp` (không đổi cấu hình máy). Thử tay còn lại: `docs/MANUAL_TESTS.md` T41-T44.
@@ -750,7 +750,7 @@ Soát bản dở: nó **biên dịch được ngay** (0 lỗi, 0 cảnh báo, Au
 hoàn tác, Commit xoá ngữ cảnh, `U` trả lại); kịch bản `rooms_review_walls` và `rooms_review_carry` qua trên ZWCAD (bấm "Recompute from walls" thật); không cần sửa mã (`Editor.Command("_.-BOUNDARY")`, `Xrecord`, `DBDictionary`
 chạy như AutoCAD). D1 chạy trên palette thật và form của ZWCAD lần đầu: mọi kiểm qua ngay.
 
-Lựa chọn còn mở của D1 (chi tiết ở `AGENTS.md`): (a) phòng bị bỏ qua không bị ghi và cũng không bị xoá gì (tải cũ, nhãn cũ ở nguyên); (b) chưa có nút xoay/đặt lại hàng loạt ngoài `Reset units`; (c) Commit không in cảnh báo ở dòng lệnh về
+Lựa chọn còn mở của D1 (chi tiết ở `docs/COMMAND_SPECS.md`): (a) phòng bị bỏ qua không bị ghi và cũng không bị xoá gì (tải cũ, nhãn cũ ở nguyên); (b) chưa có nút xoay/đặt lại hàng loạt ngoài `Reset units`; (c) Commit không in cảnh báo ở dòng lệnh về
 phòng giữ dàn đã dời khác với lựa chọn (cửa sổ có cờ); (d) hai đường bao cùng id là hai dòng; (e) chưa có cầu nối cho D (D2). Thử tay: `docs/MANUAL_TESTS.md` T52-T54. Giai đoạn kế theo mục 6: **D2** (cầu nối `propose_load_units`), rồi A1/A2, B1/B2.
 
 **D2 xong 01/12 (máy `Admin`, AutoCAD 2023 và ZWCAD 2026).** Đúng dòng D2 của mục 6 và mục 7: cầu nối cho `HVACLOADUNITS`, như C2 đã làm cho phòng. Không thêm file `.cs`; không `#if ZWCAD`. `propose_loads`, `propose_units`,

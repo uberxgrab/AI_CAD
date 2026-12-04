@@ -114,6 +114,58 @@ policy; read this file when you work on tests, on ZWCAD, or when a suite result 
     loads-and-units window and checks rows, summary, the light-up of a room AND its unit, pickfirst, zoom, a W/m2 edit run by the hidden command, `U` and Cancel
     (72 checks on AutoCAD 2023). No project of its own: it runs the production add-in.
 
+## Latest counts
+
+Milestone run 03/12 after U6 (moved from `CLAUDE.md` "Status", 04/12): 138 Python tests (144 on 04/12 after the hosts work),
+104,586 C# core checks, headless writer / bridge / scripted suites on AutoCAD 2023 (scripted 529 checks, replay 354, duct 516) and
+ZWCAD 2026 (`-Suite all` 1,874 checks), all pass. Jigs, real-mouse previews, osnap and dialogs have no automated tests.
+
+## AutoCAD API facts verified on the template
+
+Moved from `CLAUDE.md` (04/12). Each of these was checked in `accoreconsole` on a copy of `CAD/MEP_DWT_3.dwg`.
+
+- **Block names.** In a live database, the template's dynamic definitions have
+  their real names, so `bt["REC_600x300"]` works and `DynamicBlockTableRecord.Name`
+  is `REC_600x300`. Only DXF readers see `*U544`; they need the
+  `AcDbDynamicBlockTrueName` xdata.
+- **Duct blocks.** Every `REC_*`/`Round D*` block has one parameter, `Distance3`,
+  along local +X from the base point (the duct start on the centreline).
+  - The visible outline is one closed LWPOLYLINE, W wide (±W/2), where W is the
+    first number in the name.
+  - The block also holds 41 invisible polylines fixed at 3000 long, so do not use
+    `GeometricExtents`.
+  - 61 template inserts are mirrored (X scale -1).
+- **Setting dynamic properties.** Call `AppendEntity`, then
+  `AddNewlyCreatedDBObject`, then set the dynamic property. A property set
+  before `AppendEntity` is silently ignored.
+- **New duct sizes.**
+  - Clone the master into a `new Database(true, true)` with `WblockCloneObjects`.
+  - Rename it there; AutoCAD rewrites the TrueName xdata itself.
+  - Move the visible outline's vertices with `SetPointAt`, keeping the vertex
+    count and order.
+  - Clone it back with `DuplicateRecordCloning.Ignore`.
+
+  The copy stays dynamic and independent after save and reopen. Use
+  `TemplateSource` (`cad_addin/src/TemplateImport.cs`) to import blocks and layers.
+  Imported layers bring their custom linetypes and text styles with them.
+- **Side databases.** Call `entity.SetDatabaseDefaults(db)` before setting
+  properties on an entity meant for a side database. Setting `Layer` by name
+  resolves against the working database and later fails with `eWrongDatabase`.
+- **`GetSplitCurves`.**
+  - The pieces keep layer, colour, linetype, xdata, elevation, widths and bulges.
+  - The pieces are not in the database; append them yourself.
+  - Sort the parameters first, or the pieces overlap.
+  - `GetParameterAtPoint` throws unless the point is within about 1e-10 of the
+    curve, so call `GetClosestPointTo` first.
+- **`IntersectWith` is not usable for connectivity.**
+  - Its gap tolerance grows with coordinate size: 1e-4 at the origin, 0.03 at the
+    template's 4e6.
+  - It returns no point for collinear touching or overlapping segments.
+  - The point it returns lies on only one of the two curves.
+
+  Use endpoint-distance checks with an explicit tolerance instead.
+- **Undo.** One command is one undo group, however many transactions it commits.
+
 ## Automated tests row of the status table (counts as of 01/12 after D1)
 
 | Automated tests | Python, C# cores, headless writers | 120 Python tests (`discover -s tests`, incl. the MCP stdio round trips); 94,797 C# core checks (`run-core-tests.ps1`, 01/12 after D1); C# cores in `tests/HvacQtoCoreTests/`, `PipeCoreTests/`, `DuctCoreTests/`, `RoomsCoreTests/`, `LoadCoreTests/`, `UnitCoreTests/`, `RouteCoreTests/`, `OduRiserCoreTests/`, `NormCoreTests/`, `BridgeCoreTests/` (AI bridge, incl. real pipe round trips). `tests/BridgeCoreTests/Acad/` runs `HVACAIBRIDGE _Replay` / `_Serve` (the proposals too, and the real MCP tool functions as the pipe client) in accoreconsole; `run-e2e-real.ps1` drives the MVP through the real stdio MCP server on copies of two tender drawings (103 checks, 29/11), and since 30/11 also the step 6 chain on a copy of `CAD\P-KT_dieu chinh_2.11.dwg` (141 checks). `tests/DuctAcadTests/`, `tests/UnitCoreTests/Acad/`, `tests/OduRiserCoreTests/Acad/` and `tests/NormCoreTests/Acad/` run non-interactive writer code in `accoreconsole`. `tests/Scripted/` drives 18 commands and 6 AI-bridge tools (31 scenarios, 429 checks with the ZWCAD compare on AutoCAD 2023 and 200 on ZWCAD on 30/11; phase C2 added `bridge_rooms_review`, `_cancel`, `_edits`; phase C3 added `rooms_review_walls` and `rooms_review_carry`; phase D1 (01/12) added `load_then_units` and the five `loadunits*` scenarios: 39 scenarios, 286 checks on AutoCAD 2023 and 278 + 8 KNOWN on ZWCAD, 587 with the cross-CAD compare) from `.scr` scripts in accoreconsole and in ZWCAD (see "Scripted end-to-end tests"). Jigs, previews with a real mouse, osnap and dialogs as a user sees them have no automated tests, so commands must still be tested manually in AutoCAD. |
@@ -245,7 +297,7 @@ prompts, on a scenario drawing, and compares the resulting model space with revi
   behind the command's own string.
 - **Expectations** (`expected/<name>.json`): `where` is a partial match on a dumped entity (numbers within
   0.01, lists element by element, `re:` regular expressions) with `count`/`min`/`max`; also `orthogonal`
-  and `xml_checks` (rows of the HVACQTO workbook). They are written from the specs (AGENTS.md, CLAUDE.md,
+  and `xml_checks` (rows of the HVACQTO workbook). They are written from the specs (the old AGENTS.md, now `docs/COMMAND_SPECS.md`; CLAUDE.md,
   the Daikin tables); checks marked `[run-derived]` could only be taken from a run (then reviewed
   against the tables). `compare.py` also compares the two CADs' dumps entity by entity (0.01 mm) when both
   dumps exist (`run-acad-scripted.ps1 -ZwDump <folder>`). `known-failures.json` lists understood failures
