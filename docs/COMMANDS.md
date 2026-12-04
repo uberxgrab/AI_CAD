@@ -228,6 +228,17 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
     `set_offset`. `commit` / `cancel` are refused (Python and add-in). Both tools are refused unless the hub has the id as an
     open review of this session (`BridgeHandlers.ReviewKinds`, filled by `apply_rooms` review / `propose_load_units`); an ended
     review answers its state (committed / cancelled / abandoned), as `cad_result`.
+  - Hand-opened windows (plan P4, 04/12): `review_read` / `review_edit` also take `review_id` omitted or `"open"` plus `kind` (`rooms` |
+    `load_units`) for a window the USER opened with `HVACROOMS` / `HVACREVIEW` / `HVACLOADUNITS`. `BridgeHandlers.ResolveReviewId`: the open
+    windows of the ACTIVE drawing are those whose `ReviewApp` / `LoadUnitsApp` `Session.Document` is it (`OpenReviewWindows`); `kind` filters;
+    none: refused ("khong co cua so review ... / no review window is open ..."); two and no `kind`: refused, asks for `kind`; one: the hub id
+    of an AI-opened review of that kind that is still open, else a NEW id `review-xxxxxxxx` (`hub.Queue.SetReview` open, `ReviewKinds`,
+    `Window.Watch(document, ...)` with `ReportReviewEnd` / `ReportLoadUnitsEnd`) which the reply returns as `review_id`, so later calls and
+    `cad_result(review_id)` work as for AI-opened reviews (committed / cancelled / abandoned). `cad_drawing_info` carries `review_windows`
+    (kinds with a live session). A window the user closed but whose session lives still counts (HVACREVIEW reopens it). Python: `review_read(review_id=None, ..., kind=None)`,
+    `review_edit(review_id, ops, ..., kind=None)`; the MCP signatures are `review_read(review_id?, kind?, session?)`, `review_edit(review_id, ops, kind?, session?)`
+    (pass null review_id); host text in `mcp_server.py` instructions and `hvac_assistant`; user guide `docs/AI_BRIDGE_GUIDE.md` 3.5. What the user does in CAD: open the window
+    by hand, then ask. Scenarios `bridge_review_hand_rooms`, `bridge_review_hand_loadunits` (NOT run). Manual T88-T89.
   - Scenarios `bridge_load_units_rooms`, `bridge_review_edit` (same_as `loadunits_edits`), `bridge_rooms_review_ai`,
     `bridge_units_offset`; `tests\Scripted\bridge_client.py` sends the test tool `test_review` as it is. Manual T78-T80.
 - Flexible ducts (P2 of `docs/AI_EDIT_FLEX_PLAN.md`, 04/12). `FlexDuctCore.cs` (AutoCAD-free) draws the symbol of the template samples:

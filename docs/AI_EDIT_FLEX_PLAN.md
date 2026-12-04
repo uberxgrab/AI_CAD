@@ -1,6 +1,6 @@
 # Plan: AI edits in the add-in tables, per-room loads and units, flexible ducts, rigid duct extension
 
-Draft 04/12/2026. Answers of the user 04/12 in section 1; open questions in section 5. Steps P1-P4; progress in section 6.
+Draft 04/12/2026. Answers of the user 04/12 in section 1; open questions in section 5. Steps P1-P5 (P4 of the first draft, the modal tables, was dropped); progress in section 6.
 Rule for every step: reuse the existing code and tools to the maximum (user decision 02/12); every step works and is tested on
 AutoCAD 2023 and ZWCAD 2026.
 
@@ -19,6 +19,11 @@ AutoCAD 2023 and ZWCAD 2026.
    room type (`set_unit_profile`, saved in `unit_profiles.json`) and per room (`rooms` entries, review ops, `move_unit`).
 9. (Q2) Extension order: rigid duct first, flexible duct after.
 10. (Q3) Model per room = unit kW of the family; a model smaller than the room load is placed with a warning.
+11. (04/12) The old P4 (AI in the modal sizing tables) is DROPPED: the user does not need it. Nothing of it was implemented.
+12. (04/12) The tests stay in the plan as their own last step (P5): the single full two-CAD run, later, on machine Admin (AutoCAD 2023 + ZWCAD 2026),
+    when the user allows.
+13. (04/12) New small step, approved (new P4): the AI can read and edit a review window the USER opened by hand (typed `HVACROOMS` / `HVACREVIEW` /
+    `HVACLOADUNITS`), e.g. "translate the Chinese room names to Vietnamese", "rooms under 15 m2 no unit, office 250 W/m2, meeting 200 W/m2".
 
 ## 2. What exists today (checked 04/12)
 
@@ -45,7 +50,8 @@ AutoCAD 2023 and ZWCAD 2026.
 default = the sample's, so nothing changes until it is set) and (b) when a unit / diffuser is moved further (`move_unit`,
 `move_unit` op, `HVACFLEXDUCT` reconnect); rigid duct first, then the flexible duct (answer 9). The AI sets `reach_mm` per room
 type (`set_unit_profile`), per room (`rooms` entries) and in the review (op `set_reach`, column in `HVACLOADUNITS`). | `UnitAssemblyCore.cs`, `UnitPlacementWriter.cs` | core tests, scenarios |
-| P4 | **AI in the modal sizing tables.** Spike first on both CADs: can the open table's own timer take edits queued by the bridge (in memory only, nothing written until Apply)? If yes: `table_edit(request_id, ops)` for the duct A2, water B2, riser, refrigerant and drain tables (airflow / load per terminal, typed size per segment, settings, Recalculate); Apply / Cancel stay the user's. If no: report and keep the values passed before the table opens. | `DialogHost.cs`, `DuctSizingUi.cs`, `WaterSizingUi.cs`, `HvacMepRiser.cs`, `RefrigSizingUi.cs`, `DrainSizingUi.cs`, `BridgeHandlers.cs`, `aitools/cad_tools.py` | spike result, bridge suites; **full run on both CADs (milestone)** |
+| P4 | **AI on a review window the user opened by hand** (replaces the dropped "AI in the modal sizing tables", user 04/12). `review_read` / `review_edit` accept `review_id` omitted (or `"open"`) + optional `kind` (`rooms` | `load_units`): the add-in resolves the open review window of that kind in the active drawing, registers it on the hub under a new id (`review-xxxxxxxx`, returned as `review_id`), watches its end (`cad_result`: committed / cancelled / abandoned). Both kinds open and no `kind`: refused, asks for `kind`; none open: refused with a message. `cad_drawing_info` lists `review_windows`. | `BridgeCore.cs`, `BridgeHandlers.cs`, `HvacAiBridge.cs`, `aitools/cad_tools.py`, `mcp_server.py` | compile only; core / Python / scenario coverage written, NOT run (user rule 04/12) |
+| P5 | **Full test run on both CADs (machine Admin, when the user allows).** `tests\Zw\run-zw-tests.ps1 -Suite all` (ZWCAD 2026), on AutoCAD 2023 `tests\Scripted\run-acad-scripted.ps1`, `tests\BridgeCoreTests\Acad\run-replay.ps1`, `tests\run-core-tests.ps1`, `tests\DuctAcadTests\run-tests.ps1`, `tests\ReviewSpike\run-acad-spike.ps1`, Python `unittest discover`. Pending scenarios (written, never run): `loadunits_reach`, `loadunits_keep_diffusers` (expectations partly `[core-derived]`), `bridge_review_hand_rooms`, `bridge_review_hand_loadunits` (expectations all pending). Manual tests owed: T78-T89. | none (tests only; fix what fails) | the milestone run |
 
 Manual tests numbered from T78 (palette / dialog behaviour, picks of `HVACFLEXDUCT`, a real table edited by the AI).
 
@@ -98,3 +104,10 @@ None open (Q1-Q3 answered 04/12, section 1 items 8-10).
   `AssemblyLibrary.SampleOfDrawn`; the Yes/No preview shows the kept diffusers). Checks: `UnitCoreTests` 8,196, `LoadCoreTests` 1,530,
   `HvacQtoCoreTests` 19,533, `BridgeCoreTests` 2,874, Python 149, add-in build; new scenario `loadunits_keep_diffusers` NOT RUN (pending
   the P4 run). Manual T87.
+- 04/12: P4 dropped by the user (modal sizing tables); P4 is now "AI on a review window opened by hand" and P5 the full test run (section 3). P4 done: `review_read` / `review_edit` take
+  `review_id` omitted or `"open"` plus `kind`; `BridgeHandlers.ResolveReviewId` finds the open window of the active drawing (`ReviewApp` / `LoadUnitsApp` `Session.Document`), reuses the hub id
+  when the AI opened it (`ReviewKinds`), else registers a new id (`hub.Queue.SetReview`) and `Watch`es the window so Commit / Cancel / closing reach `cad_result` as for AI-opened reviews
+  (no control-flow change in the windows). `cad_drawing_info` gains `review_windows`. Python / MCP signatures (kind added, `review_id` optional), server instructions, `hvac_assistant`
+  text and `docs/AI_BRIDGE_GUIDE.md` updated; MCP tools still 29. Tests WRITTEN, NOT RUN (user rule 04/12): `BridgeCoreTests` (`CheckReviewTarget`, `IsOpenAlias`), `tests.test_bridge`
+  (`test_review_on_hand_opened_window_p4`), scenarios `bridge_review_hand_rooms` / `bridge_review_hand_loadunits` (both CADs, expectations pending). Only compiled: add-in
+  (AutoCAD 2021 refs, output to %TEMP%; `bin\x64` DLL on PC is still the P3 build), `ScriptedTests`, `BridgeCoreTests`, `py_compile`. Manual T88-T89. P5 (full run) pending.

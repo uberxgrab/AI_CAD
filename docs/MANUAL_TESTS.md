@@ -1313,3 +1313,25 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
   4. Không có `keep_diffusers` (mặc định): cả cụm dời như trước (T72). `keep_diffusers` kèm `rotation`: bị từ chối, không dời gì.
   5. Trong `HVACLOADUNITS`: "dời dàn 1 của R1 tới x, y, giữ miệng gió": `review_edit` op `move_unit` với `keep_diffusers: true`; cửa sổ cập nhật, Commit vẫn do bạn bấm.
 - Tự động: `UnitCoreTests` (`AssemblyStretch.ForUnitMove`, `SampleOfDrawn`), `LoadCoreTests`, `BridgeCoreTests`, `tests.test_bridge`; kịch bản `loadunits_keep_diffusers` (chưa chạy, chạy ở lần chạy đủ cuối P4); cần người: preview thật, `Distance3` thật của template, `U`, Yes/No.
+
+### T88. Copilot sửa cửa sổ duyệt PHÒNG do bạn tự mở bằng lệnh gõ (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: bridge đang chạy (`HVACAIBRIDGE`), Copilot / Claude đang nối; bản vẽ kiến trúc có tên phòng tiếng Trung.
+- Các bước và mong đợi:
+  1. Tự gõ `HVACROOMS` (hoặc `HVACREVIEW`), chọn mặt bằng, mở cửa sổ duyệt phòng (KHÔNG nhờ AI mở). Gọi `cad_drawing_info`: có `review_windows: ["rooms"]`.
+  2. Nhờ: "dịch tên các phòng tiếng Trung sang tiếng Việt". AI gọi `review_read` / `review_edit` KHÔNG có `review_id`, kèm `kind="rooms"`; cửa sổ và bản nháp đổi tên ngay; lần gọi trả `review_id` mới (dạng `review-xxxxxxxx`). Một `U` hoàn tác cả lần sửa.
+  3. Bấm Commit (hoặc Cancel) trong cửa sổ. Nhờ AI đọc `cad_result(review_id)`: `committed` (hoặc `cancelled`); `review_read` sau đó bị từ chối vì cửa sổ đã đóng.
+  4. Chưa mở cửa sổ nào mà nhờ AI sửa: bị từ chối, thông báo hướng dẫn mở `HVACROOMS` / `HVACLOADUNITS` hoặc dùng `propose_rooms`. AI không bấm Commit / Cancel.
+- Tự động: `BridgeCoreTests` (`CheckReviewTarget`), `tests.test_bridge`; kịch bản `bridge_review_hand_rooms` (chưa chạy, chạy ở P5); cần người: cửa sổ thật, tên tiếng Trung, `U`.
+
+### T89. Copilot sửa cửa sổ duyệt TẢI VÀ DÀN LẠNH (`HVACLOADUNITS`) do bạn tự mở (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi:
+  1. Tự gõ `HVACLOADUNITS`, chọn các phòng, để cửa sổ mở. Nhờ: "phòng dưới 15 m2 không đặt dàn, văn phòng 250 W/m2, phòng họp 200 W/m2". AI gọi `review_read(kind="load_units")` rồi `review_edit` (`skip`, `set_type`, `set_wm2` theo từng phòng) không cần `review_id`.
+  2. Cửa sổ cập nhật; phòng nhỏ hiện "bỏ qua"; tổng kW và số dàn đổi. Một `U` hoàn tác cả lần gọi. Commit vẫn do bạn bấm; `cad_result(review_id)` = `committed`.
+  3. Mở cả cửa sổ phòng lẫn cửa sổ tải-dàn cùng lúc: gọi không có `kind` bị từ chối và yêu cầu chọn `kind`.
+- Tự động: kịch bản `bridge_review_hand_loadunits` (chưa chạy, chạy ở P5); cần người: cửa sổ thật, `U`, Commit.

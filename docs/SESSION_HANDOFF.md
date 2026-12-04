@@ -11,6 +11,8 @@
   - **Việc kế tiếp: P3 (kéo dài ống cứng, `reach_mm`), rồi P4 (AI sửa bảng tính cỡ modal) + lần chạy đủ hai CAD DUY NHẤT ở cuối P4** (người dùng dời mốc P2 để tiết kiệm usage, 04/12). Người dùng giữ Opus và effort mặc định cho agent; tài liệu chỉ sửa 2 chỗ.
   - **Quy tắc test tới khi usage tuần của người dùng được reset (04/12):** mỗi bước chỉ chạy test lõi C# và Python, KHÔNG chạy AutoCAD / ZWCAD; mọi kịch bản CAD dồn vào lần chạy đủ cuối P4. Không tự thêm bước kiểm tra nào khác mà chưa hỏi.
 
+- **04/12 tối, máy `PC` (session `54890397`):** P3 xong (`304713a`, `9fbccae`, `bd79224`, `c8f5da9`); **P4 cũ (bảng cỡ modal) BỎ theo người dùng**; bước mới "AI sửa cửa sổ duyệt do người dùng tự mở" xong (code `73d7aad`, docs commit kế tiếp; `review_read` / `review_edit` không `review_id` + `kind`, `cad_drawing_info.review_windows`); test đã VIẾT, CHƯA chạy, dồn vào **P5** (lần chạy đủ hai CAD trên máy `Admin`, kịch bản chờ: `loadunits_reach`, `loadunits_keep_diffusers`, `bridge_review_hand_rooms`, `bridge_review_hand_loadunits`; thử tay T78-T89). Add-in PC: chỉ biên dịch vào %TEMP% (DLL `bin\x64` trên PC vẫn là bản P3 22:37).
+
 Bản trước: 03/12/2026, máy `Admin`, session `f196b7b5`. Làm xong trong ngày 03/12:
 - **U6** (`d846b98`, `8e1ebe2`): `HVACQTO` đếm máy 9 loại, dàn nóng cục bộ, hộp / cửa gió / VCD, chiều dài ống mềm. **Kế hoạch `docs/UNIT_FAMILIES_PLAN.md` xong hết (U1–U6).** Lần chạy đủ ở mốc đều qua (mục 4.0).
 - **Host AI mới: Claude Code và OpenAI Codex** (`docs/AI_HOSTS_PLAN.md`, H1–H3 xong): thư mục host `C:\Users\Admin\HVAC_AI_HOST` tạo bằng `hosts\setup-ai-hosts.ps1`, chỉ dùng được tool `hvac-cad` (cấm sửa file / chạy lệnh); hướng dẫn ở mục 7 của `docs/AI_BRIDGE_GUIDE.md`; thử tay T74–T75.

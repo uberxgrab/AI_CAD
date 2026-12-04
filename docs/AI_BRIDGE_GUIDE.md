@@ -225,6 +225,10 @@ Dàn nhỏ hơn tải vẫn được đặt, kèm cảnh báo "dàn nhỏ hơn t
 Copilot gọi `review_read(review_id)` để đọc các dòng rồi `review_edit(review_id, ops)`; cửa sổ hiện thay đổi ngay, mỗi lần gọi là một nhóm Undo.
 Copilot KHÔNG bấm Commit / Cancel: bạn kiểm tra rồi tự bấm. Cửa sổ đã đóng (Commit, Cancel, nháp bị xoá) thì tool báo trạng thái và không sửa gì.
 
+**Cửa sổ do chính bạn mở bằng lệnh gõ** (`HVACROOMS`, `HVACREVIEW`, `HVACLOADUNITS`) cũng nhờ Copilot sửa được, không cần nhờ AI mở: cứ để cửa sổ mở trong bản vẽ hiện hành rồi nói yêu cầu, ví dụ
+"dịch tên các phòng tiếng Trung sang tiếng Việt" (cửa sổ phòng) hoặc "phòng dưới 15 m2 không đặt dàn, văn phòng 250 W/m2, phòng họp 200 W/m2" (cửa sổ tải và dàn lạnh). Copilot gọi `review_read` / `review_edit`
+không có `review_id`, kèm `kind` (`rooms` hoặc `load_units`; cần khi cả hai cửa sổ cùng mở), và `cad_drawing_info` cho biết cửa sổ nào đang mở (`review_windows`). Commit / Cancel vẫn do bạn bấm.
+
 ### 3.6 Khi bạn trả lời chậm
 
 Nếu bạn để preview hoặc hộp Save mở quá 240 s, tool trả `pending` để Copilot khỏi bị ngắt. Trả lời trong CAD
