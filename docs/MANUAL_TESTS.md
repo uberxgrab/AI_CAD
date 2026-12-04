@@ -1233,3 +1233,30 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
   2. "Dời đỉnh 2 của R3 tới 9000, 6000": `move_vertex` (Copilot đọc toạ độ đỉnh bằng `review_read`); diện tích dòng R3 đổi.
   3. Commit / Cancel vẫn do bạn bấm; một `U` hoàn tác một lần sửa của Copilot.
 - Tự động: kịch bản `bridge_rooms_review_ai`; cần người: palette thật, nhãn nháp, `U`.
+
+## Phần 15. Ống gió mềm (P2 của `docs/AI_EDIT_FLEX_PLAN.md`, 04/12)
+
+### T82. `HVACFLEXDUCT`: vẽ ống mềm bằng các lần pick (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: bản vẽ có một `VCD D250` và một miệng gió cấp trên lớp `EIA_1 SUPPLY AIR` (chèn từ template), osnap bật như bạn thường dùng.
+- Các bước và mong đợi:
+  1. `HVACFLEXDUCT`, pick đầu ống ở miệng VCD, pick cuối ở miệng gió, Enter ở câu hỏi đường kính: mặc định là 250 (đọc từ tên `VCD D250`); ống mềm hình zíc-zắc giống ống mềm mẫu trong template, rộng 250, trên lớp `EIA_1 SUPPLY AIR`; dòng lệnh báo chiều dài (khoảng cách hai đầu) và part `x1`.
+  2. Lặp lại, ở câu hỏi điểm cuối gõ `B` (Bend), pick điểm gấp rồi điểm cuối, gõ 200: ống đi thẳng, uốn cung tròn tại điểm gấp rồi đi thẳng tới điểm cuối; các thanh ngang luôn vuông góc với hướng ống.
+  3. Pick đầu ở chỗ trống (không có đối tượng): lệnh hỏi `[Supply/Return]`; chọn Return thì ống nằm trên `EIA_1 RETURN AIR`.
+  4. Vẽ một ống dài hơn 3000 mm hoặc ngắn hơn 300 mm: vẫn vẽ, kèm cảnh báo trên dòng lệnh.
+  5. `HVACQTO` chọn tất cả: các ống vừa vẽ được đếm trong dòng "Ống gió mềm cấp / hồi" theo khoảng cách hai đầu. Một lần `U` xoá một ống vừa vẽ.
+  6. Pick đầu ở hộp gió của một dàn giấu trần đã đặt (`HVACPLACEUNITS`): ống nhận phòng / số dàn của dàn đó; `move_unit` (hoặc MOVE cả cụm qua bridge) mang ống theo.
+- Tự động: kịch bản `flexduct` (VCD -> miệng gió, rồi `HVACQTO`), `flexduct_bend`; cần người: pick thật, osnap, phím `B`, câu hỏi đường kính / Supply-Return.
+
+### T83. Ống mềm của cụm máy và nút Reconnect flex ducts (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: phòng ngủ với họ `FCU-DUCT` như T69.
+- Các bước và mong đợi:
+  1. `HVACPLACEUNITS` họ FCU-DUCT: ống mềm vẽ lại theo mẫu zíc-zắc (không còn là ống mẫu bị kéo giãn), đầu ống vẫn ở hộp gió, cuối ống vẫn ở miệng gió, miệng gió nằm đúng chỗ như trước, ống mềm dài 1500 mm (khoảng cách hai đầu).
+  2. `HVACLOADUNITS`, đặt R1 sang FCU-DUCT, dùng MOVE dời một miệng gió nháp sang ngang 800 mm, chọn dòng R1, bấm "Reconnect flex ducts": ống mềm của miệng gió đó vẽ lại tới vị trí mới (cong mềm, vào miệng gió đúng hướng cũ), ống kia không đổi; dời xa hơn 3000 mm thì có cảnh báo trên dòng lệnh. Một `U` hoàn tác lần nối lại.
+  3. Qua Copilot: "dời miệng gió p4 của R1 tới x, y rồi nối lại ống mềm": `review_edit` với `move_part` và `reconnect_flex`; cửa sổ cập nhật, Commit vẫn do bạn bấm.
+- Tự động: kịch bản `loadunits_reconnect`, các kịch bản `units_ducted*`, `loadunits_ducted*` (chiều dài ống, vị trí miệng gió không đổi); cần người: palette thật, MOVE bằng chuột, `U`, hình dạng ống trên màn hình.

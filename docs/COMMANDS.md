@@ -230,6 +230,20 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
     review answers its state (committed / cancelled / abandoned), as `cad_result`.
   - Scenarios `bridge_load_units_rooms`, `bridge_review_edit` (same_as `loadunits_edits`), `bridge_rooms_review_ai`,
     `bridge_units_offset`; `tests\Scripted\bridge_client.py` sends the test tool `test_review` as it is. Manual T78-T80.
+- Flexible ducts (P2 of `docs/AI_EDIT_FLEX_PLAN.md`, 04/12). `FlexDuctCore.cs` (AutoCAD-free) draws the symbol of the template samples:
+  rungs D wide, a cap behind the start, per cell A(k-1) 0.5 / A(k) 0.15 / B(k) 0.5 / B(k-1) -0.15 / A(k-1) 0.5, end A(n) 1 / B(n) -0.4 / A(n) 0
+  (5 n + 7 vertices, A right of the flow, mirrored = bulges negated), pitch = centre length / n with n = floor(length / (D / 4)); all 144
+  sample flexes that end at a diffuser follow it (`UnitCoreTests`). Length = chord (first to last vertex), warned above 3000 / below 300.
+  A straight line, one bend (arc radius D) or, with end directions, a cubic curve. `AssemblyPlacer` now redraws a stretched sample flex
+  with it between the sample's first rung and its last rung moved with the diffuser (diffuser positions and chords unchanged; vertex
+  count changes; `PlacedPart.Bulges`, `UnitPlacementWriter.SetVertices`). `HVACFLEXDUCT` (`HvacFlexDuct.cs`): start pick, end pick or
+  `[Bend]`, diameter (default: a `VCD D<n>` at either end, else a flex picked at the start, else the last value, 250 at first; the
+  template's diffusers carry no neck size), layer from the air layer of the picked object else `[Supply/Return]`; tag
+  `HVACAI_UNITPART` [room][unit][flex][x<n>] (the picked part's / unit's room and unit, else "" / 0; draft tag in an open review);
+  test mode `HVACFLEXDUCT.settings` (start, end, bend, diameter, role). `HVACLOADUNITS`: op `move_part` {id, index, part, x, y} (a draft
+  box / VCD / diffuser moved, as MOVE) and op / button `reconnect_flex` (`UnitMover.ReconnectFlex`: the sample says which parts end
+  each flex and where on them, `FlexDuctCore.Reconnect` carries the ends with the drawn part poses); both also in `review_edit`.
+  `HVACQTO` reads the part kind with `TakeoffClassifier.UnitPartKind`. Scenarios `flexduct`, `flexduct_bend`, `loadunits_reconnect`.
 - `HVACDUCTLINE`: headless-verified on both CADs; dialogs / pick need in-CAD tests (T57-T58). `HVACWATERSIZE`: T59-T60.
   `HVACDUCTCHECK`: core and scenario `ductcheck` verified on AutoCAD; colours and the Enter wait need T63.
 - `HVACSTRETCH`: works in AutoCAD and (by hand) ZWCAD.

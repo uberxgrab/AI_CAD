@@ -65,3 +65,11 @@ None open (Q1-Q3 answered 04/12, section 1 items 8-10).
   `propose_load_units`; new tools `review_read` / `review_edit` (29 MCP tools), new op `set_offset`, local models pinnable
   (`UnitCatalog.PinKeyOf`). Detail in `docs/COMMANDS.md`; scenarios `bridge_load_units_rooms`, `bridge_review_edit`,
   `bridge_rooms_review_ai`, `bridge_units_offset` pass on AutoCAD 2023 and ZWCAD 2026; manual T78-T80.
+- 04/12: P2 done. `FlexDuctCore` (zigzag rule measured on the 144 sample flexes to diffusers: D wide, 5 n + 7 vertices, n = floor(length /
+  (D / 4)); chord = length; straight / one bend / curve with end directions), command `HVACFLEXDUCT` (tag `HVACAI_UNITPART` flex, counted
+  by `HVACQTO`), `AssemblyPlacer` redraws its flexes with the core (diffuser positions and lengths unchanged), `HVACLOADUNITS` ops
+  `move_part` and `reconnect_flex` (button "Reconnect flex ducts", also in `review_edit`). Diameter: `VCD D<n>` name, else a picked flex,
+  else typed (the template's diffusers carry no neck size). Checks: `UnitCoreTests` 7,800, `LoadCoreTests` 1,446, `HvacQtoCoreTests` 19,533,
+  Python 147; new scenarios `flexduct`, `flexduct_bend`, `loadunits_reconnect` and the touched unit / review / bridge scenarios pass on
+  AutoCAD 2023 (16 scenarios) and ZWCAD 2026 (116 checks). User decision 04/12: P2 is no longer a milestone; the one full two-CAD run
+  moves to the end of P4. Manual T82-T83.
