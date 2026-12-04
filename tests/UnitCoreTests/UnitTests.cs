@@ -49,6 +49,232 @@ namespace UnitCoreTests
             Check.Case("wall-backed placement", BackedPlacement);
             Check.Case("ducted placement", DuctedCase);
             Check.Case("move a unit with its assembly (U5)", UnitMoveCase);
+            Check.Case("flexible duct symbol: the template samples' rule (P2)", FlexSampleRule);
+            Check.Case("flexible duct symbol: straight, bend, limits, names (P2)", FlexBuildCase);
+            Check.Case("flexible duct reconnect after a part moved (P2)", FlexReconnectCase);
+        }
+
+        // ---- step P2 of docs/AI_EDIT_FLEX_PLAN.md: the flexible duct symbol (FlexDuctCore)
+
+        // Every sample flexible duct that ends at a diffuser: D wide, 5 n + 7 vertices with n = floor(centre length / (D / 4)), the bulge pattern of
+        // the core, and drawn again between its own ends it keeps its first and last vertex (so its chord, the length HVACQTO counts).
+        private static void FlexSampleRule()
+        {
+            AssemblyLibrary library = Library();
+            Dictionary<string, SampleEntity> byHandle = _entities.ToDictionary(e => e.Handle);
+            int checkedFlexes = 0;
+            foreach (AssemblySample sample in library.Assemblies.Assemblies)
+            {
+                foreach (AssemblyPart flex in sample.Parts.Where(p => p.Kind == "flex"))
+                {
+                    AssemblyPart end = sample.Part(flex.End);
+                    if (end == null || end.Kind != "diffuser")
+                        continue;
+                    string what = sample.Model + " " + sample.Variant + " " + flex.Id;
+                    FlexEnds ends = FlexDuctCore.EndsOf(flex.Vertices);
+                    Check.True(what + ": the sample is the symbol", ends != null);
+                    if (ends == null)
+                        continue;
+                    checkedFlexes++;
+                    List<double[]> v = flex.Vertices;
+                    int n = (v.Count - 7) / 5;
+                    double path = 0;
+                    double[] previous = Mid(v[0], v[1]);
+                    for (int k = 1; k <= n; k++)
+                    {
+                        double[] centre = Mid(v[4 + 5 * (k - 1) + 1], v[4 + 5 * (k - 1) + 2]);
+                        path += Dist(previous, centre);
+                        previous = centre;
+                    }
+
+                    Check.Equal(what + ": cells = floor(length / (D / 4))", (int)Math.Floor(path / (ends.Diameter / 4) + 1e-9), n);
+                    AssemblyPart start = sample.Part(flex.Start);
+                    double named = start == null ? 0 : FlexDuctCore.DiameterOfName(start.TrueName);
+                    if (named > 0)
+                        Check.Near(what + ": D = the VCD's name", named, ends.Diameter, 0.01);
+
+                    FlexDuct again = FlexDuctCore.Build(ends);
+                    Check.Near(what + ": same first vertex", 0, Dist(v[0], again.Vertices[0]), 1e-6);
+                    Check.Near(what + ": same last vertex", 0, Dist(v[v.Count - 1], again.Vertices[again.Vertices.Count - 1]), 1e-6);
+                    Check.Near(what + ": same chord", Dist(v[0], v[v.Count - 1]), again.ChordMm, 1e-6);
+                    Check.True(what + ": pitch D/4 to 0.28 D", again.Pitch >= ends.Diameter * 0.25 - 1e-9 && again.Pitch <= ends.Diameter * 0.28);
+                    Check.Equal(what + ": 5 n + 7 vertices", 5 * again.Cells + 7, again.Vertices.Count);
+
+                    // the bulges of the template entity (in the unit's frame: negated when the sample unit is mirrored)
+                    SampleEntity entity = byHandle[flex.Handle];
+                    double mirror = sample.Unit.Scale != null && sample.Unit.Scale[0] < 0 ? -1 : 1;
+                    int m = entity.Points.Count;
+                    bool same = true;
+                    foreach (int i in new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, m - 3, m - 2, m - 1 })
+                    {
+                        int j = i < 9 ? i : again.Vertices.Count - (m - i);
+                        same &= Math.Abs(mirror * entity.Points[i][2] - again.Vertices[j][2]) < 1e-6;
+                    }
+
+                    Check.True(what + ": the bulge pattern of the sample (" + (ends.LeftHanded ? "mirrored" : "plain") + ")", same);
+                }
+            }
+
+            Check.True("the samples hold many flexible ducts to diffusers", checkedFlexes > 100);
+        }
+
+        private static void FlexBuildCase()
+        {
+            // straight, D 250 along +X: A on the right of the flow (y = -125)
+            FlexDuct straight = FlexDuctCore.Build(new[] { 0.0, 0.0 }, new[] { 1000.0, 0.0 }, 250);
+            Check.Equal("straight: n = floor(1000 / 62.5)", 16, straight.Cells);
+            Check.Equal("straight: 5 n + 7 vertices", 87, straight.Vertices.Count);
+            Check.Near("straight: chord = length", 1000, straight.ChordMm, 1e-9);
+            Check.Near("straight: path", 1000, straight.PathMm, 1e-9);
+            Check.Near("straight: first vertex x", 0, straight.Vertices[0][0], 1e-9);
+            Check.Near("straight: first vertex y (A on the right)", -125, straight.Vertices[0][1], 1e-9);
+            Check.Near("straight: B0 y", 125, straight.Vertices[1][1], 1e-9);
+            Check.Near("straight: the cap is behind the start", -62.5, straight.Vertices[2][0], 1e-9);
+            Check.Near("straight: last vertex", 0, Dist(new[] { 1000.0, -125.0 }, straight.Vertices[86]), 1e-9);
+            Check.Equal("straight: bulges 0.5, 0.15, 0.5, -0.15, 0.5", "0,0,0,0,0.5,0.15,0.5,-0.15,0.5",
+                string.Join(",", straight.Vertices.Take(9).Select(p => p[2].ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))));
+            Check.Equal("straight: end 1, -0.4, 0", "1,-0.4,0",
+                string.Join(",", straight.Vertices.Skip(84).Select(p => p[2].ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))));
+            Check.Equal("straight: no warning", 0, straight.Warnings.Count);
+            FlexEnds read = FlexDuctCore.EndsOf(straight.Vertices);
+            Check.True("straight: its ends read back", read != null && Math.Abs(read.Diameter - 250) < 1e-9 && !read.LeftHanded
+                && Dist(read.Start, new[] { 0.0, 0.0 }) < 1e-9 && Dist(read.End, new[] { 1000.0, 0.0 }) < 1e-9 && Math.Abs(read.StartDir[0] - 1) < 1e-12);
+
+            // one bend at (0, -1500), legs 1500 + 1500, D 200: a 200 mm radius arc
+            FlexDuct bent = FlexDuctCore.Build(new[] { 0.0, 0.0 }, new[] { 1500.0, -1500.0 }, 200, new[] { 0.0, -1500.0 });
+            Check.Near("bend: centre length = legs - 2 R + quarter circle", 3000 - 400 + Math.PI * 100, bent.PathMm, 0.5);
+            Check.Near("bend: first vertex (A right of -Y flow)", 0, Dist(new[] { -100.0, 0.0 }, bent.Vertices[0]), 1e-9);
+            Check.Near("bend: last vertex (A right of +X flow)", 0, Dist(new[] { 1500.0, -1600.0 }, bent.Vertices[bent.Vertices.Count - 1]), 1e-9);
+            Check.Near("bend: chord between the first and last vertex", Math.Sqrt(2) * 1600, bent.ChordMm, 1e-6);
+            Check.Equal("bend: cells", (int)Math.Floor(bent.PathMm / 50 + 1e-9), bent.Cells);
+            // every rung is D wide and its centre within the legs / arc: none beyond the bend corner
+            bool inside = true;
+            for (int k = 0; k <= bent.Cells; k++)
+            {
+                double[] a = k == 0 ? bent.Vertices[0] : bent.Vertices[4 + 5 * (k - 1) + 1];
+                double[] b = k == 0 ? bent.Vertices[1] : bent.Vertices[4 + 5 * (k - 1) + 2];
+                inside &= Math.Abs(Dist(a, b) - 200) < 1e-6;
+                double[] c = Mid(a, b);
+                inside &= c[0] > -1e-6 && c[1] > -1500 - 1e-6;
+            }
+
+            Check.True("bend: rungs D wide, centres inside the corner", inside);
+            FlexDuct noBend = FlexDuctCore.Build(new FlexEnds { Start = new[] { 0.0, 0.0 }, End = new[] { 500.0, 0.0 }, Diameter = 200 }, new[] { 250.0, 0.0 });
+            Check.Near("a bend point on the line: straight", 500, noBend.PathMm, 1e-9);
+
+            // limits (the chord)
+            Check.True("3200 mm: over the limit", FlexDuctCore.Build(new[] { 0.0, 0.0 }, new[] { 3200.0, 0.0 }, 250).Warnings.Any(w => w.Contains("vượt")));
+            Check.True("200 mm: too short", FlexDuctCore.Build(new[] { 0.0, 0.0 }, new[] { 0.0, 200.0 }, 250).Warnings.Any(w => w.Contains("ngắn")));
+            Check.Equal("3000 mm: fine", 0, FlexDuctCore.Build(new[] { 0.0, 0.0 }, new[] { 3000.0, 0.0 }, 250).Warnings.Count);
+            Check.Equal("300 mm: fine", 0, FlexDuctCore.Build(new[] { 0.0, 0.0 }, new[] { 300.0, 0.0 }, 250).Warnings.Count);
+            bool threw = false;
+            try
+            {
+                FlexDuctCore.Build(new[] { 5.0, 5.0 }, new[] { 5.0, 5.0 }, 250);
+            }
+            catch (ArgumentException)
+            {
+                threw = true;
+            }
+
+            Check.True("start = end is refused", threw);
+
+            // curved: given end directions are kept exactly
+            FlexDuct curved = FlexDuctCore.Build(new FlexEnds
+            {
+                Start = new[] { 0.0, 0.0 }, StartDir = new[] { 0.0, -1.0 }, End = new[] { 800.0, -1200.0 }, EndDir = new[] { 0.0, -1.0 }, Diameter = 300
+            });
+            FlexEnds curvedEnds = FlexDuctCore.EndsOf(curved.Vertices);
+            Check.True("curve: start direction kept", Math.Abs(curvedEnds.StartDir[1] + 1) < 1e-9 && Math.Abs(curvedEnds.StartDir[0]) < 1e-9);
+            Check.True("curve: end direction kept", Math.Abs(curvedEnds.EndDir[1] + 1) < 1e-9 && Math.Abs(curvedEnds.EndDir[0]) < 1e-9);
+            Check.Near("curve: end centre", 0, Dist(curvedEnds.End, new[] { 800.0, -1200.0 }), 1e-9);
+
+            // mirrored: the A side on the left, every bulge negated, and it reads back as mirrored
+            FlexDuct mirrored = FlexDuctCore.Build(new FlexEnds { Start = new[] { 0.0, 0.0 }, End = new[] { 1000.0, 0.0 }, Diameter = 250, LeftHanded = true });
+            Check.Near("mirrored: first vertex y", 125, mirrored.Vertices[0][1], 1e-9);
+            Check.True("mirrored: bulges negated", mirrored.Vertices.Select(p => p[2]).SequenceEqual(straight.Vertices.Select(p => -p[2])));
+            Check.True("mirrored: reads back as mirrored", FlexDuctCore.EndsOf(mirrored.Vertices).LeftHanded);
+            Check.True("not the symbol: 4 vertices", FlexDuctCore.EndsOf(new List<double[]> { new[] { 0.0, 0 }, new[] { 1.0, 0 }, new[] { 2.0, 0 }, new[] { 3.0, 0 } }) == null);
+
+            // the diameter of a picked block
+            Check.Near("VCD D250", 250, FlexDuctCore.DiameterOfName("VCD D250"));
+            Check.Near("VCD D100", 100, FlexDuctCore.DiameterOfName("VCD D100"));
+            Check.Near("Round D200", 200, FlexDuctCore.DiameterOfName("Round D200"));
+            Check.Near("a rectangular VCD gives none", 0, FlexDuctCore.DiameterOfName("VCD 500x300"));
+            Check.Near("a diffuser gives none", 0, FlexDuctCore.DiameterOfName("Supply Air Diffuser"));
+            Check.Near("a box gives none", 0, FlexDuctCore.DiameterOfName("Sa box-400x400x300"));
+            Check.Near("HVAC_VCD gives none", 0, FlexDuctCore.DiameterOfName("HVAC_VCD"));
+
+            // HVACFLEXDUCT helpers: the role of a layer, the next part id, the test-mode input
+            Check.Equal("supply layer", "supply", FlexDuctCore.RoleOfLayer("EIA_1 SUPPLY AIR"));
+            Check.Equal("return layer", "return", FlexDuctCore.RoleOfLayer("EIA_1 RETURN AIR"));
+            Check.True("a room layer has no role", FlexDuctCore.RoleOfLayer("HVAC-ROOM") == null);
+            Check.Equal("return role layer", "EIA_1 RETURN AIR", FlexDuctCore.LayerOfRole("Return"));
+            Check.Equal("default role layer", "EIA_1 SUPPLY AIR", FlexDuctCore.LayerOfRole(null));
+            Check.Equal("first part id", "x1", FlexDuctCore.NextPartId(new string[0]));
+            Check.Equal("after x2 and p6", "x3", FlexDuctCore.NextPartId(new[] { "p6", "x2", "x1", null }));
+            FlexDuctInput input = FlexDuctInput.Parse("; test\r\nstart=0,0\r\nbend=0, -1500\nend=1500,-1500\ndiameter=200\nrole=Return\n");
+            Check.True("input points", Dist(input.Start, new[] { 0.0, 0.0 }) < 1e-12 && Dist(input.Bend, new[] { 0.0, -1500.0 }) < 1e-12
+                && Dist(input.End, new[] { 1500.0, -1500.0 }) < 1e-12);
+            Check.Near("input diameter", 200, input.Diameter);
+            Check.Equal("input role", "return", input.Role);
+            Check.True("no bend, no diameter", FlexDuctInput.Parse("start=1,2\nend=3,4").Bend == null && FlexDuctInput.Parse("start=1,2").Diameter == 0);
+        }
+
+        private static void FlexReconnectCase()
+        {
+            AssemblyLibrary library = Library();
+            AssemblySample s = Sample(library, "FCU-7.1 kW", "1");
+            PlacedAssembly placed = AssemblyPlacer.Place(s, 4000, 6000, Math.PI, false, 1500);
+            Dictionary<string, PartPose> poses = placed.Parts.Where(p => p.Source.IsInsert)
+                .ToDictionary(p => p.Source.Id, p => new PartPose(p.X, p.Y, p.Rotation, p.ScaleX, p.ScaleY));
+            foreach (PlacedPart flex in placed.Parts.Where(p => p.Source.Kind == "flex"))
+            {
+                Check.True(flex.Source.Id + ": placed as the symbol", flex.Bulges != null);
+                FlexDuct same = FlexDuctCore.Reconnect(s, flex.Source.Id, poses, flex.Vertices);
+                Check.True(flex.Source.Id + ": nothing moved, nothing changes", same != null && same.Vertices.Count == flex.Vertices.Length
+                    && same.Vertices.Select((v, i) => Dist(v, flex.Vertices[i]) < 1e-6 && Math.Abs(v[2] - flex.Bulges[i]) < 1e-9).All(ok => ok));
+            }
+
+            // the supply diffuser moved 800 mm sideways: the duct follows it, the box end stays
+            PlacedPart supply = placed.Parts.First(p => p.Source.Kind == "flex" && p.Source.Role == "supply");
+            string diffuserId = supply.Source.End;
+            Dictionary<string, PartPose> moved = new Dictionary<string, PartPose>(poses);
+            PartPose old = poses[diffuserId];
+            moved[diffuserId] = new PartPose(old.X + 800, old.Y, old.Rotation, old.ScaleX, old.ScaleY);
+            FlexDuct follow = FlexDuctCore.Reconnect(s, supply.Source.Id, moved, supply.Vertices);
+            double[] last = supply.Vertices[supply.Vertices.Length - 1];
+            Check.Near("moved: the first vertex stays", 0, Dist(supply.Vertices[0], follow.Vertices[0]), 1e-6);
+            Check.Near("moved: the last vertex moves with the diffuser", 0, Dist(new[] { last[0] + 800, last[1] }, follow.Vertices[follow.Vertices.Count - 1]), 1e-6);
+            Check.Equal("moved: still the symbol", 5 * follow.Cells + 7, follow.Vertices.Count);
+            Check.Near("moved: chord", Dist(supply.Vertices[0], new[] { last[0] + 800, last[1] }), follow.ChordMm, 1e-6);
+
+            // turned by 90 degrees about its insertion: the end direction turns with it
+            moved[diffuserId] = new PartPose(old.X, old.Y - 2500, old.Rotation + Math.PI / 2, old.ScaleX, old.ScaleY);
+            FlexDuct far = FlexDuctCore.Reconnect(s, supply.Source.Id, moved, supply.Vertices);
+            Check.True("moved 2500 mm further: over 3000 mm is warned", far.ChordMm > 3000 && far.Warnings.Any(w => w.Contains("vượt")));
+
+            // a part that is not drawn: that end keeps the duct as drawn
+            Dictionary<string, PartPose> onlyEnd = new Dictionary<string, PartPose> { { diffuserId, poses[diffuserId] } };
+            FlexDuct kept = FlexDuctCore.Reconnect(s, supply.Source.Id, onlyEnd, supply.Vertices);
+            Check.Near("start not drawn: its end as drawn", 0, Dist(supply.Vertices[0], kept.Vertices[0]), 1e-6);
+            Check.True("not a flexible duct of the sample: null", FlexDuctCore.Reconnect(s, "p1", poses, supply.Vertices) == null);
+
+            // a mirrored placement: bulges negated, reconnect keeps them
+            PlacedAssembly flipped = AssemblyPlacer.Place(s, 0, 0, 0, true, 1500);
+            PlacedPart flippedFlex = flipped.Parts.First(p => p.Source.Kind == "flex");
+            Check.True("mirrored placement: the symbol reads mirrored", FlexDuctCore.EndsOf(flippedFlex.Vertices).LeftHanded
+                != FlexDuctCore.EndsOf(flippedFlex.Source.Vertices).LeftHanded);
+            Dictionary<string, PartPose> flippedPoses = flipped.Parts.Where(p => p.Source.IsInsert)
+                .ToDictionary(p => p.Source.Id, p => new PartPose(p.X, p.Y, p.Rotation, p.ScaleX, p.ScaleY));
+            FlexDuct flippedAgain = FlexDuctCore.Reconnect(s, flippedFlex.Source.Id, flippedPoses, flippedFlex.Vertices);
+            Check.True("mirrored placement: reconnect draws the same", flippedAgain.Vertices.Select((v, i) => Dist(v, flippedFlex.Vertices[i]) < 1e-6
+                && Math.Abs(v[2] - flippedFlex.Bulges[i]) < 1e-9).All(ok => ok));
+        }
+
+        private static double[] Mid(double[] a, double[] b)
+        {
+            return new[] { (a[0] + b[0]) / 2, (a[1] + b[1]) / 2 };
         }
 
         // ---- U5: moving a placed unit with the parts of its assembly (UnitMoveCore)
@@ -1015,7 +1241,9 @@ namespace UnitCoreTests
                 PlacedAssembly placed = AssemblyPlacer.Place(s, 0, 0, 0.7, false, wanted);
                 PlacedPart f = placed.Parts.First(p => p.Source == flexPart);
                 Check.Near("flex " + wanted + " ends " + wanted + " apart", wanted, Dist(f.Vertices[0], f.Vertices[f.Vertices.Length - 1]), 1e-6);
-                Check.Equal("vertex count kept " + wanted, flexPart.Vertices.Count, f.Vertices.Length);
+                // step P2: drawn again by FlexDuctCore (the template's zigzag, 5 n + 7 vertices with their bulges), no longer the sample stretched
+                Check.True("drawn again as the zigzag symbol " + wanted, f.Bulges != null && f.Bulges.Length == f.Vertices.Length
+                    && (f.Vertices.Length - 7) % 5 == 0 && FlexDuctCore.EndsOf(f.Vertices) != null);
                 Check.Equal("no clamp warning " + wanted, 0, placed.Warnings.Count);
 
                 // at rotation 0 the first vertex stays and the diffuser moves by the length change along the chord

@@ -453,6 +453,9 @@ namespace HvacAiCadAddin.Review
         /// <summary>The flexible duct length in mm (0: the profile's).</summary>
         void SetFlex(string key, double mm);
 
+        /// <summary>The flexible ducts of the row's ducted units drawn again between their end parts (after a unit, box or diffuser was moved; plan P2).</summary>
+        void ReconnectFlex(string key);
+
         void Refresh();
 
         void Commit();
@@ -499,6 +502,7 @@ namespace HvacAiCadAddin.Review
         private readonly Button _autoModel;
         private readonly Button _skip;
         private readonly Button _reset;
+        private readonly Button _reconnect;
         private readonly Button _refresh;
         private readonly Button _commit;
         private readonly Button _cancel;
@@ -567,6 +571,7 @@ namespace HvacAiCadAddin.Review
             _autoModel = new Button { Text = "Auto model", AutoSize = true };
             _skip = new Button { Text = "Skip / include room", AutoSize = true };
             _reset = new Button { Text = "Reset units", AutoSize = true };
+            _reconnect = new Button { Text = "Reconnect flex ducts", AutoSize = true };
             _refresh = new Button { Text = "Refresh", AutoSize = true };
             _commit = new Button { Text = "Commit", AutoSize = true };
             _cancel = new Button { Text = "Cancel", AutoSize = true };
@@ -577,6 +582,7 @@ namespace HvacAiCadAddin.Review
             edits.Controls.Add(_autoModel);
             edits.Controls.Add(_skip);
             edits.Controls.Add(_reset);
+            edits.Controls.Add(_reconnect);
             edits.Controls.Add(_refresh);
             FlowLayoutPanel ends = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.LeftToRight };
             ends.Controls.Add(new Label { AutoSize = true, Text = "Edit Type, W/m2, Model, n, Family, Var. and Flex in the list; move or rotate units in the drawing.", Margin = new Padding(3, 8, 12, 3), MaximumSize = new Size(280, 0) });
@@ -632,6 +638,7 @@ namespace HvacAiCadAddin.Review
             _autoModel.Click += (sender, args) => WithSelected(_actions.AutoModel);
             _skip.Click += (sender, args) => WithSelected(_actions.Skip);
             _reset.Click += (sender, args) => WithSelected(_actions.ResetUnits);
+            _reconnect.Click += (sender, args) => WithSelected(_actions.ReconnectFlex);
             _refresh.Click += (sender, args) => _actions.Refresh();
             _commit.Click += (sender, args) => _actions.Commit();
             _cancel.Click += (sender, args) => _actions.Cancel();
@@ -831,6 +838,8 @@ namespace HvacAiCadAddin.Review
 
         internal Button ResetButton { get { return _reset; } }
 
+        internal Button ReconnectButton { get { return _reconnect; } }
+
         internal Button RefreshButton { get { return _refresh; } }
 
         internal Button CommitButton { get { return _commit; } }
@@ -857,6 +866,7 @@ namespace HvacAiCadAddin.Review
             _autoModel.Enabled = enabled;
             _skip.Enabled = enabled;
             _reset.Enabled = enabled;
+            _reconnect.Enabled = enabled;
             _commit.Enabled = enabled;
             _cancel.Enabled = enabled;
             _safetySet.Enabled = enabled;

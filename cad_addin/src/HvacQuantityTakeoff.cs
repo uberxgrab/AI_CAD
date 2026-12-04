@@ -125,7 +125,7 @@ namespace HvacAiCadAddin.Commands
                 // Parts of a ducted unit's assembly (HVACAI_UNITPART): a flexible duct counts by the distance between its ends
                 // (the symbol is a zigzag), the transition outlines are fittings like the generated ones.
                 IList<object> part = VrvUnitReader.ReadValues(entity, UnitSettings.PartApp);
-                string partKind = part.Count >= 5 ? part[3] as string : null;
+                string partKind = TakeoffClassifier.UnitPartKind(part);
                 if (partKind == "duct")
                 {
                     reading.SkippedFittings++;

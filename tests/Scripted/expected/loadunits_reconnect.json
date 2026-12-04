@@ -1,0 +1,12 @@
+{
+ "scenario": "loadunits_reconnect",
+ "about": "HVACLOADUNITS (plan P2) on the rooms of loadunits_ducted: the review sets R1 to FCU-DUCT (ducted draft unit with its draft assembly, as in loadunits_ducted_move before its move), move_part moves the supply diffuser p4 800 mm east to 5166.26,3007.49 (as the user does with MOVE), reconnect_flex draws the flexible ducts again between their end parts (FlexDuctCore; the sample tells which box and diffuser end each duct): the supply duct p6 now ends at the moved diffuser, the return duct p5 is unchanged (1500 mm). Commit makes everything HVACAI_PLACED / HVACAI_UNITPART. [run-derived]: the supply duct's length.",
+ "checks": [
+  {"name": "the unit where HVACPLACEUNITS puts it, committed", "where": {"type": "INSERT", "block": "FCU-7.1 kW", "rot": 180, "pos": [3988.05, 5372.99, 0], "xdata": {"HVACAI_PLACED": ["R1", 63, 7.1, 1, 1]}}, "count": 1},
+  {"name": "the supply diffuser p4 moved 800 mm east", "where": {"type": "INSERT", "block": "Supply Air Diffuser", "pos": [5166.26, 3007.49, 0], "xdata": {"HVACAI_UNITPART": ["R1", 1, "diffuser", "p4"]}}, "count": 1},
+  {"name": "the return flexible duct is still 1500 mm from end to end", "chord": {"type": "LWPOLYLINE", "layer": "EIA_1 RETURN AIR", "xdata_without": ["HVACAI_ROOM"]}, "length": 1500},
+  {"name": "[run-derived] the supply flexible duct follows the diffuser", "chord": {"type": "LWPOLYLINE", "layer": "EIA_1 SUPPLY AIR", "xdata_without": ["HVACAI_ROOM"]}, "length": 1902.16},
+  {"name": "no draft tag is left (unit, parts, rooms)", "where": {"xdata_without": ["HVACAI_LOADDRAFT", "HVACAI_UNITDRAFT", "HVACAI_UNITPARTDRAFT"]}, "count": 11},
+  {"name": "2 outlines, 2 labels, 1 unit, 6 parts", "where": {}, "count": 11}
+ ]
+}

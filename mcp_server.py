@@ -553,7 +553,9 @@ def review_edit(review_id: str, ops: list[dict], session: int | None = None, pri
     {op: "set_wm2", id: "R2", value: 200}. rooms: rename(name), shaft, set_type(kind room|shaft), delete,
     move_vertex(index, x, y). load_units: set_type(type), set_wm2(value), set_safety(value), set_model(model kW, count),
     auto_model, skip, reset_units, move_unit(index, x, y), set_family(family), set_variant(variant), set_flex(value mm),
-    set_offset(value mm). No commit / cancel: the user presses them. Returns per-op results and the touched rows."""
+    set_offset(value mm), move_part(index, part e.g. "p4", x, y: one box / VCD / diffuser of the unit's assembly),
+    reconnect_flex (redraw the row's flexible ducts between their moved end parts; over 3000 mm is warned). No commit /
+    cancel: the user presses them. Returns per-op results and the touched rows."""
     return cad_tools.review_edit(review_id, ops, session, privacy_mode, _progress(ctx))
 
 

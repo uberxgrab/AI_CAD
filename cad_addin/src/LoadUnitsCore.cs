@@ -164,7 +164,13 @@ namespace HvacAiCadAddin.Load
         MoveUnit,
 
         /// <summary>The unit to wall offset (plan P1): the row's units are placed again by the program, moved ones too.</summary>
-        Placement
+        Placement,
+
+        /// <summary>One draft part of an assembly (a box, VCD or diffuser) is moved, as the user does with MOVE (plan P2, op move_part).</summary>
+        MovePart,
+
+        /// <summary>The flexible ducts of the row's ducted units are drawn again between their end parts where they stand (plan P2, op reconnect_flex).</summary>
+        Reconnect
     }
 
     /// <summary>A checked edit, ready to be applied in command context.</summary>
@@ -181,10 +187,13 @@ namespace HvacAiCadAddin.Load
         /// <summary>Safety: the new factor.</summary>
         public double Safety;
 
-        /// <summary>MoveUnit: the unit number and the new insertion point.</summary>
+        /// <summary>MoveUnit / MovePart: the unit number and the new insertion point.</summary>
         public int Unit;
         public double X;
         public double Y;
+
+        /// <summary>MovePart: the part id of the assembly (p4).</summary>
+        public string Part;
 
         public string Describe()
         {
@@ -212,6 +221,9 @@ namespace HvacAiCadAddin.Load
         /// <summary>set_model: the model as its capacity in kW within the row's family (7.1), instead of the pin key in <see cref="Index"/> (plan P1).</summary>
         [DataMember(Name = "model")] public double? Model;
 
+        /// <summary>move_part: the part id of the assembly (p4: a box, VCD or diffuser; plan P2).</summary>
+        [DataMember(Name = "part")] public string Part;
+
         public bool IsEnd { get { return IsOp("commit") || IsOp("cancel"); } }
 
         public bool IsOp(string name)
@@ -232,7 +244,8 @@ namespace HvacAiCadAddin.Load
         /// {"op":"reset_units","id":"R2"}, {"op":"set_family","id":"R2","family":"FCU-DUCT"} (empty: the project default), {"op":"set_variant","id":"R2",
         /// "variant":"2"} (empty: the profile's), {"op":"set_flex","id":"R2","value":2000} (0: the profile's, mm), {"op":"set_offset","id":"R2","value":800}
         /// (unit to wall in mm, ducted / packaged units; negative or none: the profile's), {"op":"move_unit","id":"R2","index":1,"x":2000,"y":3475} (the user's MOVE of unit 1),
-        /// {"op":"commit"}]}. Without a final commit or cancel the review stays open.
+        /// {"op":"move_part","id":"R2","index":1,"part":"p4","x":5000,"y":3000} (the user's MOVE of a draft part of unit 1: the new insertion point),
+        /// {"op":"reconnect_flex","id":"R2"} (the flexible ducts drawn again between their end parts; plan P2), {"op":"commit"}]}. Without a final commit or cancel the review stays open.
         /// </summary>
         public static LoadUnitsScript Parse(string json)
         {
@@ -915,6 +928,60 @@ namespace HvacAiCadAddin.Load
                     edit.Unit = op.Index;
                     edit.X = op.X;
                     edit.Y = op.Y;
+                    break;
+                }
+                case "move_part":
+                {
+                    if (string.IsNullOrWhiteSpace(op.Part))
+                    {
+                        error = "move_part needs part: the id of the assembly part (p4)";
+                        return null;
+                    }
+
+                    if (double.IsNaN(op.X) || double.IsNaN(op.Y) || double.IsInfinity(op.X) || double.IsInfinity(op.Y))
+                    {
+                        error = "move_part needs the new insertion point x, y (finite numbers, mm)";
+                        return null;
+                    }
+
+                    int number = op.Index > 0 ? op.Index : 1;
+                    bool known = false;
+                    foreach (LoadUnitsUnit unit in row.Units)
+                        known |= unit.Number == number;
+                    if (!known)
+                    {
+                        error = "room " + row.Id + " has no unit " + number.ToString(CultureInfo.InvariantCulture);
+                        return null;
+                    }
+
+                    if (!IsAssemblyFamily(FamilyOf(row)))
+                    {
+                        error = "the family " + FamilyOf(row).Name + " has no assembly parts (ducted and packaged units only)";
+                        return null;
+                    }
+
+                    edit.Kind = LoadUnitsEditKind.MovePart;
+                    edit.Unit = number;
+                    edit.Part = op.Part.Trim();
+                    edit.X = op.X;
+                    edit.Y = op.Y;
+                    break;
+                }
+                case "reconnect_flex":
+                {
+                    if (!IsAssemblyFamily(FamilyOf(row)))
+                    {
+                        error = "the family " + FamilyOf(row).Name + " has no flexible ducts (ducted and packaged units only)";
+                        return null;
+                    }
+
+                    if (row.Units.Count == 0)
+                    {
+                        error = "room " + row.Id + " has no draft unit";
+                        return null;
+                    }
+
+                    edit.Kind = LoadUnitsEditKind.Reconnect;
                     break;
                 }
                 default:

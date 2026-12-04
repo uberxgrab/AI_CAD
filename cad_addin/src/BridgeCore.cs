@@ -2223,7 +2223,7 @@ namespace HvacAiCadAddin.Bridge
         public static readonly string[] LoadUnitsOps =
         {
             "set_type", "set_wm2", "set_safety", "set_model", "auto_model", "skip", "reset_units", "move_unit", "set_family", "set_variant", "set_flex",
-            "set_offset"
+            "set_offset", "move_part", "reconnect_flex"
         };
 
         [DataMember(Name = "op", EmitDefaultValue = false)] public string Op;
@@ -2239,6 +2239,9 @@ namespace HvacAiCadAddin.Bridge
         [DataMember(Name = "variant", EmitDefaultValue = false)] public string Variant;
         [DataMember(Name = "x", EmitDefaultValue = false)] public double? X;
         [DataMember(Name = "y", EmitDefaultValue = false)] public double? Y;
+
+        /// <summary>move_part (plan P2): the part id of the assembly (p4).</summary>
+        [DataMember(Name = "part", EmitDefaultValue = false)] public string Part;
     }
 
     // ---- Proposal tools: args (docs/PHASE2_PLAN.md section 3, step 4) ---------------------------------------

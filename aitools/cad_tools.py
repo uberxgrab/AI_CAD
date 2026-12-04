@@ -988,8 +988,8 @@ def move_unit(room: str | None = None, unit: int | None = None, target="pick", o
 
 ROOM_REVIEW_OPS = ("rename", "shaft", "set_type", "delete", "move_vertex")
 LOAD_UNITS_REVIEW_OPS = ("set_type", "set_wm2", "set_safety", "set_model", "auto_model", "skip", "reset_units", "move_unit",
-                         "set_family", "set_variant", "set_flex", "set_offset")
-_OP_FIELDS = {"op": str, "id": str, "name": str, "kind": str, "type": str, "family": str, "variant": str,
+                         "set_family", "set_variant", "set_flex", "set_offset", "move_part", "reconnect_flex")
+_OP_FIELDS = {"op": str, "id": str, "name": str, "kind": str, "type": str, "family": str, "variant": str, "part": str,
               "value": float, "model": float, "x": float, "y": float, "index": int, "count": int}
 REVIEW_EDITED = ("Đã sửa trong cửa sổ duyệt (một nhóm Undo cho lần gọi này); cửa sổ trong CAD hiện thay đổi. Commit / Cancel vẫn là "
                  "nút của NGƯỜI DÙNG: nói với họ kiểm tra rồi bấm, sau đó đọc kết quả bằng cad_result(review_id).")

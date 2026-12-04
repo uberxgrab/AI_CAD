@@ -694,6 +694,23 @@ namespace LoadCoreTests
             Check.False("negative: the profile's", PlanOk(model, new LoadUnitsOp { Op = "set_offset", Id = "R1", Value = -1 }).Row.OffsetMm.HasValue);
             Check.True("above 5000 mm is refused", model.Plan(new LoadUnitsOp { Op = "set_offset", Id = "R1", Value = 5001 }, out error) == null);
 
+            // plan P2: reconnect_flex and move_part (ducted / packaged rows with a draft unit)
+            Check.True("reconnect without a draft unit is refused", model.Plan(new LoadUnitsOp { Op = "reconnect_flex", Id = "R1" }, out error) == null);
+            r1.Units.Add(new LoadUnitsUnit { Number = 1, Of = 1 });
+            Check.True("reconnect_flex plans", PlanOk(model, new LoadUnitsOp { Op = "reconnect_flex", Id = "R1" }).Kind == LoadUnitsEditKind.Reconnect);
+            edit = PlanOk(model, new LoadUnitsOp { Op = "move_part", Id = "R1", Part = " p4 ", X = 5000, Y = 3000 });
+            Check.True("move_part plans", edit.Kind == LoadUnitsEditKind.MovePart && edit.Part == "p4" && edit.Unit == 1 && edit.X == 5000 && edit.Y == 3000);
+            Check.True("move_part needs a part", model.Plan(new LoadUnitsOp { Op = "move_part", Id = "R1", X = 1, Y = 1 }, out error) == null);
+            Check.True("move_part of unit 2 is refused", model.Plan(new LoadUnitsOp { Op = "move_part", Id = "R1", Index = 2, Part = "p4", X = 1, Y = 1 }, out error) == null);
+            Check.True("move_part needs a point", model.Plan(new LoadUnitsOp { Op = "move_part", Id = "R1", Part = "p4", X = double.NaN, Y = 1 }, out error) == null);
+            r1.Family = "FCU-CAS";
+            model.Compute(r1);
+            Check.True("reconnect of a cassette row is refused", model.Plan(new LoadUnitsOp { Op = "reconnect_flex", Id = "R1" }, out error) == null);
+            Check.True("move_part of a cassette row is refused", model.Plan(new LoadUnitsOp { Op = "move_part", Id = "R1", Part = "p4", X = 1, Y = 1 }, out error) == null);
+            r1.Units.Clear();
+            r1.Family = "FCU-DUCT";
+            model.Compute(r1);
+
             // the tag keeps the offset as a tenth value; without it the nine / six values are unchanged
             LoadUnitsRow row = new LoadUnitsRow { Type = "bedroom", Family = "FCU-DUCT", OffsetMm = 650 };
             object[] values = LoadUnitsTags.RoomValues(row, 1.1);

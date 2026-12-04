@@ -1,0 +1,48 @@
+{
+ "scenario": "flexduct",
+ "about": "HVACFLEXDUCT (plan P2 of docs/AI_EDIT_FLEX_PLAN.md) with the picks of flexduct.settings: start 0,0 at a VCD D250 (the diameter comes from its name, the layer EIA_1 SUPPLY AIR from it), end 0,-2000 at a supply diffuser. The duct is the zigzag symbol of the template samples (FlexDuctCore: 250 mm wide, 5 n + 7 vertices), straight, 2000 mm between its first and last vertex, tagged HVACAI_UNITPART with no unit (room \"\", unit 0, kind flex, part x1). HVACQTO on everything then counts it as 2 m of supply flexible duct, like a flexible duct of an assembly.",
+ "checks": [
+  {
+   "name": "one flexible duct on the supply layer of the VCD, tagged as a flex part of no unit",
+   "where": {
+    "type": "LWPOLYLINE",
+    "layer": "EIA_1 SUPPLY AIR",
+    "xdata": {
+     "HVACAI_UNITPART": [
+      "",
+      0,
+      "flex",
+      "x1"
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "2000 mm from end to end",
+   "chord": {
+    "type": "LWPOLYLINE"
+   },
+   "length": 2000
+  },
+  {
+   "name": "the VCD, the diffuser and the duct (nothing else)",
+   "where": {},
+   "count": 3
+  }
+ ],
+ "xml_checks": [
+  {
+   "name": "HVACQTO: 2 m of supply flexible duct",
+   "sheet": "DIEU HOA THONG GIO",
+   "row": [
+    null,
+    "Ống gió mềm cấp",
+    null,
+    null,
+    "m",
+    2.0
+   ]
+  }
+ ]
+}

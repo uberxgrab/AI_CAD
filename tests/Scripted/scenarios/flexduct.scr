@@ -1,0 +1,6 @@
+; HVACFLEXDUCT (plan P2) with the picks of flexduct.settings: from the VCD D250 at 0,0 to the supply diffuser at 0,-2000 (diameter from the VCD name,
+; layer from the VCD), then HVACQTO on everything: the flexible duct counts by the distance between its ends.
+HVACFLEXDUCT
+HVACQTO
+ALL
+

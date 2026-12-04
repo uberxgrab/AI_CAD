@@ -1071,6 +1071,15 @@ namespace HvacAiCadAddin.Takeoff
             return "";
         }
 
+        /// <summary>
+        /// The kind of a part tag HVACAI_UNITPART ([app][room id][unit number][kind][part id]: box, vcd, diffuser, flex, duct), null when the values are
+        /// not one. A flexible duct drawn by HVACFLEXDUCT outside any unit (room "", unit 0) is a "flex" part like those of an assembly (step P2).
+        /// </summary>
+        public static string UnitPartKind(IList<object> values)
+        {
+            return values != null && values.Count >= 5 ? values[3] as string : null;
+        }
+
         /// <summary>The description of a flexible duct row (the length is the distance between its two ends).</summary>
         public static string DescribeFlexDuct(string layer)
         {

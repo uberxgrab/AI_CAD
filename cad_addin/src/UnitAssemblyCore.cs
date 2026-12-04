@@ -311,6 +311,12 @@ namespace HvacAiCadAddin.Units
         /// <summary>World vertices of a polyline part.</summary>
         public double[][] Vertices;
 
+        /// <summary>
+        /// A flexible duct drawn again by <see cref="FlexDuctCore"/> (step P2): the bulge of each vertex, in the world (negated for a mirrored
+        /// unit); the writer replaces the vertices and bulges of the template copy. Null: the sample's vertices, moved, bulges kept.
+        /// </summary>
+        public double[] Bulges;
+
         /// <summary>The footprint as a rectangle, four corners in world coordinates.</summary>
         public double[][] Corners;
     }
@@ -336,8 +342,10 @@ namespace HvacAiCadAddin.Units
     {
         /// <summary>
         /// The sample transformed to a unit inserted at (x, y) with <paramref name="rotation"/> (radians, the block rotation) and
-        /// <paramref name="mirror"/> (X scale -1). The flexible ducts are stretched to <paramref name="flexMm"/> (the distance between
-        /// their ends; 0 keeps the drawn length): the polyline is stretched along its chord and the diffuser at its end moves with it.
+        /// <paramref name="mirror"/> (X scale -1). The flexible ducts are set to <paramref name="flexMm"/> (the distance between
+        /// their ends; 0 keeps the drawn sample): the diffuser at the end moves along the chord by the change and the duct is drawn again
+        /// by <see cref="FlexDuctCore"/> between its first rung (at the box / VCD) and its moved last rung, with the sample's end directions
+        /// (step P2; a polyline that is not the zigzag symbol is still stretched along its chord).
         /// A length above the maximum (or below the minimum) is clamped with a warning.
         /// </summary>
         public static PlacedAssembly Place(AssemblySample sample, double x, double y, double rotation, bool mirror, double flexMm, double maxFlexMm = AssemblyLibrary.MaxFlexMm,
@@ -356,6 +364,7 @@ namespace HvacAiCadAddin.Units
             Dictionary<string, double[]> offsets = new Dictionary<string, double[]>();
             Dictionary<string, double[][]> footprints = new Dictionary<string, double[][]>();
             Dictionary<string, List<double[]>> vertices = new Dictionary<string, List<double[]>>();
+            Dictionary<string, double[]> bulges = new Dictionary<string, double[]>();
             foreach (AssemblyPart part in sample.Parts)
             {
                 footprints[part.Id] = Rectangle(part.Footprint);
@@ -379,7 +388,7 @@ namespace HvacAiCadAddin.Units
             }
 
             if (flexMm > 0 || (flexByRole != null && flexByRole.Count > 0))
-                StretchFlex(sample, flexMm, maxFlexMm, flexByRole, offsets, footprints, vertices, placed.Warnings);
+                StretchFlex(sample, flexMm, maxFlexMm, flexByRole, offsets, footprints, vertices, bulges, placed.Warnings);
 
             foreach (AssemblyPart part in sample.Parts)
             {
@@ -398,6 +407,9 @@ namespace HvacAiCadAddin.Units
                 else
                 {
                     item.Vertices = vertices[part.Id].Select(v => world(v[0], v[1])).ToArray();
+                    double[] drawn;
+                    if (bulges.TryGetValue(part.Id, out drawn))
+                        item.Bulges = drawn.Select(b => sx * b).ToArray();
                 }
 
                 placed.Parts.Add(item);
@@ -417,7 +429,7 @@ namespace HvacAiCadAddin.Units
 
         private static void StretchFlex(AssemblySample sample, double flexMm, double maxFlexMm, Dictionary<string, double> flexByRole,
             Dictionary<string, double[]> offsets, Dictionary<string, double[][]> footprints, Dictionary<string, List<double[]>> vertices,
-            List<string> warnings)
+            Dictionary<string, double[]> bulges, List<string> warnings)
         {
             HashSet<double> warned = new HashSet<double>();
             HashSet<string> moved = new HashSet<string>();
@@ -454,11 +466,24 @@ namespace HvacAiCadAddin.Units
                     continue;
                 double ux = cx / length, uy = cy / length;
                 double delta = target - length;
-                foreach (double[] p in v)
+                FlexEnds ends = FlexDuctCore.EndsOf(v);
+                if (ends != null)
                 {
-                    double t = ((p[0] - first[0]) * ux + (p[1] - first[1]) * uy) / length;
-                    p[0] += delta * t * ux;
-                    p[1] += delta * t * uy;
+                    // the zigzag symbol drawn again from its first rung to its last rung moved with the diffuser: the chord is the target
+                    ends.End = new[] { ends.End[0] + delta * ux, ends.End[1] + delta * uy };
+                    FlexDuct drawn = FlexDuctCore.Build(ends);
+                    v.Clear();
+                    v.AddRange(drawn.Vertices.Select(p => new[] { p[0], p[1] }));
+                    bulges[flex.Id] = drawn.Vertices.Select(p => p[2]).ToArray();
+                }
+                else
+                {
+                    foreach (double[] p in v)
+                    {
+                        double t = ((p[0] - first[0]) * ux + (p[1] - first[1]) * uy) / length;
+                        p[0] += delta * t * ux;
+                        p[1] += delta * t * uy;
+                    }
                 }
 
                 // grow the footprint of the flexible duct over its stretch

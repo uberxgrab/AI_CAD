@@ -1,0 +1,2 @@
+; HVACFLEXDUCT (plan P2) with one bend point and a typed diameter (flexduct_bend.settings), nothing picked at the ends: the role return gives the layer.
+HVACFLEXDUCT

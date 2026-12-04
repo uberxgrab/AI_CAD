@@ -1,0 +1,6 @@
+{"ops": [
+  {"op": "set_family", "id": "R1", "family": "FCU-DUCT"},
+  {"op": "move_part", "id": "R1", "index": 1, "part": "p4", "x": 5166.26, "y": 3007.49},
+  {"op": "reconnect_flex", "id": "R1"},
+  {"op": "commit"}
+]}

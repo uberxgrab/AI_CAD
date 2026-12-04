@@ -326,6 +326,21 @@ namespace HvacQtoCoreTests
                 Check.Near("u6 return flex length", 0.8, result.OtherRows.Single(row => row.Description.EndsWith("hồi")).LengthMeters);
                 Check.Equal("u6 the plain supply curve stays not exported", 1, result.NotExportedCurveCount);
             });
+
+            Check.Case("p2 a flexible duct of HVACFLEXDUCT counts like an assembly flex", () =>
+            {
+                // HVACAI_UNITPART of HVACFLEXDUCT: no unit (room "", unit 0) or the unit of the picked box / VCD
+                Check.Equal("p2 standalone tag kind", "flex", TakeoffClassifier.UnitPartKind(new List<object> { "HVACAI_UNITPART", "", (short)0, "flex", "x1" }));
+                Check.Equal("p2 assembly tag kind", "flex", TakeoffClassifier.UnitPartKind(new List<object> { "HVACAI_UNITPART", "R1", (short)1, "flex", "p6" }));
+                Check.True("p2 a short tag is no part", TakeoffClassifier.UnitPartKind(new List<object> { "HVACAI_UNITPART", "R1", (short)1, "flex" }) == null);
+                TakeoffResult result = TakeoffAggregator.Aggregate(new List<TakeoffBlockInput>(), new List<TakeoffCurveInput>
+                {
+                    new TakeoffCurveInput("EIA_1 SUPPLY AIR", 1500) { UnitFlexDuct = true },
+                    new TakeoffCurveInput("EIA_1 SUPPLY AIR", 1900) { UnitFlexDuct = true }
+                }, DuctGaugeSettings.CreateDefault());
+                Check.Equal("p2 one supply flex row", 1, result.OtherRows.Count);
+                Check.Near("p2 standalone + assembly length", 3.4, result.OtherRows[0].LengthMeters);
+            });
         }
     }
 }

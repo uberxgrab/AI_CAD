@@ -271,6 +271,12 @@ namespace HvacAiCadAddin.Units
                     SetDuctLength(block, part.Source.LengthMm);
                 ok = true;
             }
+            else if (!part.Source.IsInsert && polyline != null && part.Bulges != null && part.Bulges.Length == part.Vertices.Length)
+            {
+                // a flexible duct drawn again by FlexDuctCore (step P2): its own vertices and bulges, the copy's layer and properties
+                SetVertices(polyline, part.Vertices, part.Bulges);
+                ok = true;
+            }
             else if (!part.Source.IsInsert && polyline != null && polyline.NumberOfVertices == part.Vertices.Length)
             {
                 for (int i = 0; i < part.Vertices.Length; i++)
@@ -300,6 +306,40 @@ namespace HvacAiCadAddin.Units
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Replaces the vertices of an open polyline (a flexible duct, FlexDuctCore: {x, y} with the bulge of each segment apart); the layer,
+        /// colour, linetype, xdata and the width of the first vertex are kept. The polyline must be open for write.
+        /// </summary>
+        internal static void SetVertices(Polyline polyline, IList<double[]> points, IList<double> bulges)
+        {
+            double startWidth = polyline.NumberOfVertices > 0 ? polyline.GetStartWidthAt(0) : 0;
+            double endWidth = polyline.NumberOfVertices > 0 ? polyline.GetEndWidthAt(0) : 0;
+            int n = points.Count;
+            for (int i = 0; i < n; i++)
+            {
+                Point2d point = new Point2d(points[i][0], points[i][1]);
+                double bulge = bulges != null && i < bulges.Count ? bulges[i] : 0;
+                if (i < polyline.NumberOfVertices)
+                {
+                    polyline.SetPointAt(i, point);
+                    polyline.SetBulgeAt(i, bulge);
+                }
+                else
+                {
+                    polyline.AddVertexAt(i, point, bulge, startWidth, endWidth);
+                }
+            }
+
+            while (polyline.NumberOfVertices > n && polyline.NumberOfVertices > 2)
+                polyline.RemoveVertexAt(polyline.NumberOfVertices - 1);
+        }
+
+        /// <summary>{x, y, bulge} vertices as the points and bulges of <see cref="SetVertices"/>.</summary>
+        internal static void SetVertices(Polyline polyline, IList<double[]> vertices)
+        {
+            SetVertices(polyline, vertices, vertices.Select(v => v.Length > 2 ? v[2] : 0).ToList());
         }
 
         // The drawn length of a REC_ duct block: its dynamic parameter Distance3 (0 when it has none).
@@ -484,7 +524,7 @@ namespace HvacAiCadAddin.Units
             transaction.AddNewlyCreatedDBObject(record, true);
         }
 
-        private static void EnsureRegApp(Transaction transaction, Database db, string name)
+        internal static void EnsureRegApp(Transaction transaction, Database db, string name)
         {
             RegAppTable table = (RegAppTable)transaction.GetObject(db.RegAppTableId, OpenMode.ForRead);
             if (table.Has(name))
@@ -799,6 +839,83 @@ namespace HvacAiCadAddin.Units
             {
                 return null;
             }
+        }
+
+        /// <summary>Moves the part <paramref name="partId"/> (a block: box, VCD, diffuser) of the unit's assembly so that its insertion point is (x, y); false when it is not there.</summary>
+        internal static bool MovePart(Database db, MovableUnit unit, string partId, double x, double y)
+        {
+            string app = unit.Draft ? UnitSettings.PartDraftApp : UnitSettings.PartApp;
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                foreach (ObjectId id in unit.Parts)
+                {
+                    BlockReference block = transaction.GetObject(id, OpenMode.ForRead) as BlockReference;
+                    TypedValue[] values = block == null || block.IsErased ? null : Tag(block, app);
+                    if (values == null || values.Length < 5 || !string.Equals(values[4].Value as string, partId, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    block.UpgradeOpen();
+                    block.TransformBy(Matrix3d.Displacement(new Vector3d(x - block.Position.X, y - block.Position.Y, 0)));
+                    transaction.Commit();
+                    return true;
+                }
+
+                transaction.Commit();
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// reconnect_flex (plan P2): each flexible duct of the unit's assembly drawn again by FlexDuctCore between its end parts where they are drawn
+        /// now; <paramref name="sample"/> (the assembly the unit was placed with) says which parts end each duct and where on them. Returns the number
+        /// of ducts drawn again; <paramref name="warnings"/> gets those over the maximum (or under the minimum), with the part id.
+        /// </summary>
+        internal static int ReconnectFlex(Database db, MovableUnit unit, AssemblySample sample, double maxFlexMm, List<string> warnings)
+        {
+            string app = unit.Draft ? UnitSettings.PartDraftApp : UnitSettings.PartApp;
+            int redrawn = 0;
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                Dictionary<string, PartPose> poses = new Dictionary<string, PartPose>(StringComparer.OrdinalIgnoreCase);
+                Dictionary<string, ObjectId> flexes = new Dictionary<string, ObjectId>(StringComparer.OrdinalIgnoreCase);
+                foreach (ObjectId id in unit.Parts)
+                {
+                    Entity entity = transaction.GetObject(id, OpenMode.ForRead) as Entity;
+                    TypedValue[] values = entity == null || entity.IsErased ? null : Tag(entity, app);
+                    if (values == null || values.Length < 5)
+                        continue;
+                    string partId = values[4].Value as string ?? "";
+                    BlockReference block = entity as BlockReference;
+                    if (block != null)
+                        poses[partId] = new PartPose(block.Position.X, block.Position.Y, block.Rotation, block.ScaleFactors.X, block.ScaleFactors.Y);
+                    else if (entity is Polyline && (values[3].Value as string) == "flex")
+                        flexes[partId] = id;
+                }
+
+                foreach (KeyValuePair<string, ObjectId> pair in flexes)
+                {
+                    Polyline polyline = (Polyline)transaction.GetObject(pair.Value, OpenMode.ForRead);
+                    List<double[]> vertices = new List<double[]>();
+                    for (int i = 0; i < polyline.NumberOfVertices; i++)
+                    {
+                        Point2d p = polyline.GetPoint2dAt(i);
+                        vertices.Add(new[] { p.X, p.Y });
+                    }
+
+                    FlexDuct flex = FlexDuctCore.Reconnect(sample, pair.Key, poses, vertices, maxFlexMm);
+                    if (flex == null)
+                        continue;
+                    polyline.UpgradeOpen();
+                    UnitPlacementWriter.SetVertices(polyline, flex.Vertices);
+                    redrawn++;
+                    foreach (string warning in flex.Warnings)
+                        warnings.Add(pair.Key + ": " + warning);
+                }
+
+                transaction.Commit();
+            }
+
+            return redrawn;
         }
 
         /// <summary>Rotates the unit and its parts about (pivotX, pivotY) by <paramref name="rotateRad"/>, then moves them by (dx, dy), in one transaction.</summary>

@@ -31,6 +31,7 @@
     <Compile Include="UnitAcadTests.cs" />
     <Compile Include="..\..\..\cad_addin\src\UnitPlacementCore.cs" Link="UnitPlacementCore.cs" />
     <Compile Include="..\..\..\cad_addin\src\UnitAssemblyCore.cs" Link="UnitAssemblyCore.cs" />
+    <Compile Include="..\..\..\cad_addin\src\FlexDuctCore.cs" Link="FlexDuctCore.cs" />
     <Compile Include="..\..\..\cad_addin\src\LoadCore.cs" Link="LoadCore.cs" />
     <Compile Include="..\..\..\cad_addin\src\UnitPlacementWriter.cs" Link="UnitPlacementWriter.cs" />
     <Compile Include="..\..\..\cad_addin\src\TemplateImport.cs" Link="TemplateImport.cs" />

@@ -1,0 +1,5 @@
+; HVACLOADUNITS with the operations of loadunits_reconnect.review.json (plan P2): family FCU-DUCT, the supply diffuser p4 moved 800 mm east (as the user does
+; with MOVE), reconnect_flex redraws the flexible ducts between their end parts, then commit.
+HVACLOADUNITS
+ALL
+

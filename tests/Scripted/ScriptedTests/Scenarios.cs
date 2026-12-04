@@ -510,6 +510,11 @@ namespace ScriptedTests
             new Scenario { Name = "bridge_move_unit", Build = BuildDuctedRoom },
             new Scenario { Name = "bridge_move_unit_wall", Build = BuildDuctedRoom },
             new Scenario { Name = "loadunits_ducted_move", Build = BuildLoadUnitsDucted },
+            // Plan P2 of docs/AI_EDIT_FLEX_PLAN.md: HVACFLEXDUCT from a VCD D250 to a supply diffuser (then HVACQTO), and with a bend and nothing at its
+            // ends; HVACLOADUNITS moves a draft diffuser (move_part) and reconnects the flexible ducts (reconnect_flex), then commits.
+            new Scenario { Name = "flexduct", Build = BuildFlexDuct },
+            new Scenario { Name = "flexduct_bend", Build = b => b.ImportLayers(ScenarioBuilder.SupplyLayer) },
+            new Scenario { Name = "loadunits_reconnect", Build = BuildLoadUnitsDucted },
             new Scenario { Name = "bridge_routes", Build = BuildRouteDraft },
             // Plan P1 of docs/AI_EDIT_FLEX_PLAN.md: per-room loads and units through propose_load_units, and the AI inside the two review windows
             // (review_read / review_edit, then test_review presses Commit). bridge_review_edit's dump equals loadunits_edits.
@@ -631,6 +636,15 @@ namespace ScriptedTests
             b.RoomLayers();
             b.Room("R1", "room", "PHONG NGU", 36.0, 4000, 4500, new double[] { 0, 0, 8000, 0, 8000, 9000, 0, 9000 });
             b.Room("R2", "room", "WC", 4.5, 1250, 10100, new double[] { 0, 9200, 2500, 9200, 2500, 11000, 0, 11000 });
+        }
+
+        // A VCD D250 at 0,0 and a supply diffuser at 0,-2000 on the supply layer: the ends of the HVACFLEXDUCT of flexduct.
+        private static void BuildFlexDuct(ScenarioBuilder b)
+        {
+            b.ImportBlocks("VCD D250", "Supply Air Diffuser");
+            b.ImportLayers(ScenarioBuilder.SupplyLayer);
+            b.Insert("VCD D250", ScenarioBuilder.SupplyLayer, 0, 0);
+            b.Insert("Supply Air Diffuser", ScenarioBuilder.SupplyLayer, 0, -2000);
         }
 
         private static void BuildRouteDraft(ScenarioBuilder b)

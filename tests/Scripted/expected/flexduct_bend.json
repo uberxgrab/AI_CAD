@@ -1,0 +1,9 @@
+{
+ "scenario": "flexduct_bend",
+ "about": "HVACFLEXDUCT (plan P2) with flexduct_bend.settings: start 0,0, bend 0,-1500, end 1500,-1500, diameter 200 typed, nothing at the ends so the role return gives the layer EIA_1 RETURN AIR (imported from the template). The duct runs down, turns on a 200 mm radius arc and runs east; its first vertex is -100,0 and its last 1500,-1600 (the A side of the rungs, right of the flow), so 2262.74 mm from end to end (the length HVACQTO counts). Tagged HVACAI_UNITPART with no unit.",
+ "checks": [
+  {"name": "one flexible duct on the return layer, a flex part of no unit", "where": {"type": "LWPOLYLINE", "layer": "EIA_1 RETURN AIR", "xdata": {"HVACAI_UNITPART": ["", 0, "flex", "x1"]}}, "count": 1},
+  {"name": "2262.74 mm from end to end (first vertex -100,0, last 1500,-1600)", "chord": {"type": "LWPOLYLINE"}, "length": 2262.74},
+  {"name": "nothing else", "where": {}, "count": 1}
+ ]
+}

@@ -500,6 +500,18 @@ namespace HvacAiCadAddin.Review
                     }
 
                     return null;
+                case LoadUnitsEditKind.MovePart:
+                {
+                    // plan P2: one draft part moved as the user does with MOVE (the flexible ducts stay until reconnect_flex)
+                    MovableUnit owner = DraftUnit(row, edit.Unit);
+                    if (owner == null)
+                        return "room " + row.Id + " has no draft unit " + edit.Unit.ToString(CultureInfo.InvariantCulture);
+                    return UnitMover.MovePart(db, owner, edit.Part, edit.X, edit.Y)
+                        ? null
+                        : "unit " + edit.Unit.ToString(CultureInfo.InvariantCulture) + " of room " + row.Id + " has no part " + edit.Part + " that is a block";
+                }
+                case LoadUnitsEditKind.Reconnect:
+                    return Reconnect(row, log);
             }
 
             // A row edit: the tag, then the units.
@@ -524,6 +536,61 @@ namespace HvacAiCadAddin.Review
                     next.Id, LoadUnitsModel.UnitsText(next)));
             DoAction(next, action, log);
             return null;
+        }
+
+        // The draft unit `number` of a row with the draft parts of its assembly, or null.
+        private MovableUnit DraftUnit(LoadUnitsRow row, int number)
+        {
+            Database db = _document.Database;
+            foreach (LoadUnitsUnit unit in row.Units)
+            {
+                ObjectId id;
+                if (unit.Number != number || unit.Key == null || !_units.TryGetValue(unit.Key, out id))
+                    continue;
+                MovableUnit mover;
+                using (Transaction transaction = db.TransactionManager.StartTransaction())
+                {
+                    mover = UnitMover.Read(transaction, id);
+                    transaction.Commit();
+                }
+
+                if (mover == null)
+                    continue;
+                if (string.IsNullOrEmpty(mover.RoomKey))
+                    mover.RoomKey = row.Key;
+                UnitMover.AttachParts(db, mover);
+                return mover;
+            }
+
+            return null;
+        }
+
+        // reconnect_flex (plan P2): the flexible ducts of every draft unit of the row drawn again between their end parts where they stand; the
+        // sample (model, variant of the row or of its room type's profile) tells which parts end each duct. Warnings on the command line.
+        private string Reconnect(LoadUnitsRow row, Action<string> log)
+        {
+            AssemblyLibrary library = UnitAssets.Library(log);
+            if (library == null)
+                return "the sample assemblies of the template are not available";
+            UnitFamily family = Model.FamilyOf(row);
+            RoomAssemblyProfile profile = library.ProfileFor(RoomProfiles.OfType(row.Type));
+            string variant = string.IsNullOrEmpty(row.Variant) ? profile.Variant : row.Variant;
+            int redrawn = 0;
+            foreach (LoadUnitsUnit unit in row.Units)
+            {
+                MovableUnit mover = DraftUnit(row, unit.Number);
+                UnitModel model = ModelOf(family, unit);
+                AssemblyPick pick = model == null ? null : library.Pick(family, model, variant);
+                if (mover == null || pick == null || pick.Sample == null)
+                    continue;
+                List<string> warnings = new List<string>();
+                redrawn += UnitMover.ReconnectFlex(_document.Database, mover, pick.Sample, library.MaxFlex, warnings);
+                foreach (string warning in warnings)
+                    log(string.Format(CultureInfo.CurrentCulture, "\nWarning: room {0}, unit {1}: {2}", row.Id, unit.Number, warning));
+            }
+
+            log(string.Format(CultureInfo.InvariantCulture, "\nHVACLOADUNITS: room {0}: {1} flexible duct(s) reconnected.", row.Id, redrawn));
+            return redrawn > 0 ? null : "room " + row.Id + " has no flexible duct to reconnect";
         }
 
         private void WriteRoomTag(Transaction transaction, LoadUnitsRow row, double safety)
@@ -1372,6 +1439,11 @@ namespace HvacAiCadAddin.Review
             Edit(new LoadUnitsOp { Op = "reset_units", Id = key });
         }
 
+        public void ReconnectFlex(string key)
+        {
+            Edit(new LoadUnitsOp { Op = "reconnect_flex", Id = key });
+        }
+
         public void Refresh()
         {
             if (Session == null)
@@ -1643,10 +1715,11 @@ namespace HvacAiCadAddin.Review
                     return;
                 }
 
-                if (op.IsOp("auto_model") || op.IsOp("skip") || op.IsOp("reset_units"))
+                if (op.IsOp("auto_model") || op.IsOp("skip") || op.IsOp("reset_units") || op.IsOp("reconnect_flex"))
                 {
                     palette.SimulateSelect(row);
-                    palette.Press(op.IsOp("auto_model") ? palette.AutoModelButton : op.IsOp("skip") ? palette.SkipButton : palette.ResetButton);
+                    palette.Press(op.IsOp("auto_model") ? palette.AutoModelButton : op.IsOp("skip") ? palette.SkipButton
+                        : op.IsOp("reconnect_flex") ? palette.ReconnectButton : palette.ResetButton);
                     return;
                 }
             }

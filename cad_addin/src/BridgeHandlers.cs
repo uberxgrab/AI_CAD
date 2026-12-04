@@ -1261,7 +1261,7 @@ namespace HvacAiCadAddin.Commands
                     error = RunLoadUnitsOp(LoadUnitsApp.Instance, new LoadUnitsOp
                     {
                         Op = name, Id = item.Id, Type = item.Type, Value = item.Value, Index = item.Index ?? 0, Count = item.Count ?? 0, Model = item.Model,
-                        Family = item.Family, Variant = item.Variant, X = item.X ?? double.NaN, Y = item.Y ?? double.NaN
+                        Family = item.Family, Variant = item.Variant, X = item.X ?? double.NaN, Y = item.Y ?? double.NaN, Part = item.Part
                     }, log.Add);
                 results.BeginObject().Prop("op", name);
                 if (item.Id != null)
