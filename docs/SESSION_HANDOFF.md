@@ -340,15 +340,17 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 | 03/12 | `f196b7b5` (máy `Admin`, agent con) | U6 (`d846b98`, `8e1ebe2`, mốc chạy đủ qua). Người dùng thấy Copilot yếu: kế hoạch host AI `docs/AI_HOSTS_PLAN.md` (chọn Codex thay cho connector ChatGPT web), H1–H3 (`1d4f2b0`, `37ae409`, `f495d29`, `26a3a20`). Ước lượng token của host Claude Code: mở phiên khoảng 20–30 nghìn token (phần lớn là phần nền của Claude Code; brief 12 KB khoảng 4–5 nghìn), mô tả 27 tool khoảng 19 nghìn nếu nạp hết (Claude Code chỉ nạp tool được dùng). Lưu phím tắt CAD vào `cad_config\`; push theo lời người dùng. |
 | 04/12 | `f196b7b5` (máy `Admin`) | `/init`: rút gọn `CLAUDE.md` 32,8 KB → khoảng 25 KB (bảng lệnh mỗi lệnh một câu, phần bổ sung sang `docs/COMMANDS.md`; quyết định `HVACSTRETCH` sang `docs/COMMANDS.md`; sự kiện API template và số test sang `docs/TESTING.md`); `AGENTS.md` 106 KB chuyển thành `docs/COMMAND_SPECS.md`, `AGENTS.md` mới chỉ trỏ sang `CLAUDE.md` (cho Codex). |
 | 03/12 chiều | `5673cecc` (máy `PC`, agent con) | Hỏi đáp chuỗi phòng → tải → đặt máy → đi ống nháp (tải lấy từ xdata `HVACAI_LOAD`; `HVACPLACEUNITS` không có nháp, dùng `HVACLOADUNITS` để dời máy trước khi Commit; code chưa có khái niệm tầng, `Shaft` lấy shaft gần nhất trên cả bản vẽ; hành lang nhận theo tên phòng; mái không được nhận diện; giải thích từng dòng dialog `HVACROUTEDRAFT`). **Pick cổng kết nối theo model**: nút "Pick ports from a unit..." trong dialog `HVACROUTEDRAFT` (`f6e12a4`, T76) và tham số `pick_ports` = none / missing / all của `propose_routes`, gộp vào tool có sẵn theo ý người dùng, vẫn 27 tool (`ac15e1a`, T77). Quyết định mới: mọi kế hoạch có mục "AI host" (mục 5). |
-| 04/12 | `f196b7b5` (máy `Admin`, agent con) | Kế hoạch `docs/AI_EDIT_FLEX_PLAN.md` (AI sửa bảng / cửa sổ duyệt, tải và máy theo từng phòng, ống mềm `HVACFLEXDUCT`, nối dài ống cứng; `c0f64f2`, trả lời Q1–Q3 `92cbebb`); P1 xong (`3dce7fd`, `4cbf3c6`: 29 tool MCP, `review_read` / `review_edit`, `offset_mm` theo phòng; T78–T80). |
+| 04/12 | `f196b7b5` (máy `Admin`, agent con) | Kế hoạch `docs/AI_EDIT_FLEX_PLAN.md` (AI sửa bảng / cửa sổ duyệt, tải và máy theo từng phòng, ống mềm `HVACFLEXDUCT`, nối dài ống cứng; `c0f64f2`, trả lời Q1–Q3 `92cbebb`); P1 xong (`3dce7fd`, `4cbf3c6`: 29 tool MCP, `review_read` / `review_edit`, `offset_mm` theo phòng; T78–T80). P2 xong (`f19738e`, `b71c9c0`: `FlexDuctCore`, `HVACFLEXDUCT`, `reconnect_flex` / `move_part`; T82–T83). Sáng: template `CAD/MEP_DWT_3.dwg` bị lưu 09:53 với các cột cụm mẫu `FCU-2.2…28 kW` dời sang trái khoảng 13,9 m (và thêm một `FCU-16 kW` xoay 180°), `unit_profiles.json` không đổi; khôi phục về bản trong git theo lời người dùng, bản bị dời lưu ở `C:\Users\Admin\Documents\MEP_DWT_3_backup_2026-12-04_1019.dwg`. Người dùng phàn nàn usage: mốc chạy đủ dời về cuối P4, rồi tới khi reset usage tuần mỗi bước chỉ chạy test lõi C# + Python. |
 | 04/12 chiều | `a05b8068` (máy `Admin`, agent con tách từ phiên) | Hỏi đáp công cụ và host: tóm tắt 27 tool; hướng dẫn nối ChatGPT qua Codex (máy đã cài Codex 0.158.0 và đăng nhập ChatGPT, nhưng `~/.codex/config.toml` chưa có `hvac-cad`). Người dùng báo `HVACLOADUNITS` thiếu cửa gió của máy giấu trần ≥ 9 kW: chẩn đoán bằng lệnh `TPLDIAG` (DLL tạm, chạy accoreconsole trên bản sao template), sửa `AssemblyExtractor` (`b6661ad`, `5c4eaf1`, T81). Yêu cầu ô khoảng cách giữa máy / cách tường: hoãn. |
 
 ## 4. Việc đang dở
 
 ### 4.0 Tiếp tục từ đâu (04/12 chiều, máy `Admin`)
 
-**Kế hoạch đã duyệt còn dở:** `docs/AI_EDIT_FLEX_PLAN.md` P2–P4 (P2 = `FlexDuctCore` + `HVACFLEXDUCT`, mốc chạy đủ), chỉ làm khi
-người dùng bảo. Không có phần dở chưa commit. `origin/main` = `f798883`; mọi commit 04/12 (từ `4b4301c`) chưa push.
+**Kế hoạch đã duyệt còn dở:** `docs/AI_EDIT_FLEX_PLAN.md` P3 (kéo dài ống cứng, `reach_mm`) và P4 (AI sửa bảng tính cỡ modal; lần chạy
+đủ hai CAD DUY NHẤT ở cuối P4), chỉ làm khi người dùng bảo. P1, P2 xong (xem phần đầu file). **Tới khi usage tuần của người dùng
+reset: mỗi bước chỉ chạy test lõi C# + Python, không chạy AutoCAD / ZWCAD, không tự thêm kiểm tra.** Không có phần dở chưa commit.
+`origin/main` = `f798883`; mọi commit 04/12 (từ `4b4301c`) chưa push.
 
 **Đã xong 04/12 chiều (máy `Admin`, session `a05b8068`):**
 1. **Lỗi thiếu cửa gió của máy giấu trần ≥ 9 kW** (người dùng báo trong `HVACLOADUNITS`; cùng phần đọc nên `HVACPLACEUNITS` và tool AI cũng bị):
@@ -847,6 +849,8 @@ Memory mới trên máy `Admin` (01–02/12), tạo lại trên máy khác:
 15. **sizing-review-plan** (project, 30/11–02/12): quyết định và tiến độ của `SIZING_REVIEW_PLAN` (xong hết).
 16. **ai-hosts-request** (project, 03/12): host Claude Code + Codex, thư mục `C:\Users\Admin\HVAC_AI_HOST`, H1–H3 xong.
 17. **zwcad-aliases-from-autocad** (project, 30/11): alias `acad.pgp` đã gộp vào `ZWCAD.pgp` (có bản sao lưu); bản sao cả hai ở `cad_config\`.
+19. **ai-edit-flex-plan** (project, 04/12): câu trả lời và tiến độ của `docs/AI_EDIT_FLEX_PLAN.md` (P1, P2 xong; P3, P4 còn; một lần chạy đủ cuối P4).
+20. **usage-saving-policy** (mục 11) thêm 04/12: tới khi reset usage tuần chỉ chạy test lõi + Python mỗi bước; tài liệu đúng 2 chỗ; giao tiếp agent đang có thay vì mở agent mới.
 
 Memory mới trên máy `PC` (03/12), tạo lại trên máy khác:
 18. **plan-for-ai-host** (feedback, 03/12): mọi kế hoạch tính năng có mục "AI host": tool MCP / bridge nào điều khiển (mới hay thêm
