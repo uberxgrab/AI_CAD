@@ -2197,6 +2197,7 @@ namespace HvacAiCadAddin.Bridge
     public sealed class BridgeReviewReadArgs
     {
         [DataMember(Name = "review_id", EmitDefaultValue = false)] public string ReviewId;
+        [DataMember(Name = "kind", EmitDefaultValue = false)] public string Kind;
     }
 
     /// <summary>review_edit (plan P1): the review id and the operations, run in order (a refused one is reported, the others still run).</summary>
@@ -2206,6 +2207,7 @@ namespace HvacAiCadAddin.Bridge
         public const int MaxOps = 50;
 
         [DataMember(Name = "review_id", EmitDefaultValue = false)] public string ReviewId;
+        [DataMember(Name = "kind", EmitDefaultValue = false)] public string Kind;
         [DataMember(Name = "ops", EmitDefaultValue = false)] public BridgeReviewOpArgs[] Ops;
     }
 
@@ -2896,14 +2898,34 @@ namespace HvacAiCadAddin.Bridge
         /// <summary>review_read: the id of the request that opened the review.</summary>
         public static string CheckReviewRead(BridgeReviewReadArgs args)
         {
-            return BridgeProtocol.IsValidId(args.ReviewId) ? null : "review_read needs review_id: the id of the propose_rooms / propose_load_units request that opened the review.";
+            return CheckReviewTarget("review_read", args.ReviewId, args.Kind);
+        }
+
+        /// <summary>
+        /// The review a review_read / review_edit names (plan P4): review_id of an AI-opened review, or review_id omitted / "open" with an
+        /// optional kind (rooms | load_units) for a window the user opened by hand in the active drawing.
+        /// </summary>
+        public static string CheckReviewTarget(string tool, string reviewId, string kind)
+        {
+            if (!string.IsNullOrEmpty(kind) && kind != "rooms" && kind != "load_units")
+                return tool + ": kind must be rooms or load_units.";
+            if (!string.IsNullOrEmpty(reviewId) && !BridgeProtocol.IsValidId(reviewId))
+                return tool + ": review_id is not valid. Use the id of the propose_rooms / propose_load_units request, or leave it out (kind rooms | load_units) for a review window the user opened by hand.";
+            return null;
+        }
+
+        /// <summary>True when review_id names no review: omitted or the alias "open" (the window the user opened by hand).</summary>
+        public static bool IsOpenAlias(string reviewId)
+        {
+            return string.IsNullOrEmpty(reviewId) || string.Equals(reviewId, "open", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>review_edit: the review id and 1 to 50 operations of the review windows; commit and cancel are refused (the user's buttons).</summary>
         public static string CheckReviewEdit(BridgeReviewEditArgs args)
         {
-            if (!BridgeProtocol.IsValidId(args.ReviewId))
-                return "review_edit needs review_id: the id of the propose_rooms / propose_load_units request that opened the review.";
+            string target = CheckReviewTarget("review_edit", args.ReviewId, args.Kind);
+            if (target != null)
+                return target;
             if (args.Ops == null || args.Ops.Length == 0 || args.Ops.Length > BridgeReviewEditArgs.MaxOps)
                 return "review_edit needs ops: 1 to 50 operations.";
             for (int i = 0; i < args.Ops.Length; i++)
@@ -3408,6 +3430,9 @@ namespace HvacAiCadAddin.Bridge
 
         /// <summary>HVACAI_* xdata app -> number of model-space objects that carry it.</summary>
         public SortedDictionary<string, int> AppCounts { get; set; }
+
+        /// <summary>Kinds of review window open in this drawing (rooms, load_units), however they were opened.</summary>
+        public List<string> ReviewWindows { get; set; }
     }
 
     /// <summary>
@@ -3668,6 +3693,10 @@ namespace HvacAiCadAddin.Bridge
             }
 
             json.EndArray().Name("hvacai").Counts(model.AppCounts);
+            json.Name("review_windows").BeginArray();
+            foreach (string kind in model.ReviewWindows ?? new List<string>())
+                json.String(kind);
+            json.EndArray();
             return json.EndObject().ToString();
         }
 

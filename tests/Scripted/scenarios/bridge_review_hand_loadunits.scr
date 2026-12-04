@@ -1,0 +1,11 @@
+; The AI inside a loads and units review window the USER opened by hand (plan P4 of docs/AI_EDIT_FLEX_PLAN.md; written, NOT run yet): the typed
+; HVACLOADUNITS opens the review (no test answer, it stays open), then the bridge serves: review_read without review_id (kind load_units) registers
+; the window, review_edit sets R2 to 200 W/m2, skips R1 and makes R3 a meeting room, test_review presses Commit, cad_result reads committed.
+HVACLOADUNITS
+ALL
+
+(setvar "PICKFIRST" 1)
+(sssetfirst nil (ssget "_X" '((0 . "LWPOLYLINE") (8 . "HVAC-ROOM"))))
+HVACAIBRIDGE
+_Serve
+120

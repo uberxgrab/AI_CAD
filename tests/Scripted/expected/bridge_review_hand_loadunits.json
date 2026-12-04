@@ -1,0 +1,72 @@
+{
+ "scenario": "bridge_review_hand_loadunits",
+ "about": "PENDING (written 04/12, not run; values [core-derived] from bridge_review_edit: R2 is 36 m2): the AI inside a loads and units review window the user opened by hand (plan P4 of docs/AI_EDIT_FLEX_PLAN.md). HVACLOADUNITS (typed) leaves the review open; review_read without review_id (kind load_units) registers it; review_edit sets R2 to 200 W/m2 (7.2 kW x 1.1 = 7.92 kW), skips R1, makes R3 a meeting room; test_review presses Commit; cad_result is committed with R1 skipped. Drawing checks to be added after the first run.",
+ "checks": [],
+ "reply_checks": [
+  {
+   "name": "cad_drawing_info: a load_units review window is open [pending]",
+   "id": "info",
+   "data": {
+    "review_windows": [
+     "load_units"
+    ]
+   }
+  },
+  {
+   "name": "review_read without review_id: the open review, its id returned [pending]",
+   "id": "read",
+   "data": {
+    "kind": "load_units",
+    "state": "review_open",
+    "rows": [
+     {
+      "id": "R1"
+     },
+     {
+      "id": "R2"
+     },
+     {
+      "id": "R3"
+     }
+    ]
+   }
+  },
+  {
+   "name": "review_edit: three applied [pending]",
+   "id": "edit",
+   "data": {
+    "answer": "edited",
+    "applied": 3,
+    "refused": 0,
+    "rows": [
+     {
+      "id": "R1",
+      "skipped": true
+     },
+     {
+      "id": "R2",
+      "w_per_m2": 200,
+      "load_kw": 7.92
+     },
+     {
+      "id": "R3",
+      "type": "meeting"
+     }
+    ]
+   }
+  },
+  {
+   "name": "cad_result: committed, R1 skipped [pending]",
+   "id": "result",
+   "data": {
+    "state": "committed",
+    "status": "committed",
+    "kind": "load_units",
+    "written": {
+     "rooms": 2,
+     "skipped_rooms": 1
+    }
+   }
+  }
+ ]
+}

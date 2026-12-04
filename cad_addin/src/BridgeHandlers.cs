@@ -1193,6 +1193,64 @@ namespace HvacAiCadAddin.Commands
         /// <summary>The kind of each review a request of this session opened (its id = the request id): rooms or load_units.</summary>
         private static readonly Dictionary<string, string> ReviewKinds = new Dictionary<string, string>(StringComparer.Ordinal);
 
+        /// <summary>The review windows (kinds) with a live session on this drawing, however they were opened (cad_drawing_info review_windows).</summary>
+        internal static List<string> OpenReviewWindows(Document document)
+        {
+            List<string> kinds = new List<string>();
+            if (HasWindowSession(RoomsReviewKind, document))
+                kinds.Add(RoomsReviewKind);
+            if (HasWindowSession(LoadUnitsReviewKind, document))
+                kinds.Add(LoadUnitsReviewKind);
+            return kinds;
+        }
+
+        private static bool HasWindowSession(string kind, Document document)
+        {
+            Document reviewed = kind == RoomsReviewKind
+                ? (ReviewApp.Instance.Session == null ? null : ReviewApp.Instance.Session.Document)
+                : (LoadUnitsApp.Instance.Session == null ? null : LoadUnitsApp.Instance.Session.Document);
+            return reviewed != null && reviewed == document;
+        }
+
+        /// <summary>
+        /// review_id of a review_read / review_edit (plan P4). A real id is returned as it is. Omitted or "open" means the review window of
+        /// <paramref name="kind"/> (or the only one) open in the active drawing: the id the hub already knows for it (opened by the AI), else the
+        /// window the user opened by hand is registered under a new id and watched, so its end reaches cad_result like any other review.
+        /// </summary>
+        private static string ResolveReviewId(BridgeHub hub, BridgeWork work, string reviewId, string kind, Document document)
+        {
+            if (!BridgeProposalArgs.IsOpenAlias(reviewId))
+                return reviewId;
+            List<string> open = OpenReviewWindows(document);
+            if (!string.IsNullOrEmpty(kind))
+                open = open.Where(k => k == kind).ToList();
+            if (open.Count == 0)
+                throw new BridgeException(BridgeErrorCodes.Failed, "Khong co cua so review nao dang mo" + (string.IsNullOrEmpty(kind) ? "" : " (kind " + kind + ")") +
+                    " trong ban ve hien hanh. / No review window is open in the active drawing: ask the user to open HVACROOMS / HVACREVIEW (rooms) " +
+                    "or HVACLOADUNITS (loads and units), or use propose_rooms / propose_load_units. Nothing was changed.");
+            if (open.Count > 1)
+                throw new BridgeException(BridgeErrorCodes.Failed, "Both a rooms review and a loads and units review are open in the active drawing. " +
+                    "Call again with kind = rooms or kind = load_units (ask the user which one to edit). Nothing was changed.");
+            string found = open[0];
+            foreach (KeyValuePair<string, string> known in ReviewKinds)
+            {
+                string state;
+                string data;
+                if (known.Value == found && hub.Queue.TryGetReview(known.Key, out state, out data) && state == BridgeReviewStates.Open)
+                    return known.Key;
+            }
+
+            string id = "review-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+            string tool = "review_by_user";
+            hub.Queue.SetReview(id, BridgeReviewStates.Open, new BridgeJsonWriter().BeginObject().Prop("kind", found).Prop("opened_by", "user").EndObject().ToString());
+            ReviewKinds[id] = found;
+            if (found == RoomsReviewKind)
+                ReviewApp.Instance.Watch(document, end => ReportReviewEnd(hub, id, tool, end));
+            else
+                LoadUnitsApp.Instance.Watch(document, end => ReportLoadUnitsEnd(hub, id, tool, end));
+            return id;
+        }
+
         /// <summary>
         /// The review a review_read / review_edit names, if it is still open in this drawing: its kind, else a refusal that says how it ended
         /// (the states of cad_result) or why it cannot be reached.
@@ -1224,6 +1282,7 @@ namespace HvacAiCadAddin.Commands
         internal static string ReviewRead(BridgeHub hub, BridgeWork work, Document document)
         {
             BridgeReviewReadArgs args = work.ArgsAs<BridgeReviewReadArgs>();
+            args.ReviewId = ResolveReviewId(hub, work, args.ReviewId, args.Kind, document);
             string kind = OpenReviewKind(hub, args.ReviewId, document);
             if (kind == RoomsReviewKind)
                 ReviewApp.Instance.RefreshIfDirty(true);
@@ -1242,6 +1301,7 @@ namespace HvacAiCadAddin.Commands
         internal static void ReviewEdit(BridgeHub hub, BridgeWork work, Document document)
         {
             BridgeReviewEditArgs args = work.ArgsAs<BridgeReviewEditArgs>();
+            args.ReviewId = ResolveReviewId(hub, work, args.ReviewId, args.Kind, document);
             string kind = OpenReviewKind(hub, args.ReviewId, document);
             string[] allowed = kind == RoomsReviewKind ? BridgeReviewOpArgs.RoomOps : BridgeReviewOpArgs.LoadUnitsOps;
             Messages log = new Messages(document.Editor);

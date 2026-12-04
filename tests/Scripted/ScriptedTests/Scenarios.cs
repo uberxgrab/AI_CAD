@@ -525,6 +525,9 @@ namespace ScriptedTests
             new Scenario { Name = "bridge_load_units_rooms", Build = b => BuildTaggedRooms(b, false) },
             new Scenario { Name = "bridge_review_edit", Build = b => BuildTaggedRooms(b, false) },
             new Scenario { Name = "bridge_rooms_review_ai", Build = BuildRoomsPlan },
+            // Plan P4: the AI inside a review window the USER opened by hand (typed HVACROOMS / HVACLOADUNITS): review_read / review_edit without review_id.
+            new Scenario { Name = "bridge_review_hand_rooms", Build = BuildRoomsPlan },
+            new Scenario { Name = "bridge_review_hand_loadunits", Build = b => BuildTaggedRooms(b, false) },
             new Scenario { Name = "bridge_units_offset", Build = BuildDuctedRoom },
 
             // HVACMEPRISER (docs/MEP_RISER_PLAN.md, step R2): three floor plans side by side (reference points 0,0 / 30000,0 / 60000,0). The demand of

@@ -176,6 +176,15 @@ namespace BridgeCoreTests
             Check.True("hidden name", BridgeProposalArgs.WorkbookFileName(".xml") == null);
             Check.True("invalid characters", BridgeProposalArgs.WorkbookFileName("a?b") == null && BridgeProposalArgs.WorkbookFileName("a:b") == null);
             Check.True("too long", BridgeProposalArgs.WorkbookFileName(new string('a', 121)) == null);
+            // plan P4: review_read / review_edit on a window the user opened by hand (review_id omitted or "open", optional kind) [written, not run]
+            Check.True("review target: id only", BridgeProposalArgs.CheckReviewTarget("review_read", "abc-1", null) == null);
+            Check.True("review target: hand-opened, kind", BridgeProposalArgs.CheckReviewTarget("review_read", null, "rooms") == null);
+            Check.True("review target: alias open + load_units", BridgeProposalArgs.CheckReviewTarget("review_edit", "open", "load_units") == null);
+            Check.True("review target: nothing at all (one window open)", BridgeProposalArgs.CheckReviewTarget("review_read", null, null) == null);
+            Check.True("review target: bad kind", BridgeProposalArgs.CheckReviewTarget("review_read", null, "floor") != null);
+            Check.True("review target: bad id", BridgeProposalArgs.CheckReviewTarget("review_read", "a b", null) != null);
+            Check.True("alias: null, empty, Open", BridgeProposalArgs.IsOpenAlias(null) && BridgeProposalArgs.IsOpenAlias("") && BridgeProposalArgs.IsOpenAlias("Open"));
+            Check.False("alias: a real id", BridgeProposalArgs.IsOpenAlias("r1"));
             Check.True("plain json name", BridgeProposalArgs.IsPlainFileName("norm.json", ".json"));
             Check.False("json name with ..", BridgeProposalArgs.IsPlainFileName("a..json", ".json"));
             Check.False("json name with a space", BridgeProposalArgs.IsPlainFileName("a b.json", ".json"));

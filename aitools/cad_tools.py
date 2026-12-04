@@ -1014,10 +1014,17 @@ REVIEW_EDITED = ("Đã sửa trong cửa sổ duyệt (một nhóm Undo cho lầ
                  "nút của NGƯỜI DÙNG: nói với họ kiểm tra rồi bấm, sau đó đọc kết quả bằng cad_result(review_id).")
 
 
-def _review_session(review_id, session: int | None) -> tuple[str, dict, str | None]:
-    if not isinstance(review_id, str) or not review_id.strip():
+def _review_session(review_id, session: int | None, kind: str | None = None) -> tuple[str | None, dict, str | None]:
+    """The review of review_read / review_edit. review_id omitted (or "open") = the window the USER opened by hand in the active
+    drawing (kind rooms | load_units picks one when both are open); the add-in registers it and returns its review_id."""
+    if kind is not None and (not isinstance(kind, str) or kind.strip().lower() not in ("rooms", "load_units")):
+        raise CadToolError("kind must be rooms or load_units.")
+    kind = kind.strip().lower() if kind else None
+    if review_id is not None and not isinstance(review_id, str):
         raise CadToolError("review_id must be the review_id that propose_rooms / propose_load_units returned.")
-    review_id = review_id.strip()
+    review_id = (review_id or "").strip()
+    if not review_id or review_id.lower() == "open":
+        return None, _session(session), "propose_rooms" if kind == "rooms" else LOAD_UNITS_TOOL if kind == "load_units" else None
     known = bridge.sent_tool(review_id)
     sess = _session(session if session is not None else (known[0] if known else None))
     return review_id, sess, known[1] if known else None
@@ -1058,18 +1065,29 @@ def _review_ops(ops, tool: str | None) -> list[dict]:
     return out
 
 
-def review_read(review_id: str, session: int | None = None, mode: str | None = None, progress=None) -> dict:
-    """The rows, flags and summary of an open review window (propose_rooms / propose_load_units): read only."""
+def _review_args(review_id: str | None, kind: str | None) -> dict:
+    args: dict = {}
+    if review_id:
+        args["review_id"] = review_id
+    if kind:
+        args["kind"] = kind.strip().lower()
+    return args
+
+
+def review_read(review_id: str | None = None, session: int | None = None, mode: str | None = None, progress=None,
+                kind: str | None = None) -> dict:
+    """The rows, flags and summary of an open review window (opened by the AI or by the user by hand): read only."""
     mode = privacy.effective_mode(mode)
-    review_id, sess, _ = _review_session(review_id, session)
-    return _unit_warnings(_done(sess, mode, _call(sess, "review_read", {"review_id": review_id}, mode, progress), "review_read"))
+    review_id, sess, _ = _review_session(review_id, session, kind)
+    return _unit_warnings(_done(sess, mode, _call(sess, "review_read", _review_args(review_id, kind), mode, progress), "review_read"))
 
 
-def review_edit(review_id: str, ops: list[dict], session: int | None = None, mode: str | None = None, progress=None) -> dict:
+def review_edit(review_id: str | None, ops: list[dict], session: int | None = None, mode: str | None = None, progress=None,
+                kind: str | None = None) -> dict:
     """Edits an open review window with its own operations (one undo group per call); commit / cancel stay the user's."""
     mode = privacy.effective_mode(mode)
-    review_id, sess, tool = _review_session(review_id, session)
-    args = {"review_id": review_id, "ops": _review_ops(ops, tool)}
+    review_id, sess, tool = _review_session(review_id, session, kind)
+    args = {**_review_args(review_id, kind), "ops": _review_ops(ops, tool)}
     out = _unit_warnings(_done(sess, mode, _call(sess, "review_edit", args, mode, progress), "review_edit"))
     if out.get("applied"):
         out["answer_meaning"] = REVIEW_EDITED

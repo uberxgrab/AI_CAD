@@ -69,7 +69,8 @@ way for loads and indoor units (one review window; no Yes/No path). propose_unit
 family (the project default unit family) and rooms = [{room, family, model, units, variant, flex_mm, offset_mm, reach_mm}]
 (per room; model = unit kW; reach_mm = unit to supply diffusers, the rigid duct is lengthened first, then the flexible
 ducts; propose_load_units also type, w_per_m2); review_read / review_edit(review_id) read and edit an OPEN
-review window (Commit / Cancel stay the user's); get_unit_profiles / set_unit_profile read and edit
+review window (Commit / Cancel stay the user's; a window the user opened by hand with HVACROOMS / HVACREVIEW / HVACLOADUNITS:
+review_id omitted + kind rooms | load_units, cad_drawing_info lists review_windows); get_unit_profiles / set_unit_profile read and edit
 the room-type assembly profiles (unit_profiles.json; no CAD needed, the file is in the repository: say so); move_unit
 moves the ONE selected unit with its assembly (target pick / [x, y] / a wall side with offset_mm; keep_diffusers=true
 leaves the supply diffusers and lengthens / cuts the rigid duct between; Yes/No in CAD);
@@ -548,17 +549,20 @@ def move_unit(room: str | None = None, unit: int | None = None, target: str | li
 
 
 @cad_tool(read_only=True)
-def review_read(review_id: str, session: int | None = None, privacy_mode: str | None = None,
-                ctx: Context | None = None) -> CadToolResult:
+def review_read(review_id: str | None = None, kind: str | None = None, session: int | None = None,
+                privacy_mode: str | None = None, ctx: Context | None = None) -> CadToolResult:
     """Rows (values, flags), summary and kind (rooms | load_units) of the OPEN review window of review_id. Refused
-    when it has ended (committed / cancelled / abandoned)."""
-    return cad_tools.review_read(review_id, session, privacy_mode, _progress(ctx))
+    when it has ended (committed / cancelled / abandoned). If the USER opened the window by hand (HVACROOMS /
+    HVACREVIEW / HVACLOADUNITS) leave review_id out and pass kind (rooms | load_units; needed only when both are
+    open): the reply carries the review_id to use next (and for cad_result). cad_drawing_info lists review_windows."""
+    return cad_tools.review_read(review_id, session, privacy_mode, _progress(ctx), kind)
 
 
 @cad_tool(read_only=False)
-def review_edit(review_id: str, ops: list[dict], session: int | None = None, privacy_mode: str | None = None,
-                ctx: Context | None = None) -> CadToolResult:
-    """Edits the OPEN review window of review_id, the window shows it; one undo group per call. ops in order, e.g.
+def review_edit(review_id: str | None, ops: list[dict], kind: str | None = None, session: int | None = None,
+                privacy_mode: str | None = None, ctx: Context | None = None) -> CadToolResult:
+    """Edits the OPEN review window of review_id, the window shows it; one undo group per call. For a window the USER
+    opened by hand pass review_id = null and kind (rooms | load_units). ops in order, e.g.
     {op: "set_wm2", id: "R2", value: 200}. rooms: rename(name), shaft, set_type(kind room|shaft), delete,
     move_vertex(index, x, y). load_units: set_type(type), set_wm2(value), set_safety(value), set_model(model kW, count),
     auto_model, skip, reset_units, move_unit(index, x, y, keep_diffusers: true = the supply diffusers stay, the rigid duct
@@ -569,7 +573,7 @@ def review_edit(review_id: str, ops: list[dict], session: int | None = None, pri
     moved end parts; when ALL diffusers after a straight rigid duct were moved further, that duct is lengthened first and the
     flexible ducts keep the rest; over 3000 mm is warned). No commit / cancel: the user presses them. Returns per-op results
     and the touched rows."""
-    return cad_tools.review_edit(review_id, ops, session, privacy_mode, _progress(ctx))
+    return cad_tools.review_edit(review_id, ops, session, privacy_mode, _progress(ctx), kind)
 
 
 @cad_tool(read_only=False)
@@ -739,7 +743,9 @@ Làm việc trên bản vẽ ĐANG MỞ trong CAD (cầu nối AI):
       trước, rồi ống mềm, trong giới hạn phòng; trong cửa sổ duyệt là op set_reach, cột Reach mm); propose_load_units nhận
       cả type, w_per_m2. Dàn nhỏ hơn tải vẫn đặt, có cảnh báo: nói lại.
       Khi cửa sổ duyệt đang mở: review_read(review_id) đọc các dòng, review_edit(review_id, ops) sửa theo yêu cầu của người
-      dùng; Commit / Cancel luôn do NGƯỜI DÙNG bấm.
+      dùng; Commit / Cancel luôn do NGƯỜI DÙNG bấm. Nếu người dùng tự mở cửa sổ bằng lệnh gõ (HVACROOMS / HVACREVIEW /
+      HVACLOADUNITS) thì gọi KHÔNG có review_id, kèm kind="rooms" | "load_units" (cad_drawing_info cho biết review_windows);
+      kết quả trả review_id để dùng tiếp và đọc kết thúc bằng cad_result(review_id).
       Dời một dàn đã đặt cùng cụm hộp gió / miệng gió / ống mềm: người dùng chọn đúng block dàn đó rồi
       move_unit(target="pick" | [x, y] | "north" / "south" / "east" / "west" kèm offset_mm, rotation tùy chọn;
       keep_diffusers=true: giữ nguyên miệng gió cấp, ống gió cứng ở giữa dài ra / ngắn lại, ống mềm nhận phần còn lại; room / unit

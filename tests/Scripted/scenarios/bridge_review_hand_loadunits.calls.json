@@ -1,0 +1,8 @@
+[{"id": "info", "tool": "cad_drawing_info", "args": {}},
+ {"id": "read", "tool": "review_read", "args": {"kind": "load_units"}},
+ {"id": "edit", "tool": "review_edit", "args": {"review_id": "@read.review_id", "ops": [
+   {"op": "set_wm2", "id": "R2", "value": 200},
+   {"op": "skip", "id": "R1"},
+   {"op": "set_type", "id": "R3", "type": "meeting"}]}},
+ {"id": "user", "tool": "test_review", "args": {"action": "commit", "kind": "load_units"}},
+ {"id": "result", "tool": "cad_result", "args": {"request_id": "@read.review_id"}, "until": ["committed", "cancelled", "abandoned"]}]

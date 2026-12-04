@@ -991,6 +991,7 @@ namespace HvacAiCadAddin.Commands
                 transaction.Commit();
             }
 
+            model.ReviewWindows = BridgeHandlers.OpenReviewWindows(document);
             return model;
         }
 

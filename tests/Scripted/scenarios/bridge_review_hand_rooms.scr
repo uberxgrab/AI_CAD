@@ -1,0 +1,13 @@
+; The AI inside a room review window the USER opened by hand (plan P4 of docs/AI_EDIT_FLEX_PLAN.md; written, NOT run yet): the typed HVACROOMS opens the
+; review (no test answer, it stays open), then the bridge serves: cad_drawing_info lists review_windows, review_edit renames R2 with NO review_id
+; (kind rooms), test_review presses Commit, cad_result(review_id of the edit) reads committed.
+HVACROOMS
+_C
+-1000,-1000
+11000,7000
+
+(setvar "PICKFIRST" 1)
+(sssetfirst nil (ssget "_C" '(-1000 -1000) '(11000 7000)))
+HVACAIBRIDGE
+_Serve
+120

@@ -1,0 +1,78 @@
+{
+ "scenario": "bridge_review_hand_rooms",
+ "about": "PENDING (written 04/12, not run): the AI inside a room review window the user opened by hand (plan P4 of docs/AI_EDIT_FLEX_PLAN.md) on the plan of 'rooms'. HVACROOMS (typed) opens the review and leaves it open; cad_drawing_info lists review_windows [rooms]; review_edit WITHOUT review_id (kind rooms) renames R2 to 'Phòng ngủ 1'; test_review presses Commit; cad_result(review_id of the edit) is committed. The drawing equals 'rooms' except R2's name.",
+ "checks": [
+  {
+   "name": "three closed outlines on HVAC-ROOM",
+   "where": {
+    "type": "LWPOLYLINE",
+    "layer": "HVAC-ROOM",
+    "closed": true
+   },
+   "count": 3
+  },
+  {
+   "name": "no draft is left on HVAC-ROOM-DRAFT",
+   "where": {
+    "layer": "HVAC-ROOM-DRAFT"
+   },
+   "count": 0
+  },
+  {
+   "name": "R2: renamed by the AI, still 36 m2",
+   "where": {
+    "type": "LWPOLYLINE",
+    "layer": "HVAC-ROOM",
+    "xdata": {
+     "HVACAI_ROOM": [
+      "R2",
+      "room",
+      "Phòng ngủ 1",
+      36
+     ]
+    }
+   },
+   "count": 1
+  }
+ ],
+ "reply_checks": [
+  {
+   "name": "cad_drawing_info: a rooms review window is open [pending]",
+   "id": "info",
+   "data": {
+    "review_windows": [
+     "rooms"
+    ]
+   }
+  },
+  {
+   "name": "review_edit without review_id: applied, the hub registered the window [pending]",
+   "id": "edit",
+   "data": {
+    "answer": "edited",
+    "applied": 1,
+    "refused": 0,
+    "kind": "rooms",
+    "state": "review_open",
+    "rows": [
+     {
+      "id": "R2",
+      "name": "Phòng ngủ 1"
+     }
+    ]
+   }
+  },
+  {
+   "name": "cad_result: committed, three rooms written [pending]",
+   "id": "result",
+   "data": {
+    "state": "committed",
+    "status": "committed",
+    "written": {
+     "rooms": 3,
+     "layer": "HVAC-ROOM"
+    }
+   }
+  }
+ ]
+}

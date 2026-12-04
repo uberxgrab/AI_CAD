@@ -1,0 +1,5 @@
+[{"id": "info", "tool": "cad_drawing_info", "args": {}},
+ {"id": "edit", "tool": "review_edit", "args": {"kind": "rooms", "ops": [
+   {"op": "rename", "id": "R2", "name": "Phòng ngủ 1"}]}},
+ {"id": "user", "tool": "test_review", "args": {"action": "commit"}},
+ {"id": "result", "tool": "cad_result", "args": {"request_id": "@edit.review_id"}, "until": ["committed", "cancelled", "abandoned"]}]

@@ -1165,12 +1165,34 @@ class Step6Tests(Base):
             cad_tools.review_edit(review_id, [{"op": "commit"}])
         self.assertIn("NGƯỜI DÙNG", str(cm.exception))
         with self.assertRaises(cad_tools.CadToolError):
-            cad_tools.review_read("")
+            cad_tools.review_read(review_id, kind="floor")
         self.assertEqual(len(seen), sent)                                                  # refused here, before CAD
         self.cad.handlers["review_edit"] = lambda a: ([], {"error": ("failed", "The review r1 has ended: committed (as cad_result says).")})
         with self.assertRaises(cad_tools.CadToolError) as cm:
             cad_tools.review_edit(review_id, [{"op": "skip", "id": "R1"}])
         self.assertIn("committed", str(cm.exception))
+
+    def test_review_on_hand_opened_window_p4(self):
+        """A window the user opened by hand: review_id omitted (or "open") + kind; the add-in answers with the id it registered. [pending: not run]"""
+        seen = []
+        rows = [{"id": "R1", "kind": "room", "area_m2": 12.0, "name": "PHONG HOP"}]
+        self.cad.handlers["review_read"] = lambda a: (seen.append(("read", a)) or [], {"data": {
+            "review_id": "review-1a2b3c4d", "kind": "rooms", "state": "review_open", "rows": rows}})
+        self.cad.handlers["review_edit"] = lambda a: (seen.append(("edit", a)) or [], {"data": {
+            "answer": "edited", "applied": 1, "refused": 0, "results": [], "review_id": "review-1a2b3c4d", "kind": "rooms",
+            "rows": rows, "undo": "U once"}})
+        out = cad_tools.review_read(None, kind="rooms")
+        self.assertEqual(seen[-1], ("read", {"kind": "rooms"}))                             # no review_id sent
+        self.assertEqual(out["review_id"], "review-1a2b3c4d")
+        out = cad_tools.review_edit("open", [{"op": "rename", "id": "R1", "name": "Phong hop"}], kind="rooms")
+        self.assertEqual(seen[-1], ("edit", {"kind": "rooms", "ops": [{"op": "rename", "id": "R1", "name": "Phong hop"}]}))
+        self.assertEqual(out["answer"], "edited")
+        with self.assertRaises(cad_tools.CadToolError):                                     # rooms window: no load_units op
+            cad_tools.review_edit(None, [{"op": "skip", "id": "R1"}], kind="rooms")
+        with self.assertRaises(cad_tools.CadToolError):
+            cad_tools.review_edit(None, [{"op": "commit"}], kind="rooms")
+        out = cad_tools.review_edit(None, [{"op": "skip", "id": "R1"}], kind="load_units")  # the other kind: its own ops
+        self.assertEqual(seen[-1][1]["kind"], "load_units")
 
 
 @unittest.skipUnless(FAKE_EXE.is_file(), "tests/BridgeCoreTests not built (run tests\\run-core-tests.ps1)")
