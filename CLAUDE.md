@@ -151,7 +151,7 @@ manually. Counts and history: `docs/TESTING.md` ("Latest counts").
    (`docs/SIZING_REVIEW_PLAN.md` P0, C1-C3, D1, D2, A1-A2, B1-B2, E, 01/12; the sizing tables open in CAD and the user, never the
    AI, decides sizes; the user's steel pipe wall table DN15-DN600 is in `WaterPipeTable`).
    `HVACMEPRISER` (duct / water / drain risers, `docs/MEP_RISER_PLAN.md`): R1-R4 done 02/12 (core, command, `HVACQTO` count, bridge `propose_risers`).
-   Unit families (`docs/UNIT_FAMILIES_PLAN.md`): U1-U6 done 02/12-03/12 (catalog, assemblies read from the template, wall / ducted placement, local outdoor units, AI tools, `HVACQTO` count; milestone run passed; manual T68-T73 owed).
+   Unit families (`docs/UNIT_FAMILIES_PLAN.md`): U1-U6 done 02/12-03/12 (catalog, assemblies read from the template, wall / ducted placement, local outdoor units, AI tools, `HVACQTO` count; milestone run passed; manual T68-T73 owed). 04/12 fix: the extractor followed rigid `REC_` ducts (were leaves), so ducted samples from 9 kW and IDU are complete (variants 2c / 4 / 6 / 8); manual T81.
 4. Define a common MEP object/quantity schema before expanding takeoff. Replace the placeholder W/m² values when the user sends
    their table. Establish labelled drawing-error examples before adding AI prediction.
 

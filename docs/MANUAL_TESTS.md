@@ -1152,6 +1152,20 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 - Tự động: `HvacQtoCoreTests` (cách ghi dòng, gộp dòng, REC_, ống mềm), kịch bản `qto_units_ducted`, `qto_units_wall`, `qto_units_local` (AutoCAD và ZWCAD); cần người: bản nháp trong cửa sổ duyệt, bản vẽ thật nhiều phòng, mở file Excel xem công thức.
 
 
+### T81. Cụm máy giấu trần từ 9 kW đủ cửa gió, VCD, ống mềm và ống cứng (AutoCAD 2023 và ZWCAD 2026; sửa lỗi đọc cụm mẫu 04/12)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: khởi động lại CAD để nạp DLL mới; bản vẽ có phòng đủ lớn (ví dụ 10 x 12 m và 20 x 8 m) đã chạy `HVACROOMS`.
+- Các bước và mong đợi:
+  1. `HVACLOADUNITS`, chọn phòng, cột Family = FCU-DUCT, Model = FCU-14.0 kW, Var. = 2c: máy nháp có hộp gió cấp / hồi, côn thu, đoạn ống cứng `REC_`, hai nhánh có VCD, ống mềm và 2 miệng gió cấp, 2 miệng gió hồi (19 chi tiết, giống cụm mẫu FCU-14.0 kW bên trái trong `MEP_DWT_3.dwg`).
+  2. Đổi Var. = 1: máy dùng cụm "2" của chính FCU-14.0 kW và cửa sổ báo "Không có cụm "1" ... dùng cụm "2"" (từ 9 kW không còn cụm 1 cửa gió).
+  3. Đổi Model = FCU-28.0 kW (Var. 4): đủ 4 miệng gió cấp, 4 miệng gió hồi, các VCD, ống cứng và ống mềm như cụm mẫu (40 chi tiết); phòng nhỏ thì có cảnh báo "cửa gió nằm ngoài phòng", không mất chi tiết.
+  4. Family = IDU, IDU-200000 BTUH: hộp gió, ống cứng, 8 miệng gió cấp đủ đến cuối nhánh.
+  5. Commit rồi `HVACQTO`: số miệng gió, VCD, hộp gió đúng số đã thấy; ống `REC_` tính vào diện tích ống gió.
+- Tự động: `UnitCoreTests` (bảng `unit_assemblies_golden.txt`, chọn cụm gần nhất), ZWCAD `-Suite unit` (đọc template thật); cần người: nhìn cụm trên bản vẽ thật, cửa sổ duyệt.
+
+
 ## Phần 13. Thư mục host cho Claude Code và Codex (`hosts\setup-ai-hosts.ps1`, 03/12; `docs/AI_HOSTS_PLAN.md`)
 
 ### T74. Claude Code trong thư mục host (AutoCAD 2023 hoặc ZWCAD 2026; H1 03/12)
