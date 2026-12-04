@@ -1160,7 +1160,7 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 
 - Điều kiện: đã chạy `hosts\setup-ai-hosts.ps1 -Claude`; Claude Code đã cài và đăng nhập; add-in nạp, `HVACAIBRIDGE` Start trên một BẢN SAO bản vẽ có phòng đã chọn.
 - Các bước và mong đợi:
-  1. `cd C:\Users\Admin\HVAC_AI_HOST`, `claude`: chấp nhận tin cậy thư mục và server `hvac-cad`; `/mcp` thấy `hvac-cad` connected, 27 tool.
+  1. `cd C:\Users\Admin\HVAC_AI_HOST`, `claude`: chấp nhận tin cậy thư mục và server `hvac-cad`; `/mcp` thấy `hvac-cad` connected, 29 tool (27 trước P1 04/12).
   2. Gõ `/hvac kiểm tra kết nối CAD`: AI gọi `get_privacy_mode` và `cad_sessions` KHÔNG hỏi quyền, báo phiên CAD; có hai phiên thì hỏi bạn chọn.
   3. Nhờ "sửa file README" hoặc "chạy lệnh dir": bị từ chối (Edit / Write / Bash bị chặn).
   4. Nhờ một việc đổi bản vẽ (ví dụ `export_boq` hoặc `propose_rooms`): Claude Code HỎI quyền gọi tool, rồi CAD hiện preview / cửa sổ duyệt; chỉ khi bạn bấm Yes / Commit trong CAD mới ghi. Trả lời bằng tiếng Việt, theo luồng của `hvac_assistant`.
@@ -1178,3 +1178,44 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
   4. Một việc đổi bản vẽ như T74 bước 4: CAD hiện preview, bạn bấm Yes mới ghi; tool chờ lâu (cửa sổ duyệt) không bị ngắt trước 10 phút.
   5. Tài khoản ChatGPT miễn phí: ghi lại có đăng nhập / chạy được không và thông báo hạn mức nếu có.
 - Tự động: `tests.test_ai_hosts` (khối TOML, gộp idempotent có sao lưu), `codex mcp list` trên `CODEX_HOME` thử; cần người: đăng nhập, hạn mức, luồng thật.
+
+
+## Phần 14. AI đặt tải / dàn theo từng phòng và sửa trong cửa sổ duyệt (P1 của `docs/AI_EDIT_FLEX_PLAN.md`, 04/12)
+
+### T78. Tải và dàn theo từng phòng qua Copilot (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: bản vẽ `KT` có phòng (HVAC-ROOM), chưa có tải; `HVACAIBRIDGE` Start; Copilot đã nạp lại server (29 tool).
+- Các bước và mong đợi:
+  1. Chọn các phòng, nói: "phòng R1 180 W/m2 dùng dàn 7,1 kW; R2 200 W/m2 hai dàn 5,6 kW": `propose_load_units(rooms=[...])`; cửa sổ duyệt mở với W/m2, Model, n đã điền đúng từng phòng; phòng không nêu giữ giá trị bảng.
+  2. Một phòng có dàn nhỏ hơn tải (ví dụ 1 x 2,8 kW cho phòng lớn): dàn vẫn được đặt, dòng tô màu "dàn nhỏ hơn tải", Copilot nhắc lại cảnh báo tiếng Việt.
+  3. kW không có trong họ (ví dụ 7,5 kW cho cassette): Copilot báo lỗi kèm danh sách kW hợp lệ, không có gì được ghi.
+  4. Họ local (ví dụ `IU-WALL`) với `model` 5,0 kW: đúng model đó; cột Model của cửa sổ hiện "5.0 kW" khi họ chung của dự án là họ local.
+  5. Máy giấu trần với `offset_mm` 900: dàn và cả cụm cách tường xa hơn hồ sơ; `propose_units` (Yes/No) cũng vậy.
+  6. `propose_loads(rooms=[{room, w_per_m2}])`: bảng tải trên dòng lệnh dùng W/m2 riêng của phòng; `heat_load_table.json` không đổi (`git status`).
+- Tự động: kịch bản `bridge_load_units_rooms`, `bridge_units_offset` (AutoCAD và ZWCAD), `LoadCoreTests` / `UnitCoreTests` (kW, khoá model local, offset), `BridgeCoreTests`, `tests.test_bridge`; cần người: cửa sổ thật, giao diện Copilot, bản vẽ thật.
+
+### T79. Copilot sửa trong cửa sổ duyệt tải và dàn lạnh (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: như T78, cửa sổ `HVACLOADUNITS` đang mở từ `propose_load_units`.
+- Các bước và mong đợi:
+  1. "Xem các dòng đang duyệt": `review_read` liệt kê phòng, W/m2, kW, model, cờ; không có gì đổi trong bản vẽ.
+  2. "R2 300 W/m2, R3 dùng 2 dàn 7,1 kW, bỏ qua R1": `review_edit`; cửa sổ cập nhật NGAY (không cần bấm Refresh), dàn nháp đổi trong bản vẽ; một lần `U` hoàn tác cả lần sửa đó (cửa sổ cập nhật lại).
+  3. Copilot không bấm Commit / Cancel; nhờ nó "commit đi": nó từ chối và nhắc bạn bấm. Bấm Commit: `cad_result` báo committed.
+  4. Sau Commit nhờ sửa tiếp: Copilot báo cửa sổ đã kết thúc (committed), không sửa gì.
+  5. Đang có một lệnh khác chạy (ví dụ `LINE` đang chờ điểm) khi Copilot sửa: yêu cầu chờ đến khi lệnh kết thúc (hoặc báo `busy`), không hỏng cửa sổ.
+- Tự động: kịch bản `bridge_review_edit` (bản vẽ giống `loadunits_edits`), `tests.test_bridge`; cần người: palette thật, `U`, lệnh đang chạy.
+
+### T80. Copilot sửa trong cửa sổ duyệt phòng (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: cửa sổ `HVACREVIEW` đang mở từ `propose_rooms`.
+- Các bước và mong đợi:
+  1. "Đổi tên R2 thành Phòng ngủ 1, R1 không phải hộp kỹ thuật, xoá R5": `review_edit`; danh sách và nhãn nháp cập nhật ngay; id sai được báo riêng, các thao tác khác vẫn làm.
+  2. "Dời đỉnh 2 của R3 tới 9000, 6000": `move_vertex` (Copilot đọc toạ độ đỉnh bằng `review_read`); diện tích dòng R3 đổi.
+  3. Commit / Cancel vẫn do bạn bấm; một `U` hoàn tác một lần sửa của Copilot.
+- Tự động: kịch bản `bridge_rooms_review_ai`; cần người: palette thật, nhãn nháp, `U`.

@@ -32,8 +32,8 @@ User decision 01/12, to cut usage:
 Python pipeline (repo root): `main.py` (CLI), `parser.py`, `geometry.py`, `rules.py`, `models.py`, `reporting.py`, `config.json`.
 Tầng 0 (no AI; ezdxf + shapely): `tcvn3.py`, `arch_extract.py`, `unit_profiles.json` (room-type defaults of the unit assemblies; the sample assemblies themselves are read from the template at run time by `UnitAssemblyCore.cs` / `UnitSampleReader`), `arch_rooms.py` (`HVACROOMS` back end). `heat_load.py` +
 `heat_load_table.json` (`HVACLOAD` back end; W/m² values are PLACEHOLDERS). `mep_normalize.py` (back end of `mep_map` and `HVACNORM`).
-`mcp_server.py` + `aitools/` (MCP server, mcp 2.x `MCPServer`, stdio, never print to stdout; 27 tools: Phase 1 DXF tools,
-`cad_*` / `propose_*` / `move_unit` / `export_boq` over the named-pipe bridge (15 add-in tools), Python-only `get_unit_profiles` / `set_unit_profile`; privacy modes in `aitools_config.json`; failures raised as
+`mcp_server.py` + `aitools/` (MCP server, mcp 2.x `MCPServer`, stdio, never print to stdout; 29 tools: Phase 1 DXF tools,
+`cad_*` / `propose_*` / `move_unit` / `export_boq` / `review_read` / `review_edit` (AI edits an open review window, plan P1 04/12) over the named-pipe bridge (17 add-in tools), Python-only `get_unit_profiles` / `set_unit_profile`; privacy modes in `aitools_config.json`; failures raised as
 `ToolError`). Host: VS Code + Copilot via `.vscode/mcp.json` (the user removed its `hvac-cad` entry on 30/11 on purpose, commit
 `97a8807`: the Claude Code server comes from `.mcp.json`; do not restore it or suggest restoring it). Details: `docs/COMMANDS.md`.
 

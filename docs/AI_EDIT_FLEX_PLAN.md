@@ -61,3 +61,7 @@ None open (Q1-Q3 answered 04/12, section 1 items 8-10).
 ## 6. Progress
 
 - 04/12: draft written; Q1-Q3 answered.
+- 04/12: P1 done. Per-room `type` / `w_per_m2` / `model` (kW) / `units` / `offset_mm` in `propose_loads` / `propose_units` /
+  `propose_load_units`; new tools `review_read` / `review_edit` (29 MCP tools), new op `set_offset`, local models pinnable
+  (`UnitCatalog.PinKeyOf`). Detail in `docs/COMMANDS.md`; scenarios `bridge_load_units_rooms`, `bridge_review_edit`,
+  `bridge_rooms_review_ai`, `bridge_units_offset` pass on AutoCAD 2023 and ZWCAD 2026; manual T78-T80.

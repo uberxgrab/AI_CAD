@@ -207,6 +207,24 @@ Copilot gọi `propose_risers` với loại (`duct` / `water` / `drain`), cặp 
 đầu). Trong CAD **bạn** bấm điểm chuẩn từng tầng, hộc kỹ thuật (đường bao, góc trong, hướng) và điểm đặt bảng thống kê; bảng cỡ mở ra cho bạn sửa, bấm Apply,
 rồi trả lời Yes/No cuối. AI không chọn cỡ; kết quả `applied` / `cancelled` / `no` / `esc`.
 
+### 3.5c Tải và dàn theo từng phòng, AI sửa trong cửa sổ duyệt (P1 của `docs/AI_EDIT_FLEX_PLAN.md`, 04/12)
+
+**Theo từng phòng** (chọn các phòng rồi nói):
+
+> "Phòng R1 tính 180 W/m2, dùng dàn 7,1 kW; phòng R2 200 W/m2, hai dàn 5,6 kW; phòng R3 là phòng họp, máy giấu trần cách tường 600 mm."
+
+Copilot gọi `propose_load_units` với `rooms` = id phòng + `type`, `w_per_m2`, `model` (kW của một model trong họ của phòng), `units` (số dàn),
+`offset_mm` (khoảng cách dàn tới tường, chỉ máy giấu trần / IDU). `propose_loads` nhận `rooms` = id phòng + `type`, `w_per_m2`; `propose_units` nhận
+`model`, `units`, `offset_mm` (từ chối `type` / `w_per_m2` vì phòng đã có tải). Các giá trị chỉ dùng cho lần gọi đó, không ghi vào `heat_load_table.json`.
+Dàn nhỏ hơn tải vẫn được đặt, kèm cảnh báo "dàn nhỏ hơn tải"; kW không có trong họ dàn bị từ chối kèm danh sách kW hợp lệ.
+
+**Khi cửa sổ duyệt đang mở** (sau `propose_rooms` hoặc `propose_load_units`) bạn có thể nhờ Copilot sửa thay mình:
+
+> "Đổi phòng R2 thành 300 W/m2, phòng R3 dùng 2 dàn 7,1 kW, bỏ qua R1." / "Đổi tên R2 thành Phòng ngủ 1, R1 không phải hộp kỹ thuật."
+
+Copilot gọi `review_read(review_id)` để đọc các dòng rồi `review_edit(review_id, ops)`; cửa sổ hiện thay đổi ngay, mỗi lần gọi là một nhóm Undo.
+Copilot KHÔNG bấm Commit / Cancel: bạn kiểm tra rồi tự bấm. Cửa sổ đã đóng (Commit, Cancel, nháp bị xoá) thì tool báo trạng thái và không sửa gì.
+
 ### 3.6 Khi bạn trả lời chậm
 
 Nếu bạn để preview hoặc hộp Save mở quá 240 s, tool trả `pending` để Copilot khỏi bị ngắt. Trả lời trong CAD

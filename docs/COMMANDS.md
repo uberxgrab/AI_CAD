@@ -203,6 +203,33 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
 - `HVACAIRUN` runs these bridge command tools: `apply_norm`, `propose_ductline`, `propose_water_sizes`, `export_boq`,
   `apply_rooms`, `apply_loads`, `propose_units`, `propose_routes`, `move_unit`, `propose_risers`.
 - `HVACREVIEW`: headless + ZWCAD verified; real mouse / grips need manual tests (T41-T44).
+- AI edits, step P1 of `docs/AI_EDIT_FLEX_PLAN.md` (04/12; 29 MCP tools, 17 add-in tools):
+  - Per room: `propose_loads(rooms=[{room: id or handle, type, w_per_m2}])` sets heat_load's `room_type_override` /
+    `w_per_m2_override` for that call only. `propose_units` / `propose_load_units` `rooms` entries also take `model` (unit kW of
+    the room's family; `UnitCatalog.ModelOfKw`, 0.06 kW tolerance), `units` (1-50) and `offset_mm` (0-5000, ducted / packaged
+    only); `propose_load_units` also `type` and `w_per_m2` (0-2000), and `propose_units` refuses those two (its rooms carry
+    `HVACAI_LOAD`). In `propose_load_units` they run as the review's own ops in the order set_type, set_wm2, set_family,
+    set_model, set_variant, set_flex, set_offset (`BridgeHandlers.ApplyRoomOverrides` -> `LoadUnitsApp.Edit`); in
+    `propose_units` `UnitOperation.DefaultPlans` pins them with `UnitSelector.ChoosePinned` (the pinned-model logic moved out of
+    `LoadUnitsModel.ChoiceFor`, which now calls it). An unknown kW for the family is refused with the list of kW values; a model
+    smaller than the load is placed (`Undersized`, flag "dàn nhỏ hơn tải"; the Python tools add Vietnamese `warnings`).
+  - Model pins: `UnitCatalog.PinKeyOf` = the Daikin index, or 1000 + 10 x kW for the local families (index 0), so their models
+    can be pinned too (op `set_model` and the window's Model column). Op `set_model` takes `model` (kW) besides `index`.
+  - New op `set_offset` (value mm, negative = the profile's; ducted / packaged rows): `LoadUnitsRow.OffsetMm`, kept as a
+    tenth `HVACAI_LOADDRAFT` value (only when set; older tags read as before), edit kind `Placement`: the row's units are placed
+    again (moved ones too). `RoomUnitPlan.OffsetMm` overrides the profile's `offset_mm` in `UnitOperation.PlaceRoom`.
+  - `review_read(review_id)` (bridge read tool) returns kind (`rooms` | `load_units`), summary and rows (rooms: kind, area,
+    flags, up to 64 vertices; load_units: type, W/m2, kW, model, unit_kw, pinned_kw / pinned_units, family, variant, flex,
+    offset, flags, skipped). `review_edit(review_id, ops)` (command tool in `HVACAIRUN`: one undo group per call) runs the ops
+    in order through the window's own `Edit` (`ReviewApp.Edit` / `LoadUnitsApp.Edit`, the queue of `HVACREVIEWDO` run at once
+    in the command, `ReviewActions.Inline`), so the window refreshes; a refused op is reported in `results` and the others
+    run. Ops: rooms `rename`, `shaft`, `set_type` (kind), `delete`, `move_vertex`; load_units `set_type`, `set_wm2`,
+    `set_safety`, `set_model`, `auto_model`, `skip`, `reset_units`, `move_unit`, `set_family`, `set_variant`, `set_flex`,
+    `set_offset`. `commit` / `cancel` are refused (Python and add-in). Both tools are refused unless the hub has the id as an
+    open review of this session (`BridgeHandlers.ReviewKinds`, filled by `apply_rooms` review / `propose_load_units`); an ended
+    review answers its state (committed / cancelled / abandoned), as `cad_result`.
+  - Scenarios `bridge_load_units_rooms`, `bridge_review_edit` (same_as `loadunits_edits`), `bridge_rooms_review_ai`,
+    `bridge_units_offset`; `tests\Scripted\bridge_client.py` sends the test tool `test_review` as it is. Manual T78-T80.
 - `HVACDUCTLINE`: headless-verified on both CADs; dialogs / pick need in-CAD tests (T57-T58). `HVACWATERSIZE`: T59-T60.
   `HVACDUCTCHECK`: core and scenario `ductcheck` verified on AutoCAD; colours and the Enter wait need T63.
 - `HVACSTRETCH`: works in AutoCAD and (by hand) ZWCAD.
