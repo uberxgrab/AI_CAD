@@ -9,6 +9,7 @@
   - **P1 xong** (`3dce7fd`, `4cbf3c6`, T78–T80): AI đặt loại phòng / W/m² / model / số máy / cách tường theo từng phòng, tool `review_read` / `review_edit` (MCP 29 tool).
   - **P2 xong** (`f19738e`, `b71c9c0`, T82–T83): `FlexDuctCore`, lệnh `HVACFLEXDUCT`, ống mềm trong cụm vẽ bằng lõi, thao tác `reconnect_flex` / `move_part`. Chỉ chạy test liên quan.
   - **Việc kế tiếp: P3 (kéo dài ống cứng, `reach_mm`), rồi P4 (AI sửa bảng tính cỡ modal) + lần chạy đủ hai CAD DUY NHẤT ở cuối P4** (người dùng dời mốc P2 để tiết kiệm usage, 04/12). Người dùng giữ Opus và effort mặc định cho agent; tài liệu chỉ sửa 2 chỗ.
+  - **Quy tắc test tới khi usage tuần của người dùng được reset (04/12):** mỗi bước chỉ chạy test lõi C# và Python, KHÔNG chạy AutoCAD / ZWCAD; mọi kịch bản CAD dồn vào lần chạy đủ cuối P4. Không tự thêm bước kiểm tra nào khác mà chưa hỏi.
 
 Bản trước: 03/12/2026, máy `Admin`, session `f196b7b5`. Làm xong trong ngày 03/12:
 - **U6** (`d846b98`, `8e1ebe2`): `HVACQTO` đếm máy 9 loại, dàn nóng cục bộ, hộp / cửa gió / VCD, chiều dài ống mềm. **Kế hoạch `docs/UNIT_FAMILIES_PLAN.md` xong hết (U1–U6).** Lần chạy đủ ở mốc đều qua (mục 4.0).
