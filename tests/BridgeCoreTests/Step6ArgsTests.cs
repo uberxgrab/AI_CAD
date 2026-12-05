@@ -238,6 +238,21 @@ namespace BridgeCoreTests
             Check.Equal("units: gap 10001", "bad_args", units("{\"rooms\":[{\"room\":\"R1\",\"gap_across_mm\":10001}]}"));
             Check.Equal("units: rows 11", "bad_args", units("{\"rooms\":[{\"room\":\"R1\",\"rows\":11}]}"));
             Check.Equal("units: rows -1", "bad_args", units("{\"rooms\":[{\"room\":\"R1\",\"rows\":-1}]}"));
+            // plan S6: the project defaults wall_mm (alias clearance), gap_along_mm, gap_across_mm, rows
+            Check.Equal("units: project spacing", "ack", units("{\"wall_mm\":800,\"gap_along_mm\":0,\"gap_across_mm\":1200,\"rows\":2}"));
+            Check.Equal("load units: project spacing", "ack", loadUnits("{\"wall_mm\":0,\"gap_along_mm\":300,\"rows\":10}"));
+            Check.Equal("units: clearance = wall_mm", "ack", units("{\"clearance\":500,\"wall_mm\":500}"));
+            Check.Equal("units: clearance differs from wall_mm", "bad_args", units("{\"clearance\":500,\"wall_mm\":600}"));
+            Check.Equal("units: project wall 5001", "bad_args", units("{\"wall_mm\":5001}"));
+            Check.Equal("units: project gap 200", "bad_args", units("{\"gap_along_mm\":200}"));
+            Check.Equal("load units: project gap 10001", "bad_args", loadUnits("{\"gap_across_mm\":10001}"));
+            Check.Equal("load units: project rows 11", "bad_args", loadUnits("{\"rows\":11}"));
+            BridgeWork drained;
+            while ((drained = hub.TakeNext()) != null)   // the queue holds a few requests only: end the acked ones
+                hub.Succeed(drained, "{}");
+            BridgeUnitsArgs project = BridgeJson.FromJson<BridgeUnitsArgs>("{\"wall_mm\":900,\"gap_along_mm\":600,\"gap_across_mm\":0,\"rows\":2}");
+            Check.True("S6 project read", project.WallMm == 900 && project.GapAlongMm == 600 && project.GapAcrossMm == 0 && project.Rows == 2);
+            Check.True("S6 project read (load units)", BridgeJson.FromJson<BridgeLoadUnitsArgs>("{\"rows\":3}").ToUnitsArgs().Rows == 3);
             Check.True("S4 room item read", BridgeJson.FromJson<BridgeUnitsArgs>("{\"rooms\":[{\"room\":\"R1\",\"wall_mm\":900,\"rows\":2}]}").Rooms[0].Rows == 2);
             Check.Near("reach read", 4500, BridgeJson.FromJson<BridgeUnitsArgs>("{\"rooms\":[{\"room\":\"R1\",\"reach_mm\":4500}]}").Rooms[0].ReachMm.Value);
             Check.Equal("load units: type and W/m2", "ack", loadUnits("{\"rooms\":[{\"room\":\"R1\",\"type\":\"meeting\",\"w_per_m2\":180,\"model\":7.1}]}"));

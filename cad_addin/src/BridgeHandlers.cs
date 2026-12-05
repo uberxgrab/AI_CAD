@@ -1785,6 +1785,14 @@ namespace HvacAiCadAddin.Commands
                 settings.MaxUnitsPerRoom = args.MaxUnits.Value;
             if (args.Clearance.HasValue)
                 settings.Clearance = args.Clearance.Value;
+            if (args.WallMm.HasValue)
+                settings.WallMm = args.WallMm.Value;
+            if (args.GapAlongMm.HasValue)
+                settings.GapAlongMm = args.GapAlongMm.Value;
+            if (args.GapAcrossMm.HasValue)
+                settings.GapAcrossMm = args.GapAcrossMm.Value;
+            if (args.Rows.HasValue)
+                settings.Rows = args.Rows.Value;
             if (args.TolerancePct.HasValue)
                 settings.Tolerance = args.TolerancePct.Value / 100.0;
             return settings.IsValid(out error) ? settings : null;

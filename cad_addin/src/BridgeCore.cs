@@ -2541,6 +2541,12 @@ namespace HvacAiCadAddin.Bridge
         /// <summary>Free space between a unit and the walls (mm, 0-5000).</summary>
         [DataMember(Name = "clearance", EmitDefaultValue = false)] public double? Clearance;
 
+        /// <summary>Plan S6 (docs/UNIT_SPACING_PLAN.md): project wall distance (alias of clearance), gaps along / across and rows (0 = automatic).</summary>
+        [DataMember(Name = "wall_mm", EmitDefaultValue = false)] public double? WallMm;
+        [DataMember(Name = "gap_along_mm", EmitDefaultValue = false)] public double? GapAlongMm;
+        [DataMember(Name = "gap_across_mm", EmitDefaultValue = false)] public double? GapAcrossMm;
+        [DataMember(Name = "rows", EmitDefaultValue = false)] public int? Rows;
+
         /// <summary>A unit may be this many percent smaller than its share of the load (0-50).</summary>
         [DataMember(Name = "tolerance_pct", EmitDefaultValue = false)] public double? TolerancePct;
 
@@ -2598,6 +2604,12 @@ namespace HvacAiCadAddin.Bridge
         [DataMember(Name = "max_kw", EmitDefaultValue = false)] public double? MaxKw;
         [DataMember(Name = "max_units", EmitDefaultValue = false)] public int? MaxUnits;
         [DataMember(Name = "clearance", EmitDefaultValue = false)] public double? Clearance;
+
+        /// <summary>Plan S6 (docs/UNIT_SPACING_PLAN.md): project wall distance (alias of clearance), gaps along / across and rows (0 = automatic).</summary>
+        [DataMember(Name = "wall_mm", EmitDefaultValue = false)] public double? WallMm;
+        [DataMember(Name = "gap_along_mm", EmitDefaultValue = false)] public double? GapAlongMm;
+        [DataMember(Name = "gap_across_mm", EmitDefaultValue = false)] public double? GapAcrossMm;
+        [DataMember(Name = "rows", EmitDefaultValue = false)] public int? Rows;
         [DataMember(Name = "tolerance_pct", EmitDefaultValue = false)] public double? TolerancePct;
 
         /// <summary>U5: as <see cref="BridgeUnitsArgs.Family"/> and <see cref="BridgeUnitsArgs.Rooms"/>.</summary>
@@ -2608,7 +2620,8 @@ namespace HvacAiCadAddin.Bridge
         {
             return new BridgeUnitsArgs
             {
-                MaxKw = MaxKw, MaxUnits = MaxUnits, Clearance = Clearance, TolerancePct = TolerancePct, Family = Family, Rooms = Rooms
+                MaxKw = MaxKw, MaxUnits = MaxUnits, Clearance = Clearance, WallMm = WallMm, GapAlongMm = GapAlongMm,
+                GapAcrossMm = GapAcrossMm, Rows = Rows, TolerancePct = TolerancePct, Family = Family, Rooms = Rooms
             };
         }
     }
@@ -2833,6 +2846,16 @@ namespace HvacAiCadAddin.Bridge
                 return "max_units must be 1 to 50.";
             if (args.Clearance.HasValue && !(Finite(args.Clearance.Value) && args.Clearance.Value >= 0 && args.Clearance.Value <= 5000))
                 return "clearance must be between 0 and 5000 mm.";
+            if (args.WallMm.HasValue && !(Finite(args.WallMm.Value) && args.WallMm.Value >= 0 && args.WallMm.Value <= MaxRoomWallMm))
+                return "wall_mm must be between 0 and 5000 mm.";
+            if (args.Clearance.HasValue && args.WallMm.HasValue && args.Clearance.Value != args.WallMm.Value)
+                return "clearance is the old name of wall_mm: give one of them, or the same value.";
+            if (args.GapAlongMm.HasValue && !ValidRoomGap(args.GapAlongMm.Value))
+                return "gap_along_mm must be 0 or between 300 and 10000 mm.";
+            if (args.GapAcrossMm.HasValue && !ValidRoomGap(args.GapAcrossMm.Value))
+                return "gap_across_mm must be 0 or between 300 and 10000 mm.";
+            if (args.Rows.HasValue && (args.Rows.Value < 0 || args.Rows.Value > MaxRoomRows))
+                return "rows must be 0 (automatic) to 10.";
             if (args.TolerancePct.HasValue && !(Finite(args.TolerancePct.Value) && args.TolerancePct.Value >= 0 && args.TolerancePct.Value <= 50))
                 return "tolerance_pct must be between 0 and 50.";
             if (args.Family != null && args.Family.Trim().Length == 0)

@@ -924,6 +924,33 @@ class Step6Tests(Base):
         self.assertEqual(out["status"], "nothing_to_do")
         self.assertEqual(self.tools(), ["cad_selection"])
 
+    def test_units_spacing_args_s6(self):
+        self.cad.handlers["propose_units"] = lambda a: (["waiting_yes_no"], {"data": {"answer": "no", "rooms": 1, "units": 1}})
+        cad_tools.propose_units(wall_mm=800, gap_along_mm=0, gap_across_mm=1200, rows=2,
+                                rooms=[{"room": "R2", "wall_mm": 0, "gap_along_mm": 600, "rows": 0}], mode="redact")
+        self.assertEqual(self.cad.requests[-1][1], {"wall_mm": 800.0, "gap_along_mm": 0.0, "gap_across_mm": 1200.0, "rows": 2,
+                                                    "rooms": [{"room": "R2", "wall_mm": 0.0, "gap_along_mm": 600.0, "rows": 0}]})
+        cad_tools.propose_units(clearance=500, wall_mm=500, mode="redact")             # same value: fine, wall_mm is sent
+        self.assertEqual(self.cad.requests[-1][1], {"wall_mm": 500.0})
+        count = len(self.cad.requests)
+        for bad in ({"clearance": 500, "wall_mm": 600}, {"gap_along_mm": 100}, {"gap_across_mm": 10001}, {"wall_mm": 5001},
+                    {"rows": 11}, {"rows": 1.5}, {"rooms": [{"room": "R2", "gap_across_mm": 299}]},
+                    {"rooms": [{"room": "R2", "rows": -1}]}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(cad_tools.CadToolError):
+                    cad_tools.propose_units(mode="redact", **bad)
+        self.assertEqual(len(self.cad.requests), count)
+
+    def test_load_units_spacing_args_s6(self):
+        seen = []
+        self.cad.handlers["propose_load_units"] = self.load_units_handler(seen)
+        cad_tools.propose_load_units(wall_mm=1000, gap_along_mm=500, gap_across_mm=0, rows=3, mode="redact")
+        self.assertEqual(seen, [{"wall_mm": 1000.0, "gap_along_mm": 500.0, "gap_across_mm": 0.0, "rows": 3}])
+        with self.assertRaises(cad_tools.CadToolError):
+            cad_tools.propose_load_units(clearance=400, wall_mm=500, mode="redact")
+        with self.assertRaises(cad_tools.CadToolError):
+            cad_tools.propose_load_units(gap_along_mm=250, mode="redact")
+
     def test_units_and_routes_args(self):
         self.cad.handlers["propose_units"] = lambda a: (["waiting_yes_no"], {"data": {
             "answer": "no", "rooms": 2, "units": 3, "items": [{"room": "R2", "name": "CÔNG TY ACME"}]}})

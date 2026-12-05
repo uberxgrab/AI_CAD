@@ -147,6 +147,37 @@ class UnitProfileTests(Base):
                     cad_tools.set_unit_profile("office", reach_mm=bad)
         self.assertEqual(self.file.read_text(encoding="utf-8"), before)
 
+    def test_set_profile_spacing_s6(self):
+        before = self.file.read_text(encoding="utf-8")
+        rows = {r["room_type"]: r for r in cad_tools.get_unit_profiles()["room_types"]}
+        self.assertEqual([rows["office"][k] for k in units.SPACING_FIELDS], [None] * 4)
+        out = cad_tools.set_unit_profile("office", wall_mm=1000, gap_along_mm=600, gap_across_mm=0, rows=2)
+        self.assertEqual(out["changed"], list(units.SPACING_FIELDS))
+        data = json.loads(self.file.read_text(encoding="utf-8"))
+        want = {"wall_mm": 1000, "gap_along_mm": 600, "gap_across_mm": 0, "rows": 2}
+        self.assertEqual({k: data["profiles"]["office"][k] for k in want}, want)   # ducted families read the profile
+        self.assertEqual(data["layout"]["office"], want)                           # the other families read "layout"
+        self.assertEqual(units.serialize(data), self.file.read_text(encoding="utf-8"))
+        rows = {r["room_type"]: r for r in cad_tools.get_unit_profiles()["room_types"]}
+        self.assertEqual({k: rows["office"][k] for k in want}, want)
+        for bad in ({"wall_mm": -1}, {"wall_mm": 5001}, {"gap_along_mm": 299}, {"gap_across_mm": 10001}, {"rows": 11},
+                    {"rows": 1.5}, {"rows": "many"}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(cad_tools.CadToolError):
+                    cad_tools.set_unit_profile("bedroom", **bad)
+        self.assertNotIn("bedroom", json.loads(self.file.read_text(encoding="utf-8")).get("layout", {}))
+        self.assertNotEqual(before, self.file.read_text(encoding="utf-8"))
+
+    def test_room_options_spacing_s6(self):
+        rows = units.room_options([{"room": "R1", "wall_mm": 0, "gap_along_mm": 300, "gap_across_mm": 0, "rows": 4}])
+        self.assertEqual(rows, [{"room": "R1", "wall_mm": 0.0, "gap_along_mm": 300.0, "gap_across_mm": 0.0, "rows": 4}])
+        for bad in ({"wall_mm": 6000}, {"gap_along_mm": 150}, {"rows": 11}, {"rows": 2.5}, {"walls": 1}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(units.UnitsError):
+                    units.room_options([{"room": "R1", **bad}])
+        with self.assertRaisesRegex(units.UnitsError, "rows"):
+            units.room_options([{"room": "R1"}])
+
     def test_set_profile_refuses_bad_values_and_writes_nothing(self):
         before = self.file.read_bytes()
         for bad in ({"room_type": "kitchen", "flex_mm": 900}, {"room_type": "bedroom"},
