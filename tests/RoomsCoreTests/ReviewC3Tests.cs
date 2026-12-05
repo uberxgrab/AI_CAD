@@ -264,6 +264,11 @@ namespace RoomsCoreTests
             List<double[]> labels = new List<double[]> { new[] { 20.0, 20.0 }, new[] { 2.5, 1.5 }, new[] { 40.0, 0.0 } };
             Check.True("nearest label to the old outline", ReviewReopen.NearestLabelIndex(labels, room) == 1);
             Check.True("no label", ReviewReopen.NearestLabelIndex(new List<double[]>(), room) == -1);
+            List<double[]> far = new List<double[]> { new[] { 20.0, 20.0 }, new[] { 40.0, 0.0 } };
+            Check.True("a far label of the same id is another room's", ReviewReopen.NearestLabelIndex(far, room) == -1);
+            List<double[]> edge = new List<double[]> { new[] { 30.0, 2.0 }, new[] { 4.9, 2.0 } };
+            Check.True("a label just outside the outline (within a quarter of its size) counts", ReviewReopen.NearestLabelIndex(edge, room) == 1);
+            Check.True("no outline: no label", ReviewReopen.NearestLabelIndex(labels, null) == -1);
             Check.True("same kW: no note", ReviewReopen.LoadChangeMessage("Bedroom", "R1", 7.7, 7.7) == null);
             Check.True("changed kW note", ReviewReopen.LoadChangeMessage("Bedroom", "R1", 7.7, 9.5)
                 == "Room Bedroom: load changed 7.7 -> 9.5 kW; check its indoor units.");

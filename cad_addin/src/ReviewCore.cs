@@ -46,8 +46,8 @@ namespace HvacAiCadAddin.Review
         public int XMark = -1;
 
         /// <summary>
-        /// Reopen (docs/REVIEW_REOPEN_PLAN.md): true for a committed room moved back to the draft layer in place. V2 must write / read it
-        /// in the draft tag (RoomsReview.ReadTag, RoomsWriter.DraftTag), it is not stored there yet.
+        /// Reopen (docs/REVIEW_REOPEN_PLAN.md): true for a committed room moved back to the draft layer in place. Not stored in the draft
+        /// tag: RoomsReview.Reload sets it when the review context holds a snapshot of the polyline's handle.
         /// </summary>
         public bool Reopened;
 
@@ -1041,13 +1041,15 @@ namespace HvacAiCadAddin.Review
             return kept;
         }
 
-        /// <summary>V3: the index of the label point (x, y) nearest to the centre of the polygon's bounding box, or -1 when there is none.</summary>
+        /// <summary>
+        /// V3: the index of the label point (x, y) nearest to the centre of the polygon's bounding box, among the points inside that box
+        /// grown by a quarter of its larger side; -1 when there is none (ids repeat across runs: a far label of the same id belongs to
+        /// another room and is never taken).
+        /// </summary>
         public static int NearestLabelIndex(IList<double[]> labelPoints, double[][] polygon)
         {
-            if (labelPoints == null || labelPoints.Count == 0)
+            if (labelPoints == null || labelPoints.Count == 0 || polygon == null || polygon.Length == 0)
                 return -1;
-            if (polygon == null || polygon.Length == 0)
-                return 0;
             double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
             foreach (double[] p in polygon)
             {
@@ -1058,11 +1060,15 @@ namespace HvacAiCadAddin.Review
             }
 
             double cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
-            int best = 0;
+            double margin = Math.Max(maxX - minX, maxY - minY) / 4;
+            int best = -1;
             double bestDistance = double.MaxValue;
             for (int i = 0; i < labelPoints.Count; i++)
             {
-                double dx = labelPoints[i][0] - cx, dy = labelPoints[i][1] - cy;
+                double[] p = labelPoints[i];
+                if (p == null || p.Length < 2 || p[0] < minX - margin || p[0] > maxX + margin || p[1] < minY - margin || p[1] > maxY + margin)
+                    continue;
+                double dx = p[0] - cx, dy = p[1] - cy;
                 double distance = dx * dx + dy * dy;
                 if (distance < bestDistance)
                 {

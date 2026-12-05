@@ -98,6 +98,9 @@ namespace HvacAiCadAddin.Rooms
             int erased = 0;
             foreach (ObjectId id in earlier)
             {
+                // The old label of a reopened room is erased earlier in the same transaction: opening it again would throw eWasErased.
+                if (id.IsNull || id.IsErased)
+                    continue;
                 Entity entity = transaction.GetObject(id, OpenMode.ForRead) as Entity;
                 if (entity == null || entity.IsErased)
                     continue;
@@ -501,6 +504,8 @@ namespace HvacAiCadAddin.Rooms
                 {
                     foreach (ObjectId id in earlier)
                     {
+                        if (id.IsNull || id.IsErased)
+                            continue;
                         MText text = transaction.GetObject(id, OpenMode.ForRead) as MText;
                         if (text == null || text.IsErased)
                             continue;
@@ -523,8 +528,11 @@ namespace HvacAiCadAddin.Rooms
                         return;
                 }
 
+                // The label carries the id the room had when it was committed: the reopened polyline still holds it in HVACAI_ROOM
+                // (the row may have been renamed in the review).
+                string oldId = CommittedId(transaction, drafts[i]) ?? rooms[i].Id ?? "";
                 List<MText> candidates;
-                if (!byId.TryGetValue(rooms[i].Id ?? "", out candidates) || candidates.Count == 0)
+                if (!byId.TryGetValue(oldId, out candidates) || candidates.Count == 0)
                     continue;
                 List<double[]> points = new List<double[]>();
                 foreach (MText text in candidates)
@@ -536,6 +544,23 @@ namespace HvacAiCadAddin.Rooms
                 old.UpgradeOpen();
                 old.Erase();
                 candidates.RemoveAt(index);
+            }
+        }
+
+        // The id in the HVACAI_ROOM xdata of a polyline (a reopened room keeps it on the draft layer), or null.
+        private static string CommittedId(Transaction transaction, ObjectId id)
+        {
+            if (id.IsNull || id.IsErased)
+                return null;
+            Entity entity = transaction.GetObject(id, OpenMode.ForRead) as Entity;
+            if (entity == null)
+                return null;
+            using (ResultBuffer buffer = entity.GetXDataForApplication(RoomsSettings.XDataApp))
+            {
+                if (buffer == null)
+                    return null;
+                TypedValue[] values = buffer.AsArray();
+                return values.Length > 1 ? values[1].Value as string : null;
             }
         }
 

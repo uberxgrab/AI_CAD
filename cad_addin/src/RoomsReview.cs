@@ -807,7 +807,9 @@ namespace HvacAiCadAddin.Review
         /// </summary>
         private string Recompute(Action<string> log)
         {
-            if (Context == null || Context.WallLayers.Count == 0)
+            if (Context != null && !Context.HasWallLayers && Context.Snapshots.Count > 0)
+                return "this review holds reopened rooms only, its wall layers are not known: edit the outlines by hand, or run HVACROOMS on the plan";
+            if (Context == null || !Context.HasWallLayers)
                 return "the wall layers of this review are not known (drafts of an older run): run HVACROOMS again";
             double[][] region = Model.Region ?? DraftsBox(1000);
             if (region == null)
@@ -833,6 +835,8 @@ namespace HvacAiCadAddin.Review
             // name could not be carried (flagged while their outline stays), and the new drafts (a carried row is recorded with the name
             // Python gave it, so it still counts as renamed at the next recompute).
             ReviewContext next = ReviewContext.From(settings, result.Bridges);
+            // Reopened committed rooms keep their snapshots, else Cancel would erase them instead of restoring them.
+            next.Snapshots.AddRange(Context.Snapshots);
             foreach (DraftRoom kept in plan.Kept)
             {
                 ReviewOriginal original = Context.Original(kept.Key);
@@ -1004,6 +1008,7 @@ namespace HvacAiCadAddin.Review
             using (Transaction transaction = _document.Database.TransactionManager.StartTransaction())
             {
                 HashSet<string> restored = new HashSet<string>(StringComparer.Ordinal);
+                List<ReviewSnapshot> failed = new List<ReviewSnapshot>();
                 if (Context != null)
                 {
                     foreach (ReviewSnapshot snapshot in Context.Snapshots)
@@ -1014,7 +1019,10 @@ namespace HvacAiCadAddin.Review
                             Restored++;
                         }
                         else
+                        {
                             RestoreFailed++;
+                            failed.Add(snapshot);
+                        }
                     }
                 }
 
@@ -1029,55 +1037,78 @@ namespace HvacAiCadAddin.Review
                     erased++;
                 }
 
-                RoomsWriter.RemoveContext(transaction, _document.Database);
+                if (failed.Count == 0)
+                    RoomsWriter.RemoveContext(transaction, _document.Database);
+                else
+                {
+                    // A room that could not be restored stays a reopened draft: HVACREVIEW finds it again and Cancel can retry.
+                    ReviewContext left = new ReviewContext();
+                    left.Snapshots.AddRange(failed);
+                    RoomsWriter.WriteContext(transaction, _document.Database, left);
+                }
                 transaction.Commit();
             }
 
             return erased;
         }
 
-        private bool Restore(Transaction transaction, ReviewSnapshot snapshot)
+        // One nested transaction per room: when a restore fails half way, its changes are rolled back (the inner transaction is
+        // disposed without Commit) and the room stays the untouched draft, its snapshot kept for the next Cancel.
+        private bool Restore(Transaction outer, ReviewSnapshot snapshot)
         {
             try
             {
                 ObjectId id;
                 if (!_document.Database.TryGetObjectId(new Handle(Convert.ToInt64(snapshot.Handle, 16)), out id) || id.IsNull)
                     return false;
-                Polyline polyline = transaction.GetObject(id, OpenMode.ForWrite, true) as Polyline;
-                if (polyline == null)
-                    return false;
-                if (polyline.IsErased)
-                    polyline.Erase(false);
-                polyline.Layer = snapshot.Layer;
-                int n = snapshot.Polygon.Length;
-                if (polyline.NumberOfVertices != n)
+                using (Transaction transaction = _document.Database.TransactionManager.StartTransaction())
                 {
-                    for (int i = polyline.NumberOfVertices - 1; i >= 0; i--)
-                        polyline.RemoveVertexAt(i);
-                    for (int i = 0; i < n; i++)
-                        polyline.AddVertexAt(i, new Point2d(snapshot.Polygon[i][0], snapshot.Polygon[i][1]), snapshot.Bulges[i], 0, 0);
+                    if (!RestoreIn(transaction, id, snapshot))
+                        return false;
+                    transaction.Commit();
+                    return true;
                 }
-                else
-                {
-                    for (int i = 0; i < n; i++)
-                    {
-                        polyline.SetPointAt(i, new Point2d(snapshot.Polygon[i][0], snapshot.Polygon[i][1]));
-                        polyline.SetBulgeAt(i, snapshot.Bulges[i]);
-                    }
-                }
-
-                polyline.Closed = true;
-                using (ResultBuffer clear = new ResultBuffer(new TypedValue((int)DxfCode.ExtendedDataRegAppName, RoomsSettings.DraftXDataApp)))
-                {
-                    polyline.XData = clear;
-                }
-
-                return true;
             }
             catch (System.Exception)
             {
                 return false;
             }
+        }
+
+        private static bool RestoreIn(Transaction transaction, ObjectId id, ReviewSnapshot snapshot)
+        {
+            Polyline polyline = transaction.GetObject(id, OpenMode.ForWrite, true) as Polyline;
+            if (polyline == null)
+                return false;
+            if (polyline.IsErased)
+                polyline.Erase(false);
+            int n = snapshot.Polygon.Length;
+            if (polyline.NumberOfVertices != n)
+            {
+                // The new vertices go in after the old ones before any is removed: a polyline is never left without vertices.
+                int old = polyline.NumberOfVertices;
+                for (int i = 0; i < n; i++)
+                    polyline.AddVertexAt(old + i, new Point2d(snapshot.Polygon[i][0], snapshot.Polygon[i][1]), snapshot.Bulges[i], 0, 0);
+                for (int i = old - 1; i >= 0; i--)
+                    polyline.RemoveVertexAt(i);
+            }
+            else
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    polyline.SetPointAt(i, new Point2d(snapshot.Polygon[i][0], snapshot.Polygon[i][1]));
+                    polyline.SetBulgeAt(i, snapshot.Bulges[i]);
+                }
+            }
+
+            polyline.Closed = true;
+            using (ResultBuffer clear = new ResultBuffer(new TypedValue((int)DxfCode.ExtendedDataRegAppName, RoomsSettings.DraftXDataApp)))
+            {
+                polyline.XData = clear;
+            }
+
+            polyline.Layer = snapshot.Layer;
+            return true;
         }
 
         // The review context goes with the last draft (Commit of every draft): one more transaction of the same command, undone with it.
