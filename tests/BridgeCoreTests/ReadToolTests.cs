@@ -546,7 +546,7 @@ namespace BridgeCoreTests
             Check.Equal("drawing info", "{\"cad\":\"AutoCAD\",\"cad_version\":\"24.0\",\"drawing\":\"Công ty A.dwg\",\"insunits\":4,\"units\":\"mm\"," +
                 "\"extents\":{\"min\":[0.123,-1],\"max\":[1000,2000.5]},\"model_space_objects\":7,\"current_layer\":\"0\",\"layers_total\":3," +
                 "\"layers\":[{\"name\":\"0\",\"objects\":0},{\"name\":\"A-WALL\",\"objects\":2,\"off\":true,\"frozen\":true}," +
-                "{\"name\":\"b-wall\",\"objects\":5,\"locked\":true}],\"hvacai\":{\"HVACAI_ROOM\":3}}", normal);
+                "{\"name\":\"b-wall\",\"objects\":5,\"locked\":true}],\"hvacai\":{\"HVACAI_ROOM\":3},\"review_windows\":[]}", normal);
             Check.Equal("redact keeps the text (Python masks it)", normal, BridgeReadJson.DrawingInfo(model, BridgePrivacy.Redact));
             string numbers = BridgeReadJson.DrawingInfo(model, BridgePrivacy.NumbersOnly);
             Check.False("numbers_only drops the drawing name", numbers.Contains("drawing"));

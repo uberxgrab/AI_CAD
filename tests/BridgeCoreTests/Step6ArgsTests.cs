@@ -252,7 +252,7 @@ namespace BridgeCoreTests
             Func<string, string> read = args => Code(hub, "review_read", args);
             Func<string, string> edit = args => Code(hub, "review_edit", args);
             Check.Equal("review_read", "ack", read("{\"review_id\":\"r12345678\"}"));
-            Check.Equal("review_read without an id", "bad_args", read("{}"));
+            Check.Equal("review_read without an id (a window opened by hand, plan P4)", "ack", read("{}"));
             Check.Equal("review_edit", "ack", edit("{\"review_id\":\"r1\",\"ops\":[{\"op\":\"set_wm2\",\"id\":\"R2\",\"value\":200},{\"op\":\"set_safety\",\"value\":1.2}," +
                 "{\"op\":\"set_model\",\"id\":\"R3\",\"model\":7.1,\"count\":2},{\"op\":\"rename\",\"id\":\"R1\",\"name\":\"Kho\"},{\"op\":\"set_offset\",\"id\":\"R1\",\"value\":800}]}"));
             Check.Equal("review_edit set_reach (plan P3)", "ack", edit("{\"review_id\":\"r1\",\"ops\":[{\"op\":\"set_reach\",\"id\":\"R1\",\"value\":4500}]}"));
