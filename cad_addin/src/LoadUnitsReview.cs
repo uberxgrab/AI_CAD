@@ -696,6 +696,13 @@ namespace HvacAiCadAddin.Review
                 all.Add(new TypedValue((int)DxfCode.ExtendedDataReal, (double)values[9]));
             if (values.Length > 10)
                 all.Add(new TypedValue((int)DxfCode.ExtendedDataReal, (double)values[10]));
+            // plan S5: wall distance, gap along, gap across (mm) and rows; without them an edit of Wall / Gap L / Gap W / Rows was lost at the next reading
+            if (values.Length > 14)
+            {
+                for (int i = 11; i <= 13; i++)
+                    all.Add(new TypedValue((int)DxfCode.ExtendedDataReal, (double)values[i]));
+                all.Add(new TypedValue((int)DxfCode.ExtendedDataInteger32, (int)values[14]));
+            }
             return new ResultBuffer(all.ToArray());
         }
 
@@ -998,8 +1005,20 @@ namespace HvacAiCadAddin.Review
                         Polygon = UnitOperation.ToPolygon(polyline),
                         Type = types[i]
                     };
+                    // A room that already has HVACAI_LOAD (HVACLOAD or an earlier commit) keeps its type and its W/m2: the type counts as the
+                    // user's when it differs from the one heat_load.py chose, the W/m2 as an override when it differs from the table's.
+                    string prior = rooms[i].PriorType;
+                    bool keepPrior = !string.IsNullOrEmpty(prior) && environment.Table != null && environment.Table.Types != null
+                        && environment.Table.Types.ContainsKey(prior);
+                    if (keepPrior && prior != row.Type)
+                    {
+                        row.Type = prior;
+                        row.TypeByUser = true;
+                    }
+
+                    row.WOverride = LoadCore.PriorOverride(environment.Table, row.Type, row.Kind, rooms[i].PriorWPerM2);
                     string mine = LoadCore.Classify(row.Name, row.Kind, environment.Table);
-                    if (mine != row.Type)
+                    if (!keepPrior && mine != row.Type)
                         log(string.Format(CultureInfo.InvariantCulture, "\nNote: room {0}: heat_load.py says {1}, LoadCore.Classify says {2}.", row.Id, row.Type, mine));
                     rows.Add(row);
                 }

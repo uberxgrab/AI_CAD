@@ -120,6 +120,14 @@ namespace LoadCoreTests
             Check.Near("its W/m2 is 0", 0, w);
             Check.Near("a shaft is never cooled", 0, LoadCore.RoomLoad(table, "office", "shaft", 2, null, 1.1, out cooled, out w));
             Check.False("shaft not cooled", cooled);
+
+            // PriorOverride: an earlier HVACAI_LOAD W/m2 is kept as an override only when it differs from the table's.
+            Check.True("prior 200 on an office is kept", LoadCore.PriorOverride(table, "office", "room", 200) == 200);
+            Check.False("prior 180 equals the table: no override", LoadCore.PriorOverride(table, "office", "room", 180).HasValue);
+            Check.False("no prior: no override", LoadCore.PriorOverride(table, "office", "room", null).HasValue);
+            Check.False("negative prior: no override", LoadCore.PriorOverride(table, "office", "room", -1).HasValue);
+            Check.False("a type that is not cooled: no override", LoadCore.PriorOverride(table, "wc", "room", 200).HasValue);
+            Check.False("a shaft: no override", LoadCore.PriorOverride(table, "office", "shaft", 200).HasValue);
             Check.Near("an unknown type uses 'other' (180)", 3.96, LoadCore.RoomLoad(table, "nonsense", "room", 20, null, 1.1, out cooled, out w));
             // The samples of heat_load.py's own run (LoadTests): bedroom 20 m2 3.3 kW, hotel 25 m2 4.675 kW.
             Check.Near("bedroom sample", 3.3, LoadCore.RoomLoad(table, "bedroom", "room", 20, null, 1.1, out cooled, out w));

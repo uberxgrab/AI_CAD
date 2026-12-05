@@ -14,6 +14,10 @@ namespace HvacAiCadAddin.Load
         internal string Kind;
         internal string Name;
         internal double AreaM2;
+
+        /// <summary>Room type and W/m2 of the room's earlier HVACAI_LOAD (null when it has none).</summary>
+        internal string PriorType;
+        internal double? PriorWPerM2;
     }
 
     // Writes the HVACLOAD result in one transaction (one undo group): the HVACAI_LOAD xdata on each
@@ -42,6 +46,17 @@ namespace HvacAiCadAddin.Load
                     Name = values.Length > 3 ? values[3].Value as string ?? "" : "",
                     AreaM2 = values.Length > 4 && values[4].Value is double ? (double)values[4].Value : 0
                 };
+                using (ResultBuffer load = polyline.GetXDataForApplication(LoadSettings.XDataApp))
+                {
+                    TypedValue[] prior = load == null ? null : load.AsArray();
+                    if (prior != null && prior.Length >= 3)
+                    {
+                        room.PriorType = prior[1].Value as string;
+                        if (prior[2].Value is double)
+                            room.PriorWPerM2 = (double)prior[2].Value;
+                    }
+                }
+
                 return room;
             }
         }

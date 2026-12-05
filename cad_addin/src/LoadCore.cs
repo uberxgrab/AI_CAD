@@ -279,6 +279,23 @@ namespace HvacAiCadAddin.Load
             return Compute(areaM2, wPerM2, cooled, safety);
         }
 
+        /// <summary>
+        /// The W/m2 override to keep from a room's earlier HVACAI_LOAD when a review starts again: null when there is none, when it is not
+        /// a number >= 0, when the type is not cooled, or when it equals the table's value for the type (so a later table change still
+        /// applies to that room); else the earlier value.
+        /// </summary>
+        public static double? PriorOverride(LoadTable table, string type, string kind, double? priorWPerM2)
+        {
+            if (!priorWPerM2.HasValue || double.IsNaN(priorWPerM2.Value) || double.IsInfinity(priorWPerM2.Value) || priorWPerM2.Value < 0)
+                return null;
+            bool cooled;
+            double tableW;
+            RoomLoad(table, type, kind, 0, null, 1.0, out cooled, out tableW);
+            if (!cooled || Math.Abs(priorWPerM2.Value - tableW) < 1e-6)
+                return null;
+            return priorWPerM2.Value;
+        }
+
         /// <summary>Load in kW: area x W/m2 x safety factor / 1000, 0 when the type is not cooled.</summary>
         public static double Compute(double areaM2, double wPerM2, bool cooled, double safety)
         {
