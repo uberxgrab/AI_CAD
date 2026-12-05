@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using HvacAiCadAddin.Load;
 using HvacAiCadAddin.Review;
 using HvacAiCadAddin.Rooms;
 using PipeCoreTests;
@@ -46,6 +47,10 @@ namespace RoomsCoreTests
             Check.Case("review C3 30/11: partial overlap with a kept row", PartialOverlap);
             Check.Case("review C3 30/11: names not carried in the context", ContextNotCarried);
             Check.Case("review C3: resolve the script and python", Resolve);
+            Check.Case("reopen V1: snapshots round trip", SnapshotRoundTrip);
+            Check.Case("reopen V1: version 1 data still decodes", VersionOne);
+            Check.Case("reopen V1: HVACAI_ROOM values to a draft", RoomXData);
+            Check.Case("reopen V1: load recompute", LoadRecompute);
         }
 
         private static void ParseFields()
@@ -131,7 +136,7 @@ namespace RoomsCoreTests
             Check.Equal("blank layer names are dropped", 2, context.WallLayers.Count);
             Check.Equal("short and NaN bridges are dropped", 2, context.Bridges.Count);
             List<KeyValuePair<int, object>> values = context.Encode();
-            Check.Equal("version first, as a 16-bit integer", (object)(short)1, values[0].Value);
+            Check.Equal("version first, as a 16-bit integer", (object)(short)2, values[0].Value);
             Check.Equal("group code of the version", 70, values[0].Key);
             foreach (KeyValuePair<int, object> pair in values)
             {
@@ -180,13 +185,77 @@ namespace RoomsCoreTests
                 yield return new[] { 0.0, i, 100, i };
         }
 
+        private static void SnapshotRoundTrip()
+        {
+            ReviewContext context = SampleContext();
+            double[][] box = Box(0, 0, 4.9, 6);
+            context.Snapshots.Add(ReviewSnapshot.Of("3B1", "HVAC-ROOM", box, new[] { 0.0, 0.5, 0, 0 }));
+            context.NameNotCarried["2A3"] = "x";
+            ReviewContext back = ReviewContext.Decode(context.Encode());
+            Check.True("decoded", back != null);
+            Check.Equal("snapshots", 1, back.Snapshots.Count);
+            ReviewSnapshot s = back.Snapshot("3b1");
+            Check.True("found by handle", s != null && back.Snapshot("nope") == null);
+            Check.Equal("layer", "HVAC-ROOM", s.Layer);
+            Check.Equal("vertices", 4, s.Polygon.Length);
+            Check.Near("vertex x", box[1][0], s.Polygon[1][0]);
+            Check.Near("bulge", 0.5, s.Bulges[1]);
+            Check.Equal("shape key", ReviewGeometry.ShapeKey(box, new[] { 0.0, 0.5, 0, 0 }), s.Shape);
+            Check.Equal("not carried kept", "x", back.NameNotCarried["2A3"]);
+            Check.Equal("originals kept", 3, back.Originals.Count);
+            Check.True("wall layers", back.HasWallLayers);
+            ReviewContext only = new ReviewContext();
+            only.Snapshots.Add(ReviewSnapshot.Of("1", "L", box, null));
+            ReviewContext onlyBack = ReviewContext.Decode(only.Encode());
+            Check.True("reopen-only context has no wall layers", onlyBack != null && !onlyBack.HasWallLayers && onlyBack.Snapshots.Count == 1);
+        }
+
+        private static void VersionOne()
+        {
+            // A version-1 context as C3 wrote it: with and without the names-not-carried tail, no snapshot data.
+            ReviewContext context = SampleContext();
+            List<KeyValuePair<int, object>> v1 = context.Encode();
+            v1[0] = new KeyValuePair<int, object>(70, (short)1);
+            v1.RemoveRange(v1.Count - 2, 2);
+            ReviewContext back = ReviewContext.Decode(v1);
+            Check.True("v1 without tail decodes", back != null && back.Snapshots.Count == 0 && back.Originals.Count == 3);
+            context.NameNotCarried["2A3"] = "sh";
+            List<KeyValuePair<int, object>> v1b = context.Encode();
+            v1b[0] = new KeyValuePair<int, object>(70, (short)1);
+            v1b.RemoveRange(v1b.Count - 1, 1);
+            ReviewContext back2 = ReviewContext.Decode(v1b);
+            Check.True("v1 with the tail decodes", back2 != null && back2.Snapshots.Count == 0 && back2.NameNotCarried["2A3"] == "sh");
+        }
+
+        private static void RoomXData()
+        {
+            DraftRoom room = ReviewReopen.DraftFromRoomXData("4C", new object[] { "HVACAI_ROOM", "R7", "shaft", "HKT", 1.96 });
+            Check.Equal("fields", "4C R7 shaft HKT", room.Key + " " + room.Id + " " + room.Kind + " " + room.Name);
+            Check.True("reopened, user source", room.Reopened && room.Source == DraftRoom.SourceUser);
+            Check.True("the mark is copied", room.Copy().Reopened);
+            DraftRoom plain = ReviewReopen.DraftFromRoomXData("4D", new object[] { "HVACAI_ROOM", "R8", "weird", "Phòng" });
+            Check.Equal("unknown kind is a room", "room", plain.Kind);
+            Check.True("too short", ReviewReopen.DraftFromRoomXData("4E", new object[] { "HVACAI_ROOM", "R9" }) == null);
+        }
+
+        private static void LoadRecompute()
+        {
+            double[][] a = Box(0, 0, 4.9, 6), b = Box(0, 0, 5.9, 6);
+            string ka = ReviewGeometry.ShapeKey(a, null), kb = ReviewGeometry.ShapeKey(b, null);
+            Check.Near("same shape keeps the kW (even when it differs from the formula)", 7.7,
+                ReviewReopen.RecomputeLoadKw(ka, ka, 29.4, 150, true, 1.1, 7.7));
+            Check.Near("changed shape recomputes", LoadCore.Compute(35.4, 150, true, 1.1),
+                ReviewReopen.RecomputeLoadKw(ka, kb, 35.4, 150, true, 1.1, 7.7));
+            Check.Near("not cooled stays 0", 0, ReviewReopen.RecomputeLoadKw(ka, kb, 35.4, 0, false, 1.1, 0));
+        }
+
         private static void ContextBroken()
         {
             List<KeyValuePair<int, object>> values = SampleContext().Encode();
             Check.True("null", ReviewContext.Decode(null) == null);
             Check.True("empty", ReviewContext.Decode(new List<KeyValuePair<int, object>>()) == null);
             List<KeyValuePair<int, object>> other = new List<KeyValuePair<int, object>>(values);
-            other[0] = new KeyValuePair<int, object>(70, (short)2);
+            other[0] = new KeyValuePair<int, object>(70, (short)3);
             Check.True("another version", ReviewContext.Decode(other) == null);
             Check.True("cut short", ReviewContext.Decode(values.GetRange(0, values.Count - 3)) == null);
             List<KeyValuePair<int, object>> wrong = new List<KeyValuePair<int, object>>(values);
@@ -570,10 +639,10 @@ namespace RoomsCoreTests
         {
             ReviewContext context = SampleContext();
             int plain = context.Encode().Count;
-            Check.Equal("without names not carried the data is C3's (no extra section)", plain, ReviewContext.Decode(context.Encode()).Encode().Count);
+            Check.Equal("without names not carried the section is only its zero count", plain, ReviewContext.Decode(context.Encode()).Encode().Count);
             context.NameNotCarried["2A3"] = "4:00000000000000ab";
             List<KeyValuePair<int, object>> values = context.Encode();
-            Check.Equal("one count and a handle / shape pair more", plain + 3, values.Count);
+            Check.Equal("a handle / shape pair more (version 2 always writes the count)", plain + 2, values.Count);
             ReviewContext back = ReviewContext.Decode(values);
             Check.True("decoded", back != null && back.Originals.Count == 3);
             string shape;

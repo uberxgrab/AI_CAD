@@ -5,6 +5,7 @@ using System.IO;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Text;
+using HvacAiCadAddin.Load;
 using HvacAiCadAddin.Rooms;
 
 namespace HvacAiCadAddin.Review
@@ -44,6 +45,12 @@ namespace HvacAiCadAddin.Review
         /// <summary>Phase C3: 1 when arch_rooms.py saw an X mark inside the outline, 0 when it did not, -1 when unknown (drawn by the user, older run).</summary>
         public int XMark = -1;
 
+        /// <summary>
+        /// Reopen (docs/REVIEW_REOPEN_PLAN.md): true for a committed room moved back to the draft layer in place. V2 must write / read it
+        /// in the draft tag (RoomsReview.ReadTag, RoomsWriter.DraftTag), it is not stored there yet.
+        /// </summary>
+        public bool Reopened;
+
         public bool IsShaft
         {
             get { return string.Equals(Kind, "shaft", StringComparison.Ordinal); }
@@ -75,7 +82,7 @@ namespace HvacAiCadAddin.Review
             return new DraftRoom
             {
                 Key = Key, Id = Id, Kind = Kind, Name = Name, Source = Source,
-                Polygon = Polygon, Bulges = Bulges, LabelPoint = LabelPoint, LabelAreaM2 = LabelAreaM2, XMark = XMark
+                Polygon = Polygon, Bulges = Bulges, LabelPoint = LabelPoint, LabelAreaM2 = LabelAreaM2, XMark = XMark, Reopened = Reopened
             };
         }
     }
@@ -963,6 +970,70 @@ namespace HvacAiCadAddin.Review
         public int XMark = -1;
     }
 
+    /// <summary>A committed room as it was when reopened: Cancel puts layer, vertices and bulges back, the shape key says whether Commit recomputes the load.</summary>
+    public sealed class ReviewSnapshot
+    {
+        public string Handle;
+        public string Layer = "";
+        public double[][] Polygon = new double[0][];
+        public double[] Bulges = new double[0];
+
+        /// <summary><see cref="ReviewGeometry.ShapeKey"/> of the outline as it was.</summary>
+        public string Shape = "";
+
+        public static ReviewSnapshot Of(string handle, string layer, double[][] polygon, double[] bulges)
+        {
+            int n = polygon == null ? 0 : polygon.Length;
+            double[] b = new double[n];
+            for (int i = 0; i < n && bulges != null && i < bulges.Length; i++)
+                b[i] = bulges[i];
+            return new ReviewSnapshot
+            {
+                Handle = handle, Layer = layer ?? "", Polygon = polygon ?? new double[0][], Bulges = b,
+                Shape = ReviewGeometry.ShapeKey(polygon, b)
+            };
+        }
+    }
+
+    /// <summary>CAD-free helpers of the reopen of committed rooms (docs/REVIEW_REOPEN_PLAN.md, V1).</summary>
+    public static class ReviewReopen
+    {
+        /// <summary>
+        /// The HVACAI_ROOM xdata values (app name, id, kind, name, area m2 as written by RoomsWriter.CommitDrafts) as a draft: id, kind, name,
+        /// source "user", Reopened. Null when the values are too short. The outline is read from the polyline by the caller.
+        /// </summary>
+        public static DraftRoom DraftFromRoomXData(string handle, IList<object> values)
+        {
+            if (values == null || values.Count < 4)
+                return null;
+            string kind = Convert.ToString(values[2], CultureInfo.InvariantCulture);
+            DraftRoom room = new DraftRoom
+            {
+                Key = handle,
+                Id = Convert.ToString(values[1], CultureInfo.InvariantCulture) ?? "",
+                Kind = kind == "shaft" ? "shaft" : "room",
+                Name = Convert.ToString(values[3], CultureInfo.InvariantCulture) ?? "",
+                Source = DraftRoom.SourceUser,
+                Reopened = true
+            };
+            if (values.Count >= 5)
+                room.LabelAreaM2 = Convert.ToDouble(values[4], CultureInfo.InvariantCulture);
+            return room;
+        }
+
+        /// <summary>
+        /// The kW of a reopened room at Commit: the old kW when the outline is the same, else <see cref="LoadCore.Compute"/> from the new area.
+        /// HVACAI_LOAD stores type, W/m2, kW and safety but not the cooled flag; callers derive it as W/m2 greater than 0 (a room not cooled
+        /// has W/m2 0 and kW 0, so the result is 0 either way).
+        /// </summary>
+        public static double RecomputeLoadKw(string oldShapeKey, string newShapeKey, double newAreaM2, double wPerM2, bool cooled, double safety, double oldKw)
+        {
+            if (string.Equals(oldShapeKey, newShapeKey, StringComparison.Ordinal))
+                return oldKw;
+            return LoadCore.Compute(newAreaM2, wPerM2, cooled, safety);
+        }
+    }
+
     /// <summary>
     /// What a room review needs beyond the drafts themselves (phase C3 of docs/SIZING_REVIEW_PLAN.md): the wall layers and the
     /// thresholds of the run (to run arch_rooms.py again on the same area), the openings Python closed (the window draws them), and
@@ -972,7 +1043,10 @@ namespace HvacAiCadAddin.Review
     /// </summary>
     public sealed class ReviewContext
     {
-        public const short Version = 1;
+        public const short Version = 2;
+
+        /// <summary>Version 1 (no snapshots) is still read.</summary>
+        public const short VersionNoSnapshots = 1;
 
         /// <summary>At most this many closed openings are kept and drawn (arch_rooms.py lists no more either).</summary>
         public const int MaxBridges = 500;
@@ -986,6 +1060,26 @@ namespace HvacAiCadAddin.Review
         public readonly List<double[]> Bridges = new List<double[]>();
 
         public readonly List<ReviewOriginal> Originals = new List<ReviewOriginal>();
+
+        /// <summary>Version 2: the committed rooms reopened in place, as they were (Cancel restores them).</summary>
+        public readonly List<ReviewSnapshot> Snapshots = new List<ReviewSnapshot>();
+
+        /// <summary>False for a context made by a reopen alone: "Recompute from walls" is unavailable.</summary>
+        public bool HasWallLayers
+        {
+            get { return WallLayers.Count > 0; }
+        }
+
+        public ReviewSnapshot Snapshot(string handle)
+        {
+            foreach (ReviewSnapshot snapshot in Snapshots)
+            {
+                if (string.Equals(snapshot.Handle, handle, StringComparison.OrdinalIgnoreCase))
+                    return snapshot;
+            }
+
+            return null;
+        }
 
         /// <summary>
         /// Decision 30/11: the rows the last "Recompute from walls" kept because their name could not be carried to a room found again:
@@ -1108,6 +1202,7 @@ namespace HvacAiCadAddin.Review
         /// <summary>
         /// The xrecord data: [70 version][90 n][1 layer]*n [40 opening][40 area][40 width] [90 n][40 x1][40 y1][40 x2][40 y2]*n
         /// [90 n]{[1 handle][1 id][1 kind][1 name][1 shape][70 x]}*n, then only when there is one: [90 n]{[1 handle][1 shape]}*n (names not carried).
+        /// Version 2 (always, version 1 above stays readable): [90 n] names not carried (n may be 0) then [90 n]{[1 handle][1 layer][1 shape][90 v]{[40 x][40 y][40 bulge]}*v}*n snapshots.
         /// </summary>
         public List<KeyValuePair<int, object>> Encode()
         {
@@ -1137,13 +1232,27 @@ namespace HvacAiCadAddin.Review
                 values.Add(Pair(70, (short)original.XMark));
             }
 
-            if (NameNotCarried.Count > 0)
+            // Version 2: the count of the names not carried is always written (0 = none), then the snapshots.
+            values.Add(Pair(90, NameNotCarried.Count));
+            foreach (KeyValuePair<string, string> pair in NameNotCarried)
             {
-                values.Add(Pair(90, NameNotCarried.Count));
-                foreach (KeyValuePair<string, string> pair in NameNotCarried)
+                values.Add(Pair(1, pair.Key ?? ""));
+                values.Add(Pair(1, pair.Value ?? ""));
+            }
+
+            values.Add(Pair(90, Snapshots.Count));
+            foreach (ReviewSnapshot snapshot in Snapshots)
+            {
+                values.Add(Pair(1, snapshot.Handle ?? ""));
+                values.Add(Pair(1, snapshot.Layer ?? ""));
+                values.Add(Pair(1, snapshot.Shape ?? ""));
+                int n = snapshot.Polygon == null ? 0 : snapshot.Polygon.Length;
+                values.Add(Pair(90, n));
+                for (int i = 0; i < n; i++)
                 {
-                    values.Add(Pair(1, pair.Key ?? ""));
-                    values.Add(Pair(1, pair.Value ?? ""));
+                    values.Add(Pair(40, snapshot.Polygon[i][0]));
+                    values.Add(Pair(40, snapshot.Polygon[i][1]));
+                    values.Add(Pair(40, snapshot.Bulges != null && i < snapshot.Bulges.Length ? snapshot.Bulges[i] : 0.0));
                 }
             }
 
@@ -1163,7 +1272,8 @@ namespace HvacAiCadAddin.Review
             try
             {
                 Reader read = new Reader(values);
-                if (read.Int(70) != Version)
+                int version = read.Int(70);
+                if (version != Version && version != VersionNoSnapshots)
                     return null;
                 ReviewContext context = new ReviewContext();
                 int layers = read.Int(90);
@@ -1184,13 +1294,32 @@ namespace HvacAiCadAddin.Review
                     });
                 }
 
-                if (read.More)
+                if (read.More || version >= Version)
                 {
                     int notCarried = read.Int(90);
                     for (int i = 0; i < notCarried; i++)
                     {
                         string handle = read.Text();
                         context.NameNotCarried[handle] = read.Text();
+                    }
+                }
+
+                if (version >= Version)
+                {
+                    int snapshots = read.Int(90);
+                    for (int i = 0; i < snapshots; i++)
+                    {
+                        ReviewSnapshot snapshot = new ReviewSnapshot { Handle = read.Text(), Layer = read.Text(), Shape = read.Text() };
+                        int n = read.Int(90);
+                        snapshot.Polygon = new double[n][];
+                        snapshot.Bulges = new double[n];
+                        for (int j = 0; j < n; j++)
+                        {
+                            snapshot.Polygon[j] = new[] { read.Real(), read.Real() };
+                            snapshot.Bulges[j] = read.Real();
+                        }
+
+                        context.Snapshots.Add(snapshot);
                     }
                 }
 

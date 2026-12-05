@@ -29,6 +29,7 @@
     <Reference Include="System.Runtime.Serialization" />
     <Compile Include="..\..\cad_addin\src\RoomsCore.cs" Link="RoomsCore.cs" />
     <Compile Include="..\..\cad_addin\src\ReviewCore.cs" Link="ReviewCore.cs" />
+    <Compile Include="..\..\cad_addin\src\LoadCore.cs" Link="LoadCore.cs" />
     <Compile Include="..\PipeCoreTests\Check.cs" Link="Check.cs" />
   </ItemGroup>
 
