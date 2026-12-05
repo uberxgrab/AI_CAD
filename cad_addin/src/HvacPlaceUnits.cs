@@ -305,11 +305,13 @@ namespace HvacAiCadAddin.Commands
             AssemblyPick pick = library == null ? null : library.Pick(family, model, variant);
             double maxFlex = library == null ? AssemblyLibrary.MaxFlexMm : library.MaxFlex;
             List<DuctedPlacement> ducted = DuctedPlacement.Place(
-                wall, family, model, pick == null ? null : pick.Sample, count, offset, flex, maxFlex, plan.Room.Polygon, reach);
+                wall, family, model, pick == null ? null : pick.Sample, count, offset, flex, maxFlex, plan.Room.Polygon, reach,
+                settings.WallMm >= 0 ? settings.WallMm : -1, settings.GapAlongMm, settings.GapAcrossMm, settings.Rows);
             for (int i = 0; i < ducted.Count; i++)
             {
                 PlannedUnit unit = NewUnit(plan, family, model, i, ducted.Count, ducted[i].Pose);
                 unit.Assembly = ducted[i].Assembly;
+                unit.Warnings.AddRange(ducted[i].Warnings);
                 unit.Variant = pick != null && pick.Sample != null ? pick.Sample.Variant : variant;
                 unit.FlexMm = flex;
                 unit.ReachMm = unit.Assembly == null ? double.NaN : AssemblyFit.SupplyReach(unit.Assembly, unit.Pose.Rotation);

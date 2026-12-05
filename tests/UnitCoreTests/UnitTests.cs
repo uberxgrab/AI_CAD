@@ -64,6 +64,7 @@ namespace UnitCoreTests
             Check.Case("cassette grid: fixed gaps, partial row, auto = slabs (S2)", CassetteGridCase);
             Check.Case("cassette grid: wall, gap and fit conflicts (S2)", CassetteGridConflicts);
             Check.Case("backed units: wall distance, gap along, rows, conflicts (S2)", BackedGridCase);
+            Check.Case("ducted: wall by diffuser edge, gap along, rows, overlap (S3a)", DuctedSpacingCase);
             Check.Case("settings: wall / gaps / rows text, clearance alias, ranges (S2)", SettingsSpacingCase);
         }
 
@@ -2275,6 +2276,134 @@ namespace UnitCoreTests
             DuctedPlacement packaged = DuctedPlacement.Place(north, idu, iduModel, library.Pick(idu, iduModel, "1").Sample, 1, 500, 1500)[0];
             Check.True("IDU assembly placed", packaged.Assembly != null && packaged.Assembly.Parts.Count == 20
                 && packaged.Assembly.Parts.Count(p => p.Source.Kind == "diffuser") == 4);
+        }
+
+        private static IEnumerable<PlacedPart> Diffusers(PlacedAssembly a)
+        {
+            return a.Parts.Where(p => p.Source.Kind == "diffuser");
+        }
+
+        // plan S3a: spacing between ducted units, wall distance by diffuser edge, rows, overlap
+        private static void DuctedSpacingCase()
+        {
+            AssemblyLibrary library = Library();
+            double[][] room = Rect(0, 0, 8000, 9000);
+            WallChoice north = new WallChoice { A = new[] { 8000.0, 9000 }, B = new[] { 0.0, 9000 }, Length = 8000, Tangent = new[] { -1.0, 0 }, Normal = new[] { 0.0, -1 } };
+            UnitFamily family = UnitCatalog.VrvDucted;
+            UnitModel model = family.Models.First(m => m.BlockName == "FCU-2.2 kW");
+            AssemblySample sample = library.Pick(family, model, "1").Sample;
+
+            // unchanged: unset wall, no gaps, one row
+            DuctedPlacement oldOne = DuctedPlacement.Place(north, family, model, sample, 2, 400, 1500, 3000, room, 0)[1];
+            foreach (int rows in new[] { 0, 1 })
+            {
+                DuctedPlacement same = DuctedPlacement.Place(north, family, model, sample, 2, 400, 1500, 3000, room, 0, -1, 0, 0, rows)[1];
+                Check.Near("unchanged x rows=" + rows, oldOne.Origin[0], same.Origin[0], 1e-9);
+                Check.Near("unchanged y rows=" + rows, oldOne.Origin[1], same.Origin[1], 1e-9);
+            }
+
+            // derived offset: the nearest diffuser EDGE is wall_mm from the wall
+            DuctedPlacement w = DuctedPlacement.Place(north, family, model, sample, 1, 400, 1500, 3000, room, 0, 2000, 0, 0, 0)[0];
+            double nearestEdge = Diffusers(w.Assembly).Min(p => 9000 - p.Corners.Max(c => c[1]));
+            Check.Near("nearest diffuser edge is 2000 from the wall", 2000, nearestEdge, 1);
+            double nearestCentre = Diffusers(w.Assembly).Min(p => 9000 - p.Corners.Average(c => c[1]));
+            Check.True("the centre is farther than the edge", nearestCentre > nearestEdge + 1);
+            WallChoice bigWall = new WallChoice { A = new[] { 20000.0, 20000 }, B = new[] { 0.0, 20000 }, Length = 20000, Tangent = new[] { -1.0, 0 }, Normal = new[] { 0.0, -1 } };
+            DuctedPlacement big = DuctedPlacement.Place(bigWall, family, model, sample, 1, 400, 1500, 3000, Rect(0, 0, 20000, 20000), 0, 2000, 0, 0, 0)[0];
+            Check.True("no wall warning in a big room: " + string.Join(" | ", big.Warnings), !big.Warnings.Any(s => s.Contains("nho hon wall_mm") || s.Contains("sau tuong")));
+            // a wall distance that puts the rear behind the wall is clamped to 0 with a warning (a sample whose rearmost part is not a diffuser)
+            AssemblySample behind = null;
+            UnitFamily behindFamily = null;
+            UnitModel behindModel = null;
+            foreach (UnitFamily fam in new[] { UnitCatalog.VrvDucted, UnitCatalog.LocalDucted, UnitCatalog.Packaged })
+                foreach (UnitModel m in fam.Models)
+                {
+                    AssemblyPick pick = library.Pick(fam, m, "1");
+                    if (behind != null || pick.Sample == null)
+                        continue;
+                    PlacedAssembly fl = AssemblyPlacer.Place(pick.Sample, 0, 0, 0, false, 1500, 3000);
+                    double[] dy = Diffusers(fl).Select(p => p.Corners.Min(c => c[1])).ToArray();
+                    double rearAll = fl.Parts.Where(p => p.Source.Kind != "flex" && p.Source.Kind != "duct").SelectMany(p => p.Corners).Min(c => c[1]);
+                    rearAll = Math.Min(rearAll, fl.UnitCorners.Min(c => c[1]));
+                    if (dy.Length > 0 && dy.Min() - rearAll > 100)
+                    {
+                        behind = pick.Sample;
+                        behindFamily = fam;
+                        behindModel = m;
+                    }
+                }
+
+            Check.True("a sample with the rear before the nearest diffuser exists", behind != null);
+            if (behind != null)
+            {
+                DuctedPlacement clamp = DuctedPlacement.Place(north, behindFamily, behindModel, behind, 1, 400, 1500, 3000, null, 0, 0, 0, 0, 0)[0];
+                double rearTop = clamp.Assembly.Parts.Where(p => p.Source.Kind != "flex" && p.Source.Kind != "duct").SelectMany(p => p.Corners).Max(c => c[1]);
+                rearTop = Math.Max(rearTop, clamp.Assembly.UnitCorners.Max(c => c[1]));
+                Check.Near("clamped: the rear is on the wall", 9000, rearTop, 1e-6);
+                Check.True("clamped: warning", clamp.Warnings.Any(s => s.Contains("wall_mm") && s.Contains("sau tuong")));
+            }
+
+            // a narrow room: the side walls are only warned about, not moved
+            WallChoice narrowWall = new WallChoice { A = new[] { 3000.0, 9000 }, B = new[] { 0.0, 9000 }, Length = 3000, Tangent = new[] { -1.0, 0 }, Normal = new[] { 0.0, -1 } };
+            DuctedPlacement narrow = DuctedPlacement.Place(narrowWall, family, model, sample, 1, 400, 1500, 3000, Rect(0, 0, 3000, 9000), 0, 2000, 0, 0, 0)[0];
+            Check.True("side wall closer than wall_mm: warning", narrow.Warnings.Any(s => s.Contains("nho hon wall_mm")));
+            Check.Near("narrow: still centred", 1500, narrow.Assembly.UnitCorners.Average(c => c[0]), 1);
+
+            // along: pitch = diffuser extent + gap, at least body width + 300, group centred
+            PlacedAssembly flat = AssemblyPlacer.Place(sample, 0, 0, 0, false, 1500, 3000);
+            double extent = Diffusers(flat).Max(p => p.Corners.Max(c => c[0])) - Diffusers(flat).Min(p => p.Corners.Min(c => c[0]));
+            double width = sample.Unit.Footprint[2] - sample.Unit.Footprint[0];
+            double size = Math.Max(extent, width);
+            Func<DuctedPlacement, double> bodyX = d => d.Assembly.UnitCorners.Average(c => c[0]);
+            List<DuctedPlacement> two = DuctedPlacement.Place(north, family, model, sample, 2, 400, 1500, 3000, room, 0, -1, 1000, 0, 0);
+            Check.Near("pitch = max(extent + gap, width + 300)", Math.Max(extent + 1000, width + 300), Math.Abs(bodyX(two[0]) - bodyX(two[1])), 1);
+            Check.Near("group centred on the wall", 4000, (bodyX(two[0]) + bodyX(two[1])) / 2, 1);
+            DuctedPlacement tiny = DuctedPlacement.Place(north, family, model, sample, 2, 400, 1500, 3000, room, 0, -1, 300, 0, 0)[0];
+            Check.True("a small gap: never less than body width + 300",
+                Math.Abs(bodyX(DuctedPlacement.Place(north, family, model, sample, 2, 400, 1500, 3000, room, 0, -1, 300, 0, 0)[1]) - bodyX(tiny)) >= width + 300 - 1);
+
+            // conflict order: wall distance reduced first, then the gap, then the equal spread (Fits false)
+            double needTarget = 8000 - 2 * 1000 + 400;                      // 400 over what the 1000 mm wall distance leaves
+            double gapForWall = (needTarget - size) - extent;
+            Check.True("test setup: gap is above 300", gapForWall > 300 && extent + gapForWall >= width + 300);
+            List<DuctedPlacement> reducedWall = DuctedPlacement.Place(north, family, model, sample, 2, 400, 1500, 3000, room, 0, 1000, gapForWall, 0, 0);
+            Check.True("wall distance reduced: warning: " + string.Join(" | ", reducedWall[0].Warnings), reducedWall[0].Warnings.Any(s => s.Contains("khoang cach tuong giam con 800")));
+            Check.Near("wall reduced: the gap is kept", extent + gapForWall, Math.Abs(bodyX(reducedWall[0]) - bodyX(reducedWall[1])), 1);
+            double pitchShrunk = 8000 - size + 500 - extent;               // asks for a pitch that needs 500 more than the wall
+            List<DuctedPlacement> shrunk = DuctedPlacement.Place(north, family, model, sample, 2, 400, 1500, 3000, room, 0, 1000, pitchShrunk, 0, 0);
+            Check.True("gap shrunk: warning: " + string.Join(" | ", shrunk[0].Warnings), shrunk[0].Warnings.Any(s => s.Contains("khe giua cua gio giam con")));
+            Check.Near("gap shrunk: pitch fills the wall", 8000 - size, Math.Abs(bodyX(shrunk[0]) - bodyX(shrunk[1])), 1);
+            WallChoice shortWall = new WallChoice { A = new[] { 1500.0, 9000 }, B = new[] { 0.0, 9000 }, Length = 1500, Tangent = new[] { -1.0, 0 }, Normal = new[] { 0.0, -1 } };
+            List<DuctedPlacement> spread = DuctedPlacement.Place(shortWall, family, model, sample, 2, 400, 1500, 3000, null, 0, -1, 1000, 0, 0);
+            Check.False("equal spread: Fits false", spread[0].Pose.Fits);
+            Check.True("equal spread: warning", spread[0].Warnings.Any(s => s.Contains("khong vua")));
+            Check.Near("equal spread: positions (k+0.5)/n", 750, Math.Abs(bodyX(spread[0]) - bodyX(spread[1])), 1);
+
+            // overlap of neighbouring assemblies
+            WallChoice crowded = new WallChoice { A = new[] { 1200.0, 9000 }, B = new[] { 0.0, 9000 }, Length = 1200, Tangent = new[] { -1.0, 0 }, Normal = new[] { 0.0, -1 } };
+            List<DuctedPlacement> overlap = DuctedPlacement.Place(crowded, family, model, sample, 2, 400, 1500, 3000, null, 0, 500, 0, 0, 0);
+            Check.True("overlap: warning on the second unit", overlap[1].Warnings.Any(s => s.Contains("de len cum")));
+            Check.True("no overlap warning for well spaced units", !two[1].Warnings.Any(s => s.Contains("de len cum")));
+
+            // rows: all face the same way; clear distance diffuser edge to the next row's nearest solid edge = gap across
+            double top = flat.UnitCorners.Max(c => c[1]), rear = flat.UnitCorners.Min(c => c[1]);
+            foreach (PlacedPart p in flat.Parts.Where(p => p.Source.Kind != "flex" && p.Source.Kind != "duct"))
+            {
+                top = Math.Max(top, p.Corners.Max(c => c[1]));
+                rear = Math.Min(rear, p.Corners.Min(c => c[1]));
+            }
+
+            foreach (double across in new[] { 1000.0, 0 })
+            {
+                List<DuctedPlacement> grid = DuctedPlacement.Place(north, family, model, sample, 4, 400, 1500, 3000, room, 0, -1, 0, across, 2);
+                Check.Equal("four units in two rows", 4, grid.Count);
+                Check.True("rows face the same way", grid.All(g => Math.Abs(g.Pose.Rotation - grid[0].Pose.Rotation) < 1e-9));
+                double minDiff0 = Math.Min(Diffusers(grid[0].Assembly).Min(p => p.Corners.Min(c => c[1])), Diffusers(grid[1].Assembly).Min(p => p.Corners.Min(c => c[1])));
+                double maxSolid1 = grid[2].Assembly.Parts.Where(p => p.Source.Kind != "flex" && p.Source.Kind != "duct").SelectMany(p => p.Corners).Max(c => c[1]);
+                maxSolid1 = Math.Max(maxSolid1, grid[2].Assembly.UnitCorners.Max(c => c[1]));
+                Check.Near("clear gap across (" + across + ")", across > 0 ? across : top - rear + 300, minDiff0 - maxSolid1, 1);
+                Check.Near("second row keeps the column x", grid[0].Origin[0], grid[2].Origin[0], 1e-6);
+            }
         }
     }
 }

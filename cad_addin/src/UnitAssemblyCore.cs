@@ -698,6 +698,51 @@ namespace HvacAiCadAddin.Units
             return warnings;
         }
 
+        /// <summary>Plan view bounding box {minX, minY, maxX, maxY} of a placed part's footprint (a diffuser's edges; a round diffuser's quadrant points).</summary>
+        public static double[] DiffuserBox(PlacedPart part)
+        {
+            return new[] { part.Corners.Min(c => c[0]), part.Corners.Min(c => c[1]), part.Corners.Max(c => c[0]), part.Corners.Max(c => c[1]) };
+        }
+
+        /// <summary>Warnings for diffuser edges closer than <paramref name="wallMm"/> to any wall of the room (plan S3a); empty when wallMm is negative or no room.</summary>
+        public static List<string> WallDistance(PlacedAssembly placed, double[][] room, double wallMm)
+        {
+            List<string> warnings = new List<string>();
+            if (placed == null || room == null || room.Length < 3 || wallMm < 0)
+                return warnings;
+            foreach (PlacedPart part in placed.Parts.Where(p => p.Source.Kind == "diffuser" && p.Corners != null))
+            {
+                double[] b = DiffuserBox(part);
+                double mx = (b[0] + b[2]) / 2, my = (b[1] + b[3]) / 2;
+                double[][] edges = { new[] { b[0], my }, new[] { b[2], my }, new[] { mx, b[1] }, new[] { mx, b[3] } };
+                double nearest = edges.Min(e => UnitPlacer.DistanceToBoundary(room, e[0], e[1]));
+                if (nearest < wallMm - Tolerance)
+                    warnings.Add("cua gio " + part.Source.Id + " cach tuong " + Mm(nearest) + " mm, nho hon wall_mm " + Mm(wallMm) + " mm.");
+            }
+
+            return warnings;
+        }
+
+        /// <summary>True when a solid part (or the body) of one placed assembly overlaps one of the other (plan S3a).</summary>
+        public static bool AssembliesOverlap(PlacedAssembly a, PlacedAssembly b)
+        {
+            if (a == null || b == null)
+                return false;
+            List<double[][]> pa = Solid(a), pb = Solid(b);
+            foreach (double[][] x in pa)
+                foreach (double[][] y in pb)
+                    if (Overlap(x, y))
+                        return true;
+            return false;
+        }
+
+        private static List<double[][]> Solid(PlacedAssembly placed)
+        {
+            List<double[][]> list = new List<double[][]> { placed.UnitCorners };
+            list.AddRange(placed.Parts.Where(p => p.Source.Kind != "flex" && p.Source.Kind != "duct" && p.Corners != null).Select(p => p.Corners));
+            return list;
+        }
+
         public static string PairKey(string a, string b)
         {
             return string.CompareOrdinal(a, b) <= 0 ? a + "|" + b : b + "|" + a;
@@ -1374,6 +1419,169 @@ namespace HvacAiCadAddin.Units
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// Plan S3a (docs/UNIT_SPACING_PLAN.md 3.1, 3.3): the same placement with the spacing settings. <paramref name="wallMm"/> (-1 = unset: the
+        /// old <paramref name="offsetMm"/> is used as it is) is the minimum distance from every diffuser EDGE to the walls: the rear offset is derived
+        /// from the nearest diffuser edge (clamped to 0 with a warning); the other walls are only checked. <paramref name="gapAlongMm"/> above 0 spaces
+        /// the units by (extent of the diffusers of one unit + gap), at least body width + <see cref="UnitPlacer.UnitGap"/> (the end-wall
+        /// distance is reduced first, then the gap down to 300, then the equal spread with Fits = false). <paramref name="rows"/> above 1 puts the
+        /// units in rows that all face the wall's room side; the clear distance between the diffuser edges of a row and the next row is
+        /// <paramref name="gapAcrossMm"/> (0 = assembly depth + UnitGap). Warnings are in <see cref="Warnings"/>.
+        /// </summary>
+        public static List<DuctedPlacement> Place(WallChoice wall, UnitFamily family, UnitModel model, AssemblySample sample, int count,
+            double offsetMm, double flexMm, double maxFlexMm, double[][] room, double reachMm,
+            double wallMm, double gapAlongMm, double gapAcrossMm, int rows)
+        {
+            if (wall == null || count < 1 || sample == null || (wallMm < 0 && gapAlongMm <= 0 && gapAcrossMm <= 0 && rows <= 1))
+                return Place(wall, family, model, sample, count, offsetMm, flexMm, maxFlexMm, room, reachMm);
+
+            List<DuctedPlacement> result = new List<DuctedPlacement>();
+            double[] f = sample.Unit.Footprint;
+            double width = f[2] - f[0];
+            double cx = (f[0] + f[2]) / 2, cy = (f[1] + f[3]) / 2;
+            double mcx = family.CentreXOf(model), mcy = family.CentreYOf(model);
+            PlacedAssembly flat = AssemblyPlacer.Place(sample, 0, 0, 0, false, flexMm, maxFlexMm);
+            double rear = flat.UnitCorners.Min(c => c[1]), top = flat.UnitCorners.Max(c => c[1]);
+            double dMinY = double.NaN, dMinX = double.NaN, dMaxX = double.NaN;
+            foreach (PlacedPart part in flat.Parts)
+            {
+                if (part.Source.Kind == "flex" || part.Source.Kind == "duct")
+                    continue;
+                rear = Math.Min(rear, part.Corners.Min(c => c[1]));
+                top = Math.Max(top, part.Corners.Max(c => c[1]));
+                if (part.Source.Kind == "diffuser")
+                {
+                    double[] box = AssemblyChecks.DiffuserBox(part);
+                    dMinY = double.IsNaN(dMinY) ? box[1] : Math.Min(dMinY, box[1]);
+                    dMinX = double.IsNaN(dMinX) ? box[0] : Math.Min(dMinX, box[0]);
+                    dMaxX = double.IsNaN(dMaxX) ? box[2] : Math.Max(dMaxX, box[2]);
+                }
+            }
+
+            List<string> notes = new List<string>();
+            double offset = offsetMm;
+            if (wallMm >= 0 && !double.IsNaN(dMinY))
+            {
+                double toEdge = dMinY - rear;
+                offset = wallMm - toEdge;
+                if (offset < 0)
+                {
+                    offset = 0;
+                    notes.Add("wall_mm " + Mm(wallMm) + " mm dat cum may sau tuong: dich sat tuong, cua gio gan tuong nhat cach tuong " + Mm(toEdge) + " mm.");
+                }
+            }
+
+            double theta = wall.SupplyRotation, cos = Math.Cos(theta), sin = Math.Sin(theta);
+            double[] t = wall.Tangent, n = wall.Normal;
+            double along = (cx * cos - cy * sin) * t[0] + (cx * sin + cy * cos) * t[1];
+            double depth = top - rear;
+            double extent = double.IsNaN(dMinX) ? width : dMaxX - dMinX;
+            double size = Math.Max(extent, width);
+            double pitch = Math.Max(extent + gapAlongMm, width + UnitPlacer.UnitGap);
+            double gap = Math.Max(pitch - size, UnitPlacer.UnitGap);
+            double gapClear = gapAcrossMm > 0 ? gapAcrossMm : depth + UnitPlacer.UnitGap;
+            if (gapAlongMm > 0 && gapAlongMm < UnitGrid.GapMin)
+                notes.Add("khe doc " + Mm(gapAlongMm) + " mm nho hon " + Mm(UnitGrid.GapMin) + " mm.");
+            if (gapAcrossMm > 0 && gapAcrossMm < UnitGrid.GapMin)
+                notes.Add("khe ngang " + Mm(gapAcrossMm) + " mm nho hon " + Mm(UnitGrid.GapMin) + " mm.");
+
+            int nrows = Math.Min(Math.Max(rows, 1), count);
+            int cols = (count + nrows - 1) / nrows;
+            int[] rowCounts = UnitGrid.RowCounts(count, nrows, cols);
+            bool fits = true;
+            double[] cu;
+            double margin = Math.Max(0, wallMm);
+            if (gapAlongMm > 0)
+            {
+                double need = cols * size + (cols - 1) * gap;
+                bool fitsAlong;
+                double gapUsed;
+                if (need <= wall.Length - 2 * margin + 1e-6)
+                    cu = Shift(UnitGrid.Pitch(size, gap, wall.Length - 2 * margin, cols, out fitsAlong, out gapUsed), margin);
+                else if (need <= wall.Length + 1e-6)
+                {
+                    double w2 = (wall.Length - need) / 2;
+                    cu = Shift(UnitGrid.Pitch(size, gap, wall.Length - 2 * w2, cols, out fitsAlong, out gapUsed), w2);
+                    notes.Add("khoang cach tuong giam con " + Mm(w2) + " mm (khe giua cac may duoc giu).");
+                }
+                else
+                {
+                    cu = UnitGrid.Pitch(size, gap, wall.Length, cols, out fitsAlong, out gapUsed);
+                    if (fitsAlong)
+                        notes.Add("khe giua cua gio giam con " + Mm(gapUsed) + " mm, khoang cach tuong con 0.");
+                    else
+                        notes.Add("luoi may khong vua tuong: dat deu (khe giua cac may " + Mm(gapUsed) + " mm).");
+                    fits = fitsAlong;
+                }
+            }
+            else
+            {
+                cu = new double[cols];
+                for (int k = 0; k < cols; k++)
+                    cu[k] = (k + 0.5) / cols * wall.Length;
+                fits = cols * width + (cols - 1) * UnitPlacer.UnitGap <= wall.Length + 1e-6;
+            }
+
+            double rowOffset = offset;
+            for (int r = 0; r < nrows; r++)
+            {
+                int m = rowCounts[r];
+                double shift = gapAlongMm > 0 ? (cu[cols - 1] - cu[m - 1]) / 2 : 0;
+                double front = double.NegativeInfinity;
+                for (int k = 0; k < m; k++)
+                {
+                    double pos = gapAlongMm > 0 ? cu[k] + shift : (k + 0.5) / m * wall.Length;
+                    double[] on = wall.PointAt(pos);
+                    double ox = on[0] + n[0] * (rowOffset - rear) - t[0] * along;
+                    double oy = on[1] + n[1] * (rowOffset - rear) - t[1] * along;
+                    DuctedPlacement item = new DuctedPlacement { Origin = new[] { ox, oy } };
+                    item.Pose = new PlacedUnitPose
+                    {
+                        X = ox + mcx * cos - mcy * sin, Y = oy + mcx * sin + mcy * cos, Rotation = theta,
+                        Fits = gapAlongMm > 0 ? fits : cols * width + (cols - 1) * UnitPlacer.UnitGap <= wall.Length + 1e-6
+                    };
+                    item.Assembly = AssemblyFit.Place(sample, ox, oy, theta, false, flexMm, maxFlexMm, room, reachMm);
+                    if (result.Count == 0)
+                        item.Warnings.AddRange(notes);
+                    item.Warnings.AddRange(AssemblyChecks.WallDistance(item.Assembly, room, wallMm));
+                    for (int i = 0; i < result.Count; i++)
+                    {
+                        if (AssemblyChecks.AssembliesOverlap(result[i].Assembly, item.Assembly))
+                            item.Warnings.Add("cum ong gio cua may " + (result.Count + 1) + " de len cum cua may " + (i + 1) + ".");
+                    }
+
+                    foreach (PlacedPart part in item.Assembly.Parts)
+                    {
+                        if (part.Source.Kind != "diffuser")
+                            continue;
+                        foreach (double[] c in part.Corners)
+                            front = Math.Max(front, (c[0] - wall.A[0]) * n[0] + (c[1] - wall.A[1]) * n[1]);
+                    }
+
+                    result.Add(item);
+                }
+
+                if (double.IsInfinity(front))
+                    front = rowOffset + depth;
+                rowOffset = front + gapClear;
+            }
+
+            return result;
+        }
+
+        /// <summary>Warnings of this unit from the spacing placement (plan S3a); empty for the old overload.</summary>
+        public List<string> Warnings = new List<string>();
+
+        private static double[] Shift(double[] values, double by)
+        {
+            return values.Select(v => v + by).ToArray();
+        }
+
+        private static string Mm(double value)
+        {
+            return value.ToString("0", CultureInfo.InvariantCulture);
         }
     }
 
