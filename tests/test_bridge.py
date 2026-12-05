@@ -710,6 +710,26 @@ class Step6Tests(Base):
         self.assertNotIn("ACME", json.dumps(out, ensure_ascii=False))
         self.assertEqual(self.tools(), ["cad_selection", "apply_rooms"])
 
+    def test_rooms_reopen_sends_no_snapshot_and_returns_review_open(self):
+        seen = []
+
+        def reopen(args):
+            seen.append(args)
+            return [], {"review_open": True, "data": {
+                "answer": "review_open", "drafts": 2, "reopened": 2, "layer": "HVAC-ROOM-DRAFT", "window": "palette",
+                "message": "The committed rooms are reopened."}}
+        self.cad.handlers["apply_rooms"] = reopen
+        out = cad_tools.propose_rooms(reopen=True)
+        self.assertEqual(seen, [{"reopen": True, "review": True}])
+        self.assertEqual((out["status"], out["answer"], out["review_id"]), ("review_open", "review_open", out["id"]))
+        self.assertEqual(out["drafts"], 2)
+        self.assertEqual(self.tools(), ["apply_rooms"])               # no snapshot, no cad_selection
+        with self.assertRaises(cad_tools.CadToolError):
+            cad_tools.propose_rooms(reopen=True, review=False)
+        with self.assertRaises(cad_tools.CadToolError):
+            cad_tools.propose_rooms(reopen="yes")
+        self.assertEqual(self.tools(), ["apply_rooms"])
+
     def test_rooms_review_flag_is_checked_and_false_sends_the_old_request(self):
         build_plan(self.snap / "selection.dxf")
         self.defaults()

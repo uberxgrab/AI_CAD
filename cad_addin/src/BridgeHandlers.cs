@@ -726,12 +726,18 @@ namespace HvacAiCadAddin.Commands
 
         // ---- apply_rooms --------------------------------------------------------------------------------------
 
-        internal static void ApplyRooms(BridgeHub hub, BridgeWork work, Document document)
+        internal static void ApplyRooms(BridgeHub hub, BridgeWork work, Document document, BridgeSelection selection)
         {
             BridgeApplyRoomsArgs args = work.ArgsAs<BridgeApplyRoomsArgs>();
             Database db = document.Database;
             Editor editor = document.Editor;
             Messages log = new Messages(editor);
+            if (args.ReopenRequested)
+            {
+                ApplyRoomsReopen(hub, work, document, selection, args, log);
+                return;
+            }
+
             string folder;
             string resultPath;
             BridgeSnapshotMeta meta = OpenSnapshot(document, args.Snapshot, args.ResultFile, "apply_rooms", "propose_rooms",
@@ -875,6 +881,70 @@ namespace HvacAiCadAddin.Commands
                 { "rooms", rooms.Count(r => !r.IsShaft) }, { "shafts", rooms.Count(r => r.IsShaft) }, { "drafts", drafts }
             };
             hub.SucceedReview(work, json.EndObject().ToString(), Outcome(BridgeReviewStates.Open, counts));
+            ReviewTestDriver.Run(document, log.Add);
+        }
+
+        /// <summary>
+        /// apply_rooms with reopen (plan V4 of docs/REVIEW_REOPEN_PLAN.md): the committed rooms (HVAC-ROOM with HVACAI_ROOM) of the
+        /// pickfirst set move in place to the draft layer (RoomsWriter.ReopenRooms, as HVACREVIEW does) and the review window opens
+        /// exactly as for apply_rooms with review; no snapshot, no arch_rooms.py. The request answers review_open at once.
+        /// </summary>
+        private static void ApplyRoomsReopen(BridgeHub hub, BridgeWork work, Document document, BridgeSelection selection,
+            BridgeApplyRoomsArgs args, Messages log)
+        {
+            List<ObjectId> earlier = RoomsReviewSession.FindDrafts(document);
+            if (earlier.Count > 0)
+                throw new BridgeException(BridgeErrorCodes.Failed, string.Format(CultureInfo.InvariantCulture,
+                    "A room review is still open in this drawing ({0} drafts on {1}). Nothing was changed. Ask the user to Commit or " +
+                    "Cancel it in the review window (HVACREVIEW reopens the window), then call again.",
+                    earlier.Count, RoomsSettings.DraftLayer));
+
+            List<ObjectId> committed = selection == null || selection.Ids == null
+                ? new List<ObjectId>()
+                : HvacReviewCommands.CommittedRooms(document.Database, Live(selection));
+            if (committed.Count == 0)
+                throw new BridgeException(BridgeErrorCodes.Failed, "Select committed rooms (HVAC-ROOM) in CAD first: none of the selected " +
+                    "objects is a closed polyline on " + RoomsSettings.RoomLayer + " with " + RoomsSettings.XDataApp + " data. Nothing was changed.");
+
+            RoomsSettings settings = RoomsSettingsStore.Load();
+            if (args.TextHeight.HasValue)
+                settings.TextHeight = args.TextHeight.Value;
+            int drafts = RoomsWriter.ReopenRooms(document.Database, committed, settings.TextHeight);
+            log.Add(string.Format(CultureInfo.InvariantCulture, "\nAI bridge, apply_rooms: {0} committed rooms reopened as drafts on {1}.",
+                drafts, RoomsSettings.DraftLayer));
+            string windowError = null;
+            try
+            {
+                RoomsOperation.OpenReviewWindow(document, log.Add);
+            }
+            catch (System.Exception ex)
+            {
+                windowError = ex.Message;
+                log.Add("\nHVACREVIEW: the review window could not be opened (" + ex.Message + "); the drafts stay on " +
+                    RoomsSettings.DraftLayer + ", HVACREVIEW opens the window.");
+            }
+
+            ReviewApp app = ReviewApp.Instance;
+            string id = work.Id;
+            string tool = work.Tool.Name;
+            app.Watch(document, end => ReportReviewEnd(hub, id, tool, end));
+            ReviewKinds[id] = RoomsReviewKind;
+
+            BridgeJsonWriter json = new BridgeJsonWriter().BeginObject()
+                .Prop("answer", BridgeReviewStates.Open)
+                .Prop("review_id", id)
+                .Prop("drafts", (long)drafts)
+                .Prop("reopened", (long)drafts)
+                .Prop("layer", RoomsSettings.DraftLayer)
+                .Prop("window", app.HostKind);
+            if (windowError != null)
+                json.Prop("window_error", windowError);
+            json.Prop("message", "The committed rooms are reopened in the review window in CAD: the user checks them and presses " +
+                "Commit or Cancel there (Cancel restores them). Do not call the next step; ask the user, then read the end with cad_result(" +
+                id + ").");
+            log.Write(json);
+            hub.SucceedReview(work, json.EndObject().ToString(), Outcome(BridgeReviewStates.Open,
+                new Dictionary<string, double> { { "drafts", drafts } }));
             ReviewTestDriver.Run(document, log.Add);
         }
 

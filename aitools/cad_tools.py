@@ -623,19 +623,35 @@ def _apply(sess: dict, mode: str, tool: str, args: dict, progress, out: dict) ->
 def propose_rooms(wall_layers: list[str] | None = None, max_opening: float | None = None,
                   min_room_area_m2: float | None = None, min_room_width: float | None = None,
                   text_height: float | None = None, dry_run: bool = False, session: int | None = None,
-                  mode: str | None = None, progress=None, review: bool = True) -> dict:
+                  mode: str | None = None, progress=None, review: bool = True, reopen: bool = False) -> dict:
     """HVACROOMS on the plan the user selected: snapshot -> arch_rooms.py HERE (CAD is not blocked) -> apply_rooms in
     CAD. review=True (default): the rooms are written as drafts, the review window opens in CAD and the call returns
     status review_open AT ONCE (the user checks, edits and presses Commit / Cancel in CAD; read the end with
     cad_result(review_id)). review=False: the preview with Yes/No as before (one undo group). Without wall_layers:
     status needs_wall_layers with the selection's layers and the suggested ticks (the HVACROOMS dialog's rule), to
-    confirm with the user first."""
+    confirm with the user first. reopen=true: reopen the committed rooms the user selected (HVAC-ROOM) in the review
+    window; no wall_layers needed."""
     if not isinstance(review, bool):
         raise CadToolError("review must be true or false.")
-    import arch_rooms
+    if not isinstance(reopen, bool):
+        raise CadToolError("reopen must be true or false.")
     mode = privacy.effective_mode(mode)
     report = progress or (lambda f, m: None)
     sess = _session(session)
+    if reopen:
+        if not review:
+            raise CadToolError("reopen always opens the review window: it cannot be combined with review=false.")
+        text_height = _range("text_height", text_height, 1, 100000)
+        if dry_run:
+            return {"session": sess["pid"], "cad": sess.get("cad"), "privacy": mode, "status": "dry_run",
+                    "message": "dry_run: nothing is sent to CAD, nothing is reopened."}
+        report(0.5, "reopening the committed rooms in the review window")
+        args = {"reopen": True, "review": True}
+        if text_height is not None:
+            args["text_height"] = text_height
+        return _apply(sess, mode, "apply_rooms", args, progress,
+                      {"session": sess["pid"], "cad": sess.get("cad"), "privacy": mode})
+    import arch_rooms
     max_opening = _range("max_opening", max_opening, 100, 10000)
     min_room_area_m2 = _range("min_room_area_m2", min_room_area_m2, 0.1, 1000)
     min_room_width = _range("min_room_width", min_room_width, 50, 5000)

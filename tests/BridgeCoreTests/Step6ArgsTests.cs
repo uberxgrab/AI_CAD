@@ -365,6 +365,11 @@ namespace BridgeCoreTests
             Check.Equal("result not json", "bad_args", Code(hub, "apply_rooms", "{\"snapshot\":\"s1\",\"result\":\"rooms.txt\"}"));
             Check.Equal("text height 0", "bad_args", Code(hub, "apply_rooms", "{\"snapshot\":\"s1\",\"text_height\":0}"));
             Check.Equal("text height not a number", "bad_args", Code(hub, "apply_rooms", "{\"snapshot\":\"s1\",\"text_height\":\"tall\"}"));
+            Check.Equal("reopen needs no snapshot", "ack", Answer(hub, "apply_rooms", "{\"reopen\":true,\"review\":true}"));
+            Check.Equal("reopen alone", "ack", Answer(hub, "apply_rooms", "{\"reopen\":true}"));
+            Check.Equal("reopen with review false", "bad_args", Code(hub, "apply_rooms", "{\"reopen\":true,\"review\":false}"));
+            Check.Equal("reopen with a bad text height", "bad_args", Code(hub, "apply_rooms", "{\"reopen\":true,\"text_height\":0}"));
+            Check.Equal("reopen false still needs the snapshot", "bad_args", Code(hub, "apply_rooms", "{\"reopen\":false}"));
             Check.Equal("minimal", "ack", Answer(hub, "apply_rooms", "{\"snapshot\":\"s1\"}"));
             Check.Equal("full", "ack", Answer(hub, "apply_rooms", "{\"snapshot\":\"s-2\",\"result\":\"rooms.json\",\"text_height\":300}"));
             BridgeApplyRoomsArgs a = BridgeJson.FromJson<BridgeApplyRoomsArgs>("{\"snapshot\":\"s1\"}");

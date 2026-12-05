@@ -2497,6 +2497,17 @@ namespace HvacAiCadAddin.Bridge
             get { return Review == true; }
         }
 
+        /// <summary>
+        /// true = reopen the committed rooms (HVAC-ROOM) of the pickfirst set in the review window (plan V4 of
+        /// docs/REVIEW_REOPEN_PLAN.md): no snapshot or result file, answer review_open. Always opens the window.
+        /// </summary>
+        [DataMember(Name = "reopen", EmitDefaultValue = false)] public bool? Reopen;
+
+        public bool ReopenRequested
+        {
+            get { return Reopen == true; }
+        }
+
         public string ResultFile
         {
             get { return string.IsNullOrEmpty(Result) ? DefaultResultFile : Result; }
@@ -2820,6 +2831,15 @@ namespace HvacAiCadAddin.Bridge
 
         public static string CheckApplyRooms(BridgeApplyRoomsArgs args)
         {
+            if (args.ReopenRequested)
+            {
+                if (args.Review == false)
+                    return "reopen always opens the review window: it cannot be combined with review=false.";
+                if (args.TextHeight.HasValue && !(Finite(args.TextHeight.Value) && args.TextHeight.Value >= 1 && args.TextHeight.Value <= 100000))
+                    return "text_height must be between 1 and 100000.";
+                return null;
+            }
+
             if (!BridgePaths.IsFolderId(args.Snapshot))
                 return "apply_rooms needs snapshot: the id of a cad_selection(snapshot=true) request.";
             if (args.Result != null && !IsPlainFileName(args.Result, ".json"))

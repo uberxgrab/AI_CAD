@@ -434,7 +434,7 @@ def propose_rooms(wall_layers: list[str] | None = None, max_opening: float | Non
                   min_room_area_m2: float | None = None, min_room_width: float | None = None,
                   text_height: float | None = None, dry_run: bool = False, review: bool = True,
                   session: int | None = None, privacy_mode: str | None = None,
-                  ctx: Context | None = None) -> CadToolResult:
+                  ctx: Context | None = None, reopen: bool = False) -> CadToolResult:
     """HVACROOMS on the floor plan the user selected in CAD: a DXF snapshot of the selection is searched here with
     arch_rooms (walls noded and polygonized, door openings up to max_opening mm bridged, faces under min_room_area_m2
     or narrower than min_room_width mm dropped, HKT / X-marked faces are shafts).
@@ -453,9 +453,11 @@ def propose_rooms(wall_layers: list[str] | None = None, max_opening: float | Non
     counted) and suggested_walls: confirm the wall, column, glass, door and facade layers with the user, then call
     again with wall_layers = [exact layer names]. Values not passed keep the HVACROOMS dialog's remembered ones; nothing
     is saved as the dialog default. dry_run = find only, nothing sent to CAD. Returns found (rooms, shafts, area, rows)
-    and `answer` (review_open | yes / no / esc / nothing_to_do; with yes also the written count)."""
+    and `answer` (review_open | yes / no / esc / nothing_to_do; with yes also the written count).
+
+    reopen=true: reopen the committed rooms the user selected (HVAC-ROOM) in the review window; no wall_layers needed."""
     return cad_tools.propose_rooms(wall_layers, max_opening, min_room_area_m2, min_room_width, text_height, dry_run,
-                                   session, privacy_mode, _progress(ctx), review)
+                                   session, privacy_mode, _progress(ctx), review, reopen)
 
 
 @cad_tool(read_only=False)

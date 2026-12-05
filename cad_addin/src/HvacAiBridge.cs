@@ -1227,7 +1227,7 @@ namespace HvacAiCadAddin.Commands
                     BridgeHandlers.ExportBoq(hub, work, document, selection);
                     return;
                 case BridgeToolNames.ApplyRooms:
-                    BridgeHandlers.ApplyRooms(hub, work, document);
+                    BridgeHandlers.ApplyRooms(hub, work, document, selection);
                     return;
                 case BridgeToolNames.ApplyLoads:
                     BridgeHandlers.ApplyLoads(hub, work, document);

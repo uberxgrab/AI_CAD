@@ -81,7 +81,7 @@ namespace HvacAiCadAddin.Commands
         }
 
         // Closed polylines on HVAC-ROOM with HVACAI_ROOM data among the ids (the ones HVACREVIEW can reopen).
-        private static List<ObjectId> CommittedRooms(Database db, IEnumerable<ObjectId> ids)
+        internal static List<ObjectId> CommittedRooms(Database db, IEnumerable<ObjectId> ids)
         {
             List<ObjectId> result = new List<ObjectId>();
             using (Transaction transaction = db.TransactionManager.StartOpenCloseTransaction())
