@@ -268,7 +268,8 @@ namespace HvacAiCadAddin.Commands
             if (family.Mount == UnitMount.Cassette)
             {
                 List<PlacedUnitPose> poses = UnitPlacer.Place(
-                    plan.Room.Polygon, count, family.WidthOf(model), family.HeightOf(model), settings.Clearance);
+                    plan.Room.Polygon, count, family.WidthOf(model), family.HeightOf(model),
+                    settings.WallFor(family), settings.GapAlongMm, settings.GapAcrossMm, settings.Rows);
                 for (int i = 0; i < poses.Count; i++)
                     units.Add(NewUnit(plan, family, model, i, poses.Count, poses[i]));
                 return units;
@@ -287,7 +288,8 @@ namespace HvacAiCadAddin.Commands
                 return units;
             if (family.Mount != UnitMount.Ducted && family.Mount != UnitMount.Packaged)
             {
-                List<PlacedUnitPose> poses = UnitWalls.PlaceBacked(wall, family, model, count);
+                List<PlacedUnitPose> poses = UnitWalls.PlaceBacked(
+                    wall, family, model, count, settings.WallFor(family), settings.GapAlongMm, settings.GapAcrossMm, settings.Rows, plan.Room.Polygon);
                 for (int i = 0; i < poses.Count; i++)
                     units.Add(NewUnit(plan, family, model, i, poses.Count, poses[i]));
                 return units;
@@ -356,7 +358,10 @@ namespace HvacAiCadAddin.Commands
 
         private static PlannedUnit NewUnit(RoomUnitPlan plan, UnitFamily family, UnitModel model, int index, int of, PlacedUnitPose pose)
         {
-            return new PlannedUnit { RoomId = plan.Room.Id, Family = family, Model = model, Number = index + 1, OfCount = of, Pose = pose };
+            PlannedUnit unit = new PlannedUnit { RoomId = plan.Room.Id, Family = family, Model = model, Number = index + 1, OfCount = of, Pose = pose };
+            if (!string.IsNullOrEmpty(pose.Warning))
+                unit.Warnings.Add(pose.Warning);
+            return unit;
         }
 
         /// <summary>The preview (unit outlines with their diagonals and kW, red when a unit does not fit) and Yes/No.</summary>

@@ -61,6 +61,10 @@ namespace UnitCoreTests
             Check.Case("diffusers recognised by name and carried by a rigid duct (S0 of UNIT_SPACING_PLAN)", DiffuserNameAndCarrierCase);
             Check.Case("a carried diffuser moves with the duct end: reach, cut, keep_diffusers (S0)", CarriedDiffuserPlacementCase);
             Check.Case("unit grid: rows, pitch, cells, ranges (S1 of UNIT_SPACING_PLAN)", UnitGridCase);
+            Check.Case("cassette grid: fixed gaps, partial row, auto = slabs (S2)", CassetteGridCase);
+            Check.Case("cassette grid: wall, gap and fit conflicts (S2)", CassetteGridConflicts);
+            Check.Case("backed units: wall distance, gap along, rows, conflicts (S2)", BackedGridCase);
+            Check.Case("settings: wall / gaps / rows text, clearance alias, ranges (S2)", SettingsSpacingCase);
         }
 
         // ---- S1 of docs/UNIT_SPACING_PLAN.md
@@ -2103,6 +2107,134 @@ namespace UnitCoreTests
             // a ceiling / floor family is backed the same way
             PlacedUnitPose floor = UnitWalls.PlaceBacked(south, UnitCatalog.LocalFloor, UnitCatalog.LocalFloor.Models[0], 1)[0];
             Check.Near("floor-standing unit: half its depth in front of the wall", 300, floor.Y, 1e-6);
+        }
+
+        private static void CassetteGridCase()
+        {
+            double[][] room = Rect(0, 0, 10000, 8000);
+            List<PlacedUnitPose> g = UnitPlacer.Place(room, 6, W, H, 500, 1000, 1000, 2);
+            Check.Equal("six units", 6, g.Count);
+            Check.Near("row 1 x 1", 3050, g[0].X, 1e-6);
+            Check.Near("row 1 x 2 (pitch 1950)", 5000, g[1].X, 1e-6);
+            Check.Near("row 1 x 3", 6950, g[2].X, 1e-6);
+            Check.Near("row 1 y", 3025, g[0].Y, 1e-6);
+            Check.Near("row 2 y (pitch 1950)", 4975, g[3].Y, 1e-6);
+            Check.Near("row 2 x 3", 6950, g[5].X, 1e-6);
+            Check.True("all fit, no warning", g.All(p => p.Fits) && g[0].Warning == "");
+            // five units in two rows: the last row (two units) is centred
+            List<PlacedUnitPose> five = UnitPlacer.Place(room, 5, W, H, 500, 1000, 1000, 2);
+            Check.Near("partial row centred", 5000, (five[3].X + five[4].X) / 2, 1e-6);
+            Check.Near("partial row pitch", 1950, five[4].X - five[3].X, 1e-6);
+            // auto (no gap, rows 0) in one row equals the old slabs
+            double[][] strip = Rect(0, 0, 10000, 4000);
+            List<PlacedUnitPose> old = UnitPlacer.Place(strip, 2, W, H, 600);
+            List<PlacedUnitPose> auto = UnitPlacer.Place(strip, 2, W, H, 600, 0, 0, 0);
+            Check.Near("auto first x", old[0].X, auto[0].X, 1e-6);
+            Check.Near("auto second x", old[1].X, auto[1].X, 1e-6);
+            Check.Near("auto y", old[0].Y, auto[0].Y, 1e-6);
+            Check.True("auto fits", auto.All(p => p.Fits) && auto[0].Warning == "");
+            // auto rows: six units in a squarish room make two rows
+            List<PlacedUnitPose> two = UnitPlacer.Place(Rect(0, 0, 9000, 8000), 6, W, H, 600, 0, 0, 0);
+            Check.Equal("auto two rows", 2, two.Select(p => Math.Round(p.Y / 100)).Distinct().Count());
+        }
+
+        private static void CassetteGridConflicts()
+        {
+            // wall reduced first (gap kept)
+            List<PlacedUnitPose> a = UnitPlacer.Place(Rect(0, 0, 5000, 3000), 2, W, H, 2000, 1000, 0, 0);
+            Check.True("wall warning", a[0].Warning.Contains("khoang cach tuong giam con 1025 mm"), a[0].Warning);
+            Check.Near("gap kept", 1950, a[1].X - a[0].X, 1e-6);
+            Check.True("fits", a[0].Fits);
+            // wall to 0, then the gap shrinks
+            List<PlacedUnitPose> b = UnitPlacer.Place(Rect(0, 0, 2500, 2000), 2, W, H, 500, 1000, 0, 0);
+            Check.True("wall to 0", b[0].Warning.Contains("khoang cach tuong giam con 0 mm"), b[0].Warning);
+            Check.True("gap shrunk", b[0].Warning.Contains("khe giua may giam con 600 mm"), b[0].Warning);
+            Check.Near("pitch with the shrunk gap", 950 + 600, b[1].X - b[0].X, 1e-6);
+            // nothing fits: equal spread and Fits = false
+            List<PlacedUnitPose> c = UnitPlacer.Place(Rect(0, 0, 2000, 2000), 2, W, H, 500, 1000, 0, 0);
+            Check.False("does not fit", c[0].Fits);
+            Check.True("grid warning", c[0].Warning.Contains("luoi khong vua phong"), c[0].Warning);
+            Check.Near("equal spread", 500, c[0].X, 1e-6);
+            // auto with a large wall distance steps down until the unit fits
+            List<PlacedUnitPose> d = UnitPlacer.Place(Rect(0, 0, 4000, 4000), 1, W, H, 2000, 0, 0, 0);
+            Check.True("auto fits after reducing", d[0].Fits);
+            Check.True("auto wall warning", d[0].Warning.Contains("khoang cach tuong giam con"), d[0].Warning);
+            // a gap below 300 is used as 300 with a warning
+            List<PlacedUnitPose> e = UnitPlacer.Place(Rect(0, 0, 10000, 4000), 2, W, H, 0, 100, 0, 0);
+            Check.Near("gap below 300 -> 300", 950 + 300, e[1].X - e[0].X, 1e-6);
+            Check.True("small gap warned", e[0].Warning.Length > 0);
+        }
+
+        private static void BackedGridCase()
+        {
+            double[][] room = Rect(0, 0, 5000, 4000);
+            WallChoice south = UnitWalls.Choose(room, new RoomNeighbour[0]);
+            UnitFamily wall = UnitCatalog.VrvWall;
+            UnitModel model = wall.Models[3];
+            double w = wall.WidthOf(model), depth = wall.HeightOf(model);
+            // defaults reproduce the old result
+            PlacedUnitPose oldOne = UnitWalls.PlaceBacked(south, wall, model, 2)[1];
+            PlacedUnitPose newOne = UnitWalls.PlaceBacked(south, wall, model, 2, 0, 0, 0, 0, room)[1];
+            Check.Near("default x", oldOne.X, newOne.X, 1e-9);
+            Check.Near("default y", oldOne.Y, newOne.Y, 1e-9);
+            // wall distance lifts the unit off the wall
+            PlacedUnitPose off = UnitWalls.PlaceBacked(south, wall, model, 1, 500, 0, 0, 0, room)[0];
+            Check.Near("500 off the wall", 500 + depth / 2, off.Y, 1e-6);
+            // gap along: pitch width + gap, centred
+            List<PlacedUnitPose> along = UnitWalls.PlaceBacked(south, wall, model, 2, 0, 500, 0, 0, room);
+            Check.Near("gap along pitch", w + 500, along[1].X - along[0].X, 1e-6);
+            Check.Near("gap along centred", 2500, (along[0].X + along[1].X) / 2, 1e-6);
+            // two rows: the second row depth + gap across further, same columns
+            List<PlacedUnitPose> grid = UnitWalls.PlaceBacked(south, wall, model, 4, 0, 0, 400, 2, room);
+            Check.Near("row 1 y", depth / 2, grid[0].Y, 1e-6);
+            Check.Near("row 2 y", depth / 2 + depth + 400, grid[2].Y, 1e-6);
+            Check.Near("row 2 same x", grid[0].X, grid[2].X, 1e-6);
+            Check.True("fits", grid.All(p => p.Fits) && grid[0].Warning == "");
+            // conflicts: wall reduced first, then the gap across, then Fits = false
+            double[][] r1000 = Rect(0, 0, 5000, 1000);
+            PlacedUnitPose c1 = UnitWalls.PlaceBacked(south, wall, model, 4, 500, 0, 400, 2, r1000)[0];
+            Check.True("wall reduced", c1.Warning.Contains("khoang cach tuong giam con " + (1000 - 2 * depth - 400).ToString("0")), c1.Warning);
+            Check.True("still fits", c1.Fits);
+            double[][] r800 = Rect(0, 0, 5000, 800);
+            PlacedUnitPose c2 = UnitWalls.PlaceBacked(south, wall, model, 4, 500, 0, 400, 2, r800)[0];
+            Check.True("wall to 0", c2.Warning.Contains("khoang cach tuong giam con 0 mm"), c2.Warning);
+            Check.True("gap reduced", c2.Warning.Contains("khe giua hang giam con " + (800 - 2 * depth).ToString("0") + " mm"), c2.Warning);
+            double[][] r700 = Rect(0, 0, 5000, 700);
+            PlacedUnitPose c3 = UnitWalls.PlaceBacked(south, wall, model, 4, 500, 0, 400, 2, r700)[0];
+            Check.False("does not fit", c3.Fits);
+            Check.True("grid warning", c3.Warning.Contains("luoi khong vua phong"), c3.Warning);
+        }
+
+        private static void SettingsSpacingCase()
+        {
+            UnitSettings d = new UnitSettings();
+            Check.Near("wall unset", -1, d.WallMm);
+            Check.Near("cassette default wall 2000 (user 05/12)", 2000, d.WallFor(UnitCatalog.Cassette));
+            Check.Near("wall unit default 0", 0, d.WallFor(UnitCatalog.VrvWall));
+            Check.Near("floor unit default 2000", 2000, d.WallFor(UnitCatalog.LocalFloor));
+            UnitSettings s = new UnitSettings { WallMm = 500, GapAlongMm = 800, GapAcrossMm = 1200, Rows = 3 };
+            UnitSettings back = UnitSettings.Deserialize(s.Serialize());
+            Check.Near("wall", 500, back.WallMm);
+            Check.Near("gap along", 800, back.GapAlongMm);
+            Check.Near("gap across", 1200, back.GapAcrossMm);
+            Check.Equal("rows", 3, back.Rows);
+            Check.Near("unset wall round trip", -1, UnitSettings.Deserialize(d.Serialize()).WallMm);
+            // the old key is an alias of wall
+            UnitSettings alias = UnitSettings.Deserialize("clearance=700");
+            Check.Near("clearance sets wall", 700, alias.WallMm);
+            Check.Near("clearance reads wall", 700, alias.Clearance);
+            Check.Near("wall key", 900, UnitSettings.Deserialize("wall=900").Clearance);
+            // bad values keep the defaults
+            UnitSettings bad = UnitSettings.Deserialize("wall=9000\ngapalong=9\ngapacross=20000\nrows=11\nrows=x");
+            Check.Near("bad wall", -1, bad.WallMm);
+            Check.Near("gap along 0..300 accepted", 9, bad.GapAlongMm);
+            Check.Near("bad gap across", 0, bad.GapAcrossMm);
+            Check.Equal("bad rows", 0, bad.Rows);
+            string error;
+            Check.False("invalid wall", new UnitSettings { WallMm = 6000 }.IsValid(out error));
+            Check.False("invalid gap", new UnitSettings { GapAlongMm = 20000 }.IsValid(out error));
+            Check.False("invalid rows", new UnitSettings { Rows = 11 }.IsValid(out error));
+            Check.True("unset wall valid", d.IsValid(out error), error);
         }
 
         private static void DuctedCase()

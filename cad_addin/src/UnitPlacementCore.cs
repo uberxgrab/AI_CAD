@@ -363,8 +363,30 @@ namespace HvacAiCadAddin.Units
 
         public const string RoomLayer = "HVAC-ROOM";
 
-        /// <summary>Free space kept between a unit and the walls (mm).</summary>
-        public double Clearance = 600;
+        /// <summary>Minimum distance to the walls (mm); -1 = the family default (<see cref="UnitGrid.DefaultWallMm"/>). Section 3 of docs/UNIT_SPACING_PLAN.md.</summary>
+        public double WallMm = -1;
+
+        /// <summary>Clear distance between neighbours in a row (mm); 0 = auto (equal spread).</summary>
+        public double GapAlongMm;
+
+        /// <summary>Clear distance between rows (mm); 0 = auto.</summary>
+        public double GapAcrossMm;
+
+        /// <summary>Number of rows; 0 = auto.</summary>
+        public int Rows;
+
+        /// <summary>Alias of <see cref="WallMm"/> (the old setting). Reads the default of a non-wall family when nothing is set; a negative value is invalid.</summary>
+        public double Clearance
+        {
+            get { return WallMm >= 0 ? WallMm : WallMm == -1 ? UnitGrid.DefaultWallMm(false) : WallMm; }
+            set { WallMm = value < 0 || double.IsNaN(value) ? -2 : value; }
+        }
+
+        /// <summary>The wall distance for a family: the set value, else the family default (0 for wall units, 2000 for the others).</summary>
+        public double WallFor(UnitFamily family)
+        {
+            return WallMm >= 0 ? WallMm : UnitGrid.DefaultWallMm(family != null && family.Mount == UnitMount.Wall);
+        }
 
         /// <summary>The largest Daikin index a room may use for one unit.</summary>
         public int MaxIndex = 140;
@@ -379,8 +401,15 @@ namespace HvacAiCadAddin.Units
         public bool IsValid(out string error)
         {
             error = null;
-            if (double.IsNaN(Clearance) || Clearance < 0 || Clearance > 5000)
+            string gapWarning;
+            if (double.IsNaN(WallMm) || (WallMm != -1 && !UnitGrid.ValidWall(WallMm)))
                 error = "The wall clearance must be between 0 and 5000 mm.";
+            else if (!UnitGrid.ValidGap(GapAlongMm, out gapWarning))
+                error = "The gap along must be 0 (auto) or 300 to 10000 mm.";
+            else if (!UnitGrid.ValidGap(GapAcrossMm, out gapWarning))
+                error = "The gap across must be 0 (auto) or 300 to 10000 mm.";
+            else if (!UnitGrid.ValidRows(Rows))
+                error = "The number of rows must be between 0 (auto) and 10.";
             else if (double.IsNaN(Tolerance) || Tolerance < 0 || Tolerance > 0.5)
                 error = "The tolerance must be between 0 and 50 percent.";
             else if (MaxUnitsPerRoom < 1 || MaxUnitsPerRoom > 50)
@@ -393,7 +422,10 @@ namespace HvacAiCadAddin.Units
         public string Serialize()
         {
             StringBuilder text = new StringBuilder();
-            text.Append("clearance=").Append(Clearance.ToString("R", CultureInfo.InvariantCulture)).Append('\n');
+            text.Append("wall=").Append(WallMm.ToString("R", CultureInfo.InvariantCulture)).Append('\n');
+            text.Append("gapalong=").Append(GapAlongMm.ToString("R", CultureInfo.InvariantCulture)).Append('\n');
+            text.Append("gapacross=").Append(GapAcrossMm.ToString("R", CultureInfo.InvariantCulture)).Append('\n');
+            text.Append("rows=").Append(Rows.ToString(CultureInfo.InvariantCulture)).Append('\n');
             text.Append("maxindex=").Append(MaxIndex.ToString(CultureInfo.InvariantCulture)).Append('\n');
             text.Append("tolerance=").Append(Tolerance.ToString("R", CultureInfo.InvariantCulture)).Append('\n');
             text.Append("maxunits=").Append(MaxUnitsPerRoom.ToString(CultureInfo.InvariantCulture)).Append('\n');
@@ -421,8 +453,22 @@ namespace HvacAiCadAddin.Units
                 switch (key)
                 {
                     case "clearance":
-                        if (TryNumber(value, out number) && number >= 0 && number <= 5000)
-                            settings.Clearance = number;
+                    case "wall":
+                        if (TryNumber(value, out number) && ((number >= 0 && number <= 5000) || (key == "wall" && number == -1)))
+                            settings.WallMm = number;
+                        break;
+                    case "gapalong":
+                        string ignored;
+                        if (TryNumber(value, out number) && UnitGrid.ValidGap(number, out ignored))
+                            settings.GapAlongMm = number;
+                        break;
+                    case "gapacross":
+                        if (TryNumber(value, out number) && UnitGrid.ValidGap(number, out ignored))
+                            settings.GapAcrossMm = number;
+                        break;
+                    case "rows":
+                        if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out whole) && UnitGrid.ValidRows(whole))
+                            settings.Rows = whole;
                         break;
                     case "maxindex":
                         if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out whole) && whole > 0)
@@ -828,6 +874,9 @@ namespace HvacAiCadAddin.Units
 
         /// <summary>False when the room is too small for the unit with its clearance (it is still placed).</summary>
         public bool Fits = true;
+
+        /// <summary>Vietnamese warnings of the grid placement (wall distance or gap reduced, grid does not fit), on the first unit of a room; "" when none.</summary>
+        public string Warning = "";
     }
 
     public static class UnitPlacer
@@ -935,9 +984,10 @@ namespace HvacAiCadAddin.Units
                 {
                     double hw = width / 2 + clearances[c], hh = height / 2 + clearances[c];
                     spot = Find(local, minX, minY, maxX, maxY, hw, hh, width, height, placed, alongX,
-                        count > 1 ? slabLo : lo, count > 1 ? slabHi : hi);
+                        count > 1 ? slabLo : lo, count > 1 ? slabHi : hi, double.NegativeInfinity, double.PositiveInfinity);
                     if (spot == null && count > 1)
-                        spot = Find(local, minX, minY, maxX, maxY, hw, hh, width, height, placed, alongX, lo, hi);
+                        spot = Find(local, minX, minY, maxX, maxY, hw, hh, width, height, placed, alongX, lo, hi,
+                            double.NegativeInfinity, double.PositiveInfinity);
                     if (spot != null && c > 0)
                         fits = false;
                 }
@@ -959,6 +1009,160 @@ namespace HvacAiCadAddin.Units
                 double wx = spot[0] * cos - spot[1] * sin;
                 double wy = spot[0] * sin + spot[1] * cos;
                 result.Add(new PlacedUnitPose { X = wx, Y = wy, Rotation = angle, Fits = fits });
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Grid placement of cassettes (docs/UNIT_SPACING_PLAN.md S2): frame = dominant wall angle, along = long axis of the room; rows x columns
+        /// from <see cref="UnitGrid.Shape"/> (rows 0 = auto). Both gaps 0: each unit in its cell at the roomiest point (the wall distance is
+        /// reduced in steps when nothing fits). A gap above 0: pitch width + gap, group centred; conflicts: wall distance down to 0 first, then the
+        /// gap down to 300, then equal spread with Fits = false. Warnings (Vietnamese, no diacritics) are on the first pose.
+        /// </summary>
+        public static List<PlacedUnitPose> Place(double[][] polygon, int count, double width, double height,
+            double wall, double gapAlong, double gapAcross, int rows)
+        {
+            List<PlacedUnitPose> result = new List<PlacedUnitPose>();
+            if (polygon == null || polygon.Length < 3 || count < 1)
+                return result;
+            if (wall < 0 || double.IsNaN(wall))
+                wall = 0;
+            List<string> notes = new List<string>();
+            if (gapAlong > 0 && gapAlong < UnitGap)
+            {
+                notes.Add("khe doc nho hon " + UnitGap.ToString("0", CultureInfo.InvariantCulture) + " mm, dung " + UnitGap.ToString("0", CultureInfo.InvariantCulture) + " mm");
+                gapAlong = UnitGap;
+            }
+
+            if (gapAcross > 0 && gapAcross < UnitGap)
+            {
+                notes.Add("khe ngang nho hon " + UnitGap.ToString("0", CultureInfo.InvariantCulture) + " mm, dung " + UnitGap.ToString("0", CultureInfo.InvariantCulture) + " mm");
+                gapAcross = UnitGap;
+            }
+
+            double angle = DominantAngle(polygon);
+            double cos = Math.Cos(angle), sin = Math.Sin(angle);
+            double[][] local = new double[polygon.Length][];
+            for (int i = 0; i < polygon.Length; i++)
+                local[i] = new[] { polygon[i][0] * cos + polygon[i][1] * sin, -polygon[i][0] * sin + polygon[i][1] * cos };
+
+            double minX, minY, maxX, maxY;
+            Bounds(local, out minX, out minY, out maxX, out maxY);
+            bool alongX = (maxX - minX) >= (maxY - minY);
+            double lo = alongX ? minX : minY, hi = alongX ? maxX : maxY;
+            double vLo = alongX ? minY : minX, vHi = alongX ? maxY : maxX;
+            double sizeU = alongX ? width : height, sizeV = alongX ? height : width;
+            double length = hi - lo, shortSide = vHi - vLo;
+
+            int cols;
+            int shaped = UnitGrid.Shape(count, rows, length, shortSide, out cols);
+            int[] rowCounts = UnitGrid.RowCounts(count, shaped, cols);
+            int nrows = 0;
+            foreach (int n in rowCounts)
+                if (n > 0)
+                    nrows++;
+
+            List<double[]> spots = new List<double[]>();
+            List<bool> fitted = new List<bool>();
+            if (gapAlong > 0 || gapAcross > 0)
+            {
+                double needU = gapAlong > 0 ? cols * sizeU + (cols - 1) * gapAlong : cols * sizeU;
+                double needV = gapAcross > 0 ? nrows * sizeV + (nrows - 1) * gapAcross : nrows * sizeV;
+                double usedWall = Math.Min(wall, Math.Max(0, Math.Min((length - needU) / 2, (shortSide - needV) / 2)));
+                if (usedWall < wall - 1e-6)
+                    notes.Add("khoang cach tuong giam con " + usedWall.ToString("0", CultureInfo.InvariantCulture) + " mm");
+                bool fitsU, fitsV;
+                double gapU, gapV;
+                double[] cu = UnitGrid.Pitch(sizeU, gapAlong, length - 2 * usedWall, cols, out fitsU, out gapU);
+                double[] cv = UnitGrid.Pitch(sizeV, gapAcross, shortSide - 2 * usedWall, nrows, out fitsV, out gapV);
+                if (gapAlong > 0 && fitsU && cols > 1 && gapU < gapAlong - 1e-6)
+                    notes.Add("khe giua may giam con " + gapU.ToString("0", CultureInfo.InvariantCulture) + " mm");
+                if (gapAcross > 0 && fitsV && nrows > 1 && gapV < gapAcross - 1e-6)
+                    notes.Add("khe giua hang giam con " + gapV.ToString("0", CultureInfo.InvariantCulture) + " mm");
+                bool grid = fitsU && fitsV;
+                int index = 0;
+                for (int r = 0; r < nrows; r++)
+                {
+                    int m = rowCounts[r];
+                    double shift = cols > 0 && m > 0 ? (cu[cols - 1] - cu[m - 1]) / 2 : 0;
+                    for (int k = 0; k < m; k++, index++)
+                    {
+                        double u = lo + usedWall + cu[k] + shift, v = vLo + usedWall + cv[r];
+                        double[] spot = alongX ? new[] { u, v } : new[] { v, u };
+                        spots.Add(spot);
+                        fitted.Add(grid && BoxInside(local, spot[0], spot[1], width / 2, height / 2));
+                    }
+                }
+
+                if (!grid || fitted.Contains(false))
+                    notes.Add("luoi khong vua phong");
+            }
+            else
+            {
+                List<double[]> placed = new List<double[]>();
+                double minUsed = wall;
+                bool anyFail = false;
+                int index = 0;
+                for (int r = 0; r < nrows; r++)
+                {
+                    int m = rowCounts[r];
+                    double rowLo = vLo + shortSide * r / nrows, rowHi = vLo + shortSide * (r + 1) / nrows;
+                    for (int k = 0; k < m; k++, index++)
+                    {
+                        double slabLo = lo + length * k / m, slabHi = lo + length * (k + 1) / m;
+                        double acrossLo = nrows > 1 ? rowLo : double.NegativeInfinity;
+                        double acrossHi = nrows > 1 ? rowHi : double.PositiveInfinity;
+                        double[] spot = null;
+                        double used = wall;
+                        while (spot == null)
+                        {
+                            double hw = width / 2 + used, hh = height / 2 + used;
+                            spot = Find(local, minX, minY, maxX, maxY, hw, hh, width, height, placed, alongX,
+                                m > 1 ? slabLo : lo, m > 1 ? slabHi : hi, acrossLo, acrossHi);
+                            if (spot == null && (count > 1))
+                                spot = Find(local, minX, minY, maxX, maxY, hw, hh, width, height, placed, alongX, lo, hi,
+                                    double.NegativeInfinity, double.PositiveInfinity);
+                            if (spot != null || used <= 0)
+                                break;
+                            used = Math.Max(0, used - 250);
+                        }
+
+                        bool ok = spot != null;
+                        if (ok)
+                            minUsed = Math.Min(minUsed, used);
+                        else
+                        {
+                            anyFail = true;
+                            double[] pole = Pole(local);
+                            spot = new[] { pole[0], pole[1] };
+                            if (count > 1)
+                            {
+                                double middle = (slabLo + slabHi) / 2;
+                                spot = alongX ? new[] { middle, pole[1] } : new[] { pole[0], middle };
+                            }
+                        }
+
+                        placed.Add(spot);
+                        spots.Add(spot);
+                        fitted.Add(ok);
+                    }
+                }
+
+                if (minUsed < wall - 1e-6)
+                    notes.Add("khoang cach tuong giam con " + minUsed.ToString("0", CultureInfo.InvariantCulture) + " mm");
+                if (anyFail)
+                    notes.Add("luoi khong vua phong");
+            }
+
+            for (int i = 0; i < spots.Count; i++)
+            {
+                double wx = spots[i][0] * cos - spots[i][1] * sin;
+                double wy = spots[i][0] * sin + spots[i][1] * cos;
+                result.Add(new PlacedUnitPose
+                {
+                    X = wx, Y = wy, Rotation = angle, Fits = fitted[i], Warning = i == 0 ? string.Join("; ", notes) : ""
+                });
             }
 
             return result;
@@ -1000,7 +1204,8 @@ namespace HvacAiCadAddin.Units
         // The best centre in the slab: the farthest from the walls whose clearance box fits the room and
         // does not touch an earlier unit. Ties go to the middle of the slab.
         private static double[] Find(double[][] local, double minX, double minY, double maxX, double maxY,
-            double hw, double hh, double width, double height, List<double[]> placed, bool alongX, double slabLo, double slabHi)
+            double hw, double hh, double width, double height, List<double[]> placed, bool alongX, double slabLo, double slabHi,
+            double acrossLo, double acrossHi)
         {
             double need = Math.Min(hw, hh);
             double step = GridStep(minX, minY, maxX, maxY, need);
@@ -1008,25 +1213,31 @@ namespace HvacAiCadAddin.Units
             double bestX = 0, bestY = 0, bestScore = double.NegativeInfinity;
             bool found = false;
             Scan(local, minX, minY, maxX, maxY, step, hw, hh, width, height, need, placed, alongX, slabLo, slabHi, middle,
-                ref bestX, ref bestY, ref bestScore, ref found);
+                acrossLo, acrossHi, ref bestX, ref bestY, ref bestScore, ref found);
             if (!found)
                 return null;
             double fine = step / 4;
             Scan(local, bestX - step, bestY - step, bestX + step, bestY + step, fine, hw, hh, width, height, need, placed,
-                alongX, slabLo, slabHi, middle, ref bestX, ref bestY, ref bestScore, ref found);
+                alongX, slabLo, slabHi, middle, acrossLo, acrossHi, ref bestX, ref bestY, ref bestScore, ref found);
             return new[] { bestX, bestY };
         }
 
         private static void Scan(double[][] local, double x0, double y0, double x1, double y1, double step,
             double hw, double hh, double width, double height, double need, List<double[]> placed, bool alongX,
-            double slabLo, double slabHi, double middle, ref double bestX, ref double bestY, ref double bestScore, ref bool found)
+            double slabLo, double slabHi, double middle, double acrossLo, double acrossHi,
+            ref double bestX, ref double bestY, ref double bestScore, ref bool found)
         {
+            bool bounded = !double.IsInfinity(acrossLo) && !double.IsInfinity(acrossHi);
+            double middleAcross = bounded ? (acrossLo + acrossHi) / 2 : 0;
             for (double y = y0; y <= y1 + 1e-9; y += step)
             {
                 for (double x = x0; x <= x1 + 1e-9; x += step)
                 {
                     double along = alongX ? x : y;
                     if (along < slabLo - 1e-9 || along > slabHi + 1e-9)
+                        continue;
+                    double across = alongX ? y : x;
+                    if (across < acrossLo - 1e-9 || across > acrossHi + 1e-9)
                         continue;
                     if (!Inside(local, x, y))
                         continue;
@@ -1037,7 +1248,10 @@ namespace HvacAiCadAddin.Units
                         continue;
                     if (!BoxInside(local, x, y, hw, hh))
                         continue;
-                    double score = d - 0.001 * Math.Abs(along - middle);
+                    // several rows: the centre of the row band first (the roomiest point of a band is on its edge); one row: the roomiest point
+                    double score = bounded
+                        ? 0.001 * d - Math.Abs(across - middleAcross) - 0.001 * Math.Abs(along - middle)
+                        : d - 0.001 * Math.Abs(along - middle);
                     if (!found || score > bestScore)
                     {
                         found = true;
@@ -1432,18 +1646,118 @@ namespace HvacAiCadAddin.Units
         /// </summary>
         public static List<PlacedUnitPose> PlaceBacked(WallChoice wall, UnitFamily family, UnitModel model, int count)
         {
+            return PlaceBacked(wall, family, model, count, 0, 0, 0, 0, null);
+        }
+
+        /// <summary>
+        /// Rows of backed units (docs/UNIT_SPACING_PLAN.md S2): row 1 at <paramref name="wallMm"/> from the wall (0 = back on the wall), further rows at
+        /// depth + gap across; along the wall the pitch is width + gap along (centred), or the equal spread when gap along is 0. rows 0 = one row.
+        /// Conflicts: the wall distance is reduced first (down to 0), then the gap across down to 300, then Fits = false; the room depth comes from
+        /// <paramref name="polygon"/> (null: unlimited). Warnings are on the first pose.
+        /// </summary>
+        public static List<PlacedUnitPose> PlaceBacked(WallChoice wall, UnitFamily family, UnitModel model, int count,
+            double wallMm, double gapAlong, double gapAcross, int rows, double[][] polygon)
+        {
             List<PlacedUnitPose> poses = new List<PlacedUnitPose>();
             if (wall == null || count < 1)
                 return poses;
             double width = family.WidthOf(model), depth = family.HeightOf(model);
-            bool fits = count * width + (count - 1) * UnitPlacer.UnitGap <= wall.Length + 1e-6;
-            for (int k = 0; k < count; k++)
+            List<string> notes = new List<string>();
+            if (gapAlong > 0 && gapAlong < UnitPlacer.UnitGap)
+                gapAlong = UnitPlacer.UnitGap;
+            if (gapAcross > 0 && gapAcross < UnitPlacer.UnitGap)
+                gapAcross = UnitPlacer.UnitGap;
+            int cols = count;
+            int nrows = 1;
+            if (rows > 1)
             {
-                double[] on = wall.PointAt((k + 0.5) / count * wall.Length);
-                poses.Add(new PlacedUnitPose
+                nrows = Math.Min(rows, count);
+                cols = (count + nrows - 1) / nrows;
+            }
+
+            int[] rowCounts = UnitGrid.RowCounts(count, nrows, cols);
+            nrows = 0;
+            foreach (int n in rowCounts)
+                if (n > 0)
+                    nrows++;
+
+            double room = double.PositiveInfinity;
+            if (polygon != null)
+            {
+                room = 0;
+                foreach (double[] p in polygon)
+                    room = Math.Max(room, (p[0] - wall.A[0]) * wall.Normal[0] + (p[1] - wall.A[1]) * wall.Normal[1]);
+            }
+
+            double usedWall = Math.Max(0, wallMm);
+            bool fits = true;
+            if (!double.IsInfinity(room))
+            {
+                double rowsDepth = nrows * depth;
+                if (usedWall + rowsDepth + (nrows - 1) * (nrows > 1 && gapAcross > 0 ? gapAcross : 0) > room + 1e-6)
                 {
-                    X = on[0] + wall.Normal[0] * depth / 2, Y = on[1] + wall.Normal[1] * depth / 2, Rotation = wall.FrontRotation, Fits = fits
-                });
+                    double allowed = room - rowsDepth - (nrows - 1) * (nrows > 1 && gapAcross > 0 ? gapAcross : 0);
+                    if (allowed >= 0)
+                        usedWall = Math.Min(usedWall, allowed);
+                    else
+                    {
+                        usedWall = 0;
+                        if (nrows > 1 && gapAcross > 0)
+                        {
+                            double g = (room - rowsDepth) / (nrows - 1);
+                            if (g >= UnitGrid.GapMin - 1e-6)
+                            {
+                                gapAcross = g;
+                                notes.Add("khe giua hang giam con " + g.ToString("0", CultureInfo.InvariantCulture) + " mm");
+                            }
+                            else
+                            {
+                                gapAcross = UnitGrid.GapMin;
+                                fits = false;
+                            }
+                        }
+                        else
+                            fits = false;
+                    }
+
+                    if (usedWall < wallMm - 1e-6)
+                        notes.Add("khoang cach tuong giam con " + usedWall.ToString("0", CultureInfo.InvariantCulture) + " mm");
+                }
+            }
+
+            double[] rowCentre = new double[nrows];
+            for (int r = 0; r < nrows; r++)
+            {
+                if (nrows > 1 && gapAcross <= 0 && !double.IsInfinity(room))
+                    rowCentre[r] = usedWall + (r + 0.5) / nrows * Math.Max(room - usedWall, nrows * depth);
+                else
+                    rowCentre[r] = usedWall + depth / 2 + r * (depth + (gapAcross > 0 ? gapAcross : UnitPlacer.UnitGap));
+            }
+
+            bool fitsAlong;
+            double gapUsed;
+            double[] cu = UnitGrid.Pitch(width, gapAlong, wall.Length, cols, out fitsAlong, out gapUsed);
+            if (gapAlong > 0 && fitsAlong && cols > 1 && gapUsed < gapAlong - 1e-6)
+                notes.Add("khe giua may giam con " + gapUsed.ToString("0", CultureInfo.InvariantCulture) + " mm");
+            if (!fitsAlong)
+                fits = false;
+            if (!fits)
+                notes.Add("luoi khong vua phong");
+
+            for (int r = 0; r < nrows; r++)
+            {
+                int m = rowCounts[r];
+                double shift = (cu[cols - 1] - cu[m - 1]) / 2;
+                for (int k = 0; k < m; k++)
+                {
+                    double[] on = wall.PointAt(cu[k] + shift);
+                    double d = rowCentre[r];
+                    poses.Add(new PlacedUnitPose
+                    {
+                        X = on[0] + wall.Normal[0] * d, Y = on[1] + wall.Normal[1] * d, Rotation = wall.FrontRotation, Fits = fits,
+                        Warning = poses.Count == 0 ? string.Join("; ", notes) : ""
+                    });
+                }
             }
 
             return poses;

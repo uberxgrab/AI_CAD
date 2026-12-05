@@ -184,6 +184,8 @@ namespace HvacAiCadAddin.Commands
             toleranceBox.Text = (last.Tolerance * 100).ToString("0.##", CultureInfo.InvariantCulture);
             maxUnitsBox.Text = last.MaxUnitsPerRoom.ToString(CultureInfo.InvariantCulture);
             clearanceBox.Text = last.Clearance.ToString("0.##", CultureInfo.InvariantCulture);
+            shownClearance = last.Clearance;
+            clearanceExplicit = last.WallMm >= 0;
             AddOption(options, "Unit block", familyBox);
             AddOption(options, "Largest unit", maxIndexBox);
             AddOption(options, "May be under load (%)", toleranceBox);
@@ -438,6 +440,10 @@ namespace HvacAiCadAddin.Commands
                 + unitsTotal.ToString(CultureInfo.InvariantCulture) + " units";
         }
 
+        // The wall distance shown in the dialog; settings.WallMm stays -1 (family default) unless the user changed it or it was already set.
+        private double shownClearance;
+        private bool clearanceExplicit;
+
         private bool IsUsed(int index)
         {
             object used = grid.Rows[index].Cells[ColUse].Value;
@@ -458,7 +464,8 @@ namespace HvacAiCadAddin.Commands
             }
 
             settings.Tolerance = tolerance / 100;
-            settings.Clearance = clearance;
+            if (clearanceExplicit || Math.Abs(clearance - shownClearance) > 1e-9)
+                settings.Clearance = clearance;
             settings.MaxUnitsPerRoom = units;
             string error;
             if (!settings.IsValid(out error))
