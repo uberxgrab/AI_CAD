@@ -2288,6 +2288,16 @@ namespace UnitCoreTests
             Check.Near("clearance sets wall", 700, alias.WallMm);
             Check.Near("clearance reads wall", 700, alias.Clearance);
             Check.Near("wall key", 900, UnitSettings.Deserialize("wall=900").Clearance);
+            // fix 05/12: a legacy clearance is for non-ducted units only; wall= also reaches ducted units; both survive save / load
+            UnitSettings legacy = UnitSettings.Deserialize(UnitSettings.Deserialize("clearance=600").Serialize());
+            Check.True("legacy clearance survives a round trip", legacy.WallIsLegacyClearance && legacy.WallMm == 600);
+            Check.Near("legacy clearance: ducted keeps the offset", UnitSpacing.DuctedDefaultWallMm, UnitSpacing.Resolve(null, legacy, null, true, false).WallMm);
+            Check.Near("legacy clearance: non-ducted uses it", 600, UnitSpacing.Resolve(null, legacy, null, false, false).WallMm);
+            UnitSettings explicitWall = UnitSettings.Deserialize(UnitSettings.Deserialize("wall=2000").Serialize());
+            Check.True("wall key is not legacy", !explicitWall.WallIsLegacyClearance && explicitWall.WallMm == 2000);
+            Check.Near("wall=: ducted uses it", 2000, UnitSpacing.Resolve(null, explicitWall, null, true, false).WallMm);
+            Check.Near("legacy clearance: a row wall still wins for ducted", 300,
+                UnitSpacing.Resolve(new RoomSpacing { WallMm = 300 }, legacy, null, true, false).WallMm);
             // bad values keep the defaults
             UnitSettings bad = UnitSettings.Deserialize("wall=9000\ngapalong=9\ngapacross=20000\nrows=11\nrows=x");
             Check.Near("bad wall", -1, bad.WallMm);

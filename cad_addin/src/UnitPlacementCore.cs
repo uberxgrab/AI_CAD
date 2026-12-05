@@ -375,11 +375,16 @@ namespace HvacAiCadAddin.Units
         /// <summary>Number of rows; 0 = auto.</summary>
         public int Rows;
 
-        /// <summary>Alias of <see cref="WallMm"/> (the old setting). Reads the default of a non-wall family when nothing is set; a negative value is invalid.</summary>
+        /// <summary>True when WallMm came only from the old clearance setting (key clearance=, untouched dialog value, bridge clearance):
+        /// it then applies to NON-ducted units only (user rule 05/12: ducted units get a wall distance only from an explicit wall / wall_mm).</summary>
+        public bool WallIsLegacyClearance;
+
+        /// <summary>The old setting: the wall distance of NON-ducted units (sets <see cref="WallMm"/> with <see cref="WallIsLegacyClearance"/>).
+        /// Reads the default of a non-wall family when nothing is set; a negative value is invalid.</summary>
         public double Clearance
         {
             get { return WallMm >= 0 ? WallMm : WallMm == -1 ? UnitGrid.DefaultWallMm(false) : WallMm; }
-            set { WallMm = value < 0 || double.IsNaN(value) ? -2 : value; }
+            set { WallMm = value < 0 || double.IsNaN(value) ? -2 : value; WallIsLegacyClearance = true; }
         }
 
         /// <summary>The wall distance for a family: the set value, else the family default (0 for wall units, 2000 for the others).</summary>
@@ -447,7 +452,10 @@ namespace HvacAiCadAddin.Units
             if ((along > 0 && along < UnitGrid.GapMin) || (across > 0 && across < UnitGrid.GapMin))
                 warning = "A gap below " + UnitGrid.GapMin.ToString("0", CultureInfo.InvariantCulture) + " mm is accepted but the units will be tight.";
             if (wallExplicit)
+            {
                 WallMm = wall;
+                WallIsLegacyClearance = false;
+            }
             GapAlongMm = along;
             GapAcrossMm = across;
             Rows = rows;
@@ -462,7 +470,7 @@ namespace HvacAiCadAddin.Units
         public string Serialize()
         {
             StringBuilder text = new StringBuilder();
-            text.Append("wall=").Append(WallMm.ToString("R", CultureInfo.InvariantCulture)).Append('\n');
+            text.Append(WallIsLegacyClearance && WallMm >= 0 ? "clearance=" : "wall=").Append(WallMm.ToString("R", CultureInfo.InvariantCulture)).Append('\n');
             text.Append("gapalong=").Append(GapAlongMm.ToString("R", CultureInfo.InvariantCulture)).Append('\n');
             text.Append("gapacross=").Append(GapAcrossMm.ToString("R", CultureInfo.InvariantCulture)).Append('\n');
             text.Append("rows=").Append(Rows.ToString(CultureInfo.InvariantCulture)).Append('\n');
@@ -495,7 +503,10 @@ namespace HvacAiCadAddin.Units
                     case "clearance":
                     case "wall":
                         if (TryNumber(value, out number) && ((number >= 0 && number <= 5000) || (key == "wall" && number == -1)))
+                        {
                             settings.WallMm = number;
+                            settings.WallIsLegacyClearance = key == "clearance";
+                        }
                         break;
                     case "gapalong":
                         string ignored;

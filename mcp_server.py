@@ -484,7 +484,7 @@ def propose_units(max_kw: float | None = None, max_units: int | None = None, cle
     """HVACPLACEUNITS on the room outlines the user selected in CAD (rooms with a load from propose_loads; others are
     listed in rooms_without_load): per room the smallest Daikin cassette (FCU-CAS-n kW of the template) covering the
     load within tolerance_pct (default 3), split into equal units above max_kw (default 16 kW, index 140) up to
-    max_units (default 6), placed wall_mm (= clearance) from the walls; CAD previews them and the user answers
+    max_units (default 6), placed wall_mm (= clearance, non-ducted) from the walls; CAD previews them and the user answers
     Yes/No there (one undo group; earlier units of the same rooms are replaced). Values not passed keep the dialog's
     remembered ones. family = the project default unit family (FCU-CAS cassette, FCU-WALL, FCU-DUCT, IU-CAS, IU-WALL,
     IU-DUCT, IU-AP-TRAN, IU-TU-DUNG, IDU; default the dialog's, the cassette); rooms = [{room: id, family, variant,
@@ -502,7 +502,7 @@ def propose_units(max_kw: float | None = None, max_units: int | None = None, cle
     rows (each 0 = automatic equal spread, else 300-10000; 1-299 is refused); rows = number of rows (0 = automatic: wall /
     ceiling / floor units and ducted units use one row; 1-10; all ducted rows face one way). Precedence: the room's own item or
     review row > the project values of this call > the room type (get_unit_profiles) > the defaults. Gaps win over the wall
-    distance, with a warning. clearance = the old name of wall_mm (both given and different is refused).
+    distance, with a warning. clearance = old name of wall_mm for non-ducted units; ducted units use wall_mm only (both given and different is refused).
     An unknown variant is refused with the list of valid ones."""
     return cad_tools.propose_units(max_kw, max_units, clearance, tolerance_pct, session, privacy_mode, _progress(ctx),
                                    family, rooms, wall_mm, gap_along_mm, gap_across_mm, rows)
@@ -526,7 +526,7 @@ def propose_load_units(safety_factor: float | None = None, max_kw: float | None 
     That can take minutes or hours: do NOT call propose_routes or another step, tell the user you wait for their review,
     ask when they are done, then call cad_result(id=review_id): state review_open (still reviewing) | committed
     (written: rooms, units, total_kw, csv_file) | cancelled | abandoned (drafts erased / undone, the drawing closed).
-    A second review is refused while one is open in the drawing. safety_factor 0.5-3, max_kw, max_units, clearance (= wall_mm),
+    A second review is refused while one is open in the drawing. safety_factor 0.5-3, max_kw, max_units, clearance (= wall_mm of non-ducted units only),
     tolerance_pct as in propose_loads / propose_units (not passed = the dialogs' remembered values; nothing is saved).
     family and rooms = [{room: id, type, w_per_m2, family, model, units, variant, flex_mm, offset_mm, reach_mm, wall_mm, gap_along_mm,
     gap_across_mm, rows}] as in propose_units
@@ -538,7 +538,7 @@ def propose_load_units(safety_factor: float | None = None, max_kw: float | None 
     rows (each 0 = automatic equal spread, else 300-10000; 1-299 is refused); rows = number of rows (0 = automatic: wall /
     ceiling / floor units and ducted units use one row; 1-10; all ducted rows face one way). Precedence: the room's own item or
     review row > the project values of this call > the room type (get_unit_profiles) > the defaults. Gaps win over the wall
-    distance, with a warning. clearance = the old name of wall_mm (both given and different is refused).
+    distance, with a warning. clearance = old name of wall_mm for non-ducted units; ducted units use wall_mm only (both given and different is refused).
     review=false is refused: propose_loads then propose_units stay as the Yes/No flow."""
     return cad_tools.propose_load_units(safety_factor, max_kw, max_units, clearance, tolerance_pct, review, session,
                                         privacy_mode, _progress(ctx), family, rooms, wall_mm, gap_along_mm,

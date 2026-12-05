@@ -1786,7 +1786,10 @@ namespace HvacAiCadAddin.Commands
             if (args.Clearance.HasValue)
                 settings.Clearance = args.Clearance.Value;
             if (args.WallMm.HasValue)
+            {
                 settings.WallMm = args.WallMm.Value;
+                settings.WallIsLegacyClearance = false;
+            }
             if (args.GapAlongMm.HasValue)
                 settings.GapAlongMm = args.GapAlongMm.Value;
             if (args.GapAcrossMm.HasValue)

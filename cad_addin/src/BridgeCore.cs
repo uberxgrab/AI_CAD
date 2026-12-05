@@ -2541,7 +2541,7 @@ namespace HvacAiCadAddin.Bridge
         /// <summary>Free space between a unit and the walls (mm, 0-5000).</summary>
         [DataMember(Name = "clearance", EmitDefaultValue = false)] public double? Clearance;
 
-        /// <summary>Plan S6 (docs/UNIT_SPACING_PLAN.md): project wall distance (alias of clearance), gaps along / across and rows (0 = automatic).</summary>
+        /// <summary>Plan S6 (docs/UNIT_SPACING_PLAN.md): project wall distance (clearance = its old name, non-ducted only), gaps along / across and rows (0 = automatic).</summary>
         [DataMember(Name = "wall_mm", EmitDefaultValue = false)] public double? WallMm;
         [DataMember(Name = "gap_along_mm", EmitDefaultValue = false)] public double? GapAlongMm;
         [DataMember(Name = "gap_across_mm", EmitDefaultValue = false)] public double? GapAcrossMm;
@@ -2605,7 +2605,7 @@ namespace HvacAiCadAddin.Bridge
         [DataMember(Name = "max_units", EmitDefaultValue = false)] public int? MaxUnits;
         [DataMember(Name = "clearance", EmitDefaultValue = false)] public double? Clearance;
 
-        /// <summary>Plan S6 (docs/UNIT_SPACING_PLAN.md): project wall distance (alias of clearance), gaps along / across and rows (0 = automatic).</summary>
+        /// <summary>Plan S6 (docs/UNIT_SPACING_PLAN.md): project wall distance (clearance = its old name, non-ducted only), gaps along / across and rows (0 = automatic).</summary>
         [DataMember(Name = "wall_mm", EmitDefaultValue = false)] public double? WallMm;
         [DataMember(Name = "gap_along_mm", EmitDefaultValue = false)] public double? GapAlongMm;
         [DataMember(Name = "gap_across_mm", EmitDefaultValue = false)] public double? GapAcrossMm;

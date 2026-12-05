@@ -213,7 +213,7 @@ namespace HvacAiCadAddin.Units
         public const double DuctedDefaultWallMm = -1;
 
         /// <summary>
-        /// Precedence per value: review row / room item > project settings (only when the user set it: wall >= 0, gaps and rows above 0)
+        /// Precedence per value: review row / room item > project settings (only when the user set it: wall >= 0, a legacy clearance only for non-ducted units, gaps and rows above 0)
         /// > room type (profile of a ducted family, "layout" block of the others) > default (non-ducted: UnitGrid.DefaultWallMm; ducted:
         /// <see cref="DuctedDefaultWallMm"/>; gaps 0; rows 0 = auto).
         /// </summary>
@@ -224,7 +224,7 @@ namespace HvacAiCadAddin.Units
             settings = settings ?? new UnitSettings();
             SpacingValues v = new SpacingValues();
             if (row.WallMm.HasValue) v.WallMm = row.WallMm.Value;
-            else if (settings.WallMm >= 0) v.WallMm = settings.WallMm;
+            else if (settings.WallMm >= 0 && !(ducted && settings.WallIsLegacyClearance)) v.WallMm = settings.WallMm;
             else if (type.WallMm.HasValue) v.WallMm = type.WallMm.Value;
             else v.WallMm = ducted ? DuctedDefaultWallMm : UnitGrid.DefaultWallMm(wallMounted);
             if (row.GapAlongMm.HasValue) v.GapAlongMm = row.GapAlongMm.Value;
