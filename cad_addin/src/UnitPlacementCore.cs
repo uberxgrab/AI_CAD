@@ -419,6 +419,46 @@ namespace HvacAiCadAddin.Units
             return error == null;
         }
 
+        /// <summary>
+        /// S5, the placement dialog's four spacing fields as text (comma or point as the decimal mark): the wall distance is stored only when
+        /// <paramref name="wallExplicit"/> (the user changed it or it was already set; else WallMm stays -1, the family default); a gap is 0
+        /// (auto) or 300 to 10000 (a value in (0, 300) is accepted with <paramref name="warning"/>); rows a whole 0 to 10. Returns false with
+        /// <paramref name="error"/> and changes nothing when a field is refused.
+        /// </summary>
+        public bool TryApplySpacingText(string wallText, bool wallExplicit, string gapAlongText, string gapAcrossText, string rowsText,
+            out string error, out string warning)
+        {
+            error = null;
+            warning = null;
+            double wall = -1, along = 0, across = 0;
+            int rows = 0;
+            string note;
+            if (wallExplicit && (!TryNumber(Fix(wallText), out wall) || !UnitGrid.ValidWall(wall)))
+                error = "The wall distance must be between 0 and 5000 mm.";
+            else if (!TryNumber(Fix(gapAlongText), out along) || !UnitGrid.ValidGap(along, out note))
+                error = "The gap along must be 0 (auto) or 300 to 10000 mm.";
+            else if (!TryNumber(Fix(gapAcrossText), out across) || !UnitGrid.ValidGap(across, out note))
+                error = "The gap across must be 0 (auto) or 300 to 10000 mm.";
+            else if (!int.TryParse(Fix(rowsText), NumberStyles.Integer, CultureInfo.InvariantCulture, out rows) || !UnitGrid.ValidRows(rows))
+                error = "The number of rows must be a whole number from 0 (auto) to " + UnitGrid.RowsMax.ToString(CultureInfo.InvariantCulture) + ".";
+            if (error != null)
+                return false;
+
+            if ((along > 0 && along < UnitGrid.GapMin) || (across > 0 && across < UnitGrid.GapMin))
+                warning = "A gap below " + UnitGrid.GapMin.ToString("0", CultureInfo.InvariantCulture) + " mm is accepted but the units will be tight.";
+            if (wallExplicit)
+                WallMm = wall;
+            GapAlongMm = along;
+            GapAcrossMm = across;
+            Rows = rows;
+            return true;
+        }
+
+        private static string Fix(string text)
+        {
+            return (text ?? "").Trim().Replace(',', '.');
+        }
+
         public string Serialize()
         {
             StringBuilder text = new StringBuilder();

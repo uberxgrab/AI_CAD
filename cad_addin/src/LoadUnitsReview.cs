@@ -48,6 +48,16 @@ namespace HvacAiCadAddin.Review
         internal double ReachMm;
         internal double ProfileReachMm;
 
+        /// <summary>S5: the room's own wall distance, gaps and rows (null: not set) and the values in force (row > project > room type > default; wall -1: the ducted unit's offset).</summary>
+        internal double? WallMm;
+        internal double? GapAlongMm;
+        internal double? GapAcrossMm;
+        internal int? Rows;
+        internal double EffWallMm = -1;
+        internal double EffGapAlongMm;
+        internal double EffGapAcrossMm;
+        internal int EffRows;
+
         /// <summary>The models of the row's family (its own, else the project default): pin key and label, the Model cell's pick list.</summary>
         internal List<KeyValuePair<int, string>> Models = new List<KeyValuePair<int, string>>();
     }
@@ -323,8 +333,13 @@ namespace HvacAiCadAddin.Review
                 bool assembly = LoadUnitsModel.IsAssemblyFamily(rowFamily);
                 AssemblyLibrary library = assembly ? UnitAssets.Library(null) : null;
                 RoomAssemblyProfile profile = library == null ? null : library.ProfileFor(RoomProfiles.OfType(row.Type));
+                bool ducted = rowFamily.Mount == UnitMount.Ducted || rowFamily.Mount == UnitMount.Packaged;
+                SpacingValues spacing = UnitSpacing.Resolve(new RoomSpacing { WallMm = row.WallMm, GapAlongMm = row.GapAlongMm, GapAcrossMm = row.GapAcrossMm, Rows = row.Rows },
+                    Model.Settings, UnitAssets.Spacing(RoomProfiles.OfType(row.Type), ducted), ducted, rowFamily.Mount == UnitMount.Wall);
                 rows.Add(new LoadUnitsRowView
                 {
+                    WallMm = row.WallMm, GapAlongMm = row.GapAlongMm, GapAcrossMm = row.GapAcrossMm, Rows = row.Rows,
+                    EffWallMm = spacing.WallMm, EffGapAlongMm = spacing.GapAlongMm, EffGapAcrossMm = spacing.GapAcrossMm, EffRows = spacing.Rows,
                     Family = row.Family, Variant = row.Variant, FlexMm = row.FlexMm, HasAssembly = assembly, Variants = Model.VariantsFor(row), Models = LoadUnitsModel.ModelChoices(rowFamily),
                     ProfileVariant = profile == null ? null : profile.Variant, ProfileFlexMm = profile == null ? 0 : profile.FlexMm,
                     ReachMm = row.ReachMm, ProfileReachMm = profile == null ? 0 : profile.ReachMm,
@@ -1480,6 +1495,26 @@ namespace HvacAiCadAddin.Review
             Edit(new LoadUnitsOp { Op = "set_reach", Id = key, Value = mm });
         }
 
+        public void SetWall(string key, double? mm)
+        {
+            Edit(new LoadUnitsOp { Op = "set_wall", Id = key, Value = mm });
+        }
+
+        public void SetGapAlong(string key, double? mm)
+        {
+            Edit(new LoadUnitsOp { Op = "set_gap_along", Id = key, Value = mm });
+        }
+
+        public void SetGapAcross(string key, double? mm)
+        {
+            Edit(new LoadUnitsOp { Op = "set_gap_across", Id = key, Value = mm });
+        }
+
+        public void SetRows(string key, int? rows)
+        {
+            Edit(new LoadUnitsOp { Op = "set_rows", Id = key, Value = rows });
+        }
+
         public void AutoModel(string key)
         {
             Edit(new LoadUnitsOp { Op = "auto_model", Id = key });
@@ -1775,6 +1810,15 @@ namespace HvacAiCadAddin.Review
                 {
                     palette.SimulateEdit(row, LoadUnitsPalette.ReachColumn,
                         op.Value.HasValue && op.Value.Value > 0 ? op.Value.Value.ToString("R", CultureInfo.InvariantCulture) : "");
+                    return;
+                }
+
+                if (op.IsOp("set_wall") || op.IsOp("set_gap_along") || op.IsOp("set_gap_across") || op.IsOp("set_rows"))
+                {
+                    int column = op.IsOp("set_wall") ? LoadUnitsPalette.WallColumn : op.IsOp("set_gap_along") ? LoadUnitsPalette.GapAlongColumn
+                        : op.IsOp("set_gap_across") ? LoadUnitsPalette.GapAcrossColumn : LoadUnitsPalette.RowsColumn;
+                    palette.SimulateEdit(row, column,
+                        op.Value.HasValue && op.Value.Value >= 0 ? op.Value.Value.ToString("R", CultureInfo.InvariantCulture) : "");
                     return;
                 }
 

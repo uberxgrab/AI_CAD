@@ -159,6 +159,9 @@ namespace HvacAiCadAddin.Commands
         private readonly TextBox toleranceBox = new TextBox { Width = 70 };
         private readonly TextBox maxUnitsBox = new TextBox { Width = 70 };
         private readonly TextBox clearanceBox = new TextBox { Width = 70 };
+        private readonly TextBox gapAlongBox = new TextBox { Width = 70 };
+        private readonly TextBox gapAcrossBox = new TextBox { Width = 70 };
+        private readonly TextBox rowsBox = new TextBox { Width = 70 };
         private readonly Label errorLabel = new Label();
         private readonly Label summaryLabel = new Label { AutoSize = true, ForeColor = Color.DimGray };
         private readonly IList<RoomUnitInput> rooms;
@@ -190,7 +193,7 @@ namespace HvacAiCadAddin.Commands
             StartPosition = FormStartPosition.CenterParent;
 
             // Options on top.
-            FlowLayoutPanel options = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 66, Padding = new Padding(6, 6, 6, 0) };
+            FlowLayoutPanel options = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 110, Padding = new Padding(6, 6, 6, 0) };
             foreach (UnitFamily family in UnitCatalog.Families)
                 familyBox.Items.Add(family.Name);
             familyBox.SelectedItem = UnitCatalog.Find(last.Family).Name;
@@ -201,12 +204,18 @@ namespace HvacAiCadAddin.Commands
             maxUnitsBox.Text = last.MaxUnitsPerRoom.ToString(CultureInfo.InvariantCulture);
             clearanceBox.Text = last.Clearance.ToString("0.##", CultureInfo.InvariantCulture);
             shownClearance = last.Clearance;
+            gapAlongBox.Text = last.GapAlongMm.ToString("0.##", CultureInfo.InvariantCulture);
+            gapAcrossBox.Text = last.GapAcrossMm.ToString("0.##", CultureInfo.InvariantCulture);
+            rowsBox.Text = last.Rows.ToString(CultureInfo.InvariantCulture);
             clearanceExplicit = last.WallMm >= 0;
             AddOption(options, "Unit block", familyBox);
             AddOption(options, "Largest unit", maxIndexBox);
             AddOption(options, "May be under load (%)", toleranceBox);
             AddOption(options, "Most units per room", maxUnitsBox);
-            AddOption(options, "Wall clearance (mm)", clearanceBox);
+            AddOption(options, "Wall mm (clearance)", clearanceBox);
+            AddOption(options, "Gap along mm (0 auto)", gapAlongBox);
+            AddOption(options, "Gap across mm (0 auto)", gapAcrossBox);
+            AddOption(options, "Rows (0 auto)", rowsBox);
             familyBox.SelectedIndexChanged += (sender, e) =>
             {
                 FillMaxIndex(SelectedMaxIndex());
@@ -480,8 +489,13 @@ namespace HvacAiCadAddin.Commands
             }
 
             settings.Tolerance = tolerance / 100;
-            if (clearanceExplicit || Math.Abs(clearance - shownClearance) > 1e-9)
-                settings.Clearance = clearance;
+            string spacingError, spacingWarning;
+            if (!settings.TryApplySpacingText(clearanceBox.Text, clearanceExplicit || Math.Abs(clearance - shownClearance) > 1e-9,
+                gapAlongBox.Text, gapAcrossBox.Text, rowsBox.Text, out spacingError, out spacingWarning))
+            {
+                errorLabel.Text = spacingError;
+                return;
+            }
             settings.MaxUnitsPerRoom = units;
             string error;
             if (!settings.IsValid(out error))
@@ -505,6 +519,8 @@ namespace HvacAiCadAddin.Commands
             }
 
             UnitSettingsStore.Save(settings);
+            if (spacingWarning != null)
+                MessageBox.Show(this, spacingWarning, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
             Settings = settings;
             Plans = plans;
             DialogResult = DialogResult.OK;

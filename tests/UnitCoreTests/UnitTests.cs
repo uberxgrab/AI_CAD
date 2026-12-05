@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -512,6 +512,28 @@ namespace UnitCoreTests
             Check.True("S4 row beats project (0 is a value)", sv.WallMm == 0 && sv.GapAlongMm == 0 && sv.Rows == 0);
             sv = UnitSpacing.Resolve(new RoomSpacing { GapAcrossMm = 450 }, project, layoutSp, true, false);
             Check.True("S4 per value precedence", sv.WallMm == 1200 && sv.GapAcrossMm == 450 && sv.GapAlongMm == 800);
+            // S5: the dialog's four fields as text
+            string e5, w5;
+            UnitSettings d = new UnitSettings();
+            Check.True("S5 dialog defaults: wall stays -1 unless explicit", d.TryApplySpacingText("2000", false, "0", "0", "0", out e5, out w5)
+                && d.WallMm == -1 && d.GapAlongMm == 0 && d.GapAcrossMm == 0 && d.Rows == 0 && w5 == null);
+            Check.True("S5 dialog explicit values (comma decimal)", d.TryApplySpacingText("1500,5", true, "600", "450.5", "3", out e5, out w5)
+                && d.WallMm == 1500.5 && d.GapAlongMm == 600 && d.GapAcrossMm == 450.5 && d.Rows == 3 && w5 == null);
+            UnitSettings back = UnitSettings.Deserialize(d.Serialize());
+            Check.True("S5 dialog values survive Serialize/Deserialize", back.WallMm == 1500.5 && back.GapAlongMm == 600 && back.GapAcrossMm == 450.5 && back.Rows == 3);
+            Check.True("S5 dialog small gap warns", d.TryApplySpacingText("0", true, "200", "0", "0", out e5, out w5) && w5 != null && d.GapAlongMm == 200 && d.WallMm == 0);
+            double keepWall = d.WallMm;
+            foreach (string[] bad in new[] { new[] { "6000", "0", "0", "0" }, new[] { "10", "11000", "0", "0" }, new[] { "10", "0", "-5", "0" },
+                new[] { "10", "0", "0", "11" }, new[] { "10", "0", "0", "1.5" }, new[] { "x", "0", "0", "0" }, new[] { "10", "", "0", "0" } })
+            {
+                Check.True("S5 dialog refuses " + string.Join("|", bad), !d.TryApplySpacingText(bad[0], true, bad[1], bad[2], bad[3], out e5, out w5)
+                    && e5 != null && d.WallMm == keepWall && d.GapAlongMm == 200 && d.Rows == 0);
+            }
+            Check.True("S5 not explicit wall text is ignored", d.TryApplySpacingText("garbage", false, "0", "0", "2", out e5, out w5) && d.WallMm == keepWall && d.Rows == 2);
+            Check.True("S5 settings text carries the four keys", d.Serialize().Contains("wall=") && d.Serialize().Contains("gapalong=")
+                && d.Serialize().Contains("gapacross=") && d.Serialize().Contains("rows=2"));
+            Check.True("S5 palette cell text", UnitSpacing.CellText(null, -1, false) == "" && UnitSpacing.CellText(null, 2000, false) == "2000"
+                && UnitSpacing.CellText(null, 0, true) == "auto" && UnitSpacing.CellText(0, 0, true) == "0" && UnitSpacing.CellText(350.5, 0, true) == "350.5");
         }
 
         // The poses, REC_ lengths and polyline vertices (flexible ducts and duct outlines) of a placed assembly, as UnitMover reads them from the drawing.

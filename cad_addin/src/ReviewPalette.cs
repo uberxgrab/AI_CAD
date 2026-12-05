@@ -456,6 +456,15 @@ namespace HvacAiCadAddin.Review
         /// <summary>The distance from the unit to its supply diffusers in mm (0: the profile's; plan P3: rigid duct first, then the flexible ducts).</summary>
         void SetReach(string key, double mm);
 
+        /// <summary>S5: the room's own wall distance, gap along, gap across (mm) and rows (null: the room type's / project's value; ops set_wall, set_gap_along, set_gap_across, set_rows).</summary>
+        void SetWall(string key, double? mm);
+
+        void SetGapAlong(string key, double? mm);
+
+        void SetGapAcross(string key, double? mm);
+
+        void SetRows(string key, int? rows);
+
         /// <summary>The flexible ducts of the row's ducted units drawn again between their end parts (after a unit, box or diffuser was moved; plan P2).</summary>
         void ReconnectFlex(string key);
 
@@ -486,7 +495,11 @@ namespace HvacAiCadAddin.Review
         internal const int VariantColumn = 10;
         internal const int FlexColumn = 11;
         internal const int ReachColumn = 12;
-        internal const int FlagsColumn = 13;
+        internal const int WallColumn = 13;
+        internal const int GapAlongColumn = 14;
+        internal const int GapAcrossColumn = 15;
+        internal const int RowsColumn = 16;
+        internal const int FlagsColumn = 17;
 
         internal const string Auto = "auto";
 
@@ -566,9 +579,13 @@ namespace HvacAiCadAddin.Review
             _grid.Columns.Add(_variant);
             _grid.Columns.Add("flex", "Flex mm");
             _grid.Columns.Add("reach", "Reach mm");
+            _grid.Columns.Add("wall", "Wall");
+            _grid.Columns.Add("gapalong", "Gap L");
+            _grid.Columns.Add("gapacross", "Gap W");
+            _grid.Columns.Add("rows", "Rows");
             _grid.Columns.Add("flags", "Warnings");
             _grid.Columns[KeyColumn].Visible = false;
-            float[] weights = { 1, 34, 30, 14, 14, 14, 22, 9, 22, 22, 9, 12, 13, 50 };
+            float[] weights = { 1, 34, 30, 14, 14, 14, 22, 9, 22, 22, 9, 12, 13, 10, 10, 10, 8, 50 };
             for (int i = 0; i < weights.Length; i++)
                 _grid.Columns[i].FillWeight = weights[i];
             foreach (int index in new[] { KeyColumn, RoomColumn, AreaColumn, KwColumn, UnitsColumn, FlagsColumn })
@@ -592,7 +609,7 @@ namespace HvacAiCadAddin.Review
             edits.Controls.Add(_reconnect);
             edits.Controls.Add(_refresh);
             FlowLayoutPanel ends = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.LeftToRight };
-            ends.Controls.Add(new Label { AutoSize = true, Text = "Edit Type, W/m2, Model, n, Family, Var., Flex and Reach in the list; move or rotate units in the drawing.", Margin = new Padding(3, 8, 12, 3), MaximumSize = new Size(280, 0) });
+            ends.Controls.Add(new Label { AutoSize = true, Text = "Edit Type, W/m2, Model, n, Family, Var., Flex, Reach, Wall, Gap L (along), Gap W (across) and Rows in the list (bold: set for this room; empty: the room type's / project's value); move or rotate units in the drawing.", Margin = new Padding(3, 8, 12, 3), MaximumSize = new Size(280, 0) });
             ends.Controls.Add(_commit);
             ends.Controls.Add(_cancel);
             Controls.Add(_grid);
@@ -758,6 +775,38 @@ namespace HvacAiCadAddin.Review
                         _actions.SetReach(key, value);
                     else
                         SetStatus("Reach mm: type the unit to supply diffuser distance in mm (300 to 30000; empty: the room type's profile, else the sample's).");
+                    break;
+                }
+                case WallColumn:
+                case GapAlongColumn:
+                case GapAcrossColumn:
+                {
+                    double value;
+                    bool clear = text.Length == 0 || string.Equals(text, Auto, StringComparison.OrdinalIgnoreCase);
+                    if (!clear && !(TryNumber(text, out value) && value >= 0))
+                        SetStatus("Wall / Gap L / Gap W: type a distance in mm (empty: the room type's / project's value).");
+                    else
+                    {
+                        double? mm = clear ? (double?)null : (TryNumber(text, out value) ? value : (double?)null);
+                        if (column == WallColumn)
+                            _actions.SetWall(key, mm);
+                        else if (column == GapAlongColumn)
+                            _actions.SetGapAlong(key, mm);
+                        else
+                            _actions.SetGapAcross(key, mm);
+                    }
+
+                    break;
+                }
+                case RowsColumn:
+                {
+                    double value;
+                    if (text.Length == 0 || string.Equals(text, Auto, StringComparison.OrdinalIgnoreCase))
+                        _actions.SetRows(key, null);
+                    else if (TryNumber(text, out value) && value >= 0 && Math.Abs(value - Math.Round(value)) < 1e-9)
+                        _actions.SetRows(key, (int)Math.Round(value));
+                    else
+                        SetStatus("Rows: type a whole number (0 = automatic; empty: the room type's / project's value).");
                     break;
                 }
                 case CountColumn:
@@ -982,6 +1031,10 @@ namespace HvacAiCadAddin.Review
                             : row.ProfileFlexMm > 0 ? row.ProfileFlexMm.ToString("0.##", CultureInfo.InvariantCulture) : "",
                         row.ReachMm > 0 ? row.ReachMm.ToString("0.##", CultureInfo.InvariantCulture)
                             : row.ProfileReachMm > 0 ? row.ProfileReachMm.ToString("0.##", CultureInfo.InvariantCulture) : "",
+                        HvacAiCadAddin.Units.UnitSpacing.CellText(row.WallMm, row.EffWallMm, false),
+                        HvacAiCadAddin.Units.UnitSpacing.CellText(row.GapAlongMm, row.EffGapAlongMm, true),
+                        HvacAiCadAddin.Units.UnitSpacing.CellText(row.GapAcrossMm, row.EffGapAcrossMm, true),
+                        HvacAiCadAddin.Units.UnitSpacing.CellText(row.Rows, row.EffRows, true),
                         row.Flags);
                     DataGridViewRow gridRow = _grid.Rows[index];
                     // This row's Model list: "auto" and the models of its family; a pin the family lacks shows "auto".
@@ -1031,6 +1084,18 @@ namespace HvacAiCadAddin.Review
                         gridRow.Cells[FlexColumn].Style.Font = new Font(_grid.Font, FontStyle.Bold);
                     if (row.ReachMm > 0)
                         gridRow.Cells[ReachColumn].Style.Font = new Font(_grid.Font, FontStyle.Bold);
+                    gridRow.Cells[WallColumn].ReadOnly = !unitsEditable;
+                    gridRow.Cells[GapAlongColumn].ReadOnly = !unitsEditable;
+                    gridRow.Cells[GapAcrossColumn].ReadOnly = !unitsEditable;
+                    gridRow.Cells[RowsColumn].ReadOnly = !unitsEditable;
+                    if (row.WallMm.HasValue)
+                        gridRow.Cells[WallColumn].Style.Font = new Font(_grid.Font, FontStyle.Bold);
+                    if (row.GapAlongMm.HasValue)
+                        gridRow.Cells[GapAlongColumn].Style.Font = new Font(_grid.Font, FontStyle.Bold);
+                    if (row.GapAcrossMm.HasValue)
+                        gridRow.Cells[GapAcrossColumn].Style.Font = new Font(_grid.Font, FontStyle.Bold);
+                    if (row.Rows.HasValue)
+                        gridRow.Cells[RowsColumn].Style.Font = new Font(_grid.Font, FontStyle.Bold);
                     if (row.WByUser)
                         gridRow.Cells[WColumn].Style.Font = new Font(_grid.Font, FontStyle.Bold);
                     if (row.Skipped)

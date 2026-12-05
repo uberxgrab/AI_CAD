@@ -196,6 +196,16 @@ namespace HvacAiCadAddin.Units
 
     public static class UnitSpacing
     {
+        /// <summary>S5: the review cell of a spacing value: the row's own value, else the effective one (0 of a gap / rows: "auto"; a negative wall: empty).</summary>
+        public static string CellText(double? own, double effective, bool autoWhenZero)
+        {
+            double v = own.HasValue ? own.Value : effective;
+            if (v < 0)
+                return "";
+            if (v == 0 && autoWhenZero && !own.HasValue)
+                return "auto";
+            return v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+        }
         /// <summary>
         /// Wall distance of ducted units when no level sets one: -1 = keep today's behaviour (the profile's / room's offset_mm decides).
         /// PENDING USER DECISION 05/12: ducted default wall 2000 (as the other families)? Flip this one constant to change it.
