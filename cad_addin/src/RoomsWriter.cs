@@ -322,6 +322,70 @@ namespace HvacAiCadAddin.Rooms
             record.Erase();
         }
 
+        /// <summary>
+        /// Reopens committed rooms in place (docs/REVIEW_REOPEN_PLAN.md, V2), one transaction: each closed polyline on the room layer
+        /// with HVACAI_ROOM data gets a snapshot in the review context, moves to the draft layer and gets the draft tag. HVACAI_ROOM and
+        /// HVACAI_LOAD are kept. Returns the number reopened.
+        /// </summary>
+        internal static int ReopenRooms(Database db, IList<ObjectId> ids, double textHeight)
+        {
+            int count = 0;
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                EnsureLayer(transaction, db, RoomsSettings.DraftLayer, RoomsSettings.DraftLayerColor, false);
+                EnsureRegApp(transaction, db, RoomsSettings.DraftXDataApp);
+                ReviewContext context = ReadContext(transaction, db) ?? new ReviewContext();
+                foreach (ObjectId id in ids)
+                {
+                    Polyline polyline = transaction.GetObject(id, OpenMode.ForRead) as Polyline;
+                    if (polyline == null || polyline.IsErased || !polyline.Closed
+                        || !string.Equals(polyline.Layer, RoomsSettings.RoomLayer, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    string handle = polyline.Handle.ToString();
+                    if (context.Snapshot(handle) != null)
+                        continue;
+                    List<object> values = new List<object>();
+                    using (ResultBuffer xdata = polyline.GetXDataForApplication(RoomsSettings.XDataApp))
+                    {
+                        if (xdata == null)
+                            continue;
+                        foreach (TypedValue value in xdata.AsArray())
+                            values.Add(value.Value);
+                    }
+
+                    DraftRoom room = ReviewReopen.DraftFromRoomXData(handle, values);
+                    if (room == null)
+                        continue;
+
+                    int n = polyline.NumberOfVertices;
+                    double[][] polygon = new double[n][];
+                    double[] bulges = new double[n];
+                    for (int i = 0; i < n; i++)
+                    {
+                        Point2d p = polyline.GetPoint2dAt(i);
+                        polygon[i] = new[] { p.X, p.Y };
+                        bulges[i] = polyline.GetBulgeAt(i);
+                    }
+
+                    context.Snapshots.Add(ReviewSnapshot.Of(handle, polyline.Layer, polygon, bulges));
+                    polyline.UpgradeOpen();
+                    polyline.Layer = RoomsSettings.DraftLayer;
+                    using (ResultBuffer tag = DraftTag(room.Id, room.Kind, room.Name, room.Source, null, room.LabelAreaM2, textHeight, null))
+                    {
+                        polyline.XData = tag;
+                    }
+
+                    count++;
+                }
+
+                if (count > 0)
+                    WriteContext(transaction, db, context);
+                transaction.Commit();
+            }
+
+            return count;
+        }
+
         /// <summary>Adds one draft outline the user asked for (an "add outline" edit); returns its object id.</summary>
         internal static ObjectId AddDraft(Database db, ObjectId spaceId, string id, string kind, string name, double[][] polygon,
             double textHeight, double[][] region)

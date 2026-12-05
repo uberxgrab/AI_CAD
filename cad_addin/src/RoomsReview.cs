@@ -156,6 +156,7 @@ namespace HvacAiCadAddin.Review
                     ReviewOriginal original = context == null ? null : context.Original(room.Key);
                     if (original != null)
                         room.XMark = original.XMark;
+                    room.Reopened = context != null && context.Snapshot(room.Key) != null;
 
                     int n = polyline.NumberOfVertices;
                     room.Polygon = new double[n][];

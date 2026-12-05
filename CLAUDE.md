@@ -155,7 +155,7 @@ manually. Counts and history: `docs/TESTING.md` ("Latest counts").
    AI edits (`docs/AI_EDIT_FLEX_PLAN.md`): P1-P2 done 04/12; P3 done 04/12 (`reach_mm`: rigid `REC_` duct lengthened first, then flexes; profile / `rooms` / op `set_reach`, column Reach mm; `reconnect_flex` lengthens the duct for moved diffusers; `move_unit` / op `move_unit` option `keep_diffusers`; scenarios `loadunits_reach`, `loadunits_keep_diffusers` not run; T84-T87); P4 (modal tables) dropped by the user; new P4 done 04/12 (AI reads / edits a review window the user opened by hand: `review_read` / `review_edit` without `review_id` + `kind`; scenarios `bridge_review_hand_*` not run; T88-T89); P5 = the one full two-CAD run on machine Admin, pending.
    Unit families (`docs/UNIT_FAMILIES_PLAN.md`): U1-U6 done 02/12-03/12 (catalog, assemblies read from the template, wall / ducted placement, local outdoor units, AI tools, `HVACQTO` count; milestone run passed; manual T68-T73 owed). 04/12 fix: the extractor followed rigid `REC_` ducts (were leaves), so ducted samples from 9 kW and IDU are complete (variants 2c / 4 / 6 / 8); manual T81.
    Unit spacing (`docs/UNIT_SPACING_PLAN.md`): S0-S7 done 05/12 (`wall_mm` / `gap_along_mm` / `gap_across_mm` / `rows`, Var. drop-down); S8 scenarios + S9 two-CAD run pending on machine Admin; manual T92-T98.
-   Reopen committed rooms (`docs/REVIEW_REOPEN_PLAN.md`): V1 done 05/12 (core); V2-V5 pending.
+   Reopen committed rooms (`docs/REVIEW_REOPEN_PLAN.md`): V1-V2 done 05/12 (core; HVACREVIEW reopens in place); V3-V5 pending.
 4. Define a common MEP object/quantity schema before expanding takeoff. Replace the placeholder W/m² values when the user sends
    their table. Establish labelled drawing-error examples before adding AI prediction.
 

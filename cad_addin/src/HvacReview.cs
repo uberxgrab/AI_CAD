@@ -28,7 +28,7 @@ namespace HvacAiCadAddin.Commands
     //   HVACREVIEWTEST  test mode only (HVACAI_TEST=1): the runtime checks of the window, see ReviewRuntimeTest
     public class HvacReviewCommands
     {
-        [CommandMethod("HVACREVIEW")]
+        [CommandMethod("HVACREVIEW", CommandFlags.UsePickSet)]
         public void Review()
         {
             Document document = AcApp.DocumentManager.MdiActiveDocument;
@@ -37,9 +37,35 @@ namespace HvacAiCadAddin.Commands
 
             try
             {
+                Editor editor = document.Editor;
+                List<ObjectId> reopen = new List<ObjectId>();
+                PromptSelectionResult implied = editor.SelectImplied();
+                if (implied.Status == PromptStatus.OK && implied.Value != null)
+                    reopen = CommittedRooms(document.Database, implied.Value.GetObjectIds());
+
                 ReviewApp app = ReviewApp.Instance;
                 app.Attach(document);
                 app.Session.Reload();
+                if (reopen.Count == 0 && app.Session.Model.Rooms.Count == 0)
+                {
+                    PromptSelectionOptions options = new PromptSelectionOptions { MessageForAdding = "\nSelect committed rooms to reopen: " };
+                    SelectionFilter filter = new SelectionFilter(new[]
+                    {
+                        new TypedValue((int)DxfCode.LayerName, RoomsSettings.RoomLayer),
+                        new TypedValue((int)DxfCode.ExtendedDataRegAppName, RoomsSettings.XDataApp)
+                    });
+                    PromptSelectionResult picked = editor.GetSelection(options, filter);
+                    if (picked.Status == PromptStatus.OK && picked.Value != null)
+                        reopen = CommittedRooms(document.Database, picked.Value.GetObjectIds());
+                }
+
+                if (reopen.Count > 0)
+                {
+                    int done = RoomsWriter.ReopenRooms(document.Database, reopen, app.Session.Model.TextHeight);
+                    app.Session.Reload();
+                    editor.WriteMessage("\nReopened " + done + " committed rooms as drafts on " + RoomsSettings.DraftLayer + ".");
+                }
+
                 if (app.Session.Model.Rooms.Count == 0)
                 {
                     document.Editor.WriteMessage("\nNo HVACROOMS drafts on " + RoomsSettings.DraftLayer + " in this drawing. Run HVACROOMS first.");
@@ -52,6 +78,31 @@ namespace HvacAiCadAddin.Commands
             {
                 document.Editor.WriteMessage("\nHVACREVIEW stopped: " + ex.Message);
             }
+        }
+
+        // Closed polylines on HVAC-ROOM with HVACAI_ROOM data among the ids (the ones HVACREVIEW can reopen).
+        private static List<ObjectId> CommittedRooms(Database db, IEnumerable<ObjectId> ids)
+        {
+            List<ObjectId> result = new List<ObjectId>();
+            using (Transaction transaction = db.TransactionManager.StartOpenCloseTransaction())
+            {
+                foreach (ObjectId id in ids)
+                {
+                    Polyline polyline = transaction.GetObject(id, OpenMode.ForRead) as Polyline;
+                    if (polyline == null || polyline.IsErased || !polyline.Closed
+                        || !string.Equals(polyline.Layer, RoomsSettings.RoomLayer, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    using (ResultBuffer xdata = polyline.GetXDataForApplication(RoomsSettings.XDataApp))
+                    {
+                        if (xdata != null)
+                            result.Add(id);
+                    }
+                }
+
+                transaction.Commit();
+            }
+
+            return result;
         }
 
         [CommandMethod("HVACREVIEWDO", CommandFlags.NoHistory)]

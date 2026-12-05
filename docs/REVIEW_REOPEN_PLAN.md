@@ -56,3 +56,4 @@ window look) go to `docs/MANUAL_TESTS.md` T99-T101 for the user's batch.
 
 - 05/12: plan approved.
 - 05/12: V1 done: `ReviewSnapshot` + `ReviewContext.Snapshots` / `HasWallLayers` (xrecord version 2, version 1 still read), `DraftRoom.Reopened`, `ReviewReopen.DraftFromRoomXData` / `RecomputeLoadKw` (cooled is not stored in HVACAI_LOAD: derive it as W/m2 > 0), tests in `RoomsCoreTests` (LoadCore.cs linked). V2 must write / read `Reopened` in the draft tag (`RoomsReview.ReadTag`, `RoomsWriter.DraftTag`).
+- 05/12: V2 done: `HVACREVIEW` (UsePickSet; pickfirst or, with no drafts, a SelectionFilter prompt) reopens `HVAC-ROOM` + `HVACAI_ROOM` polylines in place via `RoomsWriter.ReopenRooms` (one transaction: snapshot into `ReviewContext`, layer to draft, draft tag, HVACAI_ROOM / HVACAI_LOAD kept); `RoomsReview.Reload` sets `DraftRoom.Reopened` from the snapshot. Until V3, Cancel erases reopened rooms. ZWCAD build not run (not installed here).
