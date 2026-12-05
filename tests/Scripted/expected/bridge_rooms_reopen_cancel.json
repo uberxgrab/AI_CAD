@@ -1,0 +1,18 @@
+{
+ "scenario": "bridge_rooms_reopen_cancel",
+ "about": "Step V5 of docs/REVIEW_REOPEN_PLAN.md (written 06/12, NOT run yet). The rooms of 'units', the three outlines selected (pickfirst). propose_rooms(reopen=true) answers review_open; HVACAI_TEST_ANSWER=no presses Cancel a moment later; cad_result reads cancelled with nothing erased. The three rooms are back on HVAC-ROOM as built (vertices, HVACAI_ROOM, HVACAI_LOAD, colour), without the draft tag; the labels are untouched.",
+ "checks": [
+  {"name": "R1 restored", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "color": "6", "vertices": [[6000, 4600, 0], [7400, 4600, 0], [7400, 6000, 0], [6000, 6000, 0]], "xdata": {"HVACAI_ROOM": ["R1", "shaft", "HKT", 1.96], "HVACAI_LOAD": ["shaft", 0, 0, 1.1]}, "xdata_without": ["HVACAI_ROOMDRAFT"]}, "count": 1},
+  {"name": "R2 restored", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "color": null, "vertices": [[0, 0, 0], [6000, 0, 0], [6000, 6000, 0], [0, 6000, 0]], "xdata": {"HVACAI_ROOM": ["R2", "room", "PHONG NGU", 36], "HVACAI_LOAD": ["bedroom", 150, 5.94, 1.1]}, "xdata_without": ["HVACAI_ROOMDRAFT"]}, "count": 1},
+  {"name": "R3 restored", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "color": null, "vertices": [[6000, 0, 0], [10000, 0, 0], [10000, 6000, 0], [7400, 6000, 0], [7400, 4600, 0], [6000, 4600, 0]], "xdata": {"HVACAI_ROOM": ["R3", "room", "VAN PHONG", 22.04], "HVACAI_LOAD": ["meeting", 250, 20, 1.1]}, "xdata_without": ["HVACAI_ROOMDRAFT"]}, "count": 1},
+  {"name": "no draft is left on HVAC-ROOM-DRAFT", "where": {"layer": "HVAC-ROOM-DRAFT"}, "count": 0},
+  {"name": "the three labels untouched", "where": {"type": "MTEXT", "layer": "HVAC-ROOM-TEXT", "text": "re:^(HKT\\\\P2\\.0|PHONG NGU\\\\P36\\.0|VAN PHONG\\\\P22\\.0) m.$"}, "count": 3},
+  {"name": "nothing else: 3 outlines + 3 labels", "where": {}, "count": 6}
+ ],
+ "reply_checks": [
+  {"name": "propose_rooms(reopen): review_open, three rooms reopened", "id": "rooms", "data": {
+   "status": "review_open", "answer": "review_open", "drafts": 3, "reopened": 3, "layer": "HVAC-ROOM-DRAFT"}},
+  {"name": "cad_result: cancelled, nothing erased", "id": "result", "data": {
+   "state": "cancelled", "status": "cancelled", "drafts_erased": 0}}
+ ]
+}

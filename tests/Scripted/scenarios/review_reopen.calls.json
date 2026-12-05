@@ -1,0 +1,7 @@
+[{"id": "read", "tool": "review_read", "args": {"kind": "rooms"}},
+ {"id": "edit", "tool": "review_edit", "args": {"kind": "rooms", "ops": [
+   {"op": "move_vertex", "id": "R3", "index": 0, "x": 2000, "y": 0},
+   {"op": "move_vertex", "id": "R2", "index": 2, "x": 6000, "y": 0},
+   {"op": "move_vertex", "id": "R2", "index": 3, "x": 0, "y": 0}]}},
+ {"id": "user", "tool": "test_review", "args": {"action": "commit"}},
+ {"id": "result", "tool": "cad_result", "args": {"request_id": "@edit.review_id"}, "until": ["committed", "cancelled", "abandoned"]}]

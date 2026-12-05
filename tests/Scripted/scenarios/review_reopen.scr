@@ -1,0 +1,18 @@
+; Step V5 of docs/REVIEW_REOPEN_PLAN.md (written 06/12, NOT run yet): typed HVACREVIEW reopens the three committed rooms of the pickfirst set
+; in place (same handles, checked by the LISP marks below: TEXT on layer 0), then the bridge serves: review_read and review_edit (kind rooms,
+; no review_id) move vertex 0 of R3 to 2000,0 (R3 grows to 31.24 m2, its kW is recomputed) and flatten R2 to a line (no area: Commit leaves it
+; a draft and must keep its old label), test_review presses Commit, cad_result reads committed. The marks after the bridge check the handles.
+(defun hvt-room (id / s i e r) (setq s (ssget "_X" '((0 . "LWPOLYLINE") (-3 ("HVACAI_ROOM")))) i 0) (while (and s (< i (sslength s))) (setq e (ssname s i) i (1+ i)) (if (= id (cdr (cadr (cadr (assoc -3 (entget e '("HVACAI_ROOM")))))))) (setq r e))) r)
+(defun hvt-on (h lay draft / d) (setq d (entget (handent h) '("HVACAI_ROOMDRAFT"))) (and d (= (strcase (cdr (assoc 8 d))) lay) (if draft (assoc -3 d) (not (assoc -3 d)))))
+(defun hvt-mark (txt ok) (setq hvt-n (1+ (if hvt-n hvt-n 0))) (entmake (list '(0 . "TEXT") '(8 . "0") (list 10 0.0 (- -2000.0 (* 500.0 hvt-n)) 0.0) '(40 . 200.0) (cons 1 (strcat txt (if ok ": yes" ": no"))))))
+(setq h1 (cdr (assoc 5 (entget (hvt-room "R1")))) h2 (cdr (assoc 5 (entget (hvt-room "R2")))) h3 (cdr (assoc 5 (entget (hvt-room "R3")))))
+(setvar "PICKFIRST" 1)
+(sssetfirst nil (ssget "_X" '((0 . "LWPOLYLINE") (8 . "HVAC-ROOM"))))
+HVACREVIEW
+(hvt-mark "reopened in place" (and (hvt-on h1 "HVAC-ROOM-DRAFT" T) (hvt-on h2 "HVAC-ROOM-DRAFT" T) (hvt-on h3 "HVAC-ROOM-DRAFT" T)))
+(sssetfirst nil (ssget "_X" '((410 . "Model"))))
+HVACAIBRIDGE
+_Serve
+120
+(hvt-mark "R1 R3 committed in place" (and (hvt-on h1 "HVAC-ROOM" nil) (hvt-on h3 "HVAC-ROOM" nil)))
+(hvt-mark "R2 left as a draft in place" (hvt-on h2 "HVAC-ROOM-DRAFT" T))

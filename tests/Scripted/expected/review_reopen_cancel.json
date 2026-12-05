@@ -1,0 +1,25 @@
+{
+ "scenario": "review_reopen_cancel",
+ "about": "Step V5 of docs/REVIEW_REOPEN_PLAN.md (written 06/12, NOT run yet). The rooms of 'units'. Typed HVACREVIEW reopens R2 and R3 (pickfirst) in place; the script then ERASES R2's outline (entdel, as a user's ERASE) and adds a seventh vertex 8000,-500 to R3 (entmod); review_read sees only R3 with seven vertices; review_edit renames R3; test_review presses Cancel. Cancel unerases R2 and gives R3 its six vertices back: both on HVAC-ROOM with the same handles (LISP marks), HVACAI_ROOM (the old name: the rename is dropped) and HVACAI_LOAD as built, no draft tag. Nothing is erased or written: the drawing is the one built plus the marks.",
+ "checks": [
+  {"name": "mark: R2 and R3 were reopened in place", "where": {"type": "TEXT", "layer": "0", "text": "reopened in place: yes"}, "count": 1},
+  {"name": "mark: the script erased R2 and gave R3 a seventh vertex", "where": {"type": "TEXT", "layer": "0", "text": "R2 erased, R3 has 7 vertices: yes"}, "count": 1},
+  {"name": "mark: Cancel restored R2 (unerased) and R3 in place (same handles, HVAC-ROOM, no draft tag)", "where": {"type": "TEXT", "layer": "0", "text": "R2 R3 restored in place: yes"}, "count": 1},
+  {"name": "R1 (not reopened) untouched", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "color": "6", "vertices": [[6000, 4600, 0], [7400, 4600, 0], [7400, 6000, 0], [6000, 6000, 0]], "xdata": {"HVACAI_ROOM": ["R1", "shaft", "HKT", 1.96], "HVACAI_LOAD": ["shaft", 0, 0, 1.1]}}, "count": 1},
+  {"name": "R2 unerased with its outline, data and load", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "color": null, "closed": true, "vertices": [[0, 0, 0], [6000, 0, 0], [6000, 6000, 0], [0, 6000, 0]], "xdata": {"HVACAI_ROOM": ["R2", "room", "PHONG NGU", 36], "HVACAI_LOAD": ["bedroom", 150, 5.94, 1.1]}, "xdata_without": ["HVACAI_ROOMDRAFT"]}, "count": 1},
+  {"name": "R3 back to its six vertices, old name and load (the rename is dropped)", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "color": null, "closed": true, "vertices": [[6000, 0, 0], [10000, 0, 0], [10000, 6000, 0], [7400, 6000, 0], [7400, 4600, 0], [6000, 4600, 0]], "xdata": {"HVACAI_ROOM": ["R3", "room", "VAN PHONG", 22.04], "HVACAI_LOAD": ["meeting", 250, 20, 1.1]}, "xdata_without": ["HVACAI_ROOMDRAFT"]}, "count": 1},
+  {"name": "no draft is left on HVAC-ROOM-DRAFT", "where": {"layer": "HVAC-ROOM-DRAFT"}, "count": 0},
+  {"name": "the three labels untouched", "where": {"type": "MTEXT", "layer": "HVAC-ROOM-TEXT", "text": "re:^(HKT\\\\P2\\.0|PHONG NGU\\\\P36\\.0|VAN PHONG\\\\P22\\.0) m.$"}, "count": 3},
+  {"name": "PHONG NGU's label at its place", "where": {"type": "MTEXT", "pos": [3000, 2300]}, "count": 1},
+  {"name": "VAN PHONG's label at its place", "where": {"type": "MTEXT", "pos": [8000, 2300]}, "count": 1},
+  {"name": "nothing else: 3 outlines + 3 labels + 3 marks", "where": {}, "count": 9}
+ ],
+ "reply_checks": [
+  {"name": "review_read: only R3 (R2 erased), with seven vertices", "id": "read", "data": {
+   "kind": "rooms", "state": "review_open", "rooms": 1, "shafts": 0,
+   "rows": [{"id": "R3", "vertices": [[6000, 0], [8000, -500], [10000, 0], [10000, 6000], [7400, 6000], [7400, 4600], [6000, 4600]]}]}},
+  {"name": "review_edit: rename applied", "id": "edit", "data": {"answer": "edited", "applied": 1, "refused": 0}},
+  {"name": "cad_result: cancelled, nothing erased (reopened rooms are restored, not erased)", "id": "result", "data": {
+   "state": "cancelled", "status": "cancelled", "drafts_erased": 0}}
+ ]
+}

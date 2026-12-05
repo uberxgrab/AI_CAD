@@ -1,0 +1,21 @@
+; Step V5 of docs/REVIEW_REOPEN_PLAN.md (written 06/12, NOT run yet): typed HVACREVIEW reopens R2 and R3 (pickfirst) in place; then, as a user
+; would, R2's outline is ERASED (entdel) and R3 gets a SEVENTH vertex at 8000,-500 (entmod); the bridge reads the review (R2 is gone from the
+; rows), renames R3 and test_review presses Cancel: R2 is unerased and R3 gets its six vertices back, both on HVAC-ROOM with HVACAI_ROOM /
+; HVACAI_LOAD as before and no draft tag. The drawing is the one built; the LISP marks (TEXT on layer 0) check the handles.
+(defun hvt-room (id / s i e r) (setq s (ssget "_X" '((0 . "LWPOLYLINE") (-3 ("HVACAI_ROOM")))) i 0) (while (and s (< i (sslength s))) (setq e (ssname s i) i (1+ i)) (if (= id (cdr (cadr (cadr (assoc -3 (entget e '("HVACAI_ROOM")))))))) (setq r e))) r)
+(defun hvt-on (h lay draft / d) (setq d (entget (handent h) '("HVACAI_ROOMDRAFT"))) (and d (= (strcase (cdr (assoc 8 d))) lay) (if draft (assoc -3 d) (not (assoc -3 d)))))
+(defun hvt-mark (txt ok) (setq hvt-n (1+ (if hvt-n hvt-n 0))) (entmake (list '(0 . "TEXT") '(8 . "0") (list 10 0.0 (- -2000.0 (* 500.0 hvt-n)) 0.0) '(40 . 200.0) (cons 1 (strcat txt (if ok ": yes" ": no"))))))
+(defun hvt-addvertex (e p / l r done) (setq l (entget e)) (foreach d l (setq r (cons d r)) (if (and (not done) (= (car d) 10)) (setq r (cons (cons 10 p) r) done T))) (setq r (reverse r)) (entmod (subst (cons 90 (1+ (cdr (assoc 90 l)))) (assoc 90 r) r)))
+(setq h2 (cdr (assoc 5 (entget (hvt-room "R2")))) h3 (cdr (assoc 5 (entget (hvt-room "R3")))))
+(setvar "PICKFIRST" 1)
+(sssetfirst nil (ssadd (handent h3) (ssadd (handent h2))))
+HVACREVIEW
+(hvt-mark "reopened in place" (and (hvt-on h2 "HVAC-ROOM-DRAFT" T) (hvt-on h3 "HVAC-ROOM-DRAFT" T)))
+(entdel (handent h2))
+(hvt-addvertex (handent h3) '(8000.0 -500.0))
+(hvt-mark "R2 erased, R3 has 7 vertices" (and (not (entget (handent h2))) (= 7 (cdr (assoc 90 (entget (handent h3)))))))
+(sssetfirst nil (ssget "_X" '((410 . "Model"))))
+HVACAIBRIDGE
+_Serve
+120
+(hvt-mark "R2 R3 restored in place" (and (hvt-on h2 "HVAC-ROOM" nil) (hvt-on h3 "HVAC-ROOM" nil)))

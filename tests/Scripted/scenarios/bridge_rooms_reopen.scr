@@ -1,0 +1,9 @@
+; Step V5 of docs/REVIEW_REOPEN_PLAN.md (written 06/12, NOT run yet): propose_rooms(reopen=true) on the three committed rooms (pickfirst)
+; answers review_open (3 reopened); a second propose_rooms(reopen=true) is refused (drafts of an open review exist); review_edit moves
+; vertices 1 and 2 of R3 from x = 10000 to x = 9000 (16.04 m2: the kW is recomputed, 4.411); test_review presses Commit; cad_result reads
+; committed. R1 and R2 keep their shapes and kW; every room gets a new label with its load line.
+(setvar "PICKFIRST" 1)
+(sssetfirst nil (ssget "_X" '((0 . "LWPOLYLINE") (8 . "HVAC-ROOM"))))
+HVACAIBRIDGE
+_Serve
+120

@@ -136,5 +136,29 @@
   "cad": "cross",
   "match": "acad vs zwcad: 3 entities only in acad, 3 only in zwcad",
   "reason": "ZWCAD gives the room label MTEXT (built by the scenario builder, saved to DWG by one ZWCAD instance and opened by another) an extra, empty xdata application record 'ACAD' that AutoCAD does not write; position, text, layer and the HVACAI_ROOM record are equal. The expectations of the ZWCAD dump itself all pass. Inferred cause: ZWCAD's DWG round trip of MTEXT; the add-in reads only its own HVACAI_* applications."
+ },
+ {
+  "scenario": "review_reopen",
+  "cad": "cross",
+  "match": "acad vs zwcad: 1 entities only in acad, 1 only in zwcad",
+  "reason": "ZWCAD gives the room label MTEXT (here the one label left from the built drawing, R2's) (built by the scenario builder, saved to DWG by one ZWCAD instance and opened by another) an extra, empty xdata application record 'ACAD' that AutoCAD does not write; position, text, layer and the HVACAI_ROOM record are equal. The expectations of the ZWCAD dump itself all pass. Inferred cause: ZWCAD's DWG round trip of MTEXT; the add-in reads only its own HVACAI_* applications."
+ },
+ {
+  "scenario": "review_reopen_cancel",
+  "cad": "cross",
+  "match": "acad vs zwcad: 3 entities only in acad, 3 only in zwcad",
+  "reason": "ZWCAD gives the room label MTEXT (built by the scenario builder, saved to DWG by one ZWCAD instance and opened by another) an extra, empty xdata application record 'ACAD' that AutoCAD does not write; position, text, layer and the HVACAI_ROOM record are equal. The expectations of the ZWCAD dump itself all pass. Inferred cause: ZWCAD's DWG round trip of MTEXT; the add-in reads only its own HVACAI_* applications."
+ },
+ {
+  "scenario": "bridge_rooms_reopen_cancel",
+  "cad": "cross",
+  "match": "acad vs zwcad: 3 entities only in acad, 3 only in zwcad",
+  "reason": "ZWCAD gives the room label MTEXT (built by the scenario builder, saved to DWG by one ZWCAD instance and opened by another) an extra, empty xdata application record 'ACAD' that AutoCAD does not write; position, text, layer and the HVACAI_ROOM record are equal. The expectations of the ZWCAD dump itself all pass. Inferred cause: ZWCAD's DWG round trip of MTEXT; the add-in reads only its own HVACAI_* applications."
+ },
+ {
+  "scenario": "bridge_rooms_reopen_refused",
+  "cad": "cross",
+  "match": "acad vs zwcad: 3 entities only in acad, 3 only in zwcad",
+  "reason": "ZWCAD gives the room label MTEXT (built by the scenario builder, saved to DWG by one ZWCAD instance and opened by another) an extra, empty xdata application record 'ACAD' that AutoCAD does not write; position, text, layer and the HVACAI_ROOM record are equal. The expectations of the ZWCAD dump itself all pass. Inferred cause: ZWCAD's DWG round trip of MTEXT; the add-in reads only its own HVACAI_* applications."
  }
 ]

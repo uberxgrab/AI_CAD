@@ -958,6 +958,26 @@ namespace HvacAiCadAddin.Review
 
             List<ObjectId> earlier = ReviewReopen.WithoutReopened(
                 RoomsOperation.EarlierRoomEntities(_document.Editor), id => id.Handle.ToString(), reopened);
+
+            // V5: a reopened room left as a draft (invalid outline) keeps its old label: it is not erased by the replace box.
+            List<ObjectId> leftPolylines = new List<ObjectId>();
+            List<ReviewSnapshot> leftSnapshots = new List<ReviewSnapshot>();
+            foreach (DraftRoom draft in commit.Skipped)
+            {
+                ReviewSnapshot snapshot = Context == null ? null : Context.Snapshot(draft.Key);
+                ObjectId polyline;
+                if (snapshot == null || draft.Key == null || !_objects.TryGetValue(draft.Key, out polyline))
+                    continue;
+                leftPolylines.Add(polyline);
+                leftSnapshots.Add(snapshot);
+            }
+
+            if (leftPolylines.Count > 0)
+            {
+                HashSet<ObjectId> keep = new HashSet<ObjectId>(RoomsWriter.ReopenedLabels(_document.Database, earlier, leftPolylines, leftSnapshots));
+                earlier.RemoveAll(keep.Contains);
+            }
+
             List<string> notes = new List<string>();
             result.Written = RoomsWriter.CommitDrafts(_document.Database, ids, commit.Rooms, settings,
                 earlier, replaceBox, anyReopened ? snapshots : null, notes, out erased);

@@ -1400,3 +1400,23 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 - Ghi chú:
 
 - Các bước và mong đợi: (1) hai máy FCU-DUCT, Gap along 1500: khoảng hở giữa mép cửa gió gần nhất của hai máy đúng 1500, không có cảnh báo chồng cụm; (2) Rows 2 cùng chiều, Gap across đặt trước: hàng sau cách hàng trước đúng khoảng đó; (3) Wall 2000 (không đặt offset): mép cửa gió gần tường nhất cách tường 2000, offset suy ra (âm thì về 0 và có cảnh báo); không đặt Wall thì giữ offset_mm cũ; (4) Gap along trong một máy (2 cửa gió cấp hai bên): hai cửa gió cách đều máy, ống mềm <= 3000; cửa gió nằm trên ống cứng thì hàng đó giữ nguyên và có cảnh báo.
+
+## Phần 17. Mở lại phòng đã Commit trong cửa sổ duyệt (`docs/REVIEW_REOPEN_PLAN.md`, 05-06/12)
+
+### T99. Chọn phòng đã Commit và mở lại bằng `HVACREVIEW` (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) bản vẽ có phòng đã Commit (polyline trên `HVAC-ROOM`, nhãn trên `HVAC-ROOM-TEXT`, có thể đã chạy `HVACLOAD`); chọn 2 phòng trước rồi gõ `HVACREVIEW`: hai polyline đó (cùng đối tượng, không có bản sao nằm dưới) chuyển sang `HVAC-ROOM-DRAFT`, cửa sổ duyệt mở với hai dòng đúng tên / loại / m2; nhãn cũ vẫn còn. (2) Không có nháp và không chọn gì: `HVACREVIEW` hỏi "Select committed rooms to reopen", chỉ nhận polyline phòng đã Commit (chọn cả nhãn, đường tường cũng không sao). (3) Nút "Recompute from walls" báo không dùng được cho phòng mở lại (không có lớp tường). (4) Đang có nháp của `HVACROOMS` mà chọn thêm phòng đã Commit: phòng mở lại nhập chung vào cửa sổ. Tự động: kịch bản `review_reopen`, `bridge_rooms_reopen` (chưa chạy).
+
+### T100. Sửa đường bao phòng mở lại rồi Commit (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: mở lại một phòng có tải (`HVACAI_LOAD`), kéo grip một đỉnh cho phòng to / nhỏ hơn, Commit: polyline quay về `HVAC-ROOM` (cùng đối tượng), m2 mới, nhãn cũ bị xóa và có MỘT nhãn mới "tên / m2 / kW" với kW tính lại theo W/m2 cũ; dòng lệnh có thông báo "Room X: load changed a -> b kW; check its indoor units" (dàn lạnh KHÔNG bị dời hay đổi cỡ). Phòng mở lại mà không sửa: kW giữ nguyên. Làm một phòng thành đường thẳng (không có diện tích) rồi Commit: phòng đó còn là nháp và GIỮ nhãn cũ. Một lần `U` hoàn tác cả Commit. Tự động: `review_reopen`, `bridge_rooms_reopen` (chưa chạy).
+
+### T101. Cancel sau khi xóa hoặc sửa grip đường bao phòng mở lại (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: mở lại hai phòng; xóa (`E`) đường bao phòng thứ nhất; ở phòng thứ hai thêm một đỉnh (grip "Add vertex" hoặc `PEDIT`) và kéo đỉnh khác; đổi tên trong cửa sổ; bấm Cancel: phòng thứ nhất hiện lại, phòng thứ hai trở về đúng số đỉnh và hình cũ, cả hai trên `HVAC-ROOM`, tên / m2 / tải và nhãn như trước khi mở lại, không còn gì trên `HVAC-ROOM-DRAFT`. Tự động: `review_reopen_cancel`, `bridge_rooms_reopen_cancel` (chưa chạy).

@@ -1,0 +1,5 @@
+[{"id": "read", "tool": "review_read", "args": {"kind": "rooms"}},
+ {"id": "edit", "tool": "review_edit", "args": {"kind": "rooms", "ops": [
+   {"op": "rename", "id": "R3", "name": "Phong A"}]}},
+ {"id": "user", "tool": "test_review", "args": {"action": "cancel"}},
+ {"id": "result", "tool": "cad_result", "args": {"request_id": "@edit.review_id"}, "until": ["committed", "cancelled", "abandoned"]}]

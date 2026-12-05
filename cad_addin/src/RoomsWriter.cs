@@ -491,46 +491,61 @@ namespace HvacAiCadAddin.Rooms
             return written;
         }
 
-        // V3: the old label of each reopened room (the HVACAI_ROOM label of its id nearest to the old outline) is erased, inside the replace box or not.
+        // V3: the old label of each reopened room is erased, inside the replace box or not.
         private static void EraseOldLabels(Transaction transaction, IList<ObjectId> earlier, IList<ObjectId> drafts, IList<RoomItem> rooms,
             IList<ReviewSnapshot> snapshots)
         {
-            Dictionary<string, List<MText>> byId = new Dictionary<string, List<MText>>(StringComparer.Ordinal);
-            for (int i = 0; i < drafts.Count && i < snapshots.Count; i++)
+            List<string> fallback = new List<string>();
+            foreach (RoomItem room in rooms)
+                fallback.Add(room.Id);
+            foreach (ObjectId label in OldLabels(transaction, earlier, drafts, fallback, snapshots))
             {
-                if (snapshots[i] == null)
+                if (label.IsNull || label.IsErased)
                     continue;
-                if (byId.Count == 0)
-                {
-                    foreach (ObjectId id in earlier)
-                    {
-                        if (id.IsNull || id.IsErased)
-                            continue;
-                        MText text = transaction.GetObject(id, OpenMode.ForRead) as MText;
-                        if (text == null || text.IsErased)
-                            continue;
-                        using (ResultBuffer buffer = text.GetXDataForApplication(RoomsSettings.XDataApp))
-                        {
-                            if (buffer == null)
-                                continue;
-                            TypedValue[] values = buffer.AsArray();
-                            if (values.Length < 3 || !string.Equals(values[2].Value as string, "label", StringComparison.Ordinal))
-                                continue;
-                            string roomId = values[1].Value as string ?? "";
-                            List<MText> list;
-                            if (!byId.TryGetValue(roomId, out list))
-                                byId[roomId] = list = new List<MText>();
-                            list.Add(text);
-                        }
-                    }
+                transaction.GetObject(label, OpenMode.ForWrite).Erase();
+            }
+        }
 
-                    if (byId.Count == 0)
-                        return;
+        /// <summary>
+        /// V5: the old labels of reopened rooms that Commit leaves as drafts (invalid outlines); the caller keeps them out of the
+        /// replace-box erase list, so a room that stays a draft keeps its label.
+        /// </summary>
+        internal static List<ObjectId> ReopenedLabels(Database db, IEnumerable<ObjectId> earlier, IList<ObjectId> polylines,
+            IList<ReviewSnapshot> snapshots)
+        {
+            List<ObjectId> labels = new List<ObjectId>();
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                foreach (ObjectId label in OldLabels(transaction, new List<ObjectId>(earlier), polylines, null, snapshots))
+                {
+                    if (!label.IsNull)
+                        labels.Add(label);
                 }
 
-                // The label carries the id the room had when it was committed: the reopened polyline still holds it in HVACAI_ROOM
-                // (the row may have been renamed in the review).
-                string oldId = CommittedId(transaction, drafts[i]) ?? rooms[i].Id ?? "";
+                transaction.Commit();
+            }
+
+            return labels;
+        }
+
+        // The old label of each reopened polyline (aligned with it; ObjectId.Null when none or no snapshot): among the HVACAI_ROOM labels
+        // of "earlier", one carrying the id the room had when it was committed (the reopened polyline still holds it in HVACAI_ROOM, the row
+        // may have been renamed in the review; else fallbackIds[i]) and nearest to the old outline (ReviewReopen.NearestLabelIndex). A label
+        // is given to one room only.
+        private static List<ObjectId> OldLabels(Transaction transaction, IList<ObjectId> earlier, IList<ObjectId> polylines,
+            IList<string> fallbackIds, IList<ReviewSnapshot> snapshots)
+        {
+            List<ObjectId> found = new List<ObjectId>();
+            Dictionary<string, List<MText>> byId = null;
+            for (int i = 0; i < polylines.Count; i++)
+            {
+                found.Add(ObjectId.Null);
+                if (snapshots == null || i >= snapshots.Count || snapshots[i] == null)
+                    continue;
+                if (byId == null)
+                    byId = LabelsById(transaction, earlier);
+                string oldId = CommittedId(transaction, polylines[i])
+                    ?? (fallbackIds != null && i < fallbackIds.Count ? fallbackIds[i] : null) ?? "";
                 List<MText> candidates;
                 if (!byId.TryGetValue(oldId, out candidates) || candidates.Count == 0)
                     continue;
@@ -540,11 +555,39 @@ namespace HvacAiCadAddin.Rooms
                 int index = ReviewReopen.NearestLabelIndex(points, snapshots[i].Polygon);
                 if (index < 0)
                     continue;
-                MText old = candidates[index];
-                old.UpgradeOpen();
-                old.Erase();
+                found[i] = candidates[index].ObjectId;
                 candidates.RemoveAt(index);
             }
+
+            return found;
+        }
+
+        private static Dictionary<string, List<MText>> LabelsById(Transaction transaction, IEnumerable<ObjectId> earlier)
+        {
+            Dictionary<string, List<MText>> byId = new Dictionary<string, List<MText>>(StringComparer.Ordinal);
+            foreach (ObjectId id in earlier)
+            {
+                if (id.IsNull || id.IsErased)
+                    continue;
+                MText text = transaction.GetObject(id, OpenMode.ForRead) as MText;
+                if (text == null || text.IsErased)
+                    continue;
+                using (ResultBuffer buffer = text.GetXDataForApplication(RoomsSettings.XDataApp))
+                {
+                    if (buffer == null)
+                        continue;
+                    TypedValue[] values = buffer.AsArray();
+                    if (values.Length < 3 || !string.Equals(values[2].Value as string, "label", StringComparison.Ordinal))
+                        continue;
+                    string roomId = values[1].Value as string ?? "";
+                    List<MText> list;
+                    if (!byId.TryGetValue(roomId, out list))
+                        byId[roomId] = list = new List<MText>();
+                    list.Add(text);
+                }
+            }
+
+            return byId;
         }
 
         // The id in the HVACAI_ROOM xdata of a polyline (a reopened room keeps it on the draft layer), or null.

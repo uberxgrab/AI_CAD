@@ -1,0 +1,27 @@
+{
+ "scenario": "review_reopen",
+ "about": "Step V5 of docs/REVIEW_REOPEN_PLAN.md (written 06/12, NOT run yet). The rooms of 'units' (R1 shaft HKT 1.96 m2 with HVACAI_LOAD shaft 0 kW, R2 PHONG NGU 36 m2 bedroom 150 W/m2 5.94 kW, R3 VAN PHONG 22.04 m2 meeting 250 W/m2 20 kW, labels without a kW line). Typed HVACREVIEW reopens the three (pickfirst) in place: same handles on HVAC-ROOM-DRAFT with the draft tag (LISP mark). The bridge (review_edit, kind rooms, no review_id) moves vertex 0 of R3 to 2000,0 (31.24 m2: kW recomputed 31.24 x 250 x 1.1 / 1000 = 8.591) and flattens R2 to a line (no area); test_review presses Commit. R1 and R3 go back to HVAC-ROOM with the same handles, HVACAI_ROOM updated, HVACAI_LOAD kept or recomputed, one new label each; R2 stays a draft with HVACAI_ROOM / HVACAI_LOAD and KEEPS its old label although it lies inside the replace box (the B5 fix, RoomsWriter.ReopenedLabels).",
+ "checks": [
+  {"name": "mark: the three rooms were reopened in place (same handles, draft layer, draft tag)", "where": {"type": "TEXT", "layer": "0", "text": "reopened in place: yes"}, "count": 1},
+  {"name": "mark: R1 and R3 were committed in place (same handles, HVAC-ROOM, no draft tag)", "where": {"type": "TEXT", "layer": "0", "text": "R1 R3 committed in place: yes"}, "count": 1},
+  {"name": "mark: R2 is still the same polyline, a draft", "where": {"type": "TEXT", "layer": "0", "text": "R2 left as a draft in place: yes"}, "count": 1},
+  {"name": "R1 committed again unchanged: shaft, colour 6, 1.96 m2, load kept (0 kW), no draft tag", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "color": "6", "closed": true, "vertices": [[6000, 4600, 0], [7400, 4600, 0], [7400, 6000, 0], [6000, 6000, 0]], "xdata": {"HVACAI_ROOM": ["R1", "shaft", "HKT", 1.96], "HVACAI_LOAD": ["shaft", 0, 0, 1.1]}, "xdata_without": ["HVACAI_ROOMDRAFT"]}, "count": 1},
+  {"name": "R3 committed with its moved vertex: 31.24 m2, load recomputed 8.591 kW, no draft tag", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "color": null, "vertices": [[2000, 0, 0], [10000, 0, 0], [10000, 6000, 0], [7400, 6000, 0], [7400, 4600, 0], [6000, 4600, 0]], "xdata": {"HVACAI_ROOM": ["R3", "room", "VAN PHONG", 31.24], "HVACAI_LOAD": ["meeting", 250, 8.591, 1.1]}, "xdata_without": ["HVACAI_ROOMDRAFT"]}, "count": 1},
+  {"name": "R2 left as a draft (no area): flattened outline on HVAC-ROOM-DRAFT, HVACAI_ROOM and HVACAI_LOAD as committed", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM-DRAFT", "vertices": [[0, 0, 0], [6000, 0, 0], [6000, 0, 0], [0, 0, 0]], "xdata": {"HVACAI_ROOM": ["R2", "room", "PHONG NGU", 36], "HVACAI_LOAD": ["bedroom", 150, 5.94, 1.1]}}, "count": 1},
+  {"name": "two rooms on HVAC-ROOM, one draft", "where": {"type": "LWPOLYLINE"}, "count": 3},
+  {"name": "R1: one label, without a kW line (not cooled)", "where": {"type": "MTEXT", "layer": "HVAC-ROOM-TEXT", "text": "re:^HKT\\\\P2\\.0 m.$"}, "count": 1},
+  {"name": "R3: one new label with the new area and the recomputed kW", "where": {"type": "MTEXT", "layer": "HVAC-ROOM-TEXT", "text": "re:^VAN PHONG\\\\P31\\.2 m.\\\\P8\\.6 kW$"}, "count": 1},
+  {"name": "R3: the old label was erased", "where": {"type": "MTEXT", "text": "re:^VAN PHONG\\\\P22\\.0"}, "count": 0},
+  {"name": "B5: R2 (left as a draft) keeps its old label, at its old place, inside the replace box", "where": {"type": "MTEXT", "layer": "HVAC-ROOM-TEXT", "text": "re:^PHONG NGU\\\\P36\\.0 m.$", "pos": [3000, 2300]}, "count": 1},
+  {"name": "three labels", "where": {"type": "MTEXT"}, "count": 3},
+  {"name": "nothing else: 3 outlines + 3 labels + 3 marks", "where": {}, "count": 9}
+ ],
+ "reply_checks": [
+  {"name": "review_read (no review_id): the hand-opened review with the three reopened rows", "id": "read", "data": {
+   "kind": "rooms", "state": "review_open", "rooms": 2, "shafts": 1}},
+  {"name": "review_edit: three vertex moves applied", "id": "edit", "data": {
+   "answer": "edited", "applied": 3, "refused": 0, "kind": "rooms", "state": "review_open"}},
+  {"name": "cad_result: committed, two rooms written, one left as a draft", "id": "result", "data": {
+   "state": "committed", "status": "committed", "written": {"rooms": 2, "layer": "HVAC-ROOM"}, "left_as_drafts": 1}}
+ ]
+}

@@ -528,6 +528,14 @@ namespace ScriptedTests
             // Plan P4: the AI inside a review window the USER opened by hand (typed HVACROOMS / HVACLOADUNITS): review_read / review_edit without review_id.
             new Scenario { Name = "bridge_review_hand_rooms", Build = BuildRoomsPlan },
             new Scenario { Name = "bridge_review_hand_loadunits", Build = b => BuildTaggedRooms(b, false) },
+            // Step V5 of docs/REVIEW_REOPEN_PLAN.md: committed rooms (the rooms of "units", with HVACAI_LOAD) reopened in place as drafts.
+            // review_reopen / review_reopen_cancel: typed HVACREVIEW on a pickfirst set, then the bridge edits and presses Commit / Cancel
+            // (test_review); bridge_rooms_reopen*: propose_rooms(reopen=true), Commit / Cancel read with cad_result, and the refusal.
+            new Scenario { Name = "review_reopen", Build = b => BuildTaggedRooms(b, true) },
+            new Scenario { Name = "review_reopen_cancel", Build = b => BuildTaggedRooms(b, true) },
+            new Scenario { Name = "bridge_rooms_reopen", Build = b => BuildTaggedRooms(b, true) },
+            new Scenario { Name = "bridge_rooms_reopen_cancel", Build = b => BuildTaggedRooms(b, true) },
+            new Scenario { Name = "bridge_rooms_reopen_refused", Build = b => BuildTaggedRooms(b, true) },
             new Scenario { Name = "bridge_units_offset", Build = BuildDuctedRoom },
 
             // HVACMEPRISER (docs/MEP_RISER_PLAN.md, step R2): three floor plans side by side (reference points 0,0 / 30000,0 / 60000,0). The demand of

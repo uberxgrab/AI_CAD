@@ -1,0 +1,23 @@
+{
+ "scenario": "bridge_rooms_reopen",
+ "about": "Step V5 of docs/REVIEW_REOPEN_PLAN.md (written 06/12, NOT run yet). The rooms of 'units', the three outlines selected (pickfirst). propose_rooms(reopen=true) answers review_open with 3 reopened; a second propose_rooms(reopen=true) is refused (drafts of an open review exist); review_edit moves vertices 1 and 2 of R3 to x = 9000 (3 x 6 - 1.4 x 1.4 = 16.04 m2, kW recomputed 16.04 x 250 x 1.1 / 1000 = 4.411); test_review presses Commit; cad_result reads committed. R1 and R2 keep their shapes and kW (0, 5.94); every room gets a new label with its kW line (not the shaft); nothing is left on the draft layer.",
+ "checks": [
+  {"name": "R1 unchanged: shaft, colour 6, load kept, no draft tag", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "color": "6", "vertices": [[6000, 4600, 0], [7400, 4600, 0], [7400, 6000, 0], [6000, 6000, 0]], "xdata": {"HVACAI_ROOM": ["R1", "shaft", "HKT", 1.96], "HVACAI_LOAD": ["shaft", 0, 0, 1.1]}, "xdata_without": ["HVACAI_ROOMDRAFT"]}, "count": 1},
+  {"name": "R2 unchanged: 36 m2, load kept 5.94 kW", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "color": null, "vertices": [[0, 0, 0], [6000, 0, 0], [6000, 6000, 0], [0, 6000, 0]], "xdata": {"HVACAI_ROOM": ["R2", "room", "PHONG NGU", 36], "HVACAI_LOAD": ["bedroom", 150, 5.94, 1.1]}, "xdata_without": ["HVACAI_ROOMDRAFT"]}, "count": 1},
+  {"name": "R3 with the two moved vertices: 16.04 m2, load recomputed 4.411 kW", "where": {"type": "LWPOLYLINE", "layer": "HVAC-ROOM", "color": null, "vertices": [[6000, 0, 0], [9000, 0, 0], [9000, 6000, 0], [7400, 6000, 0], [7400, 4600, 0], [6000, 4600, 0]], "xdata": {"HVACAI_ROOM": ["R3", "room", "VAN PHONG", 16.04], "HVACAI_LOAD": ["meeting", 250, 4.411, 1.1]}, "xdata_without": ["HVACAI_ROOMDRAFT"]}, "count": 1},
+  {"name": "no draft is left on HVAC-ROOM-DRAFT", "where": {"layer": "HVAC-ROOM-DRAFT"}, "count": 0},
+  {"name": "shaft label without a kW line", "where": {"type": "MTEXT", "layer": "HVAC-ROOM-TEXT", "text": "re:^HKT\\\\P2\\.0 m.$"}, "count": 1},
+  {"name": "bedroom label with its kept kW", "where": {"type": "MTEXT", "layer": "HVAC-ROOM-TEXT", "text": "re:^PHONG NGU\\\\P36\\.0 m.\\\\P5\\.9 kW$"}, "count": 1},
+  {"name": "R3 label with the new area and kW", "where": {"type": "MTEXT", "layer": "HVAC-ROOM-TEXT", "text": "re:^VAN PHONG\\\\P16\\.0 m.\\\\P4\\.4 kW$"}, "count": 1},
+  {"name": "one label per room", "where": {"type": "MTEXT"}, "count": 3},
+  {"name": "nothing else: 3 outlines + 3 labels", "where": {}, "count": 6}
+ ],
+ "reply_checks": [
+  {"name": "propose_rooms(reopen): review_open, three rooms reopened", "id": "rooms", "data": {
+   "status": "review_open", "answer": "review_open", "drafts": 3, "reopened": 3, "layer": "HVAC-ROOM-DRAFT"}},
+  {"name": "a second propose_rooms(reopen) while the review is open is refused", "id": "again", "type": "error"},
+  {"name": "review_edit: two vertex moves applied", "id": "edit", "data": {"answer": "edited", "applied": 2, "refused": 0}},
+  {"name": "cad_result: committed, three rooms written, none left", "id": "result", "data": {
+   "state": "committed", "status": "committed", "written": {"rooms": 3, "layer": "HVAC-ROOM"}, "left_as_drafts": 0}}
+ ]
+}

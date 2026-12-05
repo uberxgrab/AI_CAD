@@ -1,0 +1,8 @@
+; Step V5 of docs/REVIEW_REOPEN_PLAN.md (written 06/12, NOT run yet): propose_rooms(reopen=true) on the three committed rooms (pickfirst)
+; answers review_open; bridge_rooms_reopen_cancel.env answers the review with no (HVACAI_TEST_ANSWER=no = Cancel) and cad_result reads
+; cancelled: the three rooms are back on HVAC-ROOM with HVACAI_ROOM / HVACAI_LOAD as built, no draft tag, nothing erased or written.
+(setvar "PICKFIRST" 1)
+(sssetfirst nil (ssget "_X" '((0 . "LWPOLYLINE") (8 . "HVAC-ROOM"))))
+HVACAIBRIDGE
+_Serve
+120
