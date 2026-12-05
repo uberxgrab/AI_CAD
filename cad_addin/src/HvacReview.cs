@@ -665,7 +665,10 @@ namespace HvacAiCadAddin.Review
                 if (session == null)
                     return;
                 int erased = session.Cancel();
-                document.Editor.WriteMessage("\nHVACROOMS review cancelled: " + erased + " drafts erased, nothing was written.");
+                string restored = session.Restored > 0 || session.RestoreFailed > 0
+                    ? " " + session.Restored + " reopened rooms restored" + (session.RestoreFailed > 0 ? ", " + session.RestoreFailed + " could not be restored (erased)" : "") + ";"
+                    : "";
+                document.Editor.WriteMessage("\nHVACROOMS review cancelled: " + erased + " drafts erased," + restored + " nothing was written.");
                 NotifyEnd(document, new ReviewEnd { State = ReviewEnd.Cancelled, Erased = erased });
                 EndReview();
             });

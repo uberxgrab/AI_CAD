@@ -934,26 +934,94 @@ namespace HvacAiCadAddin.Review
             RoomsSettings settings = new RoomsSettings { TextHeight = Model.TextHeight > 0 ? Model.TextHeight : 250 };
             Extents3d? replaceBox = RoomsOperation.ReplaceBox(Model.Region, commit.Rooms);
             int erased;
+
+            // V3: reopened polylines keep HVACAI_ROOM while on the draft layer; the replace box must never erase them.
+            List<ReviewSnapshot> snapshots = new List<ReviewSnapshot>();
+            bool anyReopened = false;
+            foreach (DraftRoom draft in commit.Drafts)
+            {
+                ReviewSnapshot snapshot = Context == null ? null : Context.Snapshot(draft.Key);
+                snapshots.Add(snapshot);
+                anyReopened |= snapshot != null;
+            }
+
+            HashSet<string> reopened = new HashSet<string>(StringComparer.Ordinal);
+            if (Context != null)
+            {
+                foreach (ReviewSnapshot snapshot in Context.Snapshots)
+                    reopened.Add(snapshot.Handle);
+            }
+
+            List<ObjectId> earlier = ReviewReopen.WithoutReopened(
+                RoomsOperation.EarlierRoomEntities(_document.Editor), id => id.Handle.ToString(), reopened);
+            List<string> notes = new List<string>();
             result.Written = RoomsWriter.CommitDrafts(_document.Database, ids, commit.Rooms, settings,
-                RoomsOperation.EarlierRoomEntities(_document.Editor), replaceBox, out erased);
+                earlier, replaceBox, anyReopened ? snapshots : null, notes, out erased);
             result.Erased = erased;
             if (result.Left == 0)
                 RemoveContext();
+            else if (anyReopened && Context != null)
+                DropSnapshots(commit.Drafts);
             result.Message = string.Format(CultureInfo.CurrentCulture, "HVACROOMS: wrote {0} rooms on {1}{2}{3}.", result.Written, RoomsSettings.RoomLayer,
                 erased > 0 ? string.Format(CultureInfo.InvariantCulture, " and replaced {0} objects of an earlier run", erased) : "",
                 result.Left > 0 ? string.Format(CultureInfo.InvariantCulture, "; {0} invalid outlines were left as drafts", result.Left) : "");
+            foreach (string note in notes)
+                result.Message += "\n" + note;
             return result;
         }
 
-        /// <summary>Cancel: erases every draft (one transaction); nothing else is touched. Returns how many.</summary>
+        /// <summary>Rooms put back by the last Cancel (reopened rooms) and reopened rooms it could not restore (erased by the user for good).</summary>
+        internal int Restored;
+        internal int RestoreFailed;
+
+        // V3: after a Commit that left drafts, the snapshots of the rooms just written go (the others stay for Cancel / the next Commit).
+        private void DropSnapshots(IList<DraftRoom> committed)
+        {
+            foreach (DraftRoom draft in committed)
+            {
+                ReviewSnapshot snapshot = Context.Snapshot(draft.Key);
+                if (snapshot != null)
+                    Context.Snapshots.Remove(snapshot);
+            }
+
+            using (Transaction transaction = _document.Database.TransactionManager.StartTransaction())
+            {
+                RoomsWriter.WriteContext(transaction, _document.Database, Context);
+                transaction.Commit();
+            }
+        }
+
+        /// <summary>
+        /// Cancel: erases every new draft and puts every reopened room back (layer, vertices, bulges from its snapshot, draft tag removed,
+        /// HVACAI_ROOM / HVACAI_LOAD kept; an outline the user erased is unerased first), one transaction. Returns how many drafts were erased.
+        /// </summary>
         internal int Cancel()
         {
             Reload();
             int erased = 0;
+            Restored = 0;
+            RestoreFailed = 0;
             using (Transaction transaction = _document.Database.TransactionManager.StartTransaction())
             {
+                HashSet<string> restored = new HashSet<string>(StringComparer.Ordinal);
+                if (Context != null)
+                {
+                    foreach (ReviewSnapshot snapshot in Context.Snapshots)
+                    {
+                        if (Restore(transaction, snapshot))
+                        {
+                            restored.Add(snapshot.Handle);
+                            Restored++;
+                        }
+                        else
+                            RestoreFailed++;
+                    }
+                }
+
                 foreach (DraftRoom room in Model.Rooms)
                 {
+                    if (restored.Contains(room.Key) || (Context != null && Context.Snapshot(room.Key) != null))
+                        continue;
                     ObjectId id = ObjectOf(room.Id);
                     if (id.IsNull)
                         continue;
@@ -966,6 +1034,50 @@ namespace HvacAiCadAddin.Review
             }
 
             return erased;
+        }
+
+        private bool Restore(Transaction transaction, ReviewSnapshot snapshot)
+        {
+            try
+            {
+                ObjectId id;
+                if (!_document.Database.TryGetObjectId(new Handle(Convert.ToInt64(snapshot.Handle, 16)), out id) || id.IsNull)
+                    return false;
+                Polyline polyline = transaction.GetObject(id, OpenMode.ForWrite, true) as Polyline;
+                if (polyline == null)
+                    return false;
+                if (polyline.IsErased)
+                    polyline.Erase(false);
+                polyline.Layer = snapshot.Layer;
+                int n = snapshot.Polygon.Length;
+                if (polyline.NumberOfVertices != n)
+                {
+                    for (int i = polyline.NumberOfVertices - 1; i >= 0; i--)
+                        polyline.RemoveVertexAt(i);
+                    for (int i = 0; i < n; i++)
+                        polyline.AddVertexAt(i, new Point2d(snapshot.Polygon[i][0], snapshot.Polygon[i][1]), snapshot.Bulges[i], 0, 0);
+                }
+                else
+                {
+                    for (int i = 0; i < n; i++)
+                    {
+                        polyline.SetPointAt(i, new Point2d(snapshot.Polygon[i][0], snapshot.Polygon[i][1]));
+                        polyline.SetBulgeAt(i, snapshot.Bulges[i]);
+                    }
+                }
+
+                polyline.Closed = true;
+                using (ResultBuffer clear = new ResultBuffer(new TypedValue((int)DxfCode.ExtendedDataRegAppName, RoomsSettings.DraftXDataApp)))
+                {
+                    polyline.XData = clear;
+                }
+
+                return true;
+            }
+            catch (System.Exception)
+            {
+                return false;
+            }
         }
 
         // The review context goes with the last draft (Commit of every draft): one more transaction of the same command, undone with it.

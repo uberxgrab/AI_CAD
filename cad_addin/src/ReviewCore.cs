@@ -1022,6 +1022,68 @@ namespace HvacAiCadAddin.Review
         }
 
         /// <summary>
+        /// V3: the entities Commit may erase as "earlier run" objects. Every entity with HVACAI_ROOM xdata is a candidate, and that now
+        /// includes the reopened polylines themselves (they keep HVACAI_ROOM on the draft layer): they are never erased by the replace box.
+        /// </summary>
+        public static List<T> WithoutReopened<T>(IEnumerable<T> candidates, Func<T, string> handleOf, ICollection<string> reopened)
+        {
+            List<T> kept = new List<T>();
+            if (candidates == null)
+                return kept;
+            foreach (T item in candidates)
+            {
+                string handle = handleOf(item);
+                if (reopened != null && handle != null && reopened.Contains(handle))
+                    continue;
+                kept.Add(item);
+            }
+
+            return kept;
+        }
+
+        /// <summary>V3: the index of the label point (x, y) nearest to the centre of the polygon's bounding box, or -1 when there is none.</summary>
+        public static int NearestLabelIndex(IList<double[]> labelPoints, double[][] polygon)
+        {
+            if (labelPoints == null || labelPoints.Count == 0)
+                return -1;
+            if (polygon == null || polygon.Length == 0)
+                return 0;
+            double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+            foreach (double[] p in polygon)
+            {
+                minX = Math.Min(minX, p[0]);
+                maxX = Math.Max(maxX, p[0]);
+                minY = Math.Min(minY, p[1]);
+                maxY = Math.Max(maxY, p[1]);
+            }
+
+            double cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+            int best = 0;
+            double bestDistance = double.MaxValue;
+            for (int i = 0; i < labelPoints.Count; i++)
+            {
+                double dx = labelPoints[i][0] - cx, dy = labelPoints[i][1] - cy;
+                double distance = dx * dx + dy * dy;
+                if (distance < bestDistance)
+                {
+                    bestDistance = distance;
+                    best = i;
+                }
+            }
+
+            return best;
+        }
+
+        /// <summary>V3: the Commit note when the load of a reopened room changed (null when it did not); units are not changed.</summary>
+        public static string LoadChangeMessage(string name, string id, double oldKw, double newKw)
+        {
+            if (Math.Abs(oldKw - newKw) < 0.0005)
+                return null;
+            string who = string.IsNullOrEmpty(name) ? id : name;
+            return string.Format(CultureInfo.InvariantCulture, "Room {0}: load changed {1:0.###} -> {2:0.###} kW; check its indoor units.", who, oldKw, newKw);
+        }
+
+        /// <summary>
         /// The kW of a reopened room at Commit: the old kW when the outline is the same, else <see cref="LoadCore.Compute"/> from the new area.
         /// HVACAI_LOAD stores type, W/m2, kW and safety but not the cooled flag; callers derive it as W/m2 greater than 0 (a room not cooled
         /// has W/m2 0 and kW 0, so the result is 0 either way).

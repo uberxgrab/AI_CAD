@@ -51,6 +51,8 @@ namespace RoomsCoreTests
             Check.Case("reopen V1: version 1 data still decodes", VersionOne);
             Check.Case("reopen V1: HVACAI_ROOM values to a draft", RoomXData);
             Check.Case("reopen V1: load recompute", LoadRecompute);
+            Check.Case("reopen V3: reopened polylines are never erased", ReopenedNotErased);
+            Check.Case("reopen V3: old label and load note", OldLabelAndNote);
         }
 
         private static void ParseFields()
@@ -247,6 +249,25 @@ namespace RoomsCoreTests
             Check.Near("changed shape recomputes", LoadCore.Compute(35.4, 150, true, 1.1),
                 ReviewReopen.RecomputeLoadKw(ka, kb, 35.4, 150, true, 1.1, 7.7));
             Check.Near("not cooled stays 0", 0, ReviewReopen.RecomputeLoadKw(ka, kb, 35.4, 0, false, 1.1, 0));
+        }
+
+        private static void ReopenedNotErased()
+        {
+            List<string> kept = ReviewReopen.WithoutReopened(new[] { "1A", "1B", "1C", "1D" }, h => h, new HashSet<string> { "1B", "1D" });
+            Check.True("only the others stay", kept.Count == 2 && kept[0] == "1A" && kept[1] == "1C");
+            Check.True("no reopened set", ReviewReopen.WithoutReopened(new[] { "1A" }, h => h, null).Count == 1);
+        }
+
+        private static void OldLabelAndNote()
+        {
+            double[][] room = Box(0, 0, 0.004, 0.004);
+            List<double[]> labels = new List<double[]> { new[] { 20.0, 20.0 }, new[] { 2.5, 1.5 }, new[] { 40.0, 0.0 } };
+            Check.True("nearest label to the old outline", ReviewReopen.NearestLabelIndex(labels, room) == 1);
+            Check.True("no label", ReviewReopen.NearestLabelIndex(new List<double[]>(), room) == -1);
+            Check.True("same kW: no note", ReviewReopen.LoadChangeMessage("Bedroom", "R1", 7.7, 7.7) == null);
+            Check.True("changed kW note", ReviewReopen.LoadChangeMessage("Bedroom", "R1", 7.7, 9.5)
+                == "Room Bedroom: load changed 7.7 -> 9.5 kW; check its indoor units.");
+            Check.True("id when no name", ReviewReopen.LoadChangeMessage("", "R1", 1, 2).StartsWith("Room R1:", System.StringComparison.Ordinal));
         }
 
         private static void ContextBroken()

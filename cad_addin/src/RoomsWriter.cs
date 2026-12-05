@@ -4,6 +4,8 @@ using Autodesk.AutoCAD.Colors;
 using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.Geometry;
 using HvacAiCadAddin.Review;
+using HvacAiCadAddin.Load;
+using HvacAiCadAddin.Units;
 
 namespace HvacAiCadAddin.Rooms
 {
@@ -155,7 +157,7 @@ namespace HvacAiCadAddin.Rooms
             return polyline;
         }
 
-        private static void AddLabel(Transaction transaction, Database db, BlockTableRecord space, RoomItem room, double textHeight)
+        private static MText AddLabel(Transaction transaction, Database db, BlockTableRecord space, RoomItem room, double textHeight)
         {
             Point2d at = LabelPoint(room);
             MText label = new MText();
@@ -174,6 +176,8 @@ namespace HvacAiCadAddin.Rooms
             {
                 label.XData = tag;
             }
+
+            return label;
         }
 
         // ---- draft rooms of the palette review (phase C1 of docs/SIZING_REVIEW_PLAN.md)
@@ -422,8 +426,21 @@ namespace HvacAiCadAddin.Rooms
         internal static int CommitDrafts(Database db, IList<ObjectId> drafts, IList<RoomItem> rooms, RoomsSettings settings,
             IEnumerable<ObjectId> earlier, Extents3d? replaceBox, out int erased)
         {
+            return CommitDrafts(db, drafts, rooms, settings, earlier, replaceBox, null, null, out erased);
+        }
+
+        /// <summary>
+        /// As above; <paramref name="snapshots"/> (aligned with the drafts, null entries for new drafts) marks the reopened rooms
+        /// (docs/REVIEW_REOPEN_PLAN.md, V3): their old label is erased wherever it is, their HVACAI_LOAD is recomputed (rewritten, the new
+        /// label carries it) and a note is added to <paramref name="notes"/> when the kW changed. The caller leaves the reopened polylines
+        /// out of <paramref name="earlier"/>.
+        /// </summary>
+        internal static int CommitDrafts(Database db, IList<ObjectId> drafts, IList<RoomItem> rooms, RoomsSettings settings,
+            IEnumerable<ObjectId> earlier, Extents3d? replaceBox, IList<ReviewSnapshot> snapshots, IList<string> notes, out int erased)
+        {
             erased = 0;
             int written = 0;
+            List<ObjectId> earlierList = earlier == null ? new List<ObjectId>() : new List<ObjectId>(earlier);
             using (Transaction transaction = db.TransactionManager.StartTransaction())
             {
                 EnsureLayer(transaction, db, RoomsSettings.RoomLayer, RoomsSettings.RoomLayerColor);
@@ -431,12 +448,15 @@ namespace HvacAiCadAddin.Rooms
                 EnsureLayer(transaction, db, RoomsSettings.SplitLayer, RoomsSettings.SplitLayerColor);
                 EnsureRegApp(transaction, db, RoomsSettings.XDataApp);
 
+                if (snapshots != null)
+                    EraseOldLabels(transaction, earlierList, drafts, rooms, snapshots);
                 if (replaceBox.HasValue)
-                    erased = EraseEarlier(transaction, earlier, replaceBox.Value);
+                    erased = EraseEarlier(transaction, earlierList, replaceBox.Value);
 
                 for (int i = 0; i < drafts.Count; i++)
                 {
                     RoomItem room = rooms[i];
+                    ReviewSnapshot snapshot = snapshots != null && i < snapshots.Count ? snapshots[i] : null;
                     Polyline polyline = (Polyline)transaction.GetObject(drafts[i], OpenMode.ForWrite);
                     BlockTableRecord space = (BlockTableRecord)transaction.GetObject(polyline.OwnerId, OpenMode.ForWrite);
                     polyline.Layer = RoomsSettings.RoomLayer;
@@ -456,7 +476,9 @@ namespace HvacAiCadAddin.Rooms
                         polyline.XData = tag;
                     }
 
-                    AddLabel(transaction, db, space, room, settings.TextHeight);
+                    MText label = AddLabel(transaction, db, space, room, settings.TextHeight);
+                    if (snapshot != null)
+                        UpdateReopenedLoad(transaction, polyline, room, snapshot, label, notes);
                     written++;
                 }
 
@@ -464,6 +486,102 @@ namespace HvacAiCadAddin.Rooms
             }
 
             return written;
+        }
+
+        // V3: the old label of each reopened room (the HVACAI_ROOM label of its id nearest to the old outline) is erased, inside the replace box or not.
+        private static void EraseOldLabels(Transaction transaction, IList<ObjectId> earlier, IList<ObjectId> drafts, IList<RoomItem> rooms,
+            IList<ReviewSnapshot> snapshots)
+        {
+            Dictionary<string, List<MText>> byId = new Dictionary<string, List<MText>>(StringComparer.Ordinal);
+            for (int i = 0; i < drafts.Count && i < snapshots.Count; i++)
+            {
+                if (snapshots[i] == null)
+                    continue;
+                if (byId.Count == 0)
+                {
+                    foreach (ObjectId id in earlier)
+                    {
+                        MText text = transaction.GetObject(id, OpenMode.ForRead) as MText;
+                        if (text == null || text.IsErased)
+                            continue;
+                        using (ResultBuffer buffer = text.GetXDataForApplication(RoomsSettings.XDataApp))
+                        {
+                            if (buffer == null)
+                                continue;
+                            TypedValue[] values = buffer.AsArray();
+                            if (values.Length < 3 || !string.Equals(values[2].Value as string, "label", StringComparison.Ordinal))
+                                continue;
+                            string roomId = values[1].Value as string ?? "";
+                            List<MText> list;
+                            if (!byId.TryGetValue(roomId, out list))
+                                byId[roomId] = list = new List<MText>();
+                            list.Add(text);
+                        }
+                    }
+
+                    if (byId.Count == 0)
+                        return;
+                }
+
+                List<MText> candidates;
+                if (!byId.TryGetValue(rooms[i].Id ?? "", out candidates) || candidates.Count == 0)
+                    continue;
+                List<double[]> points = new List<double[]>();
+                foreach (MText text in candidates)
+                    points.Add(new[] { text.Location.X, text.Location.Y });
+                int index = ReviewReopen.NearestLabelIndex(points, snapshots[i].Polygon);
+                if (index < 0)
+                    continue;
+                MText old = candidates[index];
+                old.UpgradeOpen();
+                old.Erase();
+                candidates.RemoveAt(index);
+            }
+        }
+
+        // V3: HVACAI_LOAD of a reopened room is rewritten with the kW of the new outline and the new label carries it.
+        private static void UpdateReopenedLoad(Transaction transaction, Polyline polyline, RoomItem room, ReviewSnapshot snapshot,
+            MText label, IList<string> notes)
+        {
+            List<object> values = new List<object>();
+            using (ResultBuffer buffer = polyline.GetXDataForApplication(LoadSettings.XDataApp))
+            {
+                if (buffer == null)
+                    return;
+                foreach (TypedValue value in buffer.AsArray())
+                    values.Add(value.Value);
+            }
+
+            RoomTags.LoadTag load = RoomTags.ParseLoad(values);
+            if (load == null)
+                return;
+            int n = polyline.NumberOfVertices;
+            double[][] polygon = new double[n][];
+            double[] bulges = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                Point2d p = polyline.GetPoint2dAt(i);
+                polygon[i] = new[] { p.X, p.Y };
+                bulges[i] = polyline.GetBulgeAt(i);
+            }
+
+            bool cooled = load.WattsPerM2 > 0;
+            double kw = ReviewReopen.RecomputeLoadKw(snapshot.Shape, ReviewGeometry.ShapeKey(polygon, bulges), room.AreaM2,
+                load.WattsPerM2, cooled, load.SafetyFactor, load.LoadKw);
+            using (ResultBuffer tag = new ResultBuffer(
+                new TypedValue((int)DxfCode.ExtendedDataRegAppName, LoadSettings.XDataApp),
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, load.RoomType ?? "other"),
+                new TypedValue((int)DxfCode.ExtendedDataReal, load.WattsPerM2),
+                new TypedValue((int)DxfCode.ExtendedDataReal, kw),
+                new TypedValue((int)DxfCode.ExtendedDataReal, load.SafetyFactor)))
+            {
+                polyline.XData = tag;
+            }
+
+            label.Contents = LoadCore.LabelWithLoad(label.Contents, kw, cooled);
+            string note = ReviewReopen.LoadChangeMessage(room.Name, room.Id, load.LoadKw, kw);
+            if (note != null && notes != null)
+                notes.Add(note);
         }
 
         internal static Point2d LabelPoint(RoomItem room)
