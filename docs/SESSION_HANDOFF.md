@@ -344,10 +344,43 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 | 03/12 chiều | `5673cecc` (máy `PC`, agent con) | Hỏi đáp chuỗi phòng → tải → đặt máy → đi ống nháp (tải lấy từ xdata `HVACAI_LOAD`; `HVACPLACEUNITS` không có nháp, dùng `HVACLOADUNITS` để dời máy trước khi Commit; code chưa có khái niệm tầng, `Shaft` lấy shaft gần nhất trên cả bản vẽ; hành lang nhận theo tên phòng; mái không được nhận diện; giải thích từng dòng dialog `HVACROUTEDRAFT`). **Pick cổng kết nối theo model**: nút "Pick ports from a unit..." trong dialog `HVACROUTEDRAFT` (`f6e12a4`, T76) và tham số `pick_ports` = none / missing / all của `propose_routes`, gộp vào tool có sẵn theo ý người dùng, vẫn 27 tool (`ac15e1a`, T77). Quyết định mới: mọi kế hoạch có mục "AI host" (mục 5). |
 | 04/12 | `f196b7b5` (máy `Admin`, agent con) | Kế hoạch `docs/AI_EDIT_FLEX_PLAN.md` (AI sửa bảng / cửa sổ duyệt, tải và máy theo từng phòng, ống mềm `HVACFLEXDUCT`, nối dài ống cứng; `c0f64f2`, trả lời Q1–Q3 `92cbebb`); P1 xong (`3dce7fd`, `4cbf3c6`: 29 tool MCP, `review_read` / `review_edit`, `offset_mm` theo phòng; T78–T80). P2 xong (`f19738e`, `b71c9c0`: `FlexDuctCore`, `HVACFLEXDUCT`, `reconnect_flex` / `move_part`; T82–T83). Sáng: template `CAD/MEP_DWT_3.dwg` bị lưu 09:53 với các cột cụm mẫu `FCU-2.2…28 kW` dời sang trái khoảng 13,9 m (và thêm một `FCU-16 kW` xoay 180°), `unit_profiles.json` không đổi; khôi phục về bản trong git theo lời người dùng, bản bị dời lưu ở `C:\Users\Admin\Documents\MEP_DWT_3_backup_2026-12-04_1019.dwg`. Người dùng phàn nàn usage: mốc chạy đủ dời về cuối P4, rồi tới khi reset usage tuần mỗi bước chỉ chạy test lõi C# + Python. |
 | 04/12 chiều | `a05b8068` (máy `Admin`, agent con tách từ phiên) | Hỏi đáp công cụ và host: tóm tắt 27 tool; hướng dẫn nối ChatGPT qua Codex (máy đã cài Codex 0.158.0 và đăng nhập ChatGPT, nhưng `~/.codex/config.toml` chưa có `hvac-cad`). Người dùng báo `HVACLOADUNITS` thiếu cửa gió của máy giấu trần ≥ 9 kW: chẩn đoán bằng lệnh `TPLDIAG` (DLL tạm, chạy accoreconsole trên bản sao template), sửa `AssemblyExtractor` (`b6661ad`, `5c4eaf1`, T81). Yêu cầu ô khoảng cách giữa máy / cách tường: hoãn. |
+| 04/12 tối | máy `Admin` (mã session không ghi lại) | `docs/AI_EDIT_FLEX_PLAN.md` P3 xong (`304713a`, `bd79224`: kéo dài ống cứng `REC_` trước rồi ống mềm, `reach_mm`, `move_unit` / op `move_unit` có `keep_diffusers`); P4 cũ (bảng modal) người dùng bỏ; P4 mới xong (`73d7aad`: `review_read` / `review_edit` không cần `review_id` cho cửa sổ người dùng tự mở, dùng `kind`); P5 = lần chạy đủ hai CAD duy nhất, còn chờ trên máy `Admin`. |
+| 05/12 | máy không ghi lại | Sửa `HVACLOADUNITS` (`8ebd2fd` danh sách Model theo họ máy của dòng; `049a530`, `4fe34e0` vị trí cửa gió). Kế hoạch khoảng cách máy `docs/UNIT_SPACING_PLAN.md` S0–S7 xong (`4b78fde` … `5cc5930`: `wall_mm` / `gap_along_mm` / `gap_across_mm` / `rows`, ô Var. dạng danh sách; quyết định: máy giấu trần không có khoảng cách tường mặc định); S8 kịch bản + S9 chạy hai CAD còn chờ trên máy `Admin`. |
+| 05/12 – 06/12 | `76f36aa6` (máy `PC`) | Kế hoạch `docs/REVIEW_REOPEN_PLAN.md` (`HVACREVIEW` mở lại phòng đã Commit) V1–V5 xong (`739a8f5`, `d695004`, `a23b7d1`, `e638131`, `67dd59c`, review sửa lỗi `6f46464`, kịch bản + tài liệu `a48d370`). Sửa hai lỗi người dùng báo trong `HVACLOADUNITS` (`2c3023b`): Gap L / Gap W / Rows trở về mặc định khi Enter; W/m² trong `HVACAI_LOAD` bị đưa về 180. Quy tắc mới về agent (Opus / Sonnet, review diff). |
 
 ## 4. Việc đang dở
 
-### 4.0 Tiếp tục từ đâu (04/12 chiều, máy `Admin`)
+### 4.0 Tiếp tục từ đâu (06/12, máy `PC`, session `76f36aa6`)
+
+**Trạng thái git:** mọi thứ đã commit trên `main`, không có phần dở. `origin/main` = `e525d2b`; 31 commit từ `304713a` tới `a48d370`
+chưa push (người dùng tự push). Add-in AutoCAD build lại vào `bin\x64\Debug\net48` ngày 06/12 (0 lỗi). Máy `PC` không có ZWCAD:
+**`bin\Zw` phải build lại trên máy `Admin`** (`dotnet build cad_addin\HvacAiCadAddin.Zw.csproj -p:Configuration=Debug -p:Platform=x64`).
+
+**Còn chờ (trên máy `Admin`, một lần chạy đủ hai CAD):** P5 của `docs/AI_EDIT_FLEX_PLAN.md`, S8 + S9 của `docs/UNIT_SPACING_PLAN.md`,
+và các kịch bản chưa chạy lần nào: `review_reopen`, `review_reopen_cancel`, `bridge_rooms_reopen`, `bridge_rooms_reopen_cancel`,
+`bridge_rooms_reopen_refused` (V5), `loadunits_reach`, `loadunits_keep_diffusers` (P3), `bridge_review_hand_*` (P4). Hai kịch bản
+`review_reopen*` kết thúc review qua đường "cửa sổ mở bằng tay" của bridge giống `bridge_review_hand_rooms`: nếu đường đó hỏng thì
+chúng hỏng theo. `known-failures.json` có 4 mục so sánh AutoCAD / ZWCAD mới (vô hại; người dùng đã bỏ bước `-ZwDump` từ 02/12).
+**Thử tay:** T84–T101 (gồm T99–T101 mở lại phòng) trong `docs/MANUAL_TESTS.md`, người dùng làm một đợt; không hỏi sau từng bước.
+
+**Đã xong 05/12 – 06/12 (máy `PC`):**
+1. **`HVACREVIEW` mở lại phòng đã Commit** (`docs/REVIEW_REOPEN_PLAN.md`):
+   - Chọn polyline `HVAC-ROOM` có `HVACAI_ROOM` (pickfirst, hoặc lệnh hỏi chọn khi chưa có nháp) → chuyển sang `HVAC-ROOM-DRAFT`
+     TẠI CHỖ (giữ handle, `HVACAI_ROOM`, `HVACAI_LOAD`), lưu ảnh chụp (`ReviewSnapshot`) trong xrecord ngữ cảnh (phiên bản 2).
+   - Commit: phòng về `HVAC-ROOM`, nhãn cũ bị xoá (tìm theo id cũ trong `HVACAI_ROOM`, chỉ nhãn trong khung bao biên dạng cũ nới ¼ cạnh lớn),
+     kW tính lại khi biên dạng đổi, chỉ cảnh báo về máy (không sửa máy). Phòng mở lại không hợp lệ ở lại làm nháp và GIỮ nhãn cũ.
+   - Cancel: khôi phục biên dạng (kể cả khi người dùng xoá hẳn: unerase; số đỉnh đổi), mỗi phòng một transaction lồng; phòng không
+     khôi phục được giữ ảnh chụp để Cancel lại.
+   - "Recompute from walls" giữ ảnh chụp; review chỉ có phòng mở lại thì báo không có lớp tường.
+   - AI: `propose_rooms(reopen=true)` trên vùng chọn pickfirst → `review_open`; từ chối khi đã có nháp, khi không chọn phòng nào,
+     hoặc khi `review=false`.
+   - Review V1–V4 ở luồng chính tìm ra lỗi nghiêm trọng: Commit phòng mở lại ném `eWasErased` (nhãn cũ bị xoá rồi mở lại trong
+     `EraseEarlier`), Recompute làm mất ảnh chụp (Cancel xoá luôn phòng đã Commit); đã sửa ở `6f46464`. Core Rooms 1 425 qua.
+2. **`HVACLOADUNITS`** (`2c3023b`): `WithAssembly` không ghi Gap L / Gap W / Rows (chỉ số 11–14) vào thẻ nháp nên Enter làm mất giá trị;
+   phòng có `HVACAI_LOAD` giờ giữ loại phòng cũ (nếu có trong bảng) và W/m² cũ (`LoadCore.PriorOverride`; khác bảng thì thành giá trị
+   người dùng sửa). `HVACLOAD` (lệnh gõ) chưa đọc W/m² cũ: đã đề xuất, người dùng chưa yêu cầu.
+
+### 4.0a Ghi chú cũ 04/12 chiều (máy `Admin`)
 
 **Kế hoạch đã duyệt còn dở:** `docs/AI_EDIT_FLEX_PLAN.md` P3 (kéo dài ống cứng, `reach_mm`) và P4 (AI sửa bảng tính cỡ modal; lần chạy
 đủ hai CAD DUY NHẤT ở cuối P4), chỉ làm khi người dùng bảo. P1, P2 xong (xem phần đầu file). **Tới khi usage tuần của người dùng
@@ -804,6 +837,17 @@ chưa lưu. Cần: người dùng lưu template (hoặc chỉ ra file chứa hai
 - **Kế hoạch có mục "AI host"** (03/12): mọi kế hoạch tính năng nói rõ AI host điều khiển nó thế nào. Ưu tiên thêm tham số
   vào tool có sẵn liên quan thay vì tạo tool mới (người dùng chọn gộp `pick_ports` vào `propose_routes`).
 
+**Duyệt phòng mở lại (05/12, `docs/REVIEW_REOPEN_PLAN.md`)**
+- Giữ hai lớp: `HVAC-ROOM` (đã chốt) và `HVAC-ROOM-DRAFT` (đang duyệt); không gộp một lớp.
+- Mở lại TẠI CHỖ trên chính polyline (giữ handle, `HVACAI_ROOM`, `HVACAI_LOAD`), không tạo polyline mới.
+- Biên dạng đổi: tính lại kW, chỉ cảnh báo về máy trong phòng, không tự sửa máy. Có làm phần AI host (V4).
+- `HVACLOADUNITS`: phòng đã có `HVACAI_LOAD` thì lấy loại phòng và W/m² từ đó ("khi commit thì có xdata rồi").
+
+**Cách làm với agent (05/12)**
+- Người dùng thấy agent Sonnet gây nhiều lỗi: C# ghi xdata / Commit / Cancel / undo / luồng lệnh giao Opus; Sonnet chỉ việc máy móc
+  (tài liệu, test theo mẫu có sẵn, đổi tên). Sau mỗi agent, review diff ở luồng chính trước khi báo xong. Brief có checklist.
+- Không mở agent Plan tìm tự do (tốn usage): tìm bằng Grep giới hạn ở luồng chính trước; brief agent liệt kê đúng file / dòng được đọc.
+
 ## 6. Memory của Claude (để tạo lại trên máy mới)
 
 Memory hiện có trên máy `PC` (thư mục ở mục 1):
@@ -853,6 +897,9 @@ Memory mới trên máy `Admin` (01–02/12), tạo lại trên máy khác:
 17. **zwcad-aliases-from-autocad** (project, 30/11): alias `acad.pgp` đã gộp vào `ZWCAD.pgp` (có bản sao lưu); bản sao cả hai ở `cad_config\`.
 19. **ai-edit-flex-plan** (project, 04/12): câu trả lời và tiến độ của `docs/AI_EDIT_FLEX_PLAN.md` (P1, P2 xong; P3, P4 còn; một lần chạy đủ cuối P4).
 20. **usage-saving-policy** (mục 11) thêm 04/12: tới khi reset usage tuần chỉ chạy test lõi + Python mỗi bước; tài liệu đúng 2 chỗ; giao tiếp agent đang có thay vì mở agent mới.
+21. **usage-saving-agents** (feedback, 04/12; thêm 05/12): việc nhỏ giao agent Sonnet mới với brief hẹp; quy tắc 6 (Grep giới hạn trước,
+    brief liệt kê file / dòng) và 7 (Opus cho C# xdata / Commit / Cancel / undo / luồng lệnh, review diff mọi agent).
+22. **unit-spacing-plan** (project, 05/12): S0–S7 xong, S8 + S9 trên máy `Admin`; máy giấu trần không có khoảng cách tường mặc định.
 
 Memory mới trên máy `PC` (03/12), tạo lại trên máy khác:
 18. **plan-for-ai-host** (feedback, 03/12): mọi kế hoạch tính năng có mục "AI host": tool MCP / bridge nào điều khiển (mới hay thêm
