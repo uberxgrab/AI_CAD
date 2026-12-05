@@ -58,6 +58,151 @@ namespace UnitCoreTests
             Check.Case("assembly reach: rigid duct first, then flexible ducts, room limit (P3)", AssemblyReachCase);
             Check.Case("rigid duct lengthened after diffusers moved further (P3)", AssemblyStretchCase);
             Check.Case("move a unit keeping its supply diffusers (P3, keep_diffusers)", KeepDiffusersCase);
+            Check.Case("diffusers recognised by name and carried by a rigid duct (S0 of UNIT_SPACING_PLAN)", DiffuserNameAndCarrierCase);
+            Check.Case("a carried diffuser moves with the duct end: reach, cut, keep_diffusers (S0)", CarriedDiffuserPlacementCase);
+        }
+
+        // ---- S0 of docs/UNIT_SPACING_PLAN.md
+
+        private static SampleEntity EInsert(string handle, string name, string layer, double x, double y, double rotation, double[] box, double length = 0)
+        {
+            return new SampleEntity { Handle = handle, Name = name, TrueName = name, Layer = layer, X = x, Y = y, Rotation = rotation, Box = box, LengthMm = length };
+        }
+
+        private static AssemblyPart ByName(AssemblySample sample, string trueName)
+        {
+            return sample.Parts.FirstOrDefault(p => p.TrueName == trueName);
+        }
+
+        private static void DiffuserNameAndCarrierCase()
+        {
+            const string sa = "EIA_1 SUPPLY AIR", ra = "EIA_1 RETURN AIR";
+            Check.True("name: Supply Air Diffuser", AssemblyExtractor.IsDiffuserName("Supply Air Diffuser"));
+            Check.True("name: linear slot", AssemblyExtractor.IsDiffuserName("HVAC-Linear Slot Diffuser_Return"));
+            Check.True("name: Return Air Grill", AssemblyExtractor.IsDiffuserName("Return Air Grill"));
+            Check.True("name: case-insensitive", AssemblyExtractor.IsDiffuserName("return air GRILL") && AssemblyExtractor.IsDiffuserName("LINEAR 200"));
+            Check.True("name: louver, FD, silencer are not", !AssemblyExtractor.IsDiffuserName("Louver 700 - W") && !AssemblyExtractor.IsDiffuserName("FD 200x200")
+                && !AssemblyExtractor.IsDiffuserName("silencer") && !AssemblyExtractor.IsDiffuserName(null));
+
+            // unit at (1000, 2000): a supply REC_ duct up to y = 2800 with a diffuser on its end (no flexible duct), a return REC_ duct down to y = 1200
+            // with a "Return Air Grill" on its end; a flexible duct above the supply duct with a diffuser touching its BODY and a louver touching it too
+            List<double[]> zig = new List<double[]>();
+            for (int i = 0; i < 10; i++)
+                zig.Add(new[] { 1000.0 + (i % 2 == 0 ? -20 : 20), 2800.0 + i * 111.0, 0.0 });
+            List<SampleEntity> entities = new List<SampleEntity>
+            {
+                EInsert("U1", "FCU-9.0 kW", "EIA_1 MECHANICAL EQUIPMENT", 1000, 2000, 0, new[] { 600.0, 1700.0, 1400.0, 2300.0 }),
+                EInsert("D1", "REC_400x300", sa, 1000, 2300, 90, new[] { 800.0, 2300.0, 1200.0, 2800.0 }, 500),
+                EInsert("D2", "HVAC-Linear Slot Diffuser", sa, 1000, 2850, 0, new[] { 600.0, 2790.0, 1400.0, 2890.0 }),
+                EInsert("R1", "REC_400x350", ra, 1000, 1700, 270, new[] { 800.0, 1200.0, 1200.0, 1700.0 }, 500),
+                EInsert("R2", "Return Air Grill", ra, 1000, 1150, 0, new[] { 600.0, 1100.0, 1400.0, 1210.0 }),
+                new SampleEntity { Handle = "F1", Layer = sa, Points = zig, Box = new[] { 980.0, 2800.0, 1020.0, 3800.0 } },
+                EInsert("D3", "Supply Air Diffuser", sa, 1000, 3050, 0, new[] { 600.0, 3000.0, 1400.0, 3100.0 }),
+                EInsert("L1", "Louver 700 - W", sa, 1250, 3350, 0, new[] { 1000.0, 3300.0, 1500.0, 3400.0 })
+            };
+            AssemblyFile file = AssemblyExtractor.Extract(entities);
+            Check.Equal("one sample", 1, file.Assemblies.Count);
+            AssemblySample sample = file.Assemblies[0];
+            AssemblyPart diffuser = sample.Parts.FirstOrDefault(p => p.Handle == "D2"), grill = sample.Parts.FirstOrDefault(p => p.Handle == "R2");
+            AssemblyPart duct = sample.Parts.FirstOrDefault(p => p.Handle == "D1"), returnDuct = sample.Parts.FirstOrDefault(p => p.Handle == "R1");
+            Check.True("the diffuser on the rigid duct is claimed", diffuser != null && diffuser.Kind == "diffuser" && diffuser.Role == "supply");
+            Check.True("the diffuser is carried by the rigid duct", diffuser != null && duct != null && diffuser.On == duct.Id);
+            Check.True("Return Air Grill is a carried return diffuser", grill != null && grill.Kind == "diffuser" && grill.Role == "return" && returnDuct != null && grill.On == returnDuct.Id);
+            AssemblyPart bodyDiffuser = sample.Parts.FirstOrDefault(p => p.Handle == "D3");
+            Check.True("a diffuser touching the body of a flexible duct is claimed (not carried: it is no duct)", bodyDiffuser != null && bodyDiffuser.On == null);
+            Check.True("a louver touching the flexible duct is not claimed (as before)", sample.Parts.All(p => p.Handle != "L1"));
+            Check.Equal("supply diffusers counted", 2, sample.SupplyCount);
+            Check.Equal("return diffusers counted", 1, sample.ReturnCount);
+
+            // without the new rule's reach: a diffuser at a flexible duct END is never carried, a diffuser name that touches nothing is not found
+            List<SampleEntity> flexEnd = new List<SampleEntity>
+            {
+                EInsert("U1", "FCU-9.0 kW", "EIA_1 MECHANICAL EQUIPMENT", 1000, 2000, 0, new[] { 600.0, 1700.0, 1400.0, 2300.0 }),
+                EInsert("D1", "REC_400x300", sa, 1000, 2300, 90, new[] { 800.0, 2300.0, 1200.0, 2800.0 }, 500),
+                new SampleEntity { Handle = "F1", Layer = sa, Points = zig, Box = new[] { 980.0, 2800.0, 1020.0, 3800.0 } },
+                EInsert("D2", "Supply Air Diffuser", sa, 1000, 3850, 0, new[] { 600.0, 3790.0, 1400.0, 3890.0 }),
+                EInsert("D9", "Supply Air Diffuser", sa, 9000, 9000, 0, new[] { 8600.0, 8990.0, 9400.0, 9090.0 })
+            };
+            AssemblySample ended = AssemblyExtractor.Extract(flexEnd).Assemblies[0];
+            AssemblyPart endDiffuser = ended.Parts.First(p => p.Handle == "D2");
+            Check.True("a flexible duct's end diffuser is not carried", endDiffuser.On == null && ended.Parts.First(p => p.Kind == "flex").End == endDiffuser.Id);
+            Check.True("a diffuser touching nothing is not found", ended.Parts.All(p => p.Handle != "D9"));
+        }
+
+        // supply side: REC_400x300 duct of 500 mm from the unit face (y = 300) to y = 800 (not a "diffuser" part: Kind duct) and a diffuser carried by it
+        private static AssemblySample CarriedSample(bool atEnd)
+        {
+            AssemblyPart duct = Insert("p3", "duct", "supply", "REC_400x300", new[] { 0.0, 300.0 }, 90, new[] { -200.0, 300.0, 200.0, 800.0 }, 500);
+            AssemblyPart diffuser = atEnd
+                ? Insert("p4", "diffuser", "supply", "HVAC-Linear Slot Diffuser", new[] { 0.0, 850.0 }, 0, new[] { -400.0, 800.0, 400.0, 900.0 })
+                : Insert("p4", "diffuser", "supply", "HVAC-Linear Slot Diffuser", new[] { 400.0, 370.0 }, 0, new[] { 200.0, 320.0, 600.0, 420.0 });   // beside the near half
+            diffuser.On = "p3";
+            return new AssemblySample
+            {
+                Family = "FCU-DUCT", Model = "FCU-X", Variant = "1", Kw = 9, SupplyCount = 1,
+                Unit = new AssemblyUnit { Handle = "HU", Footprint = new[] { -400.0, -300.0, 400.0, 300.0 }, World = new[] { 0.0, 0.0 }, Scale = new[] { 1.0, 1.0 } },
+                Parts = new List<AssemblyPart> { duct, diffuser }
+            };
+        }
+
+        private static void CarriedDiffuserPlacementCase()
+        {
+            double[][] deep = RoomUpTo(5000);
+
+            // reach: the duct is lengthened and the carried diffuser (also one beside the near half of the duct) goes out with its far end
+            foreach (bool atEnd in new[] { true, false })
+            {
+                string what = atEnd ? "end: " : "beside: ";
+                AssemblySample sample = CarriedSample(atEnd);
+                PlacedAssembly flat = AssemblyFit.Place(sample, 0, 0, 0, false, 0, 3000, deep);
+                double reach = AssemblyFit.SupplyReach(flat, 0);
+                double y0 = CentreOf(flat, "p4")[1];
+                PlacedAssembly longer = AssemblyFit.Place(sample, 0, 0, 0, false, 0, 3000, deep, reach + 500);
+                Check.Near(what + "the duct 500 mm longer", 1000, longer.Sample.Part("p3").LengthMm, 1e-6);
+                Check.Near(what + "the carried diffuser moved out with the duct end", y0 + 500, CentreOf(longer, "p4")[1], 1e-6);
+                Check.Near(what + "reach reached", reach + 500, AssemblyFit.SupplyReach(longer, 0), 1e-6);
+                Check.True(what + "the library sample is not changed", sample.Part("p4").Offset[1] == (atEnd ? 850 : 370) && sample.Part("p3").LengthMm == 500);
+            }
+
+            // cut for a shallow room: the diffuser at the end goes back with the duct
+            AssemblySample end = CarriedSample(true);
+            PlacedAssembly cut = AssemblyFit.Place(end, 0, 0, 0, false, 0, 3000, RoomUpTo(850));
+            Check.Near("cut: the duct 50 mm shorter", 450, cut.Sample.Part("p3").LengthMm, 1e-6);
+            Check.Near("cut: the diffuser went back with it", 800, CentreOf(cut, "p4")[1], 1e-6);
+            Check.True("cut: nothing left outside the room", !OutsideWarning(cut, RoomUpTo(850)));
+
+            // a duct is never cut so short that a carried diffuser leaves it: the diffuser beside the near half (y 320) allows 20 mm only
+            AssemblySample beside = CarriedSample(false);
+            PlacedAssembly stopped = AssemblyFit.Place(beside, 0, 0, 0, false, 0, 3000, RoomUpTo(700));
+            Check.Near("beside: the cut stops at the diffuser", 480, stopped.Sample.Part("p3").LengthMm, 1e-6);
+            Check.True("beside: the rest is reported", HasNote(stopped, "không vừa phòng"));
+            AssemblySample plainBeside = CarriedSample(false);
+            plainBeside.Part("p4").On = null;
+            Check.Near("beside, not carried: the duct is cut as far as needed (as before)", 400, AssemblyFit.Place(plainBeside, 0, 0, 0, false, 0, 3000, RoomUpTo(700)).Sample.Part("p3").LengthMm, 1e-6);
+
+            // keep_diffusers: the carried diffuser keeps its place along the duct, the duct end only follows sideways
+            PlacedAssembly placed = AssemblyFit.Place(end, 0, 0, 0, false, 0, 3000, null);
+            Dictionary<string, PartPose> poses;
+            Dictionary<string, double> lengths;
+            Dictionary<string, IList<double[]>> flexes;
+            Drawn(placed, out poses, out lengths, out flexes);
+            List<string> ids = placed.Parts.Select(p => p.Source.Id).ToList();
+            UnitMoveStretch away = AssemblyStretch.ForUnitMove(end, poses, lengths, ids, 0, -200);
+            Check.Near("away: the duct 200 mm longer", 700, away.LengthMm, 1e-6);
+            Check.True("away: the carried diffuser stays where it is (on its duct)", Math.Abs(away.Shift["p4"][0]) < 1e-9 && Math.Abs(away.Shift["p4"][1]) < 1e-9 && away.Kept.Contains("p4"));
+            UnitMoveStretch side = AssemblyStretch.ForUnitMove(end, poses, lengths, ids, 300, 100);
+            Check.Near("sideways + closer: the duct 100 mm shorter", 400, side.LengthMm, 1e-6);
+            Check.True("sideways: the carried diffuser follows the duct end sideways, not along", Math.Abs(side.Shift["p4"][0] - 300) < 1e-9 && Math.Abs(side.Shift["p4"][1]) < 1e-9);
+            AssemblySample loose = CarriedSample(true);
+            loose.Part("p4").On = null;
+            UnitMoveStretch pinned = AssemblyStretch.ForUnitMove(loose, poses, lengths, ids, 300, 100);
+            Check.True("not carried: the supply diffuser is pinned as before", pinned.Kept.Contains("p4") && pinned.Shift["p4"][0] == 0 && pinned.Shift["p4"][1] == 0);
+
+            // reconnect: a carried diffuser rides on the duct that is lengthened for moved flex ends (Downstream with the sample)
+            AssemblyPart carriedPart = end.Part("p4"), ductPart = end.Part("p3");
+            Check.True("Downstream: a carried part is downstream of its carrier", AssemblyFit.Downstream(end, ductPart, carriedPart, 1));
+            Check.True("Downstream: a carried part is not decided by the middle heuristic", AssemblyFit.Downstream(CarriedSample(false), CarriedSample(false).Part("p3"), CarriedSample(false).Part("p4"), 1)
+                && !AssemblyFit.Downstream(plainBeside.Part("p3"), plainBeside.Part("p4"), 1));
         }
 
         private static void KeepDiffusersCase()
@@ -1210,6 +1355,10 @@ namespace UnitCoreTests
         private static void AssemblyGolden()
         {
             AssemblyLibrary library = Library();
+            // UNIT_GOLDEN_OUT=<path> rewrites the golden table from the extractor (review the diff before committing it)
+            string outPath = Environment.GetEnvironmentVariable("UNIT_GOLDEN_OUT");
+            if (!string.IsNullOrEmpty(outPath) && Check.Scope == "en-US")
+                File.WriteAllLines(outPath, library.Assemblies.Assemblies.Select(GoldenLine).ToArray());
             string[] lines = File.ReadAllLines(Fixture("unit_assemblies_golden.txt")).Where(l => l.Length > 0).ToArray();
             Check.Equal("sample count", lines.Length, library.Assemblies.Assemblies.Count);
             Check.Equal("no extraction warnings", 0, library.Assemblies.Warnings.Count);
@@ -1230,7 +1379,26 @@ namespace UnitCoreTests
                 Check.Equal(what + " VCDs", int.Parse(f[9]), s.Parts.Count(p => p.Kind == "vcd"));
                 Check.Equal(what + " part ids, handles and flexible duct ends", f[10],
                     string.Join(",", s.Parts.Select(p => p.Id + "=" + p.Handle + (p.Kind == "flex" ? "(" + (p.Start ?? "-") + ">" + (p.End ?? "-") + ")" : ""))));
+                // S0: the diffusers carried by a rigid duct, "<diffuser id>><duct id>" (empty: none)
+                Check.Equal(what + " carried diffusers", f.Length > 11 ? f[11] : "", CarriedOf(s));
             }
+        }
+
+        private static string CarriedOf(AssemblySample s)
+        {
+            return string.Join(",", s.Parts.Where(p => p.On != null).Select(p => p.Id + ">" + p.On));
+        }
+
+        private static string GoldenLine(AssemblySample s)
+        {
+            return string.Join("|", new[]
+            {
+                s.Family, s.Model, s.Variant, s.Parts.Count.ToString(CultureInfo.InvariantCulture), s.SupplyCount.ToString(CultureInfo.InvariantCulture),
+                s.ReturnCount.ToString(CultureInfo.InvariantCulture), s.Parts.Count(p => p.Kind == "flex").ToString(CultureInfo.InvariantCulture), s.Unit.Handle,
+                s.Parts.Count(p => p.Kind == "duct").ToString(CultureInfo.InvariantCulture), s.Parts.Count(p => p.Kind == "vcd").ToString(CultureInfo.InvariantCulture),
+                string.Join(",", s.Parts.Select(p => p.Id + "=" + p.Handle + (p.Kind == "flex" ? "(" + (p.Start ?? "-") + ">" + (p.End ?? "-") + ")" : ""))),
+                CarriedOf(s)
+            });
         }
 
         // ---- fitting the assembly into a shallow room (step U4b)

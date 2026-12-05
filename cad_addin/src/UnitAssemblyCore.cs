@@ -64,6 +64,13 @@ namespace HvacAiCadAddin.Units
         [DataMember(Name = "end")] public string End;
 
         /// <summary>
+        /// Diffusers recognised by name only (plan docs/UNIT_SPACING_PLAN.md S0): the id of the rigid duct part (REC_ block or duct outline) that carries
+        /// the diffuser, when it touches that duct and is not the end of a flexible duct; null otherwise. A carried diffuser is fixed to the far end of
+        /// its duct: it moves with that end when the duct is lengthened or cut (<see cref="AssemblyFit.Downstream(AssemblySample, AssemblyPart, AssemblyPart, double)"/>).
+        /// </summary>
+        [DataMember(Name = "on", EmitDefaultValue = false)] public string On;
+
+        /// <summary>
         /// REC_ duct blocks only: the drawn length of the visible duct outline (the dynamic parameter Distance3 along the block's X axis;
         /// 0 when it was not read). The footprint of such a part is that outline, not the block's extents with its invisible helpers.
         /// </summary>
@@ -1066,7 +1073,7 @@ namespace HvacAiCadAddin.Units
             AssemblyPart part = FarthestRigid(work, role);
             if (part == null || mm <= 0)
                 return;
-            List<AssemblyPart> beyond = work.Parts.Where(p => Downstream(part, p, s)).ToList();
+            List<AssemblyPart> beyond = work.Parts.Where(p => Downstream(work, part, p, s)).ToList();
             part.LengthMm += mm;
             part.AddedMm += mm;
             if (s > 0)
@@ -1088,6 +1095,23 @@ namespace HvacAiCadAddin.Units
                 return false;
             double far = Hi(duct, s), mid = (Lo(duct, s) + far) / 2;
             return Lo(part, s) >= far - Tol || (Lo(part, s) + Hi(part, s)) / 2 > mid;
+        }
+
+        /// <summary>
+        /// <see cref="Downstream(AssemblyPart, AssemblyPart, double)"/> with the carried diffusers (<see cref="AssemblyPart.On"/>) of the sample: a carried
+        /// part is downstream of a duct exactly when its carrier is that duct or is itself downstream of it (the middle heuristic does not apply to it).
+        /// </summary>
+        internal static bool Downstream(AssemblySample work, AssemblyPart duct, AssemblyPart part, double s)
+        {
+            if (part.On != null && !ReferenceEquals(duct, part))
+            {
+                if (part.On == duct.Id)
+                    return true;
+                AssemblyPart carrier = work == null ? null : work.Part(part.On);
+                return carrier != null && !ReferenceEquals(carrier, part) && Downstream(work, duct, carrier, s);
+            }
+
+            return Downstream(duct, part, s);
         }
 
         // ---- measuring
@@ -1197,14 +1221,24 @@ namespace HvacAiCadAddin.Units
         }
 
         // A rigid duct part whose length can be cut along the flow axis.
-        private static double RigidCapacity(AssemblyPart p, double s)
+        private static double RigidCapacity(AssemblySample work, AssemblyPart p, double s)
         {
+            double capacity;
             if (p.IsInsert)
-                return IsStraightRec(p, s) ? Math.Max(0, p.LengthMm - MinRigidMm) : 0;   // the duct grows along the block's X axis: along the flow
-
-            if (p.Kind != "duct" || !p.Closed || p.Vertices.Count < 4 || IsTaper(p, s))
+                capacity = IsStraightRec(p, s) ? Math.Max(0, p.LengthMm - MinRigidMm) : 0;   // the duct grows along the block's X axis: along the flow
+            else if (p.Kind != "duct" || !p.Closed || p.Vertices.Count < 4 || IsTaper(p, s))
                 return 0;
-            return Math.Max(0, Hi(p, s) - Lo(p, s) - MinRigidMm);
+            else
+                capacity = Math.Max(0, Hi(p, s) - Lo(p, s) - MinRigidMm);
+
+            // a diffuser carried by the duct moves with its far end: never cut so far that it leaves the duct (it keeps touching the start side)
+            foreach (AssemblyPart d in work.Parts.Where(q => q.On == p.Id))
+            {
+                double lo = Lo(p, s), dl = Lo(d, s), dh = Hi(d, s);
+                capacity = Math.Min(capacity, Math.Max(0, dl >= lo - Tol ? dl - lo : dh - lo));
+            }
+
+            return capacity;
         }
 
         private static double TrimRigid(AssemblySample work, string role, double need)
@@ -1213,12 +1247,12 @@ namespace HvacAiCadAddin.Units
             double total = 0;
             for (int guard = 0; guard < 8 && need - total > Tol; guard++)
             {
-                AssemblyPart part = work.Parts.Where(p => p.Role == role && RigidCapacity(p, s) > 0).OrderByDescending(p => Hi(p, s)).FirstOrDefault();
+                AssemblyPart part = work.Parts.Where(p => p.Role == role && RigidCapacity(work, p, s) > 0).OrderByDescending(p => Hi(p, s)).FirstOrDefault();
                 if (part == null)
                     break;
-                double c = Math.Min(RigidCapacity(part, s), need - total);
+                double c = Math.Min(RigidCapacity(work, part, s), need - total);
                 double mid = (Lo(part, s) + Hi(part, s)) / 2;
-                List<AssemblyPart> beyond = work.Parts.Where(p => Downstream(part, p, s)).ToList();
+                List<AssemblyPart> beyond = work.Parts.Where(p => Downstream(work, part, p, s)).ToList();
                 if (part.IsInsert)
                 {
                     part.LengthMm -= c;
@@ -1421,6 +1455,7 @@ namespace HvacAiCadAddin.Units
             public SampleEntity Entity;
             public double[] Box;
             public string Kind;
+            public bool Named;   // a diffuser recognised by its name (see IsDiffuserName)
             public List<double[]> Points = new List<double[]>();
             public HashSet<string> Links = new HashSet<string>();
         }
@@ -1429,6 +1464,20 @@ namespace HvacAiCadAddin.Units
         public static bool Wanted(bool insert, string name, string layer)
         {
             return (insert && ParseUnit(name) != null) || (layer != null && AirLayer.IsMatch(layer));
+        }
+
+        /// <summary>A block on an air layer is a diffuser by name when its true name holds "diffuser", "linear" or "grill" (case-insensitive).</summary>
+        internal static bool IsDiffuserName(string name)
+        {
+            if (string.IsNullOrEmpty(name))
+                return false;
+            foreach (string word in new[] { "diffuser", "linear", "grill" })
+            {
+                if (name.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            }
+
+            return false;
         }
 
         private static UnitInfo ParseUnit(string name)
@@ -1536,6 +1585,7 @@ namespace HvacAiCadAddin.Units
                 if (entity.Box == null || entity.Box.Length != 4)
                     continue;
                 string kind;
+                bool named = false;
                 if (entity.IsInsert)
                 {
                     UnitInfo info = ParseUnit(entity.Name);
@@ -1554,6 +1604,7 @@ namespace HvacAiCadAddin.Units
                         : name.IndexOf("VCD", StringComparison.OrdinalIgnoreCase) >= 0 ? "vcd"
                         : name.StartsWith("REC_", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Round D", StringComparison.OrdinalIgnoreCase) ? "duct"
                         : "diffuser";
+                    named = kind == "diffuser" && IsDiffuserName(name);
                 }
                 else
                 {
@@ -1562,7 +1613,7 @@ namespace HvacAiCadAddin.Units
                     kind = "flex";
                 }
 
-                Part part = new Part { Entity = entity, Box = entity.Box, Kind = kind };
+                Part part = new Part { Entity = entity, Box = entity.Box, Kind = kind, Named = named };
                 if (!entity.IsInsert)
                 {
                     part.Points = entity.Points;
@@ -1592,6 +1643,7 @@ namespace HvacAiCadAddin.Units
                 for (int i = 0; i < ordered.Count; i++)
                     json.Add(PartJson(ordered[i], frame, "p" + (i + 1).ToString(CultureInfo.InvariantCulture)));
                 LinkFlexEnds(json, ordered);
+                AssignCarriers(json, ordered);
                 foreach (Part p in ordered)
                 {
                     List<string> owners;
@@ -1654,8 +1706,14 @@ namespace HvacAiCadAddin.Units
                         continue;
                     if (part.Kind == "diffuser")
                     {
-                        // from a flexible duct only when its end lies in the diffuser; from the unit never
-                        if (source == null || (source.Kind == "flex" && !EndpointHits(source, part, ConnectTol)))
+                        // a diffuser recognised by name: from any part already found (also the body of a flexible duct), from the unit never;
+                        // any other one (louver, FD, silencer, ...): from a flexible duct only when its end lies in it, from the unit never
+                        if (part.Named)
+                        {
+                            if (source == null)
+                                continue;
+                        }
+                        else if (source == null || (source.Kind == "flex" && !EndpointHits(source, part, ConnectTol)))
                             continue;
                     }
 
@@ -1773,6 +1831,35 @@ namespace HvacAiCadAddin.Units
                         record.End = id;
                 }
             }
+        }
+
+        // A diffuser recognised by name that touches a rigid duct (REC_ block footprint or duct outline of its side) and is not the end of a flexible
+        // duct is carried by the nearest such duct (`On`).
+        private static void AssignCarriers(List<AssemblyPart> json, List<Part> found)
+        {
+            Dictionary<string, AssemblyPart> byHandle = json.ToDictionary(p => p.Handle);
+            HashSet<string> flexEnds = new HashSet<string>(json.Where(p => p.Kind == "flex").SelectMany(p => new[] { p.Start, p.End }).Where(id => id != null));
+            foreach (Part part in found.Where(p => p.Kind == "diffuser" && p.Named))
+            {
+                AssemblyPart diffuser = byHandle[part.Entity.Handle];
+                if (flexEnds.Contains(diffuser.Id))
+                    continue;
+                AssemblyPart carrier = json.Where(d => d.Kind == "duct" && d.Role == diffuser.Role && FootprintsTouch(d.Footprint, diffuser.Footprint, ConnectTol))
+                    .OrderBy(d => FootprintGap(d.Footprint, diffuser.Footprint)).ThenBy(d => d.Id, StringComparer.Ordinal).FirstOrDefault();
+                if (carrier != null)
+                    diffuser.On = carrier.Id;
+            }
+        }
+
+        private static bool FootprintsTouch(double[] a, double[] b, double tol)
+        {
+            return Near(a, b, tol);
+        }
+
+        private static double FootprintGap(double[] a, double[] b)
+        {
+            double dx = Math.Max(Math.Max(a[0] - b[2], b[0] - a[2]), 0.0), dy = Math.Max(Math.Max(a[1] - b[3], b[1] - a[3]), 0.0);
+            return Math.Sqrt(dx * dx + dy * dy);
         }
 
         // Variant id = the number of supply diffusers; the second and later sample of one model with the same number get a letter
@@ -2100,7 +2187,7 @@ namespace HvacAiCadAddin.Units
                 foreach (AssemblyPart flex in sample.Parts.Where(p => p.Kind == "flex" && p.Vertices != null && vertices.ContainsKey(p.Id)))
                 {
                     AssemblyPart start = sample.Part(flex.Start), end = sample.Part(flex.End);
-                    if (start != null && end != null && end.Kind == "diffuser" && end.IsInsert && poses.ContainsKey(end.Id) && AssemblyFit.Downstream(duct, start, s))
+                    if (start != null && end != null && end.Kind == "diffuser" && end.IsInsert && poses.ContainsKey(end.Id) && AssemblyFit.Downstream(sample, duct, start, s))
                         flexes.Add(flex);
                 }
 
@@ -2129,7 +2216,7 @@ namespace HvacAiCadAddin.Units
                 {
                     DuctId = duct.Id, AddedMm = gain, LengthMm = ductLengths[duct.Id] + gain, Dx = gain * ux, Dy = gain * uy
                 };
-                foreach (AssemblyPart part in sample.Parts.Where(p => AssemblyFit.Downstream(duct, p, s) && !moved.Contains(p.Id)))
+                foreach (AssemblyPart part in sample.Parts.Where(p => AssemblyFit.Downstream(sample, duct, p, s) && !moved.Contains(p.Id)))
                 {
                     PartPose at;
                     List<double[]> points;
@@ -2201,13 +2288,20 @@ namespace HvacAiCadAddin.Units
             HashSet<string> ids = new HashSet<string>(drawnIds, StringComparer.OrdinalIgnoreCase);
             foreach (AssemblyPart part in sample.Parts.Where(p => ids.Contains(p.Id) && p.Kind != "flex"))
             {
-                if (part.Kind == "diffuser" && part.Role == "supply")
+                if (part.Kind == "diffuser" && part.Role == "supply" && part.On == null)
                 {
                     result.Kept.Add(part.Id);
                     result.Shift[part.Id] = new[] { 0.0, 0.0 };
                 }
                 else
-                    result.Shift[part.Id] = (double[])(duct != null && AssemblyFit.Downstream(duct, part, 1) ? endShift : withUnit).Clone();
+                {
+                    // a diffuser carried by a rigid duct (AssemblyPart.On) stays on its duct: it follows the duct's far end (which stays along the
+                    // duct, only the sideways part of the move reaches it), so it is not detached from the duct
+                    double[] shift = (double[])(duct != null && AssemblyFit.Downstream(sample, duct, part, 1) ? endShift : withUnit).Clone();
+                    result.Shift[part.Id] = shift;
+                    if (part.Kind == "diffuser" && part.Role == "supply" && Math.Abs(shift[0]) < 1e-6 && Math.Abs(shift[1]) < 1e-6)
+                        result.Kept.Add(part.Id);
+                }
             }
 
             foreach (AssemblyPart flex in sample.Parts.Where(p => ids.Contains(p.Id) && p.Kind == "flex"))

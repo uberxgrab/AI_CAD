@@ -184,4 +184,4 @@ During S0-S7 only C# core tests and Python unittest run; scenarios are written a
 
 ## 9. Progress
 
-(empty)
+- S0 done 05/12: `UnitAssemblyCore.cs` (`IsDiffuserName`, named diffusers claimed from any found part, `AssemblyPart.On`, `AssemblyFit.Downstream(sample, ...)`, `RigidCapacity`, `ForUnitMove`); `UnitCoreTests` cases `DiffuserNameAndCarrierCase`, `CarriedDiffuserPlacementCase`; template golden unchanged (38 samples, none carried); manual T92. Not done: `move_part` sideways of a carried diffuser (S3 warns).

@@ -1358,3 +1358,10 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
   3. Đổi `flex_mm` (hoặc phòng nông để add-in rút ống mềm): cửa gió vẫn giữ vị trí ngang, ống mềm vẽ lại nối từ VCD tới cửa gió.
   4. Cửa gió cấp cách đều máy, cửa gió hồi cách đều máy (cùng khoảng cách theo trục gió; các ống mềm xiên có độ dài khác nhau, dài nhất bằng `flex_mm`). Mẫu IDU lớn có cửa gió rải dọc ống dài thì giữ từng hàng.
 - Tự động: lõi `UnitCoreTests` (`assembly flex length keeps the sample layout sideways`: 38 mẫu x 4 góc xoay x gương); cần người: nhìn bản vẽ thật.
+
+### T92. Cửa gió nằm trên ống gió cứng đi theo đầu ống (S0 của `docs/UNIT_SPACING_PLAN.md`; AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: trong bản mẫu (hoặc bản vẽ thử) có một mẫu mà cửa gió (tên chứa diffuser / linear / grill) chạm thẳng vào ống `REC_` không qua ống mềm; đặt dàn đó bằng `HVACPLACEUNITS` với `reach_mm` lớn hơn mẫu rồi nhỏ hơn: cửa gió phải đi theo đầu ống, không bị bỏ lại; `move_unit` với `keep_diffusers` không làm cửa gió rời ống. Tự động: `UnitCoreTests` (`DiffuserNameAndCarrierCase`, `CarriedDiffuserPlacementCase`); bản mẫu hiện tại không có trường hợp này (golden không đổi).
+

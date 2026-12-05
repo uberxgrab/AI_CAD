@@ -257,6 +257,15 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
   box / VCD / diffuser moved, as MOVE) and op / button `reconnect_flex` (`UnitMover.ReconnectFlex`: the sample says which parts end
   each flex and where on them, `FlexDuctCore.Reconnect` carries the ends with the drawn part poses); both also in `review_edit`.
   `HVACQTO` reads the part kind with `TakeoffClassifier.UnitPartKind`. Scenarios `flexduct`, `flexduct_bend`, `loadunits_reconnect`.
+- Sample reader, diffusers by name (S0 of `docs/UNIT_SPACING_PLAN.md`, 05/12; `AssemblyExtractor` in `UnitAssemblyCore.cs`): a block on an air layer is a
+  diffuser when its true name holds "diffuser", "linear" or "grill" (`IsDiffuserName`, checked after box / VCD / `REC_` / `Round D`); such a diffuser is
+  claimed from ANY part already found (also the body of a flexible duct), never from the unit, and stays a leaf. Other air-layer blocks (louver, FD,
+  silencer, ...) keep the old rule (from a flex only when its end lies in them). `AssemblyPart.On` (json `on`) = the rigid duct part (REC_ footprint or duct
+  outline of the same side) a named diffuser touches when it is not a flex end: it is fixed to that duct's far end. `AssemblyFit.Downstream(sample, duct, part, s)`
+  replaces the middle heuristic for carried parts (carrier is the duct or itself downstream), so `ExtendRigid` / `TrimRigid` / `ToReach` / `AssemblyFit` /
+  `ForMovedEnds` move it with the duct end; `RigidCapacity` never cuts a duct so far that a carried diffuser leaves it; `ForUnitMove` (keep_diffusers) does not pin it:
+  it keeps its place along the duct and follows the duct end sideways. `move_part` of a carried diffuser sideways is not checked yet (S3). Golden of the template
+  unchanged (38 samples, no carried diffuser in them).
 - Rigid duct extension (P3 of `docs/AI_EDIT_FLEX_PLAN.md`, 04/12; `UnitAssemblyCore.cs`, `UnitPlacementWriter.cs`). `reach_mm` = the
   distance along the flow from the supply face of the unit body to the centre of its farthest supply diffuser (`AssemblyFit.SupplyReach`;
   samples: about 1.8-2.2 m for the box + flex samples, 3.7-4.1 m for 2c, 7.5 m for 22.4 / 28 kW and IDU-100000, 13.3 / 18.9 m for the
