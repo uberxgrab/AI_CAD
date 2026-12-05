@@ -39,7 +39,7 @@ Today `HVACREVIEW` ignores the selection and reads only closed polylines on `HVA
 | V2 | `HVACREVIEW`: selection / prompt, reopen in place, snapshot into the context | `HvacReview.cs`, `RoomsReview.cs`, `RoomsWriter.cs` |
 | V3 | Commit and Cancel for reopened rooms (in-place update, load recompute + label, warning, replace box skips them); check whether units reference room handles (`UnitPlacementCore.cs`) | `RoomsReview.cs`, `RoomsWriter.cs`, `LoadWriter.cs` |
 | V4 | AI host: `propose_rooms(reopen=true)` on the pickfirst selection opens the review window with the reopened rooms; `review_read` / `review_edit` work as today | `BridgeHandlers.cs`, `aitools/`, `mcp_server.py`, `tests/test_bridge.py` |
-| V5 | `ReviewRuntimeTest` checks and scripted scenario `review_reopen` (both CADs), docs, manual T99-T101 | tests, `docs/COMMANDS.md`, `CLAUDE.md`, `docs/MANUAL_TESTS.md` |
+| V5 | `ReviewRuntimeTest` checks and scripted scenario `review_reopen` (both CADs), docs, manual T99-T101. Also: fix the V3 gap (a reopened room with an invalid outline stays a draft at Commit, but its old label can be erased by the replace box: keep labels of reopened rooms that were not written); test the unerase path of Cancel, a changed vertex count, `propose_rooms(reopen=true)` end to end with Commit / Cancel read by `cad_result`, and the refusal with nothing selected | tests, `docs/COMMANDS.md`, `CLAUDE.md`, `docs/MANUAL_TESTS.md` |
 
 ## 5. Two CADs
 
