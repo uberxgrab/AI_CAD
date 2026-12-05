@@ -208,7 +208,7 @@ namespace HvacAiCadAddin.Units
         }
         /// <summary>
         /// Wall distance of ducted units when no level sets one: -1 = keep today's behaviour (the profile's / room's offset_mm decides).
-        /// PENDING USER DECISION 05/12: ducted default wall 2000 (as the other families)? Flip this one constant to change it.
+        /// User decision 05/12: keep it (no default wall distance for ducted units; "giu nguyen nhu ban dau").
         /// </summary>
         public const double DuctedDefaultWallMm = -1;
 

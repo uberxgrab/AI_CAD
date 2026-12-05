@@ -498,7 +498,7 @@ def propose_units(max_kw: float | None = None, max_units: int | None = None, cle
     flex_mm and reach_mm = the distance as placed, so the AI can tell the sample's), and `answer`.
     Spacing (plan S6, all optional): wall_mm = minimum distance to EVERY wall (0-5000; for ducted units measured to the supply
     diffuser EDGES; default 0 for wall units, 2000 for the other non-ducted families; ducted: when wall_mm is not set at any level
-    the old offset_mm is used, provisional); gap_along_mm = clear distance between neighbours in a row, gap_across_mm = between
+    the old offset_mm is used); gap_along_mm = clear distance between neighbours in a row, gap_across_mm = between
     rows (each 0 = automatic equal spread, else 300-10000; 1-299 is refused); rows = number of rows (0 = automatic: wall /
     ceiling / floor units and ducted units use one row; 1-10; all ducted rows face one way). Precedence: the room's own item or
     review row > the project values of this call > the room type (get_unit_profiles) > the defaults. Gaps win over the wall
@@ -534,7 +534,7 @@ def propose_load_units(safety_factor: float | None = None, max_kw: float | None 
     room_options_refused / rooms_not_found list what could not be applied.
     Spacing (plan S6, all optional): wall_mm = minimum distance to EVERY wall (0-5000; for ducted units measured to the supply
     diffuser EDGES; default 0 for wall units, 2000 for the other non-ducted families; ducted: when wall_mm is not set at any level
-    the old offset_mm is used, provisional); gap_along_mm = clear distance between neighbours in a row, gap_across_mm = between
+    the old offset_mm is used); gap_along_mm = clear distance between neighbours in a row, gap_across_mm = between
     rows (each 0 = automatic equal spread, else 300-10000; 1-299 is refused); rows = number of rows (0 = automatic: wall /
     ceiling / floor units and ducted units use one row; 1-10; all ducted rows face one way). Precedence: the room's own item or
     review row > the project values of this call > the room type (get_unit_profiles) > the defaults. Gaps win over the wall
