@@ -111,3 +111,7 @@ None open (Q1-Q3 answered 04/12, section 1 items 8-10).
   text and `docs/AI_BRIDGE_GUIDE.md` updated; MCP tools still 29. Tests WRITTEN, NOT RUN (user rule 04/12): `BridgeCoreTests` (`CheckReviewTarget`, `IsOpenAlias`), `tests.test_bridge`
   (`test_review_on_hand_opened_window_p4`), scenarios `bridge_review_hand_rooms` / `bridge_review_hand_loadunits` (both CADs, expectations pending). Only compiled: add-in
   (AutoCAD 2021 refs, output to %TEMP%; `bin\x64` DLL on PC is still the P3 build), `ScriptedTests`, `BridgeCoreTests`, `py_compile`. Manual T88-T89. P5 (full run) pending.
+- 05/12: fix of the report "flex ducts, supply and return grilles shifted sideways when placing ducted units": `AssemblyPlacer.StretchFlex` moved the diffuser along the sample's chord,
+  and many samples (variant 2, 2b, 2c, FCU 5.6 kW and up, IDU) draw their flexes splayed up to 45 degrees, so every default `flex_mm` (1000-2000) pushed the diffusers (and the redrawn flexes) sideways. Now the diffuser
+  moves along the flow axis only (the move that makes the chord the wanted length), and `AssemblyFit` shortens the flex with `ChordShortenedBy`. Not caused by P3 (reach 0 by default): same result before `b6661ad`
+  on the older samples; the completed samples of `b6661ad` made it common. `UnitCoreTests` 16,632 (3 locales, new case `AssemblyFlexNoSideways`), `LoadCoreTests` 1,554, add-in build (OutDir scratch, AutoCAD locks bin). Manual T91.

@@ -45,6 +45,7 @@ namespace UnitCoreTests
             Check.Case("assembly pick", AssemblyPick);
             Check.Case("assembly place", AssemblyPlace);
             Check.Case("assembly flex length", AssemblyFlex);
+            Check.Case("assembly flex length keeps the sample layout sideways (regression 05/12)", AssemblyFlexNoSideways);
             Check.Case("assembly checks", AssemblyChecksCase);
             Check.Case("wall choice", WallChoiceCase);
             Check.Case("wall-backed placement", BackedPlacement);
@@ -1541,6 +1542,45 @@ namespace UnitCoreTests
             Check.Equal("vertices kept", flex.Vertices.Count, fm.Vertices.Length);
         }
 
+        // Regression (user report 05/12, units placed with flexible ducts, diffusers and ducts shifted sideways): many samples draw their
+        // flexible ducts splayed; a flex length (the profile's flex_mm) moved the diffuser along that diagonal chord. Now it moves along
+        // the flow axis only and every other part stays where the sample has it, at any rotation and mirrored.
+        private static void AssemblyFlexNoSideways()
+        {
+            AssemblyLibrary library = Library();
+            int checkedFlexes = 0;
+            foreach (AssemblySample s in library.Assemblies.Assemblies)
+            {
+                foreach (double rot in new[] { 0.0, Math.PI / 2, Math.PI, -0.6 })
+                {
+                    foreach (bool mirror in new[] { false, true })
+                    {
+                        PlacedAssembly keep = AssemblyPlacer.Place(s, 100, 200, rot, mirror, 0);
+                        PlacedAssembly flexed = AssemblyPlacer.Place(s, 100, 200, rot, mirror, 1500);
+                        foreach (AssemblyPart part in s.Parts.Where(p => p.IsInsert))
+                        {
+                            PlacedPart a = keep.Parts.First(p => p.Source == part), b = flexed.Parts.First(p => p.Source == part);
+                            double dx = b.X - a.X, dy = b.Y - a.Y;
+                            AssemblyPart flex = s.Parts.FirstOrDefault(f => f.Kind == "flex" && f.End == part.Id);
+                            if (flex == null)
+                            {
+                                Check.True(s.Model + " " + s.Variant + " " + part.Id + " stays at the sample's place", Math.Abs(dx) < 1e-6 && Math.Abs(dy) < 1e-6);
+                                continue;
+                            }
+
+                            // a diffuser moves along the flow axis of its side (world: (-sin, cos) for supply), nothing across it
+                            double across = dx * Math.Cos(rot) + dy * Math.Sin(rot);
+                            Check.True(s.Model + " " + s.Variant + " " + part.Id + " does not move across the flow, rot " + rot + (mirror ? " mirrored" : ""),
+                                Math.Abs(across) < 1e-6);
+                            checkedFlexes++;
+                        }
+                    }
+                }
+            }
+
+            Check.True("samples with flexible ducts were checked", checkedFlexes > 100);
+        }
+
         private static void AssemblyFlex()
         {
             AssemblyLibrary library = Library();
@@ -1569,7 +1609,9 @@ namespace UnitCoreTests
                 PlacedPart ff = flat.Parts.First(p => p.Source == flexPart);
                 PlacedPart fd = flat.Parts.First(p => p.Source == diffuser);
                 Check.Near("first vertex does not move " + wanted, 0, Dist(ff.Vertices[0], f0.Vertices[0]), 1e-6);
-                Check.Near("diffuser moved by the length change " + wanted, Math.Abs(wanted - drawn), Dist(new[] { fd.X, fd.Y }, new[] { kd.X, kd.Y }), 1e-6);
+                // regression (user report 05/12): the diffuser moves along the flow axis only, never sideways along a splayed chord
+                Check.Near("diffuser does not move sideways " + wanted, 0, fd.X - kd.X, 1e-6);
+                Check.True("diffuser moved toward the room " + wanted, wanted > drawn ? fd.Y > kd.Y : fd.Y < kd.Y);
                 double[] last = ff.Vertices[ff.Vertices.Length - 1];
                 double[] lastDrawn = f0.Vertices[f0.Vertices.Length - 1];
                 Check.Near("flex end keeps its place on the diffuser " + wanted,

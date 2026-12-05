@@ -501,11 +501,25 @@ namespace HvacAiCadAddin.Units
                     continue;
                 double ux = cx / length, uy = cy / length;
                 double delta = target - length;
+                // The diffuser moves along the flow axis of its side (local +Y supply, -Y return), never sideways: many samples draw their
+                // flexible ducts splayed (chord up to 45 degrees off the axis) and moving the diffuser along that chord shifted it, and
+                // the duct, sideways. The move is the one that makes the chord the target (the root of |chord + t a| = target).
+                double mx = delta * ux, my = delta * uy;
+                if (flex.Role == "supply" || flex.Role == "return")
+                {
+                    double ay = flex.Role == "supply" ? 1 : -1;
+                    double along = cy * ay;
+                    double disc = target * target - cx * cx - cy * cy + along * along;
+                    double move = -along + Math.Sqrt(Math.Max(0, disc));
+                    mx = 0;
+                    my = move * ay;
+                }
+
                 FlexEnds ends = FlexDuctCore.EndsOf(v);
                 if (ends != null)
                 {
                     // the zigzag symbol drawn again from its first rung to its last rung moved with the diffuser: the chord is the target
-                    ends.End = new[] { ends.End[0] + delta * ux, ends.End[1] + delta * uy };
+                    ends.End = new[] { ends.End[0] + mx, ends.End[1] + my };
                     FlexDuct drawn = FlexDuctCore.Build(ends);
                     v.Clear();
                     v.AddRange(drawn.Vertices.Select(p => new[] { p[0], p[1] }));
@@ -516,8 +530,8 @@ namespace HvacAiCadAddin.Units
                     foreach (double[] p in v)
                     {
                         double t = ((p[0] - first[0]) * ux + (p[1] - first[1]) * uy) / length;
-                        p[0] += delta * t * ux;
-                        p[1] += delta * t * uy;
+                        p[0] += t * mx;
+                        p[1] += t * my;
                     }
                 }
 
@@ -528,12 +542,12 @@ namespace HvacAiCadAddin.Units
 
                 if (moved.Add(end.Id))
                 {
-                    offsets[end.Id][0] += delta * ux;
-                    offsets[end.Id][1] += delta * uy;
+                    offsets[end.Id][0] += mx;
+                    offsets[end.Id][1] += my;
                     foreach (double[] c in footprints[end.Id])
                     {
-                        c[0] += delta * ux;
-                        c[1] += delta * uy;
+                        c[0] += mx;
+                        c[1] += my;
                     }
                 }
             }
@@ -768,7 +782,7 @@ namespace HvacAiCadAddin.Units
                         break;
                     if (pass == 0)
                         first = current;
-                    last = Math.Max(AssemblyLibrary.MinFlexMm, current - excess);
+                    last = Math.Max(AssemblyLibrary.MinFlexMm, ChordShortenedBy(work, role, current, excess));
                     if (flexBy == null)
                         flexBy = new Dictionary<string, double>();
                     flexBy[role] = last;
@@ -787,6 +801,21 @@ namespace HvacAiCadAddin.Units
                 placed = ToReach(placed, ref work, x, y, rotation, mirror, flexMm, maxFlexMm, hasRoom ? room : null, reachMm, ref flexBy, notes);
             placed.Warnings.AddRange(notes);
             return placed;
+        }
+
+        /// <summary>
+        /// The chord (mm) of the flexible duct of a side after its diffuser moved back by <paramref name="mm"/> along the flow axis: the placer
+        /// moves the diffuser along the axis only, so a splayed duct (sideways part of the sample's first flex of the side) shortens by less than
+        /// its chord does.
+        /// </summary>
+        private static double ChordShortenedBy(AssemblySample work, string role, double chord, double mm)
+        {
+            AssemblyPart flex = work.Parts.FirstOrDefault(p => p.Kind == "flex" && p.Role == role && p.Vertices != null && p.Vertices.Count >= 2);
+            if (flex == null)
+                return chord - mm;
+            double side = Math.Abs(flex.Vertices[flex.Vertices.Count - 1][0] - flex.Vertices[0][0]);
+            double along = Math.Sqrt(Math.Max(0, chord * chord - side * side)) - mm;
+            return Math.Sqrt(side * side + Math.Max(0, along) * Math.Max(0, along));
         }
 
         // ---- plan P3: the supply diffusers at reach_mm from the unit (rigid duct first, then the flexible ducts)

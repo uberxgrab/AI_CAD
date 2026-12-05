@@ -1347,3 +1347,13 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
   4. Đổi Family của dòng đó lại thành `(default)`: ghim về `auto`, danh sách Model trở về tới 7.1 kW, không có thông báo lỗi và ô không trống.
   5. Nhờ Copilot `review_edit` op `set_model` cho dòng FCU-DUCT (model 11.2): hoạt động như bước 3.
 - Tự động: core `LoadCoreTests` (danh sách theo họ, khóa ghim theo họ, đổi họ bỏ ghim); cần người: ô combo thật trong cửa sổ.
+
+### T91. Ống mềm và cửa gió không bị lệch ngang khi đặt dàn giấu trần (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi:
+  1. `HVACPLACEUNITS` (hoặc `HVACLOADUNITS`) cho phòng khách / văn phòng (mẫu biến thể 2, ống mềm vẽ xiên), họ FCU-DUCT, vài cỡ (5.6, 7.1, 11.2 kW), tường theo các hướng khác nhau.
+  2. Cửa gió cấp / hồi chỉ dịch dọc theo trục gió so với mẫu (xa hoặc gần máy hơn), KHÔNG lệch sang ngang; hộp, VCD và ống cứng đứng đúng chỗ như mẫu.
+  3. Đổi `flex_mm` (hoặc phòng nông để add-in rút ống mềm): cửa gió vẫn giữ vị trí ngang, ống mềm vẽ lại nối từ VCD tới cửa gió.
+- Tự động: lõi `UnitCoreTests` (`assembly flex length keeps the sample layout sideways`: 38 mẫu x 4 góc xoay x gương); cần người: nhìn bản vẽ thật.
