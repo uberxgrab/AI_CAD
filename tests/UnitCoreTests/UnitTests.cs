@@ -66,6 +66,7 @@ namespace UnitCoreTests
             Check.Case("backed units: wall distance, gap along, rows, conflicts (S2)", BackedGridCase);
             Check.Case("ducted: wall by diffuser edge, gap along, rows, overlap (S3a)", DuctedSpacingCase);
             Check.Case("settings: wall / gaps / rows text, clearance alias, ranges (S2)", SettingsSpacingCase);
+            Check.Case("ducted: gap between the diffusers of one unit (S3b)", InUnitDiffuserGapCase);
         }
 
         // ---- S1 of docs/UNIT_SPACING_PLAN.md
@@ -2283,6 +2284,89 @@ namespace UnitCoreTests
             return a.Parts.Where(p => p.Source.Kind == "diffuser");
         }
 
+        // sample for S3b: unit [-400,-300,400,300], supply diffusers 200 x 100 at the given local X on y = 1500, each with a straight flexible duct from the unit face
+        private static AssemblySample RowSample(params double[] xs)
+        {
+            List<AssemblyPart> parts = new List<AssemblyPart>();
+            for (int i = 0; i < xs.Length; i++)
+            {
+                parts.Add(Insert("d" + i, "diffuser", "supply", "HVAC-Linear Slot Diffuser", new[] { xs[i], 1500.0 }, 0, new[] { xs[i] - 100, 1450.0, xs[i] + 100, 1550.0 }));
+                parts.Add(new AssemblyPart
+                {
+                    Id = "f" + i, Handle = "Hf" + i, Kind = "flex", Role = "supply", Layer = "L", End = "d" + i,
+                    Vertices = new List<double[]> { new[] { xs[i], 300.0 }, new[] { xs[i], 1450.0 } },
+                    Footprint = new[] { xs[i], 300.0, xs[i], 1450.0 }
+                });
+            }
+
+            return new AssemblySample
+            {
+                Family = "FCU-DUCT", Model = "FCU-X", Variant = "1", Kw = 9, SupplyCount = xs.Length,
+                Unit = new AssemblyUnit { Handle = "HU", Footprint = new[] { -400.0, -300.0, 400.0, 300.0 }, World = new[] { 0.0, 0.0 }, Scale = new[] { 1.0, 1.0 } },
+                Parts = parts
+            };
+        }
+
+        // plan S3b: diffusers of one ducted unit spaced edge to edge, flex limit, carried diffusers, centred unit
+        private static void InUnitDiffuserGapCase()
+        {
+            WallChoice north = new WallChoice { A = new[] { 20000.0, 9000 }, B = new[] { 0.0, 9000 }, Length = 20000, Tangent = new[] { -1.0, 0 }, Normal = new[] { 0.0, -1 } };
+            UnitFamily family = UnitCatalog.VrvDucted;
+            UnitModel model = family.Models.First(m => m.BlockName == "FCU-2.2 kW");
+            Func<AssemblySample, double, DuctedPlacement> one = (smp, gap) => DuctedPlacement.Place(north, family, model, smp, 1, 400, 0, 3000, null, 0, -1, gap, 0, 0)[0];
+            Func<DuctedPlacement, string, double[]> box = (d, id) => AssemblyChecks.DiffuserBox(d.Assembly.Parts.First(q => q.Source.Id == id));
+            Func<DuctedPlacement, double> bodyX = d => d.Assembly.UnitCorners.Average(c => c[0]);
+
+            // two diffusers on opposite sides: the clear gap between their edges is the gap, the unit stays centred between them
+            AssemblySample two = RowSample(-300, 300);
+            DuctedPlacement spaced = one(two, 1000);
+            double[] b0 = box(spaced, "d0"), b1 = box(spaced, "d1");
+            double gapNow = Math.Max(b0[0], b1[0]) - Math.Min(b0[2], b1[2]);
+            Check.Near("two diffusers: edge gap = gap_along", 1000, gapNow, 1e-6);
+            Check.Near("two diffusers: the unit is centred between them", bodyX(spaced), (b0[0] + b0[2] + b1[0] + b1[2]) / 4, 1e-6);
+            Check.Equal("no warning when the flex stays short", 0, spaced.Warnings.Count);
+            PlacedPart flex0 = spaced.Assembly.Parts.First(q => q.Source.Id == "f0");
+            double[] fl = flex0.Vertices[flex0.Vertices.Length - 1];
+            Check.Near("the flexible duct follows its diffuser", (b0[0] + b0[2]) / 2, fl[0], 1e-6);
+            Check.True("the library sample is not changed", two.Part("d0").Offset[0] == -300 && two.Part("f0").Vertices[1][0] == -300);
+
+            // 4 diffusers: every neighbouring pair is gap_along apart, the row is centred on the unit
+            DuctedPlacement four = one(RowSample(-900, -300, 300, 900), 500);
+            double[][] fb = new[] { "d0", "d1", "d2", "d3" }.Select(id => box(four, id)).OrderBy(b => b[0]).ToArray();
+            for (int i = 0; i + 1 < 4; i++)
+                Check.Near("four diffusers: gap " + i, 500, fb[i + 1][0] - fb[i][2], 1e-6);
+            Check.Near("four diffusers: centred", bodyX(four), (fb[0][0] + fb[3][2]) / 2, 1e-6);
+
+            // a gap that needs a flex above 3000: limited, warns with the gap reached
+            DuctedPlacement wide = one(two, 6000);
+            double[] w0 = box(wide, "d0"), w1 = box(wide, "d1");
+            double reached = Math.Max(w0[0], w1[0]) - Math.Min(w0[2], w1[2]);
+            Check.True("flex limit: warning: " + string.Join(" | ", wide.Warnings), wide.Warnings.Any(s => s.Contains("ong mem toi da 3000") && s.Contains("khe giua cac cua gio")));
+            Check.True("flex limit: the gap is between the sample's and the asked one: " + reached, reached > 400 + 1 && reached < 6000 - 1);
+            Check.True("flex limit: every flex within 3000", wide.Assembly.Parts.Where(q => q.Source.Kind == "flex")
+                .All(q => Dist(q.Vertices[0], q.Vertices[q.Vertices.Length - 1]) <= 3000 + 1));
+
+            // a diffuser carried by a rigid duct does not move sideways: warning, row unchanged
+            AssemblySample carried = RowSample(-300, 300);
+            carried.Part("d1").On = "d1duct";
+            DuctedPlacement stay = one(carried, 1000);
+            Check.True("carried: warning: " + string.Join(" | ", stay.Warnings), stay.Warnings.Any(s => s.Contains("cua gio d1") && s.Contains("khong dich ngang")));
+            double[] s0 = box(stay, "d0"), s1 = box(stay, "d1");
+            Check.Near("carried: the row stays as drawn", 400, Math.Max(s0[0], s1[0]) - Math.Min(s0[2], s1[2]), 1e-6);
+
+            // gap 0: the sample positions, same as the old overload
+            DuctedPlacement zero = one(two, 0);
+            DuctedPlacement oldWay = DuctedPlacement.Place(north, family, model, two, 1, 400, 0, 3000, null, 0)[0];
+            Check.Near("gap 0: same origin x", oldWay.Origin[0], zero.Origin[0], 1e-9);
+            Check.Near("gap 0: same origin y", oldWay.Origin[1], zero.Origin[1], 1e-9);
+            Check.Near("gap 0: same diffuser x", box(oldWay, "d1")[0], box(zero, "d1")[0], 1e-9);
+
+            // pitch between units uses the extent after the in-unit move
+            List<DuctedPlacement> pair = DuctedPlacement.Place(north, family, model, two, 2, 400, 0, 3000, null, 0, -1, 1000, 0, 0);
+            double extentAfter = Math.Max(box(pair[0], "d0")[2], box(pair[0], "d1")[2]) - Math.Min(box(pair[0], "d0")[0], box(pair[0], "d1")[0]);
+            Check.Near("pitch = diffuser extent after the move + gap", extentAfter + 1000, Math.Abs(bodyX(pair[0]) - bodyX(pair[1])), 1e-6);
+        }
+
         // plan S3a: spacing between ducted units, wall distance by diffuser edge, rows, overlap
         private static void DuctedSpacingCase()
         {
@@ -2357,7 +2441,8 @@ namespace UnitCoreTests
             Func<DuctedPlacement, double> bodyX = d => d.Assembly.UnitCorners.Average(c => c[0]);
             List<DuctedPlacement> two = DuctedPlacement.Place(north, family, model, sample, 2, 400, 1500, 3000, room, 0, -1, 1000, 0, 0);
             Check.Near("pitch = max(extent + gap, width + 300)", Math.Max(extent + 1000, width + 300), Math.Abs(bodyX(two[0]) - bodyX(two[1])), 1);
-            Check.Near("group centred on the wall", 4000, (bodyX(two[0]) + bodyX(two[1])) / 2, 1);
+            Func<DuctedPlacement, double> groupX = d => (Diffusers(d.Assembly).Min(p => p.Corners.Min(c => c[0])) + Diffusers(d.Assembly).Max(p => p.Corners.Max(c => c[0]))) / 2;
+            Check.Near("group centred on the wall (the diffuser group, S3b)", 4000, (groupX(two[0]) + groupX(two[1])) / 2, 1);
             DuctedPlacement tiny = DuctedPlacement.Place(north, family, model, sample, 2, 400, 1500, 3000, room, 0, -1, 300, 0, 0)[0];
             Check.True("a small gap: never less than body width + 300",
                 Math.Abs(bodyX(DuctedPlacement.Place(north, family, model, sample, 2, 400, 1500, 3000, room, 0, -1, 300, 0, 0)[1]) - bodyX(tiny)) >= width + 300 - 1);

@@ -1352,6 +1352,157 @@ namespace HvacAiCadAddin.Units
         }
     }
 
+    /// <summary>
+    /// Plan S3b (docs/UNIT_SPACING_PLAN.md 3.3): the diffusers of ONE unit that stand side by side across the flow (one row of a role) are spaced so that the
+    /// clear gap between their EDGES is the wanted gap. They move along the local X axis (the flexible ducts are drawn again between their first rung and
+    /// the moved end, like move_part + reconnect_flex); a flexible duct stays within the maximum (the spread is limited with a warning); a diffuser carried
+    /// by a rigid duct (<see cref="AssemblyPart.On"/>) cannot move sideways (its row stays as drawn, with a warning). A row that lies on both sides of
+    /// the unit stays centred on the unit (equal distance, as the equal-row rule of <see cref="AssemblyPlacer.RoleRows"/>).
+    /// </summary>
+    public static class AssemblySpread
+    {
+        /// <summary>A copy of <paramref name="sample"/> with the diffuser rows spaced by <paramref name="gapMm"/>; the sample itself when nothing moves (gap 0 or no row).</summary>
+        public static AssemblySample Apply(AssemblySample sample, double gapMm, double maxFlexMm, List<string> notes)
+        {
+            if (sample == null || gapMm <= 0)
+                return sample;
+            AssemblySample work = null;
+            double unitCentre = (sample.Unit.Footprint[0] + sample.Unit.Footprint[2]) / 2;
+            foreach (string role in new[] { "supply", "return" })
+            {
+                List<AssemblyPart> all = sample.Parts.Where(p => p.Kind == "diffuser" && p.Role == role && p.IsInsert && p.Footprint != null).ToList();
+                List<List<AssemblyPart>> rows = new List<List<AssemblyPart>>();
+                foreach (AssemblyPart d in all.OrderBy(q => (q.Footprint[1] + q.Footprint[3]) / 2))
+                {
+                    List<AssemblyPart> last = rows.Count == 0 ? null : rows[rows.Count - 1];
+                    double y = (d.Footprint[1] + d.Footprint[3]) / 2;
+                    if (last != null && y - (last[last.Count - 1].Footprint[1] + last[last.Count - 1].Footprint[3]) / 2 <= AssemblyPlacer.RowGapMm)
+                        last.Add(d);
+                    else
+                        rows.Add(new List<AssemblyPart> { d });
+                }
+
+                foreach (List<AssemblyPart> row in rows.Where(r => r.Count >= 2))
+                {
+                    AssemblyPart carried = row.FirstOrDefault(d => d.On != null);
+                    if (carried != null)
+                    {
+                        notes.Add("cua gio " + carried.Id + " nam tren ong gio cung, chi truot doc ong: khong dich ngang duoc, giu nguyen hang cua gio.");
+                        continue;
+                    }
+
+                    List<AssemblyPart> ordered = row.OrderBy(d => (d.Footprint[0] + d.Footprint[2]) / 2).ToList();
+                    List<AssemblyPart> flexes = new List<AssemblyPart>();
+                    foreach (AssemblyPart d in ordered)
+                        flexes.Add(sample.Parts.FirstOrDefault(p => p.Kind == "flex" && p.End == d.Id && p.Vertices != null && p.Vertices.Count >= 2));
+                    if (flexes.Any(f => f == null))
+                        continue;
+
+                    int n = ordered.Count;
+                    double[] centre = ordered.Select(d => (d.Footprint[0] + d.Footprint[2]) / 2).ToArray();
+                    double[] width = ordered.Select(d => d.Footprint[2] - d.Footprint[0]).ToArray();
+                    double span = width.Sum() + (n - 1) * gapMm;
+                    double groupCentre = (centre[0] - width[0] / 2 + centre[n - 1] + width[n - 1] / 2) / 2;
+                    if (centre[0] < unitCentre && centre[n - 1] > unitCentre)
+                        groupCentre = unitCentre;
+                    double[] want = new double[n];
+                    double left = groupCentre - span / 2;
+                    for (int i = 0; i < n; i++)
+                    {
+                        want[i] = left + width[i] / 2;
+                        left += width[i] + gapMm;
+                    }
+
+                    double[] delta = new double[n];
+                    for (int i = 0; i < n; i++)
+                        delta[i] = want[i] - centre[i];
+                    if (delta.All(v => Math.Abs(v) < 0.5))
+                        continue;
+
+                    // the largest part of the move that keeps every flexible duct within the maximum
+                    Func<double, bool> within = s =>
+                    {
+                        for (int i = 0; i < n; i++)
+                        {
+                            double[] a = flexes[i].Vertices[0], b = flexes[i].Vertices[flexes[i].Vertices.Count - 1];
+                            double cx = b[0] + s * delta[i] - a[0], cy = b[1] - a[1];
+                            if (Math.Sqrt(cx * cx + cy * cy) > maxFlexMm + 0.5)
+                                return false;
+                        }
+
+                        return true;
+                    };
+                    double scale = 1;
+                    if (!within(1))
+                    {
+                        double lo = 0, hi = 1;
+                        for (int i = 0; i < 40; i++)
+                        {
+                            double mid = (lo + hi) / 2;
+                            if (within(mid))
+                                lo = mid;
+                            else
+                                hi = mid;
+                        }
+
+                        scale = lo;
+                        double reached = double.PositiveInfinity;
+                        for (int i = 0; i + 1 < n; i++)
+                            reached = Math.Min(reached, (centre[i + 1] + scale * delta[i + 1] - width[i + 1] / 2) - (centre[i] + scale * delta[i] + width[i] / 2));
+                        notes.Add("ong mem toi da " + Mm(maxFlexMm) + " mm: khe giua cac cua gio " + (role == "supply" ? "cap" : "hoi") + " chi dat "
+                            + Mm(reached) + " mm (yeu cau " + Mm(gapMm) + " mm).");
+                        if (scale <= 0)
+                            continue;
+                    }
+
+                    if (work == null)
+                        work = sample.Copy();
+                    for (int i = 0; i < n; i++)
+                        Shift(work, ordered[i].Id, flexes[i].Id, scale * delta[i]);
+                }
+            }
+
+            return work ?? sample;
+        }
+
+        private static void Shift(AssemblySample work, string diffuserId, string flexId, double dx)
+        {
+            AssemblyPart d = work.Part(diffuserId), f = work.Part(flexId);
+            d.Offset[0] += dx;
+            d.Footprint = new[] { d.Footprint[0] + dx, d.Footprint[1], d.Footprint[2] + dx, d.Footprint[3] };
+            List<double[]> v = f.Vertices;
+            double[] first = v[0], last = v[v.Count - 1];
+            double cx = last[0] - first[0], cy = last[1] - first[1];
+            double length = Math.Sqrt(cx * cx + cy * cy);
+            FlexEnds ends = FlexDuctCore.EndsOf(v);
+            if (ends != null)
+            {
+                ends.End = new[] { ends.End[0] + dx, ends.End[1] };
+                FlexDuct drawn = FlexDuctCore.Build(ends);
+                v.Clear();
+                v.AddRange(drawn.Vertices.Select(p => new[] { p[0], p[1] }));
+                f.Bulges = drawn.Vertices.Select(p => p[2]).ToArray();
+            }
+            else if (length > 1e-6)
+            {
+                double ux = cx / length, uy = cy / length;
+                foreach (double[] p in v)
+                {
+                    double t = ((p[0] - first[0]) * ux + (p[1] - first[1]) * uy) / length;
+                    p[0] += t * dx;
+                }
+            }
+
+            double[] old = f.Footprint;
+            f.Footprint = new[] { Math.Min(old[0], v.Min(p => p[0])), Math.Min(old[1], v.Min(p => p[1])), Math.Max(old[2], v.Max(p => p[0])), Math.Max(old[3], v.Max(p => p[1])) };
+        }
+
+        private static string Mm(double value)
+        {
+            return value.ToString("0", CultureInfo.InvariantCulture);
+        }
+    }
+
     /// <summary>One ducted unit placed against a wall with its assembly.</summary>
     public sealed class DuctedPlacement
     {
@@ -1438,6 +1589,9 @@ namespace HvacAiCadAddin.Units
                 return Place(wall, family, model, sample, count, offsetMm, flexMm, maxFlexMm, room, reachMm);
 
             List<DuctedPlacement> result = new List<DuctedPlacement>();
+            List<string> notes = new List<string>();
+            // S3b: the diffusers of one unit are spaced first, so that the pitch below uses their extent after the move
+            sample = AssemblySpread.Apply(sample, gapAlongMm, maxFlexMm, notes);
             double[] f = sample.Unit.Footprint;
             double width = f[2] - f[0];
             double cx = (f[0] + f[2]) / 2, cy = (f[1] + f[3]) / 2;
@@ -1460,8 +1614,9 @@ namespace HvacAiCadAddin.Units
                 }
             }
 
-            List<string> notes = new List<string>();
             double offset = offsetMm;
+            if (gapAlongMm > 0 && !double.IsNaN(dMinX))
+                cx = (dMinX + dMaxX) / 2;      // the row is centred on the diffuser group, not on the body
             if (wallMm >= 0 && !double.IsNaN(dMinY))
             {
                 double toEdge = dMinY - rear;
