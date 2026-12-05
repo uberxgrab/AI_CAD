@@ -1365,3 +1365,38 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 
 - Các bước và mong đợi: trong bản mẫu (hoặc bản vẽ thử) có một mẫu mà cửa gió (tên chứa diffuser / linear / grill) chạm thẳng vào ống `REC_` không qua ống mềm; đặt dàn đó bằng `HVACPLACEUNITS` với `reach_mm` lớn hơn mẫu rồi nhỏ hơn: cửa gió phải đi theo đầu ống, không bị bỏ lại; `move_unit` với `keep_diffusers` không làm cửa gió rời ống. Tự động: `UnitCoreTests` (`DiffuserNameAndCarrierCase`, `CarriedDiffuserPlacementCase`); bản mẫu hiện tại không có trường hợp này (golden không đổi).
 
+### T93. Cột Var. của `HVACLOADUNITS` là ô chọn (S4a của `docs/UNIT_SPACING_PLAN.md`; AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: chọn một dòng máy giấu trần, mở cột Var.: thấy `auto` và các biến thể của model đó; đổi Model / Family thì danh sách đổi theo; dòng không có cụm mẫu thì chỉ đọc, không gõ tay được. Nhờ Copilot `set_variant` với biến thể không có: bị từ chối kèm danh sách hợp lệ.
+
+### T94. Hộp thoại `HVACPLACEUNITS` có bốn ô khoảng cách (S5)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: hộp thoại có Wall mm, Gap along mm, Gap across mm, Rows; gap 200 hiện cảnh báo khi OK, wall 6000 bị từ chối; Save rồi chạy lại thì giá trị còn nguyên.
+
+### T95. Cột Wall / Gap L / Gap W / Rows của `HVACLOADUNITS` (S5)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: gõ 1500 vào Wall của một dòng: ô đậm lên và dàn dời theo; xóa ô thì về giá trị hiệu lực (dòng > dự án > loại phòng > mặc định) và hết đậm; gap / rows bằng 0 hiện "auto".
+
+### T96. Lưới cassette 2 hàng x 3 cột có khoảng cách (S2)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: phòng sâu, 6 cassette, Rows 2, Gap along và Gap across 600: lưới 2 x 3, khoảng hở giữa mép máy đúng 600, nhóm nằm giữa phòng; gap quá lớn thì thu về tối thiểu 300 rồi chia đều và có cảnh báo Fits.
+
+### T97. Máy treo tường cách tường (S2)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: Wall 0 (mặc định): lưng máy sát tường; Wall 300 hoặc 500: máy cách tường đúng khoảng đó; hai máy với Gap along: khoảng hở giữa hai máy đúng giá trị.
+
+### T98. Máy giấu trần: khoảng cách cửa gió, hàng, offset suy ra từ Wall (S3a, S3b)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) hai máy FCU-DUCT, Gap along 1500: khoảng hở giữa mép cửa gió gần nhất của hai máy đúng 1500, không có cảnh báo chồng cụm; (2) Rows 2 cùng chiều, Gap across đặt trước: hàng sau cách hàng trước đúng khoảng đó; (3) Wall 2000 (không đặt offset): mép cửa gió gần tường nhất cách tường 2000, offset suy ra (âm thì về 0 và có cảnh báo); không đặt Wall thì giữ offset_mm cũ; (4) Gap along trong một máy (2 cửa gió cấp hai bên): hai cửa gió cách đều máy, ống mềm <= 3000; cửa gió nằm trên ống cứng thì hàng đó giữ nguyên và có cảnh báo.
