@@ -1773,6 +1773,19 @@ namespace UnitCoreTests
             AssemblyPick none = library.Pick(UnitCatalog.Cassette, UnitCatalog.Cassette.Models[0], "1");
             Check.True("a family without samples gives no sample and a warning", none.Sample == null && none.Warnings.Count == 1);
             Check.True("no model", library.Pick(null, null, "1").Sample == null);
+
+            // S4a: the variants the library holds for a family and model (the Var. drop-down, the set_variant check)
+            List<string> v9 = library.VariantsFor(UnitCatalog.VrvDucted, Named(UnitCatalog.VrvDucted, "FCU-9.0 kW"));
+            Check.True("FCU-9.0 kW: 2, 2b, 2c", v9.Contains("2") && v9.Contains("2b") && v9.Contains("2c") && !v9.Contains("1"));
+            Check.True("sorted by number, then letter", v9.IndexOf("2") < v9.IndexOf("2b") && v9.IndexOf("2b") < v9.IndexOf("2c"));
+            Check.True("FCU-7.1 kW has variant 1", library.VariantsFor(UnitCatalog.VrvDucted, Named(UnitCatalog.VrvDucted, "FCU-7.1 kW")).Contains("1"));
+            List<string> iuV = library.VariantsFor(UnitCatalog.LocalDucted, Named(UnitCatalog.LocalDucted, "IU-5.0 kW"));
+            Check.True("IU-5.0 kW: its boxes variant and the FCU ones", iuV.Contains("0") && iuV.Contains("1"));
+            Check.Equal("a family without samples has none", 0, library.VariantsFor(UnitCatalog.Cassette, UnitCatalog.Cassette.Models[0]).Count);
+            Check.Equal("no family", 0, library.VariantsFor(null, null).Count);
+            foreach (string variant in v9)
+                Check.True("every listed variant of FCU-9.0 kW is served exactly",
+                    library.Pick(UnitCatalog.VrvDucted, Named(UnitCatalog.VrvDucted, "FCU-9.0 kW"), variant).Warnings.Count == 0);
         }
 
         private static void AssemblyPlace()

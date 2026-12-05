@@ -41,6 +41,9 @@ namespace HvacAiCadAddin.Review
         internal double ProfileFlexMm;
         internal bool HasAssembly;
 
+        /// <summary>S4a: the variants the library has for the row's family and model (the Var. drop-down); null when not known.</summary>
+        internal List<string> Variants;
+
         /// <summary>Plan P3: the unit to supply diffuser distance of the room (0: the profile's, <see cref="ProfileReachMm"/>; 0 there too: the sample's).</summary>
         internal double ReachMm;
         internal double ProfileReachMm;
@@ -114,7 +117,7 @@ namespace HvacAiCadAddin.Review
         // the draft parts of the ducted units' assemblies (HVACAI_UNITPARTDRAFT), by the handle of their room outline
         private readonly Dictionary<string, List<ObjectId>> _parts = new Dictionary<string, List<ObjectId>>(StringComparer.OrdinalIgnoreCase);
 
-        internal readonly LoadUnitsModel Model = new LoadUnitsModel();
+        internal readonly LoadUnitsModel Model = new LoadUnitsModel { LibraryProvider = () => UnitAssets.Library(null) };
         internal readonly LoadUnitsEnvironment Environment;
         internal string Hovered;
         internal string Selected;
@@ -322,7 +325,7 @@ namespace HvacAiCadAddin.Review
                 RoomAssemblyProfile profile = library == null ? null : library.ProfileFor(RoomProfiles.OfType(row.Type));
                 rows.Add(new LoadUnitsRowView
                 {
-                    Family = row.Family, Variant = row.Variant, FlexMm = row.FlexMm, HasAssembly = assembly, Models = LoadUnitsModel.ModelChoices(rowFamily),
+                    Family = row.Family, Variant = row.Variant, FlexMm = row.FlexMm, HasAssembly = assembly, Variants = Model.VariantsFor(row), Models = LoadUnitsModel.ModelChoices(rowFamily),
                     ProfileVariant = profile == null ? null : profile.Variant, ProfileFlexMm = profile == null ? 0 : profile.FlexMm,
                     ReachMm = row.ReachMm, ProfileReachMm = profile == null ? 0 : profile.ReachMm,
                     Key = row.Key, Id = row.Id, Name = row.Name, Type = row.Type, AreaM2 = row.AreaM2, Cooled = row.Cooled,

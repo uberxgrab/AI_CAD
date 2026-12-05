@@ -498,6 +498,7 @@ namespace HvacAiCadAddin.Review
         private readonly DataGridViewComboBoxColumn _type;
         private readonly DataGridViewComboBoxColumn _model;
         private readonly DataGridViewComboBoxColumn _family;
+        private readonly DataGridViewComboBoxColumn _variant;
         private readonly Label _note;
         private readonly Label _summary;
         private readonly TextBox _safety;
@@ -560,7 +561,9 @@ namespace HvacAiCadAddin.Review
             _grid.Columns.Add("units", "Units");
             _family = new DataGridViewComboBoxColumn { Name = "family", HeaderText = "Family", FlatStyle = FlatStyle.Flat };
             _grid.Columns.Add(_family);
-            _grid.Columns.Add("variant", "Var.");
+            // S4a: a drop-down per row (Auto + the variants the template library has for the row's family and model), no free typing.
+            _variant = new DataGridViewComboBoxColumn { Name = "variant", HeaderText = "Var.", FlatStyle = FlatStyle.Flat };
+            _grid.Columns.Add(_variant);
             _grid.Columns.Add("flex", "Flex mm");
             _grid.Columns.Add("reach", "Reach mm");
             _grid.Columns.Add("flags", "Warnings");
@@ -618,7 +621,8 @@ namespace HvacAiCadAddin.Review
             };
             _grid.CellDoubleClick += (sender, args) =>
             {
-                if (args.RowIndex >= 0 && args.ColumnIndex != TypeColumn && args.ColumnIndex != ModelColumn && args.ColumnIndex != FamilyColumn)
+                if (args.RowIndex >= 0 && args.ColumnIndex != TypeColumn && args.ColumnIndex != ModelColumn && args.ColumnIndex != FamilyColumn
+                    && args.ColumnIndex != VariantColumn)
                     _actions.Zoom(KeyOf(args.RowIndex));
             };
             _grid.CellClick += (sender, args) => BeginComboEdit(args.RowIndex, args.ColumnIndex);
@@ -627,7 +631,7 @@ namespace HvacAiCadAddin.Review
                 // A pick in a drop-down list counts at once (not when the cell is left).
                 if (_grid.IsCurrentCellDirty && _grid.CurrentCell != null
                     && (_grid.CurrentCell.ColumnIndex == TypeColumn || _grid.CurrentCell.ColumnIndex == ModelColumn
-                        || _grid.CurrentCell.ColumnIndex == FamilyColumn))
+                        || _grid.CurrentCell.ColumnIndex == FamilyColumn || _grid.CurrentCell.ColumnIndex == VariantColumn))
                     _grid.CommitEdit(DataGridViewDataErrorContexts.Commit);
             };
             _grid.CellValueChanged += (sender, args) => OnCellChanged(args.RowIndex, args.ColumnIndex);
@@ -670,7 +674,7 @@ namespace HvacAiCadAddin.Review
 
         private void BeginComboEdit(int row, int column)
         {
-            if (row < 0 || (column != TypeColumn && column != ModelColumn && column != FamilyColumn) || _grid.Rows[row].Cells[column].ReadOnly)
+            if (row < 0 || (column != TypeColumn && column != ModelColumn && column != FamilyColumn && column != VariantColumn) || _grid.Rows[row].Cells[column].ReadOnly)
                 return;
             _armed = true;
             _grid.CurrentCell = _grid.Rows[row].Cells[column];
@@ -973,7 +977,7 @@ namespace HvacAiCadAddin.Review
                         row.PinCount > 0 ? row.PinCount.ToString(CultureInfo.InvariantCulture) : "",
                         row.UnitsText,
                         string.IsNullOrEmpty(row.Family) || !_family.Items.Contains(row.Family) ? DefaultFamily : row.Family,
-                        row.Variant ?? row.ProfileVariant ?? "",
+                        Auto,
                         row.FlexMm > 0 ? row.FlexMm.ToString("0.##", CultureInfo.InvariantCulture)
                             : row.ProfileFlexMm > 0 ? row.ProfileFlexMm.ToString("0.##", CultureInfo.InvariantCulture) : "",
                         row.ReachMm > 0 ? row.ReachMm.ToString("0.##", CultureInfo.InvariantCulture)
@@ -987,6 +991,31 @@ namespace HvacAiCadAddin.Review
                     foreach (KeyValuePair<int, string> model in row.Models)
                         modelCell.Items.Add(model.Value);
                     modelCell.Value = row.PinIndex > 0 ? LabelOfIndex(row, row.PinIndex) : Auto;
+                    // This row's Var. list: "Auto" and the variants of its family and model; shows the row's variant, else the profile's.
+                    // Without a list (library unavailable) the current value is kept so it still shows; a non-assembly row shows nothing.
+                    DataGridViewComboBoxCell variantCell = (DataGridViewComboBoxCell)gridRow.Cells[VariantColumn];
+                    variantCell.Items.Clear();
+                    string shownVariant = row.Variant ?? row.ProfileVariant ?? "";
+                    if (!row.HasAssembly)
+                    {
+                        variantCell.Items.Add("");
+                        shownVariant = "";
+                    }
+                    else
+                    {
+                        variantCell.Items.Add(Auto);
+                        if (row.Variants != null)
+                        {
+                            foreach (string variant in row.Variants)
+                                variantCell.Items.Add(variant);
+                        }
+                        else if (shownVariant.Length > 0)
+                            variantCell.Items.Add(shownVariant);
+                        if (shownVariant.Length == 0 || !variantCell.Items.Contains(shownVariant))
+                            shownVariant = Auto;
+                    }
+
+                    variantCell.Value = shownVariant;
                     bool unitsEditable = row.Cooled && !row.Skipped && row.LoadKw > 0;
                     gridRow.Cells[WColumn].ReadOnly = !row.Cooled || row.Skipped;
                     gridRow.Cells[ModelColumn].ReadOnly = !unitsEditable;

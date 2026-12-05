@@ -876,6 +876,27 @@ namespace LoadCoreTests
             model.Compute(r1);
             edit = PlanOk(model, new LoadUnitsOp { Op = "set_variant", Id = "R1", Variant = "2" });
             Check.Equal("variant set", "2", edit.Row.Variant);
+            Check.True("no library: an unlisted variant is accepted (as before S4a)", model.VariantsFor(r1) == null
+                && PlanOk(model, new LoadUnitsOp { Op = "set_variant", Id = "R1", Variant = "9z" }).Row.Variant == "9z");
+
+            // S4a: with a library the variants of the row's family and model are the only ones accepted
+            string block = r1.Choice.Model.BlockName;
+            AssemblyLibrary library = AssemblyLibrary.Create(new AssemblyFile
+            {
+                Assemblies = new List<AssemblySample>
+                {
+                    new AssemblySample { Family = "FCU-DUCT", Model = block, Variant = "2b" },
+                    new AssemblySample { Family = "FCU-DUCT", Model = block, Variant = "2" },
+                    new AssemblySample { Family = "FCU-DUCT", Model = "other model", Variant = "7" }
+                }
+            }, "{\"profiles\":{\"other\":{}}}");
+            model.LibraryProvider = () => library;
+            Check.Equal("the row's variants, in order", "2,2b", string.Join(",", model.VariantsFor(r1)));
+            Check.Equal("a listed variant is accepted", "2b", PlanOk(model, new LoadUnitsOp { Op = "set_variant", Id = "R1", Variant = "2b" }).Row.Variant);
+            Check.True("auto clears it", PlanOk(model, new LoadUnitsOp { Op = "set_variant", Id = "R1", Variant = "auto" }).Row.Variant == null);
+            Check.True("an unknown variant is refused", model.Plan(new LoadUnitsOp { Op = "set_variant", Id = "R1", Variant = "7" }, out error) == null);
+            Check.True("the error lists the valid ones", error != null && error.Contains("2, 2b") && error.Contains("no variant 7"));
+            model.LibraryProvider = null;
             Check.True("it is an assembly edit", edit.Kind == LoadUnitsEditKind.Assembly);
             edit = PlanOk(model, new LoadUnitsOp { Op = "set_flex", Id = "R1", Value = 2200 });
             Check.Near("flex set", 2200, edit.Row.FlexMm);

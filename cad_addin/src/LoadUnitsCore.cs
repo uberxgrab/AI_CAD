@@ -560,6 +560,26 @@ namespace HvacAiCadAddin.Load
             return family != null && (family.Mount == UnitMount.Ducted || family.Mount == UnitMount.Packaged);
         }
 
+        /// <summary>The sample assembly library for the Var. check and list (S4a); null or returning null: no library (no template), every variant is accepted.</summary>
+        public Func<AssemblyLibrary> LibraryProvider;
+
+        /// <summary>
+        /// The variants available for a row (its family and the model it uses: the pinned one, else the chosen one), or null when that
+        /// is not known (no library, not an assembly family, no model yet).
+        /// </summary>
+        public List<string> VariantsFor(LoadUnitsRow row)
+        {
+            AssemblyLibrary library = LibraryProvider == null ? null : LibraryProvider();
+            UnitFamily family = FamilyOf(row);
+            if (library == null || row == null || !IsAssemblyFamily(family))
+                return null;
+            UnitModel model = row.PinIndex > 0 ? ModelOf(row.PinIndex, family) : (row.Choice == null ? null : row.Choice.Model);
+            if (model == null)
+                return null;
+            List<string> list = library.VariantsFor(family, model);
+            return list.Count == 0 ? null : list;
+        }
+
         /// <summary>True when the W/m2 table says its values are placeholders (the window says so in red).</summary>
         public bool Placeholder
         {
@@ -997,7 +1017,17 @@ namespace HvacAiCadAddin.Load
                         return null;
                     }
 
-                    next.Variant = variant.Length == 0 || string.Equals(variant, "auto", StringComparison.OrdinalIgnoreCase) ? null : variant;
+                    bool autoVariant = variant.Length == 0 || string.Equals(variant, "auto", StringComparison.OrdinalIgnoreCase);
+                    // S4a: an unknown variant is refused with the valid list. Without a library (no template loaded) or without a known
+                    // model the list is unknown (null) and the variant is accepted as before.
+                    List<string> valid = autoVariant ? null : VariantsFor(row);
+                    if (valid != null && valid.IndexOf(variant) < 0)
+                    {
+                        error = "no variant " + variant + " for " + FamilyOf(row).Name + " with this unit model; the variants are " + string.Join(", ", valid);
+                        return null;
+                    }
+
+                    next.Variant = autoVariant ? null : variant;
                     edit.Kind = LoadUnitsEditKind.Assembly;
                     break;
                 }

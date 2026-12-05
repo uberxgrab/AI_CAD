@@ -1068,6 +1068,16 @@ namespace HvacAiCadAddin.Commands
                     json.Prop("skipped", true);
                 if (!string.IsNullOrEmpty(row.Variant))
                     json.Prop("variant", row.Variant);
+                // S4a: the variants set_variant accepts for this row (assembly families, model known, library loaded)
+                List<string> variants = model.VariantsFor(row);
+                if (variants != null)
+                {
+                    json.Name("variants").BeginArray();
+                    foreach (string variant in variants)
+                        json.String(variant);
+                    json.EndArray();
+                }
+
                 if (row.FlexMm > 0)
                     json.Prop("flex_mm", row.FlexMm);
                 if (row.OffsetMm.HasValue)

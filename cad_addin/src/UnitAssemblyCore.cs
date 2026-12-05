@@ -362,6 +362,25 @@ namespace HvacAiCadAddin.Units
                 .FirstOrDefault();
         }
 
+        /// <summary>
+        /// The variants the library holds for a family and model (S4a, the Var. drop-down and the set_variant check), in number then
+        /// letter order. IU-DUCT adds the FCU-DUCT samples <see cref="Pick"/> borrows; a model without its own sample takes the
+        /// family's pool, so every listed variant is one Pick can serve. Empty when the library has no sample for the family.
+        /// </summary>
+        public List<string> VariantsFor(UnitFamily family, UnitModel model)
+        {
+            if (family == null)
+                return new List<string>();
+            IEnumerable<AssemblySample> pool = Assemblies.Assemblies.Where(s => string.Equals(s.Family, family.Name, StringComparison.OrdinalIgnoreCase));
+            List<AssemblySample> own = model == null ? new List<AssemblySample>() : pool.Where(s => s.Model == model.BlockName).ToList();
+            if (family.Name == "IU-DUCT")   // its own boxes sample plus the FCU-DUCT ones Pick borrows (assumption C)
+                own = own.Concat(Assemblies.Assemblies.Where(s => s.Family == "FCU-DUCT")).ToList();
+            if (own.Count == 0)
+                own = pool.ToList();
+            return own.Select(s => s.Variant).Where(v => !string.IsNullOrEmpty(v)).Distinct()
+                .OrderBy(v => VariantNumber(v)).ThenBy(v => v, StringComparer.Ordinal).ToList();
+        }
+
         /// <summary>Leading number of a variant id (`2b` gives 2); -1 when it has none.</summary>
         public static int VariantNumber(string variant)
         {
