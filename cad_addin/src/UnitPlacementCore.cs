@@ -1177,6 +1177,116 @@ namespace HvacAiCadAddin.Units
         }
     }
 
+    /// <summary>One cell of a rows x cols subdivision: U along the long axis, V across.</summary>
+    public struct GridCell
+    {
+        public int Row, Col;
+        public double MinU, MinV, MaxU, MaxV;
+        public double CenterU { get { return (MinU + MaxU) / 2; } }
+        public double CenterV { get { return (MinV + MaxV) / 2; } }
+    }
+
+    /// <summary>Grid arithmetic of docs/UNIT_SPACING_PLAN.md section 3 / 3.1 (S1): rows, columns, pitch, cells and setting ranges. No CAD.</summary>
+    public static class UnitGrid
+    {
+        public const double GapMin = UnitPlacer.UnitGap;
+        public const double GapMax = 10000;
+        public const int RowsMax = 10;
+        public const double WallMax = 5000;
+
+        /// <summary>Rows actually used for <paramref name="count"/> units (0 = auto); <paramref name="cols"/> = columns of the full rows.</summary>
+        public static int Shape(int count, int rows, double longSide, double shortSide, out int cols)
+        {
+            cols = 0;
+            if (count <= 0) return 0;
+            int used;
+            if (rows > 0) used = Math.Min(rows, count);
+            else if (count <= 3 || shortSide <= 0 || longSide / shortSide >= 2) used = 1;
+            else used = Math.Max(1, Math.Min(count, (int)Math.Round(Math.Sqrt(count * shortSide / longSide), MidpointRounding.AwayFromZero)));
+            cols = (count + used - 1) / used;
+            return used;
+        }
+
+        /// <summary>Units per row: full rows first, the last row holds the remainder. A partial row is centred by calling <see cref="Pitch"/> with its own count.</summary>
+        public static int[] RowCounts(int count, int rows, int cols)
+        {
+            if (count <= 0 || rows <= 0 || cols <= 0) return new int[0];
+            var result = new int[rows];
+            int left = count;
+            for (int r = 0; r < rows; r++)
+            {
+                result[r] = Math.Max(0, Math.Min(cols, left));
+                left -= result[r];
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// Centres (from the span start) of <paramref name="n"/> items of <paramref name="size"/> along <paramref name="span"/>.
+        /// gap above 0: pitch size + gap, group centred, gap shrunk down to GapMin when needed, else equal spread with fits = false.
+        /// gap 0: equal spread. gapUsed is the clear distance between neighbours.
+        /// </summary>
+        public static double[] Pitch(double size, double gap, double span, int n, out bool fits, out double gapUsed)
+        {
+            fits = true;
+            gapUsed = 0;
+            if (n <= 0) return new double[0];
+            var c = new double[n];
+            if (gap > 0)
+            {
+                double g = gap;
+                if (n * size + (n - 1) * g > span + 1e-6)
+                    g = n > 1 ? (span - n * size) / (n - 1) : -1;
+                bool ok = n == 1 ? size <= span + 1e-6 : g >= GapMin - 1e-6 && g <= gap;
+                if (n > 1 && g > gap) g = gap;
+                if (ok)
+                {
+                    double start = (span - (n * size + (n - 1) * g)) / 2;
+                    for (int k = 0; k < n; k++) c[k] = start + size / 2 + k * (size + g);
+                    gapUsed = n > 1 ? g : 0;
+                    return c;
+                }
+            }
+            for (int k = 0; k < n; k++) c[k] = (k + 0.5) / n * span;
+            gapUsed = span / n - size;
+            fits = gap > 0 ? false : n * size + (n - 1) * GapMin <= span + 1e-6;
+            return c;
+        }
+
+        /// <summary>rows x cols cells of the box, row-major, row 0 nearest MinV.</summary>
+        public static GridCell[] Cells(double minU, double minV, double maxU, double maxV, int rows, int cols)
+        {
+            if (rows <= 0 || cols <= 0) return new GridCell[0];
+            var cells = new GridCell[rows * cols];
+            double du = (maxU - minU) / cols, dv = (maxV - minV) / rows;
+            for (int r = 0; r < rows; r++)
+                for (int k = 0; k < cols; k++)
+                    cells[r * cols + k] = new GridCell
+                    {
+                        Row = r, Col = k,
+                        MinU = minU + k * du, MaxU = minU + (k + 1) * du,
+                        MinV = minV + r * dv, MaxV = minV + (r + 1) * dv
+                    };
+            return cells;
+        }
+
+        /// <summary>0 (auto) or 300..10000 is valid; 0..300 exclusive is accepted with a warning; the rest is refused.</summary>
+        public static bool ValidGap(double g, out string warning)
+        {
+            warning = null;
+            if (double.IsNaN(g) || g < 0 || g > GapMax) return false;
+            if (g > 0 && g < GapMin) warning = "khoang cach < " + GapMin.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " mm";
+            return true;
+        }
+
+        public static bool ValidRows(int r) { return r >= 0 && r <= RowsMax; }
+
+        public static bool ValidWall(double w) { return !double.IsNaN(w) && w >= 0 && w <= WallMax; }
+
+        /// <summary>Default wall distance: 0 for wall units (backed), 2000 for every other family (user 05/12).</summary>
+        public static double DefaultWallMm(bool wallMounted) { return wallMounted ? 0 : 2000; }
+    }
+
     /// <summary>A room next to the one being placed: its outline and whether it is a WC / bathroom / balcony.</summary>
     public sealed class RoomNeighbour
     {

@@ -60,6 +60,72 @@ namespace UnitCoreTests
             Check.Case("move a unit keeping its supply diffusers (P3, keep_diffusers)", KeepDiffusersCase);
             Check.Case("diffusers recognised by name and carried by a rigid duct (S0 of UNIT_SPACING_PLAN)", DiffuserNameAndCarrierCase);
             Check.Case("a carried diffuser moves with the duct end: reach, cut, keep_diffusers (S0)", CarriedDiffuserPlacementCase);
+            Check.Case("unit grid: rows, pitch, cells, ranges (S1 of UNIT_SPACING_PLAN)", UnitGridCase);
+        }
+
+        // ---- S1 of docs/UNIT_SPACING_PLAN.md
+
+        private static void UnitGridCase()
+        {
+            int cols;
+            Check.Equal("count 2 -> 1 row", 1, UnitGrid.Shape(2, 0, 10000, 8000, out cols));
+            Check.Equal("count 3 -> 1 row", 1, UnitGrid.Shape(3, 0, 10000, 8000, out cols));
+            Check.Equal("count 3 cols", 3, cols);
+            Check.Equal("6 in 10x8 -> 2 rows", 2, UnitGrid.Shape(6, 0, 10000, 8000, out cols));
+            Check.Equal("6 in 10x8 -> 3 cols", 3, cols);
+            Check.Equal("ratio >= 2 -> 1 row", 1, UnitGrid.Shape(8, 0, 20000, 5000, out cols));
+            Check.Equal("ratio >= 2 cols", 8, cols);
+            Check.Equal("7 in 2 rows", 2, UnitGrid.Shape(7, 2, 10000, 8000, out cols));
+            Check.Equal("7 in 2 rows cols", 4, cols);
+            Check.Equal("row counts 4,3", "4,3", string.Join(",", UnitGrid.RowCounts(7, 2, cols)));
+            Check.Equal("rows > count clamped", 3, UnitGrid.Shape(3, 10, 10000, 8000, out cols));
+            Check.Equal("rows > count cols", 1, cols);
+            Check.Equal("count 0", 0, UnitGrid.Shape(0, 2, 1, 1, out cols));
+            Check.Equal("count 0 cols", 0, cols);
+
+            bool fits; double used;
+            var p = UnitGrid.Pitch(1000, 500, 10000, 3, out fits, out used);
+            Check.True("pitch fits", fits);
+            Check.Near("pitch gap used", 500, used);
+            Check.Near("pitch centred first", 5000 - 1500, p[0]);
+            Check.Near("pitch centred last", 5000 + 1500, p[2]);
+            p = UnitGrid.Pitch(1000, 2000, 5000, 3, out fits, out used);
+            Check.True("shrunk gap fits", fits);
+            Check.Near("shrunk gap", 1000, used);
+            Check.Near("shrunk first", 500, p[0]);
+            p = UnitGrid.Pitch(1000, 1000, 3500, 3, out fits, out used);
+            Check.True("below 300 falls back, no fit", !fits);
+            Check.Near("fallback equal spread", 3500 * 0.5 / 3, p[0]);
+            Check.Near("fallback gap", 3500.0 / 3 - 1000, used);
+            p = UnitGrid.Pitch(1000, 0, 6000, 3, out fits, out used);
+            Check.True("gap 0 fits", fits);
+            Check.Near("gap 0 spread", 3000, p[1]);
+            Check.Near("gap 0 gap", 1000, used);
+            UnitGrid.Pitch(1000, 0, 3500, 3, out fits, out used);
+            Check.True("gap 0 does not fit", !fits);
+            p = UnitGrid.Pitch(1000, 500, 4000, 1, out fits, out used);
+            Check.Near("one item centred", 2000, p[0]);
+
+            var cells = UnitGrid.Cells(100, 200, 700, 600, 2, 3);
+            Check.Equal("cell count", 6, cells.Length);
+            Check.Near("cell 0 centre U", 200, cells[0].CenterU);
+            Check.Near("cell 0 centre V", 300, cells[0].CenterV);
+            Check.Near("cell 5 centre U", 600, cells[5].CenterU);
+            Check.Near("cell 5 centre V", 500, cells[5].CenterV);
+            Check.Equal("cell 4 row", 1, cells[4].Row);
+            Check.Equal("cell 4 col", 1, cells[4].Col);
+
+            string w;
+            Check.True("gap 0 valid", UnitGrid.ValidGap(0, out w) && w == null);
+            Check.True("gap 300 valid", UnitGrid.ValidGap(300, out w) && w == null);
+            Check.True("gap 100 warned", UnitGrid.ValidGap(100, out w) && w != null);
+            Check.True("gap 10000 valid", UnitGrid.ValidGap(10000, out w));
+            Check.True("gap 10001 refused", !UnitGrid.ValidGap(10001, out w));
+            Check.True("gap -1 refused", !UnitGrid.ValidGap(-1, out w));
+            Check.True("rows 0..10", UnitGrid.ValidRows(0) && UnitGrid.ValidRows(10) && !UnitGrid.ValidRows(11) && !UnitGrid.ValidRows(-1));
+            Check.True("wall 0..5000", UnitGrid.ValidWall(0) && UnitGrid.ValidWall(5000) && !UnitGrid.ValidWall(5001) && !UnitGrid.ValidWall(-1));
+            Check.Near("default wall unit", 0, UnitGrid.DefaultWallMm(true));
+            Check.Near("default wall other", 2000, UnitGrid.DefaultWallMm(false));
         }
 
         // ---- S0 of docs/UNIT_SPACING_PLAN.md

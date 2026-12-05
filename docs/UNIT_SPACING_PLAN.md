@@ -127,8 +127,8 @@ These replace the former open questions and override the ASSUMPTIONS above where
    centred between them (equal distance), as when flexes are edited today (S3 checks what the existing flex edit does and reuses it).
 4. Several rows of ducted units: all facing the same direction.
 5. `rows`: both. 0 = automatic from the room shape, n = fixed number of rows. No per-row unit count.
-6. "Which wall is diffuser-to-wall measured to": the user answered "bo viec set" (drop the setting). Interpretation (ASSUMPTION, to confirm): there is no
-   choice of wall; `wall_mm` is a MINIMUM distance to every wall of the room.
+6. "Which wall is diffuser-to-wall measured to": the user answered "bo viec set" (drop the setting): there is no choice of wall; `wall_mm` is a
+   MINIMUM distance to every wall of the room (confirmed by the user 05/12).
 7. `clearance` / `offset_mm` stay as aliases of the new setting (old calls keep working).
 8. Defaults: wall-mounted units `wall_mm` = 0; every other family `wall_mm` = 2000 mm. When the wall distance conflicts with the unit-to-unit or
    diffuser-to-diffuser gaps, the GAPS WIN: the wall distance is reduced and a warning goes into the review table.
@@ -185,3 +185,4 @@ During S0-S7 only C# core tests and Python unittest run; scenarios are written a
 ## 9. Progress
 
 - S0 done 05/12: `UnitAssemblyCore.cs` (`IsDiffuserName`, named diffusers claimed from any found part, `AssemblyPart.On`, `AssemblyFit.Downstream(sample, ...)`, `RigidCapacity`, `ForUnitMove`); `UnitCoreTests` cases `DiffuserNameAndCarrierCase`, `CarriedDiffuserPlacementCase`; template golden unchanged (38 samples, none carried); manual T92. Not done: `move_part` sideways of a carried diffuser (S3 warns).
+- S1 done 05/12: `UnitPlacementCore.cs` new `UnitGrid` (+ `GridCell`): `Shape`, `RowCounts`, `Pitch` (gap / shrink to 300 / equal-spread fallback with fits=false), `Cells`, `ValidGap/ValidRows/ValidWall`, `DefaultWallMm`; not wired in yet (S2/S3). `UnitCoreTests` case `UnitGridCase`; Unit core suite passes (3 locales).
