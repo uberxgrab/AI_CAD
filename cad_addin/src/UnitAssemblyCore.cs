@@ -468,6 +468,7 @@ namespace HvacAiCadAddin.Units
         {
             HashSet<double> warned = new HashSet<double>();
             HashSet<string> moved = new HashSet<string>();
+            Dictionary<string, Dictionary<string, double>> rowsOf = null;
             foreach (AssemblyPart flex in sample.Parts.Where(p => p.Kind == "flex" && p.Vertices.Count >= 2))
             {
                 AssemblyPart end = sample.Part(flex.End);
@@ -479,18 +480,16 @@ namespace HvacAiCadAddin.Units
                     want = flexMm;
                 if (want <= 0)
                     continue;
-                double target = want;
-                if (target > maxFlexMm)
+                double target = ClampTarget(want, maxFlexMm);
+                if (want > maxFlexMm)
                 {
                     if (warned.Add(want))
                         warnings.Add("Ống mềm " + Mm(want) + " mm vượt giới hạn " + Mm(maxFlexMm) + " mm: dùng " + Mm(maxFlexMm) + " mm.");
-                    target = maxFlexMm;
                 }
-                else if (target < AssemblyLibrary.MinFlexMm)
+                else if (want < AssemblyLibrary.MinFlexMm)
                 {
                     if (warned.Add(want))
                         warnings.Add("Ống mềm " + Mm(want) + " mm quá ngắn: dùng " + Mm(AssemblyLibrary.MinFlexMm) + " mm.");
-                    target = AssemblyLibrary.MinFlexMm;
                 }
 
                 List<double[]> v = vertices[flex.Id];
@@ -501,18 +500,27 @@ namespace HvacAiCadAddin.Units
                     continue;
                 double ux = cx / length, uy = cy / length;
                 double delta = target - length;
-                // The diffuser moves along the flow axis of its side (local +Y supply, -Y return), never sideways: many samples draw their
-                // flexible ducts splayed (chord up to 45 degrees off the axis) and moving the diffuser along that chord shifted it, and
-                // the duct, sideways. The move is the one that makes the chord the target (the root of |chord + t a| = target).
                 double mx = delta * ux, my = delta * uy;
                 if (flex.Role == "supply" || flex.Role == "return")
                 {
-                    double ay = flex.Role == "supply" ? 1 : -1;
-                    double along = cy * ay;
-                    double disc = target * target - cx * cx - cy * cy + along * along;
-                    double move = -along + Math.Sqrt(Math.Max(0, disc));
+                    // One row per role (user requirement 05/12): every diffuser of the role stands at the same local Y, so the flexes of a
+                    // splayed sample differ in length. The diffuser moves along the flow axis only (never sideways).
+                    if (rowsOf == null)
+                        rowsOf = new Dictionary<string, Dictionary<string, double>>();
+                    Dictionary<string, double> byDiffuser;
+                    if (!rowsOf.TryGetValue(flex.Role, out byDiffuser))
+                    {
+                        bool pushed;
+                        byDiffuser = RoleRows(sample, flex.Role, target, out pushed);
+                        rowsOf[flex.Role] = byDiffuser;
+                        if (pushed)
+                            warnings.Add("Ống mềm phía " + (flex.Role == "supply" ? "cấp" : "hồi") + " dài hơn " + Mm(target)
+                                + " mm để các cửa gió " + (flex.Role == "supply" ? "cấp" : "hồi") + " cách đều máy.");
+                    }
+
+                    double row = byDiffuser[end.Id];
                     mx = 0;
-                    my = move * ay;
+                    my = row - end.Offset[1];
                 }
 
                 FlexEnds ends = FlexDuctCore.EndsOf(v);
@@ -551,6 +559,78 @@ namespace HvacAiCadAddin.Units
                     }
                 }
             }
+        }
+
+        private static double ClampTarget(double want, double maxFlexMm)
+        {
+            return Math.Min(maxFlexMm, Math.Max(AssemblyLibrary.MinFlexMm, want));
+        }
+
+        /// <summary>Diffusers of a side whose offsets along the flow axis are within this many mm form one row (a sample with diffusers spread along a long duct keeps its rows).</summary>
+        internal const double RowGapMm = 1000;
+
+        /// <summary>
+        /// The common local Y of the diffuser offsets, per diffuser id, of each row of a side (supply: local +Y, return: -Y) when its flexible
+        /// ducts are stretched to <paramref name="target"/>: the candidate nearest the unit (the most splayed flex gets exactly the target, the
+        /// others are shorter), moved outward when the shortest flex of the row would be under the minimum length (<paramref name="pushed"/>).
+        /// </summary>
+        internal static Dictionary<string, double> RoleRows(AssemblySample sample, string role, double target, out bool pushed)
+        {
+            pushed = false;
+            double ay = role == "supply" ? 1 : -1;
+            List<KeyValuePair<AssemblyPart, AssemblyPart>> pairs = new List<KeyValuePair<AssemblyPart, AssemblyPart>>();
+            foreach (AssemblyPart flex in sample.Parts.Where(p => p.Kind == "flex" && p.Role == role && p.Vertices != null && p.Vertices.Count >= 2))
+            {
+                AssemblyPart end = sample.Part(flex.End);
+                if (end != null && end.Kind == "diffuser" && end.IsInsert)
+                    pairs.Add(new KeyValuePair<AssemblyPart, AssemblyPart>(flex, end));
+            }
+
+            Dictionary<string, double> result = new Dictionary<string, double>();
+            List<List<KeyValuePair<AssemblyPart, AssemblyPart>>> clusters = new List<List<KeyValuePair<AssemblyPart, AssemblyPart>>>();
+            foreach (KeyValuePair<AssemblyPart, AssemblyPart> pair in pairs.OrderBy(q => ay * q.Value.Offset[1]))
+            {
+                List<KeyValuePair<AssemblyPart, AssemblyPart>> last = clusters.Count == 0 ? null : clusters[clusters.Count - 1];
+                if (last != null && ay * pair.Value.Offset[1] - ay * last[last.Count - 1].Value.Offset[1] <= RowGapMm)
+                    last.Add(pair);
+                else
+                    clusters.Add(new List<KeyValuePair<AssemblyPart, AssemblyPart>> { pair });
+            }
+
+            foreach (List<KeyValuePair<AssemblyPart, AssemblyPart>> cluster in clusters)
+            {
+                double best = double.PositiveInfinity, floor = double.NegativeInfinity;
+                foreach (KeyValuePair<AssemblyPart, AssemblyPart> pair in cluster)
+                {
+                    double[] a = pair.Key.Vertices[0], b = pair.Key.Vertices[pair.Key.Vertices.Count - 1];
+                    double lateral = b[0] - a[0], axial = ay * (b[1] - a[1]);
+                    double off = ay * pair.Value.Offset[1];
+                    best = Math.Min(best, off + Math.Sqrt(Math.Max(0, target * target - lateral * lateral)) - axial);
+                    if (Math.Abs(lateral) < AssemblyLibrary.MinFlexMm)
+                        floor = Math.Max(floor, off + Math.Sqrt(AssemblyLibrary.MinFlexMm * AssemblyLibrary.MinFlexMm - lateral * lateral) - axial);
+                }
+
+                double at = best;
+                if (floor > best + 0.5)
+                {
+                    at = floor;
+                    pushed = true;
+                }
+
+                foreach (KeyValuePair<AssemblyPart, AssemblyPart> pair in cluster)
+                    result[pair.Value.Id] = ay * at;
+            }
+
+            return result;
+        }
+
+        /// <summary>The row farthest from the unit (the one that decides the fit in a room); NaN: none.</summary>
+        internal static double OuterRow(Dictionary<string, double> rows, string role)
+        {
+            if (rows.Count == 0)
+                return double.NaN;
+            double ay = role == "supply" ? 1 : -1;
+            return ay * rows.Values.Max(r => ay * r);
         }
 
         private static string Mm(double value)
@@ -804,18 +884,30 @@ namespace HvacAiCadAddin.Units
         }
 
         /// <summary>
-        /// The chord (mm) of the flexible duct of a side after its diffuser moved back by <paramref name="mm"/> along the flow axis: the placer
-        /// moves the diffuser along the axis only, so a splayed duct (sideways part of the sample's first flex of the side) shortens by less than
-        /// its chord does.
+        /// The target chord (mm) of the flexible ducts of a side so that its diffuser row (<see cref="AssemblyPlacer.RoleRows"/>) moves back by
+        /// <paramref name="mm"/> along the flow axis (bisection: the row is not linear in the chord for splayed samples).
         /// </summary>
         private static double ChordShortenedBy(AssemblySample work, string role, double chord, double mm)
         {
-            AssemblyPart flex = work.Parts.FirstOrDefault(p => p.Kind == "flex" && p.Role == role && p.Vertices != null && p.Vertices.Count >= 2);
-            if (flex == null)
+            bool pushed;
+            double row = AssemblyPlacer.OuterRow(AssemblyPlacer.RoleRows(work, role, chord, out pushed), role);
+            if (double.IsNaN(row))
                 return chord - mm;
-            double side = Math.Abs(flex.Vertices[flex.Vertices.Count - 1][0] - flex.Vertices[0][0]);
-            double along = Math.Sqrt(Math.Max(0, chord * chord - side * side)) - mm;
-            return Math.Sqrt(side * side + Math.Max(0, along) * Math.Max(0, along));
+            double ay = role == "supply" ? 1 : -1;
+            double wanted = ay * row - mm;
+            double lo = AssemblyLibrary.MinFlexMm, hi = chord;
+            if (ay * AssemblyPlacer.OuterRow(AssemblyPlacer.RoleRows(work, role, lo, out pushed), role) >= wanted)
+                return lo;
+            for (int i = 0; i < 40 && hi - lo > 0.01; i++)
+            {
+                double mid = (lo + hi) / 2;
+                if (ay * AssemblyPlacer.OuterRow(AssemblyPlacer.RoleRows(work, role, mid, out pushed), role) > wanted)
+                    hi = mid;
+                else
+                    lo = mid;
+            }
+
+            return lo;
         }
 
         // ---- plan P3: the supply diffusers at reach_mm from the unit (rigid duct first, then the flexible ducts)

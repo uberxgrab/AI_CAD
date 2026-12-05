@@ -1356,4 +1356,5 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
   1. `HVACPLACEUNITS` (hoặc `HVACLOADUNITS`) cho phòng khách / văn phòng (mẫu biến thể 2, ống mềm vẽ xiên), họ FCU-DUCT, vài cỡ (5.6, 7.1, 11.2 kW), tường theo các hướng khác nhau.
   2. Cửa gió cấp / hồi chỉ dịch dọc theo trục gió so với mẫu (xa hoặc gần máy hơn), KHÔNG lệch sang ngang; hộp, VCD và ống cứng đứng đúng chỗ như mẫu.
   3. Đổi `flex_mm` (hoặc phòng nông để add-in rút ống mềm): cửa gió vẫn giữ vị trí ngang, ống mềm vẽ lại nối từ VCD tới cửa gió.
+  4. Cửa gió cấp cách đều máy, cửa gió hồi cách đều máy (cùng khoảng cách theo trục gió; các ống mềm xiên có độ dài khác nhau, dài nhất bằng `flex_mm`). Mẫu IDU lớn có cửa gió rải dọc ống dài thì giữ từng hàng.
 - Tự động: lõi `UnitCoreTests` (`assembly flex length keeps the sample layout sideways`: 38 mẫu x 4 góc xoay x gương); cần người: nhìn bản vẽ thật.

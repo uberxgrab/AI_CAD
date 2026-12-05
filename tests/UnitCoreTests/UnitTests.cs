@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -46,6 +46,7 @@ namespace UnitCoreTests
             Check.Case("assembly place", AssemblyPlace);
             Check.Case("assembly flex length", AssemblyFlex);
             Check.Case("assembly flex length keeps the sample layout sideways (regression 05/12)", AssemblyFlexNoSideways);
+            Check.Case("assembly flex length puts the diffusers of a role in one row (user 05/12)", AssemblyFlexOneRow);
             Check.Case("assembly checks", AssemblyChecksCase);
             Check.Case("wall choice", WallChoiceCase);
             Check.Case("wall-backed placement", BackedPlacement);
@@ -1367,7 +1368,8 @@ namespace UnitCoreTests
             room = RoomUpTo(deepTop - 400);
             PlacedAssembly flexLast = AssemblyFit.Place(withFlex, 0, 0, 0, false, 1000, 3000, room);
             Check.Near("flex last: the rigid duct is at its minimum first", 200, flexLast.Sample.Part("p3").LengthMm);
-            Check.Near("flex last: the flexible duct 100 mm shorter", 900, Chord(flexLast, "p4"), 1e-6);
+            // 0.05 mm: the shortening is found by bisection on the row position (ChordShortenedBy), accurate to ~0.01 mm
+            Check.Near("flex last: the flexible duct 100 mm shorter", 900, Chord(flexLast, "p4"), 0.05);
             Check.True("flex last: noted", HasNote(flexLast, "ống mềm phía cấp"));
             Check.Near("flex last: the diffuser moved with it", deepTop - 400, MaxY(flexLast, "supply"), 6);
             Check.True("flex last: nothing left outside the room", !OutsideWarning(flexLast, room));
@@ -1579,6 +1581,85 @@ namespace UnitCoreTests
             }
 
             Check.True("samples with flexible ducts were checked", checkedFlexes > 100);
+        }
+
+        // User requirement 05/12: with a flex length every supply diffuser stands at the same distance from the unit, every return diffuser
+        // too (same local Y, measured along the flow axis); flex lengths differ for splayed samples; the longest equals the target unless
+        // the minimum flex length pushes the row out.
+        private static void AssemblyFlexOneRow()
+        {
+            AssemblyLibrary library = Library();
+            int rows = 0, pushedRows = 0;
+            foreach (AssemblySample s in library.Assemblies.Assemblies)
+            {
+                foreach (double rot in new[] { 0.0, Math.PI / 2, Math.PI, -0.6 })
+                {
+                    foreach (bool mirror in new[] { false, true })
+                    {
+                        foreach (double target in new[] { 400.0, 1000.0, 2000.0 })
+                        {
+                            PlacedAssembly placed = AssemblyPlacer.Place(s, 100, 200, rot, mirror, target);
+                            PlacedAssembly keep = AssemblyPlacer.Place(s, 100, 200, rot, mirror, 0);
+                            foreach (string role in new[] { "supply", "return" })
+                            {
+                                double ay = role == "supply" ? 1 : -1;
+                                List<AssemblyPart> flexes = s.Parts.Where(p => p.Kind == "flex" && p.Role == role && p.Vertices.Count >= 2
+                                    && s.Part(p.End) != null && s.Part(p.End).Kind == "diffuser").ToList();
+                                if (flexes.Count == 0)
+                                    continue;
+                                string tag = s.Model + " " + s.Variant + " " + role + " rot " + rot + (mirror ? " mirrored" : "") + " " + target;
+                                List<double> axial = new List<double>(), chords = new List<double>();
+                                // rows: diffusers of the sample within AssemblyPlacer.RowGapMm along the axis (a sample with diffusers spread along a long duct keeps its rows)
+                                double firstOff = flexes.Min(f => ay * s.Part(f.End).Offset[1]);
+                                flexes = flexes.Where(f => ay * s.Part(f.End).Offset[1] - firstOff <= 1000).ToList();
+                                bool multiRow = s.Parts.Count(p => p.Kind == "flex" && p.Role == role) > flexes.Count;
+                                foreach (AssemblyPart flex in flexes)
+                                {
+                                    AssemblyPart end = s.Part(flex.End);
+                                    PlacedPart d = placed.Parts.First(p => p.Source == end), k = keep.Parts.First(p => p.Source == end);
+                                    double dx = d.X - k.X, dy = d.Y - k.Y;
+                                    Check.True(tag + " no sideways move", Math.Abs(dx * Math.Cos(rot) + dy * Math.Sin(rot)) < 1e-6);
+                                    double lx = d.X - 100, ly = d.Y - 200;
+                                    axial.Add(ay * (-lx * Math.Sin(rot) + ly * Math.Cos(rot)));
+                                    PlacedPart f = placed.Parts.First(p => p.Source == flex);
+                                    double[] a = f.Vertices[0], b = f.Vertices[f.Vertices.Length - 1];
+                                    chords.Add(Dist(a, b));
+                                }
+
+                                Check.True(tag + " one row", axial.Max() - axial.Min() < 1.0);
+                                if (multiRow)
+                                {
+                                    Check.True(tag + " nearest row is one row", axial.Max() - axial.Min() < 1.0);
+                                    rows++;
+                                    continue;
+                                }
+
+                                bool pushed = placed.Warnings.Any(w => w.Contains("phía " + (role == "supply" ? "cấp" : "hồi") + " dài hơn") && w.Contains("cách đều máy"));
+                                double max = chords.Max();
+                                if (!pushed)
+                                {
+                                    // a flex drawn with more sideways run than the target cannot reach the target: only the one-row check applies to such samples
+                                    double lateral = flexes.Max(fl => Math.Abs(fl.Vertices[fl.Vertices.Count - 1][0] - fl.Vertices[0][0]));
+                                    if (lateral < target - 1)
+                                        Check.Near(tag + " longest flex is the target", Math.Max(target, AssemblyLibrary.MinFlexMm), max, 1.0);
+                                    Check.True(tag + " no flex under the minimum", chords.Min() >= AssemblyLibrary.MinFlexMm - 1.0);
+                                }
+                                else
+                                {
+                                    pushedRows++;
+                                    Check.Near(tag + " shortest flex is the minimum", AssemblyLibrary.MinFlexMm, chords.Min(), 1.0);
+                                    Check.True(tag + " pushed flexes exceed the target", max > target);
+                                }
+
+                                rows++;
+                            }
+                        }
+                    }
+                }
+            }
+
+            Check.True("rows were checked", rows > 300);
+            Console.WriteLine("  (rows checked " + rows + ", pushed by the minimum " + pushedRows + ")");
         }
 
         private static void AssemblyFlex()
