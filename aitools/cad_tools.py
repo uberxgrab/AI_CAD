@@ -998,7 +998,8 @@ def move_unit(room: str | None = None, unit: int | None = None, target="pick", o
 
 ROOM_REVIEW_OPS = ("rename", "shaft", "set_type", "delete", "move_vertex")
 LOAD_UNITS_REVIEW_OPS = ("set_type", "set_wm2", "set_safety", "set_model", "auto_model", "skip", "reset_units", "move_unit",
-                         "set_family", "set_variant", "set_flex", "set_offset", "move_part", "reconnect_flex", "set_reach")
+                         "set_family", "set_variant", "set_flex", "set_offset", "move_part", "reconnect_flex", "set_reach",
+                         "set_wall", "set_gap_along", "set_gap_across", "set_rows")
 def boolean(value) -> bool:
     """A review op flag (keep_diffusers): true / false, also as text; anything else is refused."""
     if isinstance(value, bool):

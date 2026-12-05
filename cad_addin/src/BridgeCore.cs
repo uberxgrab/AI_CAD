@@ -2225,7 +2225,7 @@ namespace HvacAiCadAddin.Bridge
         public static readonly string[] LoadUnitsOps =
         {
             "set_type", "set_wm2", "set_safety", "set_model", "auto_model", "skip", "reset_units", "move_unit", "set_family", "set_variant", "set_flex",
-            "set_offset", "move_part", "reconnect_flex", "set_reach"
+            "set_offset", "move_part", "reconnect_flex", "set_reach", "set_wall", "set_gap_along", "set_gap_across", "set_rows"
         };
 
         [DataMember(Name = "op", EmitDefaultValue = false)] public string Op;
@@ -2572,6 +2572,12 @@ namespace HvacAiCadAddin.Bridge
         /// <summary>Plan P3: the distance from the unit to its supply diffusers in mm (ducted units; rigid duct first, then the flexible ducts).</summary>
         [DataMember(Name = "reach_mm", EmitDefaultValue = false)] public double? ReachMm;
 
+        /// <summary>Plan S4 (docs/UNIT_SPACING_PLAN.md): this room's wall distance, gaps along / across (mm) and number of rows (0 = automatic).</summary>
+        [DataMember(Name = "wall_mm", EmitDefaultValue = false)] public double? WallMm;
+        [DataMember(Name = "gap_along_mm", EmitDefaultValue = false)] public double? GapAlongMm;
+        [DataMember(Name = "gap_across_mm", EmitDefaultValue = false)] public double? GapAcrossMm;
+        [DataMember(Name = "rows", EmitDefaultValue = false)] public int? Rows;
+
         /// <summary>Plan P1, propose_load_units only: the room type (a key of the W/m2 table) and the W/m2 of this room.</summary>
         [DataMember(Name = "type", EmitDefaultValue = false)] public string Type;
         [DataMember(Name = "w_per_m2", EmitDefaultValue = false)] public double? WPerM2;
@@ -2836,8 +2842,18 @@ namespace HvacAiCadAddin.Bridge
 
         public const double MaxRoomWPerM2 = 2000;
         public const double MaxRoomOffsetMm = 5000;
+        public const double MaxRoomWallMm = 5000;
+        public const double MinRoomGapMm = 300;
+        public const double MaxRoomGapMm = 10000;
+        public const int MaxRoomRows = 10;
         public const double MinRoomReachMm = 300;
         public const double MaxRoomReachMm = 30000;
+
+        // a gap of 0 (automatic) or 300 to 10000; a value in (0, 300) is accepted by the review ops with a warning, but a room item must be clean
+        private static bool ValidRoomGap(double gap)
+        {
+            return Finite(gap) && (gap == 0 || (gap >= MinRoomGapMm && gap <= MaxRoomGapMm));
+        }
 
         /// <summary>The per-room choices of U5: a room id each, at most one entry per room, a flexible duct length of 300 to 3000 mm. The family names are checked by the add-in (UnitCatalog).</summary>
         public static string CheckRoomUnits(BridgeRoomUnitArgs[] rooms, bool loads = false)
@@ -2859,15 +2875,24 @@ namespace HvacAiCadAddin.Bridge
                     return at + ": type and w_per_m2 are not taken by propose_units: the rooms already carry their load (HVACAI_LOAD). Set them " +
                         "with propose_loads (rooms) first, or use propose_load_units.";
                 if (item.Family == null && item.Variant == null && !item.FlexMm.HasValue && !item.Model.HasValue && !item.Units.HasValue
-                    && !item.OffsetMm.HasValue && !item.ReachMm.HasValue && item.Type == null && !item.WPerM2.HasValue)
-                    return at + (loads ? " needs type, w_per_m2, family, model, units, variant, flex_mm, offset_mm or reach_mm."
-                        : " needs family, model, units, variant, flex_mm, offset_mm or reach_mm.");
+                    && !item.OffsetMm.HasValue && !item.ReachMm.HasValue && !item.WallMm.HasValue && !item.GapAlongMm.HasValue
+                    && !item.GapAcrossMm.HasValue && !item.Rows.HasValue && item.Type == null && !item.WPerM2.HasValue)
+                    return at + (loads ? " needs type, w_per_m2, family, model, units, variant, flex_mm, offset_mm, reach_mm, wall_mm, gap_along_mm, gap_across_mm or rows."
+                        : " needs family, model, units, variant, flex_mm, offset_mm, reach_mm, wall_mm, gap_along_mm, gap_across_mm or rows.");
                 if (item.Model.HasValue && !(Finite(item.Model.Value) && item.Model.Value > 0 && item.Model.Value <= 100))
                     return at + ": model must be the unit capacity in kW (more than 0, at most 100).";
                 if (item.Units.HasValue && (item.Units.Value < 1 || item.Units.Value > 50))
                     return at + ": units must be 1 to 50.";
                 if (item.OffsetMm.HasValue && !(Finite(item.OffsetMm.Value) && item.OffsetMm.Value >= 0 && item.OffsetMm.Value <= MaxRoomOffsetMm))
                     return at + ": offset_mm must be between 0 and 5000 mm.";
+                if (item.WallMm.HasValue && !(Finite(item.WallMm.Value) && item.WallMm.Value >= 0 && item.WallMm.Value <= MaxRoomWallMm))
+                    return at + ": wall_mm must be between 0 and 5000 mm.";
+                if (item.GapAlongMm.HasValue && !ValidRoomGap(item.GapAlongMm.Value))
+                    return at + ": gap_along_mm must be 0 or between 300 and 10000 mm.";
+                if (item.GapAcrossMm.HasValue && !ValidRoomGap(item.GapAcrossMm.Value))
+                    return at + ": gap_across_mm must be 0 or between 300 and 10000 mm.";
+                if (item.Rows.HasValue && (item.Rows.Value < 0 || item.Rows.Value > MaxRoomRows))
+                    return at + ": rows must be 0 (automatic) to 10.";
                 if (item.ReachMm.HasValue && !(Finite(item.ReachMm.Value) && item.ReachMm.Value >= MinRoomReachMm && item.ReachMm.Value <= MaxRoomReachMm))
                     return at + ": reach_mm must be between 300 and 30000 mm.";
                 if (item.Type != null && (item.Type.Trim().Length == 0 || item.Type.Length > 40))

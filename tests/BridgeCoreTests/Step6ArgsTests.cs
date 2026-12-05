@@ -229,6 +229,16 @@ namespace BridgeCoreTests
             Check.Equal("units: reach 299", "bad_args", units("{\"rooms\":[{\"room\":\"R1\",\"reach_mm\":299}]}"));
             Check.Equal("units: reach 30001", "bad_args", units("{\"rooms\":[{\"room\":\"R1\",\"reach_mm\":30001}]}"));
             Check.Contains("units: the refusal names reach_mm", Answer(hub, "propose_units", "{\"rooms\":[{\"room\":\"R1\"}]}"), "reach_mm");
+            // plan S4: wall_mm 0-5000, gap_along_mm / gap_across_mm 0 or 300-10000, rows 0-10, alone a choice of their own
+            Check.Equal("units: wall", "ack", units("{\"rooms\":[{\"room\":\"R1\",\"wall_mm\":0}]}"));
+            Check.Equal("units: gaps and rows", "ack", units("{\"rooms\":[{\"room\":\"R1\",\"gap_along_mm\":300,\"gap_across_mm\":10000,\"rows\":10}]}"));
+            Check.Equal("load units: gap 0", "ack", loadUnits("{\"rooms\":[{\"room\":\"R1\",\"gap_along_mm\":0}]}"));
+            Check.Equal("units: wall 5001", "bad_args", units("{\"rooms\":[{\"room\":\"R1\",\"wall_mm\":5001}]}"));
+            Check.Equal("units: gap 200", "bad_args", units("{\"rooms\":[{\"room\":\"R1\",\"gap_along_mm\":200}]}"));
+            Check.Equal("units: gap 10001", "bad_args", units("{\"rooms\":[{\"room\":\"R1\",\"gap_across_mm\":10001}]}"));
+            Check.Equal("units: rows 11", "bad_args", units("{\"rooms\":[{\"room\":\"R1\",\"rows\":11}]}"));
+            Check.Equal("units: rows -1", "bad_args", units("{\"rooms\":[{\"room\":\"R1\",\"rows\":-1}]}"));
+            Check.True("S4 room item read", BridgeJson.FromJson<BridgeUnitsArgs>("{\"rooms\":[{\"room\":\"R1\",\"wall_mm\":900,\"rows\":2}]}").Rooms[0].Rows == 2);
             Check.Near("reach read", 4500, BridgeJson.FromJson<BridgeUnitsArgs>("{\"rooms\":[{\"room\":\"R1\",\"reach_mm\":4500}]}").Rooms[0].ReachMm.Value);
             Check.Equal("load units: type and W/m2", "ack", loadUnits("{\"rooms\":[{\"room\":\"R1\",\"type\":\"meeting\",\"w_per_m2\":180,\"model\":7.1}]}"));
             Check.Equal("load units: W/m2 alone is a choice", "ack", loadUnits("{\"rooms\":[{\"room\":\"R1\",\"w_per_m2\":0}]}"));
@@ -246,6 +256,7 @@ namespace BridgeCoreTests
             Check.Equal("review_edit", "ack", edit("{\"review_id\":\"r1\",\"ops\":[{\"op\":\"set_wm2\",\"id\":\"R2\",\"value\":200},{\"op\":\"set_safety\",\"value\":1.2}," +
                 "{\"op\":\"set_model\",\"id\":\"R3\",\"model\":7.1,\"count\":2},{\"op\":\"rename\",\"id\":\"R1\",\"name\":\"Kho\"},{\"op\":\"set_offset\",\"id\":\"R1\",\"value\":800}]}"));
             Check.Equal("review_edit set_reach (plan P3)", "ack", edit("{\"review_id\":\"r1\",\"ops\":[{\"op\":\"set_reach\",\"id\":\"R1\",\"value\":4500}]}"));
+            Check.Equal("review_edit set_rows (plan S4)", "ack", edit("{\"review_id\":\"r1\",\"ops\":[{\"op\":\"set_rows\",\"id\":\"R1\",\"value\":2}]}"));
             Check.Equal("review_edit without ops", "bad_args", edit("{\"review_id\":\"r1\"}"));
             Check.Equal("review_edit with no op", "bad_args", edit("{\"review_id\":\"r1\",\"ops\":[]}"));
             Check.Contains("commit is the user's", Answer(hub, "review_edit", "{\"review_id\":\"r1\",\"ops\":[{\"op\":\"commit\"}]}"), "user's buttons");

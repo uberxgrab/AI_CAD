@@ -485,6 +485,33 @@ namespace UnitCoreTests
             AssemblyLibrary withReach = AssemblyLibrary.Create(library.Assemblies,
                 "{\"version\":1,\"max_flex_mm\":3000,\"profiles\":{\"other\":{\"family\":\"FCU-DUCT\",\"variant\":\"1\",\"flex_mm\":1500,\"offset_mm\":500,\"reach_mm\":4200}}}");
             Check.Near("profiles: reach_mm read", 4200, withReach.ProfileFor("office").ReachMm);
+
+            // plan S4: spacing keys of a profile, the "layout" block of the other families, and the precedence
+            Check.True("S4 repository file sets no spacing", !library.ProfileFor(RoomProfiles.Office).WallMm.HasValue && !library.SpacingFor("office", false).WallMm.HasValue
+                && !library.SpacingFor("office", true).Rows.HasValue);
+            AssemblyLibrary spaced = AssemblyLibrary.Create(library.Assemblies,
+                "{\"version\":1,\"max_flex_mm\":3000,\"profiles\":{\"other\":{\"family\":\"FCU-DUCT\",\"variant\":\"1\",\"flex_mm\":1500,\"offset_mm\":500},"
+                + "\"office\":{\"family\":\"FCU-DUCT\",\"variant\":\"2\",\"flex_mm\":2000,\"offset_mm\":600,\"wall_mm\":1800,\"gap_along_mm\":900,\"gap_across_mm\":0,\"rows\":2}},"
+                + "\"layout\":{\"office\":{\"wall_mm\":1000,\"gap_along_mm\":500,\"rows\":3},\"other\":{\"wall_mm\":700}}}");
+            RoomSpacing ductedSp = spaced.SpacingFor("office", true), layoutSp = spaced.SpacingFor("office", false);
+            Check.True("S4 profile keys read", ductedSp.WallMm == 1800 && ductedSp.GapAlongMm == 900 && ductedSp.GapAcrossMm == 0 && ductedSp.Rows == 2);
+            Check.True("S4 layout keys read", layoutSp.WallMm == 1000 && layoutSp.GapAlongMm == 500 && layoutSp.Rows == 3 && !layoutSp.GapAcrossMm.HasValue);
+            Check.True("S4 layout of an unknown type takes other", spaced.SpacingFor("nope", false).WallMm == 700);
+            Check.True("S4 ducted unknown type takes other (no keys)", !spaced.SpacingFor("nope", true).WallMm.HasValue);
+            UnitSettings none = new UnitSettings();
+            SpacingValues sv = UnitSpacing.Resolve(null, none, null, false, false);
+            Check.True("S4 default non-ducted wall 2000", sv.WallMm == 2000 && sv.GapAlongMm == 0 && sv.GapAcrossMm == 0 && sv.Rows == 0);
+            Check.Near("S4 default wall unit 0", 0, UnitSpacing.Resolve(null, none, null, false, true).WallMm);
+            Check.Near("S4 default ducted: today's offset (provisional)", UnitSpacing.DuctedDefaultWallMm, UnitSpacing.Resolve(null, none, null, true, false).WallMm);
+            sv = UnitSpacing.Resolve(null, none, layoutSp, false, false);
+            Check.True("S4 room type beats default", sv.WallMm == 1000 && sv.GapAlongMm == 500 && sv.Rows == 3);
+            UnitSettings project = new UnitSettings { WallMm = 1200, GapAlongMm = 800, Rows = 4 };
+            sv = UnitSpacing.Resolve(null, project, layoutSp, false, false);
+            Check.True("S4 project beats room type", sv.WallMm == 1200 && sv.GapAlongMm == 800 && sv.Rows == 4 && sv.GapAcrossMm == 0);
+            sv = UnitSpacing.Resolve(new RoomSpacing { WallMm = 0, GapAlongMm = 0, Rows = 0 }, project, layoutSp, false, false);
+            Check.True("S4 row beats project (0 is a value)", sv.WallMm == 0 && sv.GapAlongMm == 0 && sv.Rows == 0);
+            sv = UnitSpacing.Resolve(new RoomSpacing { GapAcrossMm = 450 }, project, layoutSp, true, false);
+            Check.True("S4 per value precedence", sv.WallMm == 1200 && sv.GapAcrossMm == 450 && sv.GapAlongMm == 800);
         }
 
         // The poses, REC_ lengths and polyline vertices (flexible ducts and duct outlines) of a placed assembly, as UnitMover reads them from the drawing.

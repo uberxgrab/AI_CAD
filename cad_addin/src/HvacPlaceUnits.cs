@@ -204,6 +204,10 @@ namespace HvacAiCadAddin.Commands
                     plan.FlexMm = own.FlexMm;
                     plan.OffsetMm = own.OffsetMm;
                     plan.ReachMm = own.ReachMm;
+                    plan.WallMm = own.WallMm;
+                    plan.GapAlongMm = own.GapAlongMm;
+                    plan.GapAcrossMm = own.GapAcrossMm;
+                    plan.Rows = own.Rows;
                 }
 
                 plans.Add(plan);
@@ -265,11 +269,15 @@ namespace HvacAiCadAddin.Commands
             List<PlannedUnit> units = new List<PlannedUnit>();
             UnitModel model = plan.Choice.Model;
             int count = plan.Choice.Units;
+            bool isDucted = family.Mount == UnitMount.Ducted || family.Mount == UnitMount.Packaged;
+            // plan S4: row > project settings > room type (profile of a ducted family, "layout" block of the others) > default
+            SpacingValues spacing = UnitSpacing.Resolve(plan.Own(), settings,
+                UnitAssets.Spacing(plan.ProfileKey ?? RoomProfiles.OfName(plan.Room.Name, UnitAssets.Table()), isDucted), isDucted, family.Mount == UnitMount.Wall);
             if (family.Mount == UnitMount.Cassette)
             {
                 List<PlacedUnitPose> poses = UnitPlacer.Place(
                     plan.Room.Polygon, count, family.WidthOf(model), family.HeightOf(model),
-                    settings.WallFor(family), settings.GapAlongMm, settings.GapAcrossMm, settings.Rows);
+                    spacing.WallMm, spacing.GapAlongMm, spacing.GapAcrossMm, spacing.Rows);
                 for (int i = 0; i < poses.Count; i++)
                     units.Add(NewUnit(plan, family, model, i, poses.Count, poses[i]));
                 return units;
@@ -286,10 +294,10 @@ namespace HvacAiCadAddin.Commands
             WallChoice wall = UnitWalls.Choose(plan.Room.Polygon, neighbours);
             if (wall == null)
                 return units;
-            if (family.Mount != UnitMount.Ducted && family.Mount != UnitMount.Packaged)
+            if (!isDucted)
             {
                 List<PlacedUnitPose> poses = UnitWalls.PlaceBacked(
-                    wall, family, model, count, settings.WallFor(family), settings.GapAlongMm, settings.GapAcrossMm, settings.Rows, plan.Room.Polygon);
+                    wall, family, model, count, spacing.WallMm, spacing.GapAlongMm, spacing.GapAcrossMm, spacing.Rows, plan.Room.Polygon);
                 for (int i = 0; i < poses.Count; i++)
                     units.Add(NewUnit(plan, family, model, i, poses.Count, poses[i]));
                 return units;
@@ -306,7 +314,7 @@ namespace HvacAiCadAddin.Commands
             double maxFlex = library == null ? AssemblyLibrary.MaxFlexMm : library.MaxFlex;
             List<DuctedPlacement> ducted = DuctedPlacement.Place(
                 wall, family, model, pick == null ? null : pick.Sample, count, offset, flex, maxFlex, plan.Room.Polygon, reach,
-                settings.WallMm >= 0 ? settings.WallMm : -1, settings.GapAlongMm, settings.GapAcrossMm, settings.Rows);
+                spacing.WallMm, spacing.GapAlongMm, spacing.GapAcrossMm, spacing.Rows);
             for (int i = 0; i < ducted.Count; i++)
             {
                 PlannedUnit unit = NewUnit(plan, family, model, i, ducted.Count, ducted[i].Pose);
@@ -554,6 +562,26 @@ namespace HvacAiCadAddin.Commands
                 _library = null;
                 _error = ex.Message;
             }
+        }
+
+        /// <summary>
+        /// The room type's spacing from unit_profiles.json alone (no template needed, so cassette and wall families need no library); an
+        /// unreadable or missing file gives an empty spacing.
+        /// </summary>
+        internal static RoomSpacing Spacing(string roomType, bool ducted)
+        {
+            Reset();
+            try
+            {
+                string text = AssemblyLibrary.FindProfiles(_folder);
+                if (text != null)
+                    return LoadCore.Read<ProfileFile>(text, AssemblyLibrary.ProfilesName).SpacingFor(roomType, ducted);
+            }
+            catch (System.Exception)
+            {
+            }
+
+            return new RoomSpacing();
         }
 
         /// <summary>The assemblies of the template and the profiles, or null (a note on the command line) when they are not usable.</summary>

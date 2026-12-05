@@ -89,6 +89,15 @@ namespace HvacAiCadAddin.Load
         /// <summary>Ducted and packaged units: the distance from the unit to its supply diffusers in mm (0: the room type's profile; plan P3, op set_reach).</summary>
         public double ReachMm;
 
+        /// <summary>Plan S4 (docs/UNIT_SPACING_PLAN.md): this room's own wall distance, gap along, gap across (mm) and rows; null = the project's / the room type's value (ops set_wall, set_gap_along, set_gap_across, set_rows).</summary>
+        public double? WallMm;
+        public double? GapAlongMm;
+        public double? GapAcrossMm;
+        public int? Rows;
+
+        /// <summary>True when the row sets any of the four spacing values.</summary>
+        public bool HasSpacing { get { return WallMm.HasValue || GapAlongMm.HasValue || GapAcrossMm.HasValue || Rows.HasValue; } }
+
         // ---- computed by LoadUnitsModel.Compute
         public bool Cooled;
         public double WPerM2;
@@ -125,7 +134,8 @@ namespace HvacAiCadAddin.Load
             {
                 Key = Key, Id = Id, Name = Name, Kind = Kind, AreaM2 = AreaM2, Polygon = Polygon,
                 Type = Type, TypeByUser = TypeByUser, WOverride = WOverride, Skipped = Skipped, PinIndex = PinIndex, PinCount = PinCount,
-                Family = Family, Variant = Variant, FlexMm = FlexMm, OffsetMm = OffsetMm, ReachMm = ReachMm, Units = Units
+                Family = Family, Variant = Variant, FlexMm = FlexMm, OffsetMm = OffsetMm, ReachMm = ReachMm, Units = Units,
+                WallMm = WallMm, GapAlongMm = GapAlongMm, GapAcrossMm = GapAcrossMm, Rows = Rows
             };
         }
     }
@@ -294,11 +304,34 @@ namespace HvacAiCadAddin.Load
         /// The values after the application name: type, W/m2 override (-1 none), safety, flags, pinned index, pinned count; then, only when
         /// the room has them (unit-families plan U3b), family name ("" = the project default), assembly variant ("" = the profile's) and flexible
         /// duct length (0 = the profile's); then, only when the room has one (plan P1 of docs/AI_EDIT_FLEX_PLAN.md), the unit to wall offset in mm
-        /// (-1 = the profile's when only a reach follows); then, only when the room has one (plan P3), the unit to supply diffuser distance in mm.
+        /// (-1 = the profile's when only a reach follows); then, only when the room has one (plan P3), the unit to supply diffuser distance in mm;
+        /// then, only when the room has any (plan S4), wall distance, gap along, gap across (mm) and rows (-1 = not set for each).
         /// </summary>
         public static object[] RoomValues(LoadUnitsRow row, double safety)
         {
             int flags = (row.TypeByUser ? FlagTypeByUser : 0) | (row.Skipped ? FlagSkipped : 0);
+            if (row.HasSpacing)
+            {
+                return new object[]
+                {
+                    row.Type ?? LoadCore.OtherType,
+                    row.WOverride.HasValue ? row.WOverride.Value : -1.0,
+                    safety,
+                    (short)flags,
+                    row.PinIndex,
+                    (short)row.PinCount,
+                    row.Family ?? "",
+                    row.Variant ?? "",
+                    row.FlexMm,
+                    row.OffsetMm.HasValue ? row.OffsetMm.Value : -1.0,
+                    row.ReachMm,
+                    row.WallMm.HasValue ? row.WallMm.Value : -1.0,
+                    row.GapAlongMm.HasValue ? row.GapAlongMm.Value : -1.0,
+                    row.GapAcrossMm.HasValue ? row.GapAcrossMm.Value : -1.0,
+                    row.Rows.HasValue ? row.Rows.Value : -1
+                };
+            }
+
             if (row.ReachMm > 0)
             {
                 return new object[]
@@ -383,6 +416,10 @@ namespace HvacAiCadAddin.Load
             row.FlexMm = 0;
             row.OffsetMm = null;
             row.ReachMm = 0;
+            row.WallMm = null;
+            row.GapAlongMm = null;
+            row.GapAcrossMm = null;
+            row.Rows = null;
             if (values.Count >= 10)
             {
                 string family = values[7] as string, variant = values[8] as string;
@@ -398,6 +435,14 @@ namespace HvacAiCadAddin.Load
             double reach;
             if (values.Count >= 12 && AsDouble(values[11], out reach) && reach > 0)
                 row.ReachMm = reach;
+            double spacing;
+            if (values.Count >= 16)
+            {
+                if (AsDouble(values[12], out spacing) && spacing >= 0) row.WallMm = spacing;
+                if (AsDouble(values[13], out spacing) && spacing >= 0) row.GapAlongMm = spacing;
+                if (AsDouble(values[14], out spacing) && spacing >= 0) row.GapAcrossMm = spacing;
+                if (AsDouble(values[15], out spacing) && spacing >= 0) row.Rows = (int)Math.Round(spacing);
+            }
 
             safety = s;
             return true;
@@ -764,6 +809,53 @@ namespace HvacAiCadAddin.Load
         /// <summary>The largest unit to wall offset of set_offset (mm), as set_unit_profile's offset_mm.</summary>
         public const double MaxOffsetMm = 5000;
 
+        /// <summary>
+        /// Checks the value of one of the four spacing ops (plan S4): null / negative clears (the project's / room type's value); wall 0 to
+        /// <see cref="UnitGrid.WallMax"/>; gaps 0 or 300 to 10000 (a value in (0, 300) is accepted with <paramref name="warning"/>); rows a whole 0 to 10.
+        /// Returns false with <paramref name="error"/> when the value is refused.
+        /// </summary>
+        public static bool CheckSpacing(string op, double? value, out double? result, out string warning, out string error)
+        {
+            result = null;
+            warning = null;
+            error = null;
+            if (!value.HasValue || value.Value < 0)
+                return true;
+            double v = value.Value;
+            if (double.IsNaN(v) || double.IsInfinity(v))
+            {
+                error = "the value must be a finite number (negative or none: the project's / the room type's value)";
+                return false;
+            }
+
+            if (op == "set_wall")
+            {
+                if (!UnitGrid.ValidWall(v))
+                {
+                    error = "the wall distance must be 0 to " + UnitGrid.WallMax.ToString("0", CultureInfo.InvariantCulture) + " mm (negative or none: the project's / the room type's)";
+                    return false;
+                }
+            }
+            else if (op == "set_rows")
+            {
+                if (Math.Abs(v - Math.Round(v)) > 1e-9 || !UnitGrid.ValidRows((int)Math.Round(v)))
+                {
+                    error = "the number of rows must be a whole number 0 to " + UnitGrid.RowsMax.ToString(CultureInfo.InvariantCulture)
+                        + " (0 = automatic; negative or none: the project's / the room type's)";
+                    return false;
+                }
+            }
+            else if (!UnitGrid.ValidGap(v, out warning))
+            {
+                error = "the gap must be 0 or " + UnitGrid.GapMin.ToString("0", CultureInfo.InvariantCulture) + " to "
+                    + UnitGrid.GapMax.ToString("0", CultureInfo.InvariantCulture) + " mm (negative or none: the project's / the room type's)";
+                return false;
+            }
+
+            result = v;
+            return true;
+        }
+
         /// <summary>Checks an operation against the rows; returns the edit, or null with the reason.</summary>
         public LoadUnitsEdit Plan(LoadUnitsOp op, out string error)
         {
@@ -969,6 +1061,23 @@ namespace HvacAiCadAddin.Load
                     // plan P3: the assemblies are drawn again where the units stand (rigid duct first, then the flexible ducts, within the room)
                     next.ReachMm = value;
                     edit.Kind = LoadUnitsEditKind.Assembly;
+                    break;
+                }
+                case "set_wall":
+                case "set_gap_along":
+                case "set_gap_across":
+                case "set_rows":
+                {
+                    double? parsed;
+                    string warning;
+                    if (!CheckSpacing(name, op.Value, out parsed, out warning, out error))
+                        return null;
+                    if (name == "set_wall") next.WallMm = parsed;
+                    else if (name == "set_gap_along") next.GapAlongMm = parsed;
+                    else if (name == "set_gap_across") next.GapAcrossMm = parsed;
+                    else next.Rows = parsed.HasValue ? (int?)(int)Math.Round(parsed.Value) : null;
+                    // a gap in (0, 300) is accepted; the placement warns (UnitGrid), so the edit only redraws the room's units
+                    edit.Kind = LoadUnitsEditKind.Placement;
                     break;
                 }
                 case "skip":

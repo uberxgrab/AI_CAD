@@ -706,6 +706,41 @@ namespace LoadCoreTests
             Check.Contains("the refusal gives the range", error, "300 to 30000 mm");
             Check.Near("a copy keeps the reach", 4500, edit.Row.CloneValues().ReachMm);
 
+            // plan S4: set_wall / set_gap_along / set_gap_across / set_rows, any family; null or negative clears; ranges as the dialog
+            edit = PlanOk(model, new LoadUnitsOp { Op = "set_wall", Id = "R1", Value = 1500 });
+            Check.Near("S4 wall set", 1500, edit.Row.WallMm.Value);
+            Check.True("S4 a placement edit", edit.Kind == LoadUnitsEditKind.Placement);
+            Check.Near("S4 wall 0 is a value", 0, PlanOk(model, new LoadUnitsOp { Op = "set_wall", Id = "R1", Value = 0 }).Row.WallMm.Value);
+            Check.False("S4 wall none clears", PlanOk(model, new LoadUnitsOp { Op = "set_wall", Id = "R1" }).Row.WallMm.HasValue);
+            Check.False("S4 wall negative clears", PlanOk(model, new LoadUnitsOp { Op = "set_wall", Id = "R1", Value = -1 }).Row.WallMm.HasValue);
+            Check.True("S4 wall above 5000 refused", model.Plan(new LoadUnitsOp { Op = "set_wall", Id = "R1", Value = 5001 }, out error) == null);
+            Check.Near("S4 gap along set", 600, PlanOk(model, new LoadUnitsOp { Op = "set_gap_along", Id = "R1", Value = 600 }).Row.GapAlongMm.Value);
+            Check.Near("S4 gap across 0", 0, PlanOk(model, new LoadUnitsOp { Op = "set_gap_across", Id = "R1", Value = 0 }).Row.GapAcrossMm.Value);
+            Check.Near("S4 gap in (0,300) accepted", 200, PlanOk(model, new LoadUnitsOp { Op = "set_gap_along", Id = "R1", Value = 200 }).Row.GapAlongMm.Value);
+            Check.False("S4 gap none clears", PlanOk(model, new LoadUnitsOp { Op = "set_gap_across", Id = "R1" }).Row.GapAcrossMm.HasValue);
+            Check.True("S4 gap above 10000 refused", model.Plan(new LoadUnitsOp { Op = "set_gap_along", Id = "R1", Value = 10001 }, out error) == null);
+            Check.True("S4 gap NaN refused", model.Plan(new LoadUnitsOp { Op = "set_gap_across", Id = "R1", Value = double.NaN }, out error) == null);
+            Check.True("S4 rows set", PlanOk(model, new LoadUnitsOp { Op = "set_rows", Id = "R1", Value = 3 }).Row.Rows == 3);
+            Check.True("S4 rows 0 is a value", PlanOk(model, new LoadUnitsOp { Op = "set_rows", Id = "R1", Value = 0 }).Row.Rows == 0);
+            Check.False("S4 rows none clears", PlanOk(model, new LoadUnitsOp { Op = "set_rows", Id = "R1" }).Row.Rows.HasValue);
+            Check.True("S4 rows 11 refused", model.Plan(new LoadUnitsOp { Op = "set_rows", Id = "R1", Value = 11 }, out error) == null);
+            Check.True("S4 rows 2.5 refused", model.Plan(new LoadUnitsOp { Op = "set_rows", Id = "R1", Value = 2.5 }, out error) == null);
+            LoadUnitsRow spaced = PlanOk(model, new LoadUnitsOp { Op = "set_wall", Id = "R1", Value = 900 }).Row;
+            spaced.GapAlongMm = 450;
+            spaced.Rows = 2;
+            LoadUnitsRow spacedCopy = spaced.CloneValues();
+            Check.True("S4 a copy keeps the spacing", spacedCopy.WallMm == 900 && spacedCopy.GapAlongMm == 450 && spacedCopy.Rows == 2 && !spacedCopy.GapAcrossMm.HasValue);
+            LoadUnitsRow reread = new LoadUnitsRow();
+            double safetyBack;
+            object[] tag = LoadUnitsTags.RoomValues(spaced, 1.1);
+            object[] withApp = new object[tag.Length + 1];
+            withApp[0] = LoadUnitsTags.RoomDraftApp;
+            Array.Copy(tag, 0, withApp, 1, tag.Length);
+            Check.True("S4 tag round trip", LoadUnitsTags.ReadRoom(withApp, reread, out safetyBack) && reread.WallMm == 900 && reread.GapAlongMm == 450
+                && !reread.GapAcrossMm.HasValue && reread.Rows == 2);
+            Check.True("S4 a script reads set_rows", LoadUnitsScript.Parse("{\"ops\":[{\"op\":\"set_rows\",\"id\":\"R1\",\"value\":2}]}").Ops[0].Value.Value == 2);
+            Check.True("S4 a script reads a cleared wall", !LoadUnitsScript.Parse("{\"ops\":[{\"op\":\"set_wall\",\"id\":\"R1\",\"value\":null}]}").Ops[0].Value.HasValue);
+
             // plan P3: move_unit with keep_diffusers (ducted / packaged rows only), read from a review script too
             r1.Units.Add(new LoadUnitsUnit { Number = 1, Of = 1 });
             edit = PlanOk(model, new LoadUnitsOp { Op = "move_unit", Id = "R1", Index = 1, X = 100, Y = 200, KeepDiffusers = true });

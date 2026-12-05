@@ -40,6 +40,18 @@ namespace HvacAiCadAddin.Commands
         /// <summary>Ducted units: the distance from the unit to the supply diffusers in mm (0: the room type's profile; plan P3).</summary>
         public double ReachMm;
 
+        /// <summary>Plan S4 (docs/UNIT_SPACING_PLAN.md): this room's own spacing (null = not set: the project's / the room type's value).</summary>
+        public double? WallMm;
+        public double? GapAlongMm;
+        public double? GapAcrossMm;
+        public int? Rows;
+
+        /// <summary>The room's own spacing as one value (for <see cref="UnitSpacing.Resolve"/>).</summary>
+        public RoomSpacing Own()
+        {
+            return new RoomSpacing { WallMm = WallMm, GapAlongMm = GapAlongMm, GapAcrossMm = GapAcrossMm, Rows = Rows };
+        }
+
         /// <summary>The room-type key of unit_profiles.json (null: from the room name).</summary>
         public string ProfileKey;
     }
@@ -58,6 +70,10 @@ namespace HvacAiCadAddin.Commands
         public int Units;
         public double? OffsetMm;
         public double ReachMm;
+        public double? WallMm;
+        public double? GapAlongMm;
+        public double? GapAcrossMm;
+        public int? Rows;
         public string Type;
         public double? WPerM2;
     }

@@ -1074,6 +1074,14 @@ namespace HvacAiCadAddin.Commands
                     json.Prop("offset_mm", row.OffsetMm.Value);
                 if (row.ReachMm > 0)
                     json.Prop("reach_mm", row.ReachMm);
+                if (row.WallMm.HasValue)
+                    json.Prop("wall_mm", row.WallMm.Value);
+                if (row.GapAlongMm.HasValue)
+                    json.Prop("gap_along_mm", row.GapAlongMm.Value);
+                if (row.GapAcrossMm.HasValue)
+                    json.Prop("gap_across_mm", row.GapAcrossMm.Value);
+                if (row.Rows.HasValue)
+                    json.Prop("rows", (long)row.Rows.Value);
                 string flags = model.FlagTextOf(row);
                 if (flags.Length > 0)
                     json.Prop("flags", flags);
@@ -1119,6 +1127,15 @@ namespace HvacAiCadAddin.Commands
                     ops.Add(new LoadUnitsOp { Op = "set_offset", Id = row.Key, Value = own.OffsetMm });
                 if (own.ReachMm > 0)
                     ops.Add(new LoadUnitsOp { Op = "set_reach", Id = row.Key, Value = own.ReachMm });
+                // plan S4: the spacing of the room (the project's / the room type's value where a room does not give one)
+                if (own.WallMm.HasValue)
+                    ops.Add(new LoadUnitsOp { Op = "set_wall", Id = row.Key, Value = own.WallMm });
+                if (own.GapAlongMm.HasValue)
+                    ops.Add(new LoadUnitsOp { Op = "set_gap_along", Id = row.Key, Value = own.GapAlongMm });
+                if (own.GapAcrossMm.HasValue)
+                    ops.Add(new LoadUnitsOp { Op = "set_gap_across", Id = row.Key, Value = own.GapAcrossMm });
+                if (own.Rows.HasValue)
+                    ops.Add(new LoadUnitsOp { Op = "set_rows", Id = row.Key, Value = own.Rows });
                 foreach (LoadUnitsOp op in ops)
                 {
                     string error = RunLoadUnitsOp(app, op, log);
@@ -1817,6 +1834,7 @@ namespace HvacAiCadAddin.Commands
                 {
                     Family = family == null ? null : family.Name, Variant = item.Variant == null ? null : item.Variant.Trim(), FlexMm = flex,
                     ModelKw = item.Model, Units = item.Units ?? 0, OffsetMm = item.OffsetMm, ReachMm = item.ReachMm ?? 0,
+                    WallMm = item.WallMm, GapAlongMm = item.GapAlongMm, GapAcrossMm = item.GapAcrossMm, Rows = item.Rows,
                     Type = item.Type == null ? null : item.Type.Trim(), WPerM2 = item.WPerM2
                 };
             }

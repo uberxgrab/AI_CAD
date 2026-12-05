@@ -159,6 +159,75 @@ namespace HvacAiCadAddin.Units
         /// along the flow axis (<see cref="AssemblyFit.SupplyReach"/>); 0 or absent: as the sample places it (nothing changes).
         /// </summary>
         [DataMember(Name = "reach_mm")] public double ReachMm;
+
+        /// <summary>Plan S4 of docs/UNIT_SPACING_PLAN.md: optional spacing of the room type (wall_mm, gap_along_mm, gap_across_mm, rows); absent = not set.</summary>
+        [DataMember(Name = "wall_mm", EmitDefaultValue = false)] public double? WallMm;
+        [DataMember(Name = "gap_along_mm", EmitDefaultValue = false)] public double? GapAlongMm;
+        [DataMember(Name = "gap_across_mm", EmitDefaultValue = false)] public double? GapAcrossMm;
+        [DataMember(Name = "rows", EmitDefaultValue = false)] public int? Rows;
+
+        public RoomSpacing Spacing()
+        {
+            return new RoomSpacing { WallMm = WallMm, GapAlongMm = GapAlongMm, GapAcrossMm = GapAcrossMm, Rows = Rows };
+        }
+    }
+
+    /// <summary>
+    /// The four spacing values of one level (a review row, a room type's profile or its "layout" block); null = not set at that level
+    /// (docs/UNIT_SPACING_PLAN.md S4).
+    /// </summary>
+    [DataContract]
+    public sealed class RoomSpacing
+    {
+        [DataMember(Name = "wall_mm", EmitDefaultValue = false)] public double? WallMm;
+        [DataMember(Name = "gap_along_mm", EmitDefaultValue = false)] public double? GapAlongMm;
+        [DataMember(Name = "gap_across_mm", EmitDefaultValue = false)] public double? GapAcrossMm;
+        [DataMember(Name = "rows", EmitDefaultValue = false)] public int? Rows;
+    }
+
+    /// <summary>The spacing a room is placed with after <see cref="UnitSpacing.Resolve"/> (WallMm -1 = the ducted unit's offset_mm behaviour).</summary>
+    public sealed class SpacingValues
+    {
+        public double WallMm;
+        public double GapAlongMm;
+        public double GapAcrossMm;
+        public int Rows;
+    }
+
+    public static class UnitSpacing
+    {
+        /// <summary>
+        /// Wall distance of ducted units when no level sets one: -1 = keep today's behaviour (the profile's / room's offset_mm decides).
+        /// PENDING USER DECISION 05/12: ducted default wall 2000 (as the other families)? Flip this one constant to change it.
+        /// </summary>
+        public const double DuctedDefaultWallMm = -1;
+
+        /// <summary>
+        /// Precedence per value: review row / room item > project settings (only when the user set it: wall >= 0, gaps and rows above 0)
+        /// > room type (profile of a ducted family, "layout" block of the others) > default (non-ducted: UnitGrid.DefaultWallMm; ducted:
+        /// <see cref="DuctedDefaultWallMm"/>; gaps 0; rows 0 = auto).
+        /// </summary>
+        public static SpacingValues Resolve(RoomSpacing row, UnitSettings settings, RoomSpacing type, bool ducted, bool wallMounted)
+        {
+            row = row ?? new RoomSpacing();
+            type = type ?? new RoomSpacing();
+            settings = settings ?? new UnitSettings();
+            SpacingValues v = new SpacingValues();
+            if (row.WallMm.HasValue) v.WallMm = row.WallMm.Value;
+            else if (settings.WallMm >= 0) v.WallMm = settings.WallMm;
+            else if (type.WallMm.HasValue) v.WallMm = type.WallMm.Value;
+            else v.WallMm = ducted ? DuctedDefaultWallMm : UnitGrid.DefaultWallMm(wallMounted);
+            if (row.GapAlongMm.HasValue) v.GapAlongMm = row.GapAlongMm.Value;
+            else if (settings.GapAlongMm > 0) v.GapAlongMm = settings.GapAlongMm;
+            else v.GapAlongMm = type.GapAlongMm ?? 0;
+            if (row.GapAcrossMm.HasValue) v.GapAcrossMm = row.GapAcrossMm.Value;
+            else if (settings.GapAcrossMm > 0) v.GapAcrossMm = settings.GapAcrossMm;
+            else v.GapAcrossMm = type.GapAcrossMm ?? 0;
+            if (row.Rows.HasValue) v.Rows = row.Rows.Value;
+            else if (settings.Rows > 0) v.Rows = settings.Rows;
+            else v.Rows = type.Rows ?? 0;
+            return v;
+        }
     }
 
     [DataContract]
@@ -167,6 +236,37 @@ namespace HvacAiCadAddin.Units
         [DataMember(Name = "version")] public int Version;
         [DataMember(Name = "max_flex_mm")] public double MaxFlexMm;
         [DataMember(Name = "profiles")] public Dictionary<string, RoomAssemblyProfile> Profiles;
+
+        /// <summary>Optional (plan S4, ASSUMPTION of section 4): spacing per room type for the non-ducted families; same keys as a profile.</summary>
+        [DataMember(Name = "layout", EmitDefaultValue = false)] public Dictionary<string, RoomSpacing> Layout;
+
+        /// <summary>
+        /// The room type's spacing: a ducted family reads its profile, the other families the "layout" block (an unknown type takes "other");
+        /// never null (all values null when the file sets none).
+        /// </summary>
+        public RoomSpacing SpacingFor(string roomType, bool ducted)
+        {
+            RoomAssemblyProfile profile;
+            RoomSpacing layout;
+            if (ducted)
+            {
+                if (Profiles != null && roomType != null && Profiles.TryGetValue(roomType, out profile) && profile != null)
+                    return profile.Spacing();
+                if (Profiles != null && Profiles.TryGetValue("other", out profile) && profile != null)
+                    return profile.Spacing();
+                return new RoomSpacing();
+            }
+
+            if (Layout != null)
+            {
+                if (roomType != null && Layout.TryGetValue(roomType, out layout) && layout != null)
+                    return layout;
+                if (Layout.TryGetValue("other", out layout) && layout != null)
+                    return layout;
+            }
+
+            return new RoomSpacing();
+        }
     }
 
     public sealed class AssemblyPick
@@ -230,6 +330,12 @@ namespace HvacAiCadAddin.Units
             if (roomType != null && Profiles.Profiles.TryGetValue(roomType, out profile) && profile != null)
                 return profile;
             return Profiles.Profiles[RoomProfilesOther];
+        }
+
+        /// <summary>The room type's spacing (S4), see <see cref="ProfileFile.SpacingFor"/>.</summary>
+        public RoomSpacing SpacingFor(string roomType, bool ducted)
+        {
+            return Profiles.SpacingFor(roomType, ducted);
         }
 
         public double MaxFlex

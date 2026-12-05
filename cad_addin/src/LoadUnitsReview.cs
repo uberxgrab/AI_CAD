@@ -1042,6 +1042,7 @@ namespace HvacAiCadAddin.Review
             {
                 Room = new RoomUnitInput { Id = row.Id, Name = row.Name, AreaM2 = row.AreaM2, Polygon = row.Polygon },
                 Choice = row.Choice, Family = row.Family, Variant = row.Variant, FlexMm = row.FlexMm, OffsetMm = row.OffsetMm, ReachMm = row.ReachMm,
+                WallMm = row.WallMm, GapAlongMm = row.GapAlongMm, GapAcrossMm = row.GapAcrossMm, Rows = row.Rows,
                 ProfileKey = RoomProfiles.OfType(row.Type)
             };
             List<RoomUnitInput> neighbours = new List<RoomUnitInput>();
