@@ -512,7 +512,6 @@ namespace HvacAiCadAddin.Review
         private readonly Button _cancel;
         private readonly Label _moved;
         private readonly Label _status;
-        private readonly List<KeyValuePair<int, string>> _models = new List<KeyValuePair<int, string>>();
         private List<LoadUnitsRowView> _rows = new List<LoadUnitsRowView>();
         private bool _filling;
         private bool _armed;
@@ -650,18 +649,14 @@ namespace HvacAiCadAddin.Review
         }
 
         /// <summary>The table's type keys (the Type list) and the family's models: Daikin index and label ("7.1 kW").</summary>
-        internal void SetChoices(IList<string> types, IList<KeyValuePair<int, string>> models)
+        internal void SetChoices(IList<string> types)
         {
             _type.Items.Clear();
             foreach (string type in types)
                 _type.Items.Add(type);
             _type.Items.Add(Auto);
-            _models.Clear();
-            _models.AddRange(models);
             _model.Items.Clear();
             _model.Items.Add(Auto);
-            foreach (KeyValuePair<int, string> model in models)
-                _model.Items.Add(model.Value);
         }
 
         /// <summary>The unit families of the Family list (every family of the catalog); "(default)" is the project default.</summary>
@@ -731,7 +726,7 @@ namespace HvacAiCadAddin.Review
                     break;
                 }
                 case ModelColumn:
-                    _actions.SetModel(key, IndexOfLabel(text), row.PinCount);
+                    _actions.SetModel(key, IndexOfLabel(row, text), row.PinCount);
                     break;
                 case FamilyColumn:
                     _actions.SetFamily(key, text == DefaultFamily ? null : text);
@@ -775,9 +770,10 @@ namespace HvacAiCadAddin.Review
             }
         }
 
-        private int IndexOfLabel(string label)
+        // The Model list is per row (the row's own family, else the project default): the pin key of a label is looked up in that row.
+        private static int IndexOfLabel(LoadUnitsRowView row, string label)
         {
-            foreach (KeyValuePair<int, string> model in _models)
+            foreach (KeyValuePair<int, string> model in row.Models)
             {
                 if (model.Value == label)
                     return model.Key;
@@ -786,15 +782,22 @@ namespace HvacAiCadAddin.Review
             return 0;
         }
 
-        internal string LabelOfIndex(int index)
+        private static string LabelOfIndex(LoadUnitsRowView row, int index)
         {
-            foreach (KeyValuePair<int, string> model in _models)
+            foreach (KeyValuePair<int, string> model in row.Models)
             {
                 if (model.Key == index)
                     return model.Value;
             }
 
             return Auto;
+        }
+
+        /// <summary>The label of a pin key in the family of the row at this grid index ("auto" when that family has no such model).</summary>
+        internal string LabelOfIndex(int rowIndex, int index)
+        {
+            LoadUnitsRowView row = ViewOf(KeyOf(rowIndex));
+            return row == null ? Auto : LabelOfIndex(row, index);
         }
 
         private static bool TryNumber(string text, out double value)
@@ -966,7 +969,7 @@ namespace HvacAiCadAddin.Review
                         row.AreaM2.ToString("0.0", CultureInfo.InvariantCulture),
                         row.Cooled ? row.WPerM2.ToString("0.##", CultureInfo.InvariantCulture) : "-",
                         row.LoadKw.ToString("0.00", CultureInfo.InvariantCulture),
-                        row.PinIndex > 0 ? LabelOfIndex(row.PinIndex) : Auto,
+                        Auto,
                         row.PinCount > 0 ? row.PinCount.ToString(CultureInfo.InvariantCulture) : "",
                         row.UnitsText,
                         string.IsNullOrEmpty(row.Family) || !_family.Items.Contains(row.Family) ? DefaultFamily : row.Family,
@@ -977,6 +980,13 @@ namespace HvacAiCadAddin.Review
                             : row.ProfileReachMm > 0 ? row.ProfileReachMm.ToString("0.##", CultureInfo.InvariantCulture) : "",
                         row.Flags);
                     DataGridViewRow gridRow = _grid.Rows[index];
+                    // This row's Model list: "auto" and the models of its family; a pin the family lacks shows "auto".
+                    DataGridViewComboBoxCell modelCell = (DataGridViewComboBoxCell)gridRow.Cells[ModelColumn];
+                    modelCell.Items.Clear();
+                    modelCell.Items.Add(Auto);
+                    foreach (KeyValuePair<int, string> model in row.Models)
+                        modelCell.Items.Add(model.Value);
+                    modelCell.Value = row.PinIndex > 0 ? LabelOfIndex(row, row.PinIndex) : Auto;
                     bool unitsEditable = row.Cooled && !row.Skipped && row.LoadKw > 0;
                     gridRow.Cells[WColumn].ReadOnly = !row.Cooled || row.Skipped;
                     gridRow.Cells[ModelColumn].ReadOnly = !unitsEditable;

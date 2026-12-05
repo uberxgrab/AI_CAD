@@ -191,6 +191,7 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
 - `HVACPLACEUNITS`: since U3a (02/12) any of 9 families per room (wall units on the WC / exterior wall, ducted units with the
   assembly cloned from the template, tag `HVACAI_UNITPART`). Verified headless on both CADs (`units`, `units_wall`,
   `units_ducted`); T68-T69.
+- `HVACLOADUNITS` (05/12): the Model cell lists `auto` + the models of THAT row's family (`LoadUnitsModel.ModelChoices`, `LoadUnitsRowView.Models`, per-cell Items in `LoadUnitsPalette.Fill`), not only the project default's; a label maps to its pin key through the row's family; `set_family` already resets the pin to auto (T90).
 - `HVACLOADUNITS`: since U3b (02/12) Family / Var. / Flex mm columns, ducted drafts with `HVACAI_UNITPARTDRAFT` parts
   (`loadunits_ducted`; T70). Verified headless on both CADs; T52-T54.
 - `HVACPLACEODU`: local indoor units (U4c) get one `OU-NIV` / `OU-HP` plan view each, by picks or spaced along a picked line

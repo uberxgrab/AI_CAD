@@ -44,6 +44,9 @@ namespace HvacAiCadAddin.Review
         /// <summary>Plan P3: the unit to supply diffuser distance of the room (0: the profile's, <see cref="ProfileReachMm"/>; 0 there too: the sample's).</summary>
         internal double ReachMm;
         internal double ProfileReachMm;
+
+        /// <summary>The models of the row's family (its own, else the project default): pin key and label, the Model cell's pick list.</summary>
+        internal List<KeyValuePair<int, string>> Models = new List<KeyValuePair<int, string>>();
     }
 
     /// <summary>What HVACLOADUNITS needs from outside the drawing: heat_load.py, python.exe, the W/m2 table and the remembered settings.</summary>
@@ -319,7 +322,7 @@ namespace HvacAiCadAddin.Review
                 RoomAssemblyProfile profile = library == null ? null : library.ProfileFor(RoomProfiles.OfType(row.Type));
                 rows.Add(new LoadUnitsRowView
                 {
-                    Family = row.Family, Variant = row.Variant, FlexMm = row.FlexMm, HasAssembly = assembly,
+                    Family = row.Family, Variant = row.Variant, FlexMm = row.FlexMm, HasAssembly = assembly, Models = LoadUnitsModel.ModelChoices(rowFamily),
                     ProfileVariant = profile == null ? null : profile.Variant, ProfileFlexMm = profile == null ? 0 : profile.FlexMm,
                     ReachMm = row.ReachMm, ProfileReachMm = profile == null ? 0 : profile.ReachMm,
                     Key = row.Key, Id = row.Id, Name = row.Name, Type = row.Type, AreaM2 = row.AreaM2, Cooled = row.Cooled,
@@ -1247,10 +1250,7 @@ namespace HvacAiCadAddin.Review
         {
             if (Palette == null || Session == null)
                 return;
-            List<KeyValuePair<int, string>> models = new List<KeyValuePair<int, string>>();
-            foreach (UnitModel model in Session.Model.Family.Models)
-                models.Add(new KeyValuePair<int, string>(UnitCatalog.PinKeyOf(model), model.Kw.ToString("0.0##", CultureInfo.InvariantCulture) + " kW"));
-            Palette.SetChoices(Session.Model.TypeKeys(), models);
+            Palette.SetChoices(Session.Model.TypeKeys());
             Palette.SetFamilies(new List<string>(UnitCatalog.Families.Select(f => f.Name)));
             Palette.SetRows(Session.Rows());
             Palette.SetSummary(Session.Model.Summary(), Session.PlaceholderNote(), Session.Model.MovedText(), Session.Model.Safety);
@@ -1740,7 +1740,7 @@ namespace HvacAiCadAddin.Review
                 if (op.IsOp("set_model") && !op.Model.HasValue)
                 {
                     // Two cells, as the user edits them: the model, then the number of units.
-                    palette.SimulateEdit(row, LoadUnitsPalette.ModelColumn, palette.LabelOfIndex(op.Index));
+                    palette.SimulateEdit(row, LoadUnitsPalette.ModelColumn, palette.LabelOfIndex(row, op.Index));
                     app.Session.Reload();
                     palette.SetRows(app.Session.Rows());
                     row = palette.IndexOf(op.Id);

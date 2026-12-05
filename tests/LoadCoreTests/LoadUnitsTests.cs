@@ -808,6 +808,31 @@ namespace LoadCoreTests
             string error;
             Check.True("an unknown family is refused", model.Plan(new LoadUnitsOp { Op = "set_family", Id = "R1", Family = "nope" }, out error) == null);
 
+            // the manual Model list is per row's family (default FCU-WALL, a row set to FCU-DUCT lists up to 28 kW)
+            model.Settings.Family = UnitCatalog.VrvWall.Name;
+            LoadUnitsRow listRow = model.Find("R1");
+            listRow.Family = null;
+            List<KeyValuePair<int, string>> wallList = LoadUnitsModel.ModelChoices(model.FamilyOf(listRow));
+            Check.Equal("default FCU-WALL list reaches 7.1 kW", "7.1 kW", wallList[wallList.Count - 1].Value);
+            listRow.Family = "FCU-DUCT";
+            List<KeyValuePair<int, string>> ductList = LoadUnitsModel.ModelChoices(model.FamilyOf(listRow));
+            Check.Equal("FCU-DUCT row list reaches 28 kW", "28.0 kW", ductList[ductList.Count - 1].Value);
+            KeyValuePair<int, string> pick = ductList.Find(m => m.Value == "11.2 kW");
+            Check.True("11.2 kW is in the FCU-DUCT list", pick.Value == "11.2 kW" && pick.Key > 0);
+            Check.True("its pin key is a FCU-DUCT model, not a FCU-WALL one",
+                model.ModelOf(pick.Key, UnitCatalog.VrvDucted) != null && model.ModelOf(pick.Key, UnitCatalog.VrvWall) == null);
+            listRow.Family = null;
+            model.Settings.Family = UnitCatalog.Cassette.Name;
+            listRow.Family = "FCU-DUCT";
+            model.Compute(listRow);
+            edit = PlanOk(model, new LoadUnitsOp { Op = "set_model", Id = "R1", Index = pick.Key });
+            Check.Equal("pin on the FCU-DUCT row", pick.Key, edit.Row.PinIndex);
+            model.Find("R1").PinIndex = pick.Key;
+            edit = PlanOk(model, new LoadUnitsOp { Op = "set_family", Id = "R1", Family = "FCU-WALL" });
+            Check.Equal("a family change drops the pin (auto)", 0, edit.Row.PinIndex);
+            listRow.Family = null;
+            model.Settings.Family = UnitCatalog.Cassette.Name;
+
             // variant and flexible duct only for a ducted / packaged family
             Check.True("variant of a cassette is refused", model.Plan(new LoadUnitsOp { Op = "set_variant", Id = "R1", Variant = "2" }, out error) == null);
             Check.True("flex of a cassette is refused", model.Plan(new LoadUnitsOp { Op = "set_flex", Id = "R1", Value = 1500 }, out error) == null);

@@ -1335,3 +1335,15 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
   2. Cửa sổ cập nhật; phòng nhỏ hiện "bỏ qua"; tổng kW và số dàn đổi. Một `U` hoàn tác cả lần gọi. Commit vẫn do bạn bấm; `cad_result(review_id)` = `committed`.
   3. Mở cả cửa sổ phòng lẫn cửa sổ tải-dàn cùng lúc: gọi không có `kind` bị từ chối và yêu cầu chọn `kind`.
 - Tự động: kịch bản `bridge_review_hand_loadunits` (chưa chạy, chạy ở P5); cần người: cửa sổ thật, `U`, Commit.
+
+### T90. Danh sách Model theo họ dàn của từng dòng trong `HVACLOADUNITS` (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi:
+  1. Đặt họ mặc định của dự án là FCU-WALL (`HVACPLACEUNITS`, hộp thoại chọn họ, rồi thoát), chạy `HVACLOADUNITS`, chọn vài phòng. Cột Model của mọi dòng chỉ liệt kê `auto` và 2.2 ... 7.1 kW.
+  2. Đổi cột Family của MỘT dòng sang FCU-DUCT: danh sách Model của dòng đó giờ có `auto` và các cỡ tới 28 kW; các dòng khác vẫn tới 7.1 kW. Cột Model của dòng đó trở về `auto` (ghim cũ bị bỏ).
+  3. Chọn 11.2 kW cho dòng đó: dàn nháp của phòng đổi sang FCU-DUCT 11.2 kW, cột Units hiện "11.2 kW".
+  4. Đổi Family của dòng đó lại thành `(default)`: ghim về `auto`, danh sách Model trở về tới 7.1 kW, không có thông báo lỗi và ô không trống.
+  5. Nhờ Copilot `review_edit` op `set_model` cho dòng FCU-DUCT (model 11.2): hoạt động như bước 3.
+- Tự động: core `LoadCoreTests` (danh sách theo họ, khóa ghim theo họ, đổi họ bỏ ghim); cần người: ô combo thật trong cửa sổ.

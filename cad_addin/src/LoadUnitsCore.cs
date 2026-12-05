@@ -593,6 +593,19 @@ namespace HvacAiCadAddin.Load
             return UnitCatalog.FamilyFor(row == null ? null : row.Family, Settings);
         }
 
+        /// <summary>The manual pick list of a family's Model cell: pin key and label ("7.1 kW") of each of its models, in catalog order.</summary>
+        public static List<KeyValuePair<int, string>> ModelChoices(UnitFamily family)
+        {
+            List<KeyValuePair<int, string>> list = new List<KeyValuePair<int, string>>();
+            if (family != null)
+            {
+                foreach (UnitModel model in family.Models)
+                    list.Add(new KeyValuePair<int, string>(UnitCatalog.PinKeyOf(model), model.Kw.ToString("0.0##", CultureInfo.InvariantCulture) + " kW"));
+            }
+
+            return list;
+        }
+
         /// <summary>The model of a pin key (the Daikin index, or 1000 + 10 x kW for the local units: UnitCatalog.PinKeyOf), or null.</summary>
         public UnitModel ModelOf(int index, UnitFamily family = null)
         {
