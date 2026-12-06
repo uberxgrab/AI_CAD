@@ -1,0 +1,9 @@
+{
+ "scenario": "units_ducted_rows_back",
+ "about": "HVACPLACEUNITS family FCU-DUCT, rows=2, row_facing=back, maxindex=50 (units_ducted_rows_back.settings; UNIT_FACING_PLAN F4), same room as units_ducted_rows_face: 2 ducted units, one per row. Row 1 is turned 180 degrees from the units_ducted baseline (rotation 0, supply side toward the chosen north wall), row 2 as the baseline (rotation 180): back to back, blowing to both sides. No wall_mm is set, so the group is centred on the room depth. [run-derived, TO ADD from the first run on machine Admin]: the unit and assembly positions, the centring, and the gap between the diffuser edges behind the units (3000 mm by default); no coordinate is stated here.",
+ "checks": [
+  {"name": "two ducted units on the equipment layer (one per row)", "where": {"type": "INSERT", "layer": "EIA_1 MECHANICAL EQUIPMENT"}, "count": 2},
+  {"name": "row 1 turned 0 (back: supply side toward the wall)", "where": {"type": "INSERT", "layer": "EIA_1 MECHANICAL EQUIPMENT", "rot": 0}, "count": 1},
+  {"name": "row 2 turned 180", "where": {"type": "INSERT", "layer": "EIA_1 MECHANICAL EQUIPMENT", "rot": 180}, "count": 1}
+ ]
+}

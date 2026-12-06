@@ -1,0 +1,4 @@
+; HVACLOADUNITS with the operations of loadunits_set_facing.review.json (family FCU-DUCT, 2 units, 2 rows, set_facing face), then commit.
+HVACLOADUNITS
+ALL
+

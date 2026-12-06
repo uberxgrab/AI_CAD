@@ -457,6 +457,10 @@ namespace ScriptedTests
             new Scenario { Name = "units_wall", Build = BuildUnitFamilies },
             new Scenario { Name = "units_ducted", Build = BuildDuctedRoom },
             new Scenario { Name = "units_ducted_shallow", Build = BuildDuctedShallowRoom },
+            // UNIT_FACING_PLAN F4: two rows (rows=2, maxindex=50) with row_facing face / back in the bedroom of units_ducted; cassettes back to back.
+            new Scenario { Name = "units_ducted_rows_face", Build = BuildDuctedRoom },
+            new Scenario { Name = "units_ducted_rows_back", Build = BuildDuctedRoom },
+            new Scenario { Name = "units_cassette_rows_back", Build = BuildDuctedRoom },
             new Scenario { Name = "odu_local", Build = BuildOduLocal },
 
             // HVACQTO counts the unit-families output (unit-families plan U6): the drawings of units_ducted, units_wall and odu_local (run 1), then HVACQTO ALL.
@@ -479,6 +483,7 @@ namespace ScriptedTests
             // assembly is drawn again where the unit stands), and commits (the draft parts become HVACAI_UNITPART parts).
             new Scenario { Name = "loadunits_ducted", Build = BuildLoadUnitsDucted },
             new Scenario { Name = "loadunits_ducted_cancel", Build = BuildLoadUnitsDucted },
+            new Scenario { Name = "loadunits_set_facing", Build = BuildLoadUnitsDucted },   // F4: two units, 2 rows, set_facing face
 
             // HVACROUTEDRAFT: the loaded rooms with one cassette in each room; the target is the shaft.
             new Scenario { Name = "routedraft", Build = BuildRouteDraft },

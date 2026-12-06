@@ -1428,3 +1428,23 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 - Ghi chú: 06/12 người dùng thử trên AutoCAD 2021 (máy PC): đạt. Bản nháp vẽ trước bản sửa không có handle, phải xóa tay nhánh cũ một lần. Lần chạy chỉ vẽ dây điện hoặc "Pipe end = Insertion point" không dùng cổng nối (đúng thiết kế).
 
 - Các bước và mong đợi: (1) chọn 2-3 dàn cùng model, `HVACROUTEDRAFT`, bấm "Pick ports from a unit...", chọn cổng A, OK, pick đích, Yes: ống nháp tới cổng A. (2) Chạy lại trên CÙNG các dàn, chọn cổng B ở chỗ khác, cùng đích, Yes: dòng lệnh báo "replaced N of an earlier run"; trên `HVAC-DRAFT-REFRIG` / `-DRAIN` chỉ còn ống tới cổng B, không còn nhánh tới cổng A và không có đoạn trục nằm chồng hai lần (chọn một đoạn trục: chỉ một đối tượng). (3) Chạy lại chỉ với MỘT dàn của nhóm: nhánh cũ của dàn đó bị xóa, ống của các dàn còn lại (kể cả đoạn trục chung) vẫn giữ. (4) Bản vẽ có bản nháp vẽ bằng bản cũ (trước 06/12): vẫn thay như trước (các đoạn chạm điểm dàn). Một lần `U` hoàn tác cả lần vẽ.
+
+## Phần 19. Hướng các hàng dàn lạnh, `row_facing` (`docs/UNIT_FACING_PLAN.md`, 06/12)
+
+### T103. Dàn giấu trần nối ống gió, nhiều hàng `Face` / `Back` trong `HVACPLACEUNITS` (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: phòng đủ sâu, family FCU-DUCT, Rows 2 (hoặc nhiều hơn), chọn Row facing. (1) `Face`: hàng 1 như cũ (mặt cấp hướng vào phòng), hàng 2 xoay 180 độ, hai hàng quay mặt cấp vào nhau; khe giữa mép cửa gió cấp của hai hàng đúng 3000 mm khi không đặt Gap across (đặt thì đúng giá trị đó); hàng 3 như hàng 1. (2) `Back`: hàng 1 xoay 180 độ (mặt cấp về phía tường chọn), hàng 2 như cũ, hai lưng quay vào nhau; khe giữa mép cửa gió hồi / cửa gió sau máy đúng 3000 mm; không đặt Wall thì cả nhóm hàng nằm giữa chiều sâu phòng; đặt Wall thì mép cửa gió cấp gần tường cách tường đúng Wall. (3) `Same`: không đổi so với trước. (4) Họ không áp dụng (treo tường, áp trần, đặt sàn) chọn Face / Back: bỏ qua và có ghi chú. Tự động: `units_ducted_rows_face`, `units_ducted_rows_back` (chưa chạy).
+
+### T104. Dàn âm trần với khối mới của template: vị trí, hướng hàng và cổng nối (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) dàn âm trần đặt bằng khối mới (điểm chèn ở giữa cạnh -X, phía ống): thân máy đặt đúng tâm chỗ mong đợi (không lệch 475 mm như khối cũ); bản vẽ còn khối cũ vẫn đặt đúng. (2) Rows 2 + `Back`: trục X của khối (phía ống) quay ngang qua các hàng và xen kẽ, hai hàng cách nhau 3000 mm tính từ thân; hai mặt ống của cặp hàng quay vào nhau; `Face`: mặt ống quay ra ngoài. (3) `HVACROUTEDRAFT`: cổng mặc định của ống gas / ống nước ngưng nằm tại điểm chèn và đi ra phía -X. Tự động: `units_cassette_rows_back`, `routedraft` và `bridge_routes` (cần sinh lại, chưa chạy).
+
+### T105. Cột "Huong" / `set_facing` trong `HVACLOADUNITS` và ô chọn trong hộp thoại (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) `HVACLOADUNITS` với phòng có 2 dàn giấu trần và Rows 2: cột "Huong" (Same / Face / Back) đổi xong thì dàn nháp đặt lại đúng hướng, cột trống = lấy theo cài đặt dự án; (2) hộp thoại `HVACPLACEUNITS` có ô Row facing, giá trị được nhớ lần sau; (3) Commit giữ hướng: gọi lại cửa sổ duyệt (mở lại phòng) thì cột "Huong" còn nguyên và dàn nằm đúng chỗ; (4) AI: `review_edit` op `set_facing` cho cùng kết quả. Tự động: `loadunits_set_facing` (chưa chạy).

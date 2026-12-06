@@ -1,0 +1,9 @@
+{
+ "scenario": "units_ducted_rows_face",
+ "about": "HVACPLACEUNITS family FCU-DUCT, rows=2, row_facing=face, maxindex=50 (units_ducted_rows_face.settings; UNIT_FACING_PLAN F4) in the bedroom of units_ducted (R1 0..8000 x 0..9000, 5.94 kW, WC behind its north wall): the largest model is 5.6 kW, so 2 ducted units, one per row. Row 1 is as in units_ducted (supply side south, rotation 180); row 2 is turned 180 degrees (rotation 0), so the supply sides face each other. [run-derived, TO ADD from the first run on machine Admin]: the unit and assembly positions and the gap between the supply diffuser edges of the two rows (3000 mm by default); no coordinate is stated here.",
+ "checks": [
+  {"name": "two ducted units on the equipment layer (one per row)", "where": {"type": "INSERT", "layer": "EIA_1 MECHANICAL EQUIPMENT"}, "count": 2},
+  {"name": "row 1 turned 180 (supply side south, as units_ducted)", "where": {"type": "INSERT", "layer": "EIA_1 MECHANICAL EQUIPMENT", "rot": 180}, "count": 1},
+  {"name": "row 2 turned 0 (face: supply side north, toward row 1)", "where": {"type": "INSERT", "layer": "EIA_1 MECHANICAL EQUIPMENT", "rot": 0}, "count": 1}
+ ]
+}

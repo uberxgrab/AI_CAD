@@ -1,0 +1,3 @@
+; HVACPLACEUNITS with family FCU-DUCT, rows=2, row_facing=back, maxindex=50 (units_ducted_rows_back.settings): 2 ducted units, one per row, back to back (UNIT_FACING_PLAN F4).
+HVACPLACEUNITS
+Yes

@@ -154,3 +154,4 @@ of F0-F2 goes to an Opus agent with the checklist of section 4; every agent diff
   `layout` block), `propose_units` / `propose_load_units` project default and `rooms[]`, `set_unit_profile` / `get_unit_profiles`, `review_edit`
   op `set_facing` (value same / face / back, none or empty clears; sent as `facing`); `mcp_server.py` docstrings and the host brief line.
   `tests.test_bridge`, `tests.test_ai_hosts`, `tests.test_aitools` pass (full Python discovery passes).
+- 06/12: F4 done: scenarios `units_ducted_rows_face`, `units_ducted_rows_back`, `units_cassette_rows_back`, `loadunits_set_facing` written, not run (Admin, with P5/S9; expectations hold counts and rotations, positions / gaps to be added from the first run); manual T103-T105 (T102 was taken).

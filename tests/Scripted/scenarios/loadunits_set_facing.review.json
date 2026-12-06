@@ -1,0 +1,7 @@
+{"ops": [
+  {"op": "set_family", "id": "R1", "family": "FCU-DUCT"},
+  {"op": "set_model", "id": "R1", "index": 63, "count": 2},
+  {"op": "set_rows", "id": "R1", "value": 2},
+  {"op": "set_facing", "id": "R1", "facing": "face"},
+  {"op": "commit"}
+]}

@@ -1,0 +1,9 @@
+{
+ "scenario": "loadunits_set_facing",
+ "about": "HVACLOADUNITS with loadunits_set_facing.review.json on the rooms of loadunits_ducted (UNIT_FACING_PLAN F4): R1 set_family FCU-DUCT, set_model index 63 count 2 (two 7.1 kW ducted units), set_rows 2, set_facing face (op field is facing, not value), commit. Same as units_ducted_rows_face: one unit per row, row 1 rotation 180 (supply side south), row 2 rotation 0, and no draft tag is left. [run-derived, TO ADD from the first run on machine Admin]: the positions and the gap between rows; no coordinate is stated here.",
+ "checks": [
+  {"name": "two ducted units committed on the equipment layer", "where": {"type": "INSERT", "layer": "EIA_1 MECHANICAL EQUIPMENT"}, "count": 2},
+  {"name": "row 1 turned 180", "where": {"type": "INSERT", "layer": "EIA_1 MECHANICAL EQUIPMENT", "rot": 180}, "count": 1},
+  {"name": "row 2 turned 0 (face)", "where": {"type": "INSERT", "layer": "EIA_1 MECHANICAL EQUIPMENT", "rot": 0}, "count": 1}
+ ]
+}

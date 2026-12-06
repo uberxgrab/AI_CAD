@@ -1,0 +1,7 @@
+{
+ "scenario": "units_cassette_rows_back",
+ "about": "HVACPLACEUNITS family FCU-CAS, rows=2, row_facing=back, maxindex=50 (units_cassette_rows_back.settings; UNIT_FACING_PLAN F4) in the bedroom of units_ducted (5.94 kW): 2 cassettes (smaller model than 5.94 kW per unit), one per row, block X (pipe side, insertion point) turned across the rows and alternating, so the two rotations differ by 180 degrees; the pipe sides of the pair face each other, 3000 mm body to body by default. [run-derived, TO ADD from the first run on machine Admin]: the positions, the two rotation values (0/180 or 90/270 by the wall direction), the body gap; no coordinate or rotation is stated here.",
+ "checks": [
+  {"name": "two cassettes on the equipment layer (one per row)", "where": {"type": "INSERT", "layer": "EIA_1 MECHANICAL EQUIPMENT"}, "count": 2}
+ ]
+}
