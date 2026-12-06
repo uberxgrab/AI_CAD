@@ -730,6 +730,35 @@ class Step6Tests(Base):
             cad_tools.propose_rooms(reopen="yes")
         self.assertEqual(self.tools(), ["apply_rooms"])
 
+    def test_rooms_floor_gap_is_sent_checked_and_found_rows_carry_no_python_ids(self):
+        build_plan(self.snap / "selection.dxf")
+        self.defaults()
+        seen = []
+        self.cad.handlers["apply_rooms"] = self.review_handler(seen)
+        out = cad_tools.propose_rooms(wall_layers=["A-WALL"], floor_gap_mm=2500)
+        self.assertEqual(seen, [{"snapshot": "snap6", "result": "rooms.json", "floor_gap_mm": 2500.0, "review": True}])
+        self.assertTrue(out["found"]["rows"])
+        self.assertTrue(all("id" not in row for row in out["found"]["rows"]))       # CAD gives the floor ids (items)
+        self.assertIn("floor ids", out["found"]["ids"])
+        self.assertEqual(out["items"][0]["id"], "R3")                               # whatever CAD answers is passed on
+        # left out: not sent; out of range or not a number: refused before anything is sent
+        seen.clear()
+        cad_tools.propose_rooms(wall_layers=["A-WALL"])
+        self.assertNotIn("floor_gap_mm", seen[0])
+        for bad in (99, 100001, "far"):
+            with self.assertRaises(cad_tools.CadToolError):
+                cad_tools.propose_rooms(wall_layers=["A-WALL"], floor_gap_mm=bad)
+        seen.clear()
+
+        def reopen(args):
+            seen.append(args)
+            return [], {"review_open": True, "data": {"answer": "review_open", "drafts": 1, "reopened": 1}}
+        self.cad.handlers["apply_rooms"] = reopen
+        cad_tools.propose_rooms(reopen=True, floor_gap_mm=3000)
+        self.assertEqual(seen, [{"reopen": True, "review": True, "floor_gap_mm": 3000.0}])
+        with self.assertRaises(cad_tools.CadToolError):
+            cad_tools.propose_rooms(reopen=True, floor_gap_mm=5)
+
     def test_rooms_review_flag_is_checked_and_false_sends_the_old_request(self):
         build_plan(self.snap / "selection.dxf")
         self.defaults()

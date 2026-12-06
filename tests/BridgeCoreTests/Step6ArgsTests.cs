@@ -404,6 +404,17 @@ namespace BridgeCoreTests
             Check.Equal("review as a list", "bad_args", Code(hub, "apply_rooms", "{\"snapshot\":\"s1\",\"review\":[true]}"));
             Check.Equal("the other step 6 tools take no review (it is ignored)", "ack",
                 Answer(hub, "apply_loads", "{\"snapshot\":\"s1\",\"review\":true}"));
+
+            // docs/ROOM_ORDER_PLAN.md: floor_gap_mm, 100 to 100000, also with reopen.
+            Check.False("floor gap left out stays unset (the remembered value applies)", a.FloorGapMm.HasValue);
+            Check.Near("floor gap is read", 2500, BridgeJson.FromJson<BridgeApplyRoomsArgs>("{\"snapshot\":\"s1\",\"floor_gap_mm\":2500}").FloorGapMm.Value);
+            Check.Equal("floor gap accepted", "ack", Answer(hub, "apply_rooms", "{\"snapshot\":\"s1\",\"floor_gap_mm\":2500}"));
+            Check.Equal("the limits are accepted", "ack", Answer(hub, "apply_rooms", "{\"snapshot\":\"s1\",\"floor_gap_mm\":100}"));
+            Check.Equal("floor gap 99", "bad_args", Code(hub, "apply_rooms", "{\"snapshot\":\"s1\",\"floor_gap_mm\":99}"));
+            Check.Equal("floor gap 100001", "bad_args", Code(hub, "apply_rooms", "{\"snapshot\":\"s1\",\"floor_gap_mm\":100001}"));
+            Check.Equal("floor gap not a number", "bad_args", Code(hub, "apply_rooms", "{\"snapshot\":\"s1\",\"floor_gap_mm\":\"far\"}"));
+            Check.Equal("reopen with a floor gap", "ack", Answer(hub, "apply_rooms", "{\"reopen\":true,\"floor_gap_mm\":3000}"));
+            Check.Equal("reopen with a bad floor gap", "bad_args", Code(hub, "apply_rooms", "{\"reopen\":true,\"floor_gap_mm\":5}"));
         }
 
         private static void ApplyLoadsArgs()

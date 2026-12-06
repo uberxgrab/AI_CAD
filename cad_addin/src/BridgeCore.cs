@@ -2511,6 +2511,12 @@ namespace HvacAiCadAddin.Bridge
             get { return Reopen == true; }
         }
 
+        /// <summary>
+        /// docs/ROOM_ORDER_PLAN.md: rooms whose boxes are closer than this (mm, 100 to 100000) are on one floor when no HVAC-FLOOR frame
+        /// says otherwise; the HVACROOMS dialog's remembered value (default 4000) when left out. The review keeps it.
+        /// </summary>
+        [DataMember(Name = "floor_gap_mm", EmitDefaultValue = false)] public double? FloorGapMm;
+
         public string ResultFile
         {
             get { return string.IsNullOrEmpty(Result) ? DefaultResultFile : Result; }
@@ -2841,6 +2847,8 @@ namespace HvacAiCadAddin.Bridge
 
         public static string CheckApplyRooms(BridgeApplyRoomsArgs args)
         {
+            if (args.FloorGapMm.HasValue && !(Finite(args.FloorGapMm.Value) && args.FloorGapMm.Value >= 100 && args.FloorGapMm.Value <= 100000))
+                return "floor_gap_mm must be between 100 and 100000.";
             if (args.ReopenRequested)
             {
                 if (args.Review == false)

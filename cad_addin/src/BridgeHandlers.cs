@@ -749,6 +749,8 @@ namespace HvacAiCadAddin.Commands
             RoomsSettings settings = RoomsSettingsStore.Load();
             if (args.TextHeight.HasValue)
                 settings.TextHeight = args.TextHeight.Value;
+            if (args.FloorGapMm.HasValue)
+                settings.FloorGapMm = args.FloorGapMm.Value;      // docs/ROOM_ORDER_PLAN.md: this review's floor gap (the context keeps it)
 
             // Phase C3: the wall layers and thresholds the MCP server ran arch_rooms.py with (its request in the snapshot folder) go
             // into the review context, so that the review window's "Recompute from walls" can run it again on the same area.
@@ -909,7 +911,7 @@ namespace HvacAiCadAddin.Commands
             RoomsSettings settings = RoomsSettingsStore.Load();
             if (args.TextHeight.HasValue)
                 settings.TextHeight = args.TextHeight.Value;
-            int drafts = RoomsWriter.ReopenRooms(document.Database, committed, settings.TextHeight);
+            int drafts = RoomsWriter.ReopenRooms(document.Database, committed, settings.TextHeight, args.FloorGapMm ?? 0);
             log.Add(string.Format(CultureInfo.InvariantCulture, "\nAI bridge, apply_rooms: {0} committed rooms reopened as drafts on {1}.",
                 drafts, RoomsSettings.DraftLayer));
             string windowError = null;
@@ -1122,7 +1124,7 @@ namespace HvacAiCadAddin.Commands
         {
             foreach (LoadUnitsRow row in rows.Take(MaxRows))
             {
-                json.BeginObject().Prop("id", row.Id).Prop("type", row.Type).Prop("cooled", row.Cooled)
+                json.BeginObject().Prop("id", row.Id).Prop("floor", (long)row.Floor).Prop("type", row.Type).Prop("cooled", row.Cooled)
                     .Prop("area_m2", Math.Round(row.AreaM2, 2)).Prop("w_per_m2", row.WPerM2).Prop("load_kw", Math.Round(row.LoadKw, 3))
                     .Prop("units", (long)row.Units.Count);
                 if (row.Choice != null)
@@ -1512,8 +1514,8 @@ namespace HvacAiCadAddin.Commands
                     .Name("rows").BeginArray();
                 foreach (DraftRoom room in model.Rooms.Where(r => only == null || only.Contains(r.Id, StringComparer.OrdinalIgnoreCase)).Take(MaxRows))
                 {
-                    json.BeginObject().Prop("id", room.Id).Prop("kind", room.IsShaft ? "shaft" : "room").Prop("area_m2", room.AreaM2)
-                        .Prop("source", room.Source);
+                    json.BeginObject().Prop("id", room.Id).Prop("floor", (long)room.Floor).Prop("kind", room.IsShaft ? "shaft" : "room")
+                        .Prop("area_m2", room.AreaM2).Prop("source", room.Source);
                     if (keepText && !string.IsNullOrWhiteSpace(room.Name))
                         json.Prop("name", room.Name);
                     string flags = model.FlagTextOf(room);
@@ -1526,6 +1528,8 @@ namespace HvacAiCadAddin.Commands
                 }
 
                 json.EndArray();
+                if (model.FloorWarnings.Count > 0)
+                    WriteTexts(json, "floor_warnings", model.FloorWarnings.ToArray());
                 return;
             }
 

@@ -623,18 +623,21 @@ def _apply(sess: dict, mode: str, tool: str, args: dict, progress, out: dict) ->
 def propose_rooms(wall_layers: list[str] | None = None, max_opening: float | None = None,
                   min_room_area_m2: float | None = None, min_room_width: float | None = None,
                   text_height: float | None = None, dry_run: bool = False, session: int | None = None,
-                  mode: str | None = None, progress=None, review: bool = True, reopen: bool = False) -> dict:
+                  mode: str | None = None, progress=None, review: bool = True, reopen: bool = False,
+                  floor_gap_mm: float | None = None) -> dict:
     """HVACROOMS on the plan the user selected: snapshot -> arch_rooms.py HERE (CAD is not blocked) -> apply_rooms in
     CAD. review=True (default): the rooms are written as drafts, the review window opens in CAD and the call returns
     status review_open AT ONCE (the user checks, edits and presses Commit / Cancel in CAD; read the end with
     cad_result(review_id)). review=False: the preview with Yes/No as before (one undo group). Without wall_layers:
     status needs_wall_layers with the selection's layers and the suggested ticks (the HVACROOMS dialog's rule), to
     confirm with the user first. reopen=true: reopen the committed rooms the user selected (HVAC-ROOM) in the review
-    window; no wall_layers needed."""
+    window; no wall_layers needed. floor_gap_mm (100 to 100000): rooms whose boxes are closer are on one floor when no
+    HVAC-FLOOR frame says otherwise; the room ids are floor ids ("101"), given in CAD."""
     if not isinstance(review, bool):
         raise CadToolError("review must be true or false.")
     if not isinstance(reopen, bool):
         raise CadToolError("reopen must be true or false.")
+    floor_gap_mm = _range("floor_gap_mm", floor_gap_mm, 100, 100000)
     mode = privacy.effective_mode(mode)
     report = progress or (lambda f, m: None)
     sess = _session(session)
@@ -649,6 +652,8 @@ def propose_rooms(wall_layers: list[str] | None = None, max_opening: float | Non
         args = {"reopen": True, "review": True}
         if text_height is not None:
             args["text_height"] = text_height
+        if floor_gap_mm is not None:
+            args["floor_gap_mm"] = floor_gap_mm
         return _apply(sess, mode, "apply_rooms", args, progress,
                       {"session": sess["pid"], "cad": sess.get("cad"), "privacy": mode})
     import arch_rooms
@@ -700,7 +705,8 @@ def propose_rooms(wall_layers: list[str] | None = None, max_opening: float | Non
         raise CadToolError("arch_rooms.py failed on the snapshot: " + str(result.get("message")))
     rows = []
     for r in result.get("rooms") or []:
-        row = {"id": r.get("id"), "kind": r.get("kind"), "area_m2": r.get("area_m2")}
+        # arch_rooms' own ids (R1...) are not the ids of the review: CAD gives the floor ids (101...), listed in `items`.
+        row = {"kind": r.get("kind"), "area_m2": r.get("area_m2")}
         name = _mask(r.get("name"), mode) if r.get("name") else None
         if name is not None:
             row["name"] = name
@@ -711,7 +717,8 @@ def propose_rooms(wall_layers: list[str] | None = None, max_opening: float | Non
                 "found": {"rooms": sum(1 for r in usable if r.get("kind") != "shaft"),
                           "shafts": sum(1 for r in usable if r.get("kind") == "shaft"),
                           "total_area_m2": round(sum(float(r.get("area_m2") or 0) for r in usable), 2),
-                          "stats": result.get("stats"), "warnings": result.get("warnings") or [], "rows": rows[:200]}})
+                          "stats": result.get("stats"), "warnings": result.get("warnings") or [], "rows": rows[:200],
+                          "ids": "arch_rooms ids are not kept: CAD gives floor ids (101, 102, ... 201), see items / review_read"}})
     if not usable:
         out.update({"status": "nothing_to_do", "answer": "nothing_to_do",
                     "message": "arch_rooms.py không tìm được phòng nào: có thể thiếu layer tường (mặt dựng, kính, cửa), hoặc "
@@ -725,6 +732,8 @@ def propose_rooms(wall_layers: list[str] | None = None, max_opening: float | Non
     args = {"snapshot": folder.name, "result": "rooms.json"}
     if text_height is not None:
         args["text_height"] = text_height
+    if floor_gap_mm is not None:
+        args["floor_gap_mm"] = floor_gap_mm
     if review:
         args["review"] = True      # review=False sends exactly the request of before (the add-in's Yes/No path)
     return _apply(sess, mode, "apply_rooms", args, progress, out)
@@ -1064,7 +1073,7 @@ def _review_session(review_id, session: int | None, kind: str | None = None) -> 
 def _review_ops(ops, tool: str | None) -> list[dict]:
     """The ops of review_edit, checked here (names, fields, numbers); the add-in checks them against the open review."""
     if not isinstance(ops, (list, tuple)) or not ops or len(ops) > 50:
-        raise CadToolError("ops must be a list of 1 to 50 operations such as {op: \"set_wm2\", id: \"R2\", value: 200}.")
+        raise CadToolError("ops must be a list of 1 to 50 operations such as {op: \"set_wm2\", id: \"102\", value: 200}.")
     allowed = ROOM_REVIEW_OPS if tool == "propose_rooms" or tool == "apply_rooms" else         LOAD_UNITS_REVIEW_OPS if tool == LOAD_UNITS_TOOL else ROOM_REVIEW_OPS + LOAD_UNITS_REVIEW_OPS
     out = []
     for i, item in enumerate(ops):

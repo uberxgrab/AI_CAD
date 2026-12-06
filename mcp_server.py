@@ -434,7 +434,7 @@ def propose_rooms(wall_layers: list[str] | None = None, max_opening: float | Non
                   min_room_area_m2: float | None = None, min_room_width: float | None = None,
                   text_height: float | None = None, dry_run: bool = False, review: bool = True,
                   session: int | None = None, privacy_mode: str | None = None,
-                  ctx: Context | None = None, reopen: bool = False) -> CadToolResult:
+                  ctx: Context | None = None, reopen: bool = False, floor_gap_mm: float | None = None) -> CadToolResult:
     """HVACROOMS on the floor plan the user selected in CAD: a DXF snapshot of the selection is searched here with
     arch_rooms (walls noded and polygonized, door openings up to max_opening mm bridged, faces under min_room_area_m2
     or narrower than min_room_width mm dropped, HKT / X-marked faces are shafts).
@@ -455,9 +455,15 @@ def propose_rooms(wall_layers: list[str] | None = None, max_opening: float | Non
     is saved as the dialog default. dry_run = find only, nothing sent to CAD. Returns found (rooms, shafts, area, rows)
     and `answer` (review_open | yes / no / esc / nothing_to_do; with yes also the written count).
 
-    reopen=true: reopen the committed rooms the user selected (HVAC-ROOM) in the review window; no wall_layers needed."""
+    reopen=true: reopen the committed rooms the user selected (HVAC-ROOM) in the review window; no wall_layers needed.
+
+    Room ids are floor ids: "<floor><2-digit number>" (101, 102, ... 201; 3 digits on a floor of more than 99 rooms),
+    given by CAD, NOT arch_rooms' R1...; the review list is sorted by floor (left to right, then top to bottom), then rows.
+    Floors = closed polylines the USER drew on layer HVAC-FLOOR (a text inside names the floor, "T3" = 3; you never draw
+    them); rooms outside any frame are grouped when their boxes are closer than floor_gap_mm (100 to 100000, default
+    4000 or the dialog's value). Ids of a review stay while it is open; Commit renumbers per floor in list order."""
     return cad_tools.propose_rooms(wall_layers, max_opening, min_room_area_m2, min_room_width, text_height, dry_run,
-                                   session, privacy_mode, _progress(ctx), review, reopen)
+                                   session, privacy_mode, _progress(ctx), review, reopen, floor_gap_mm)
 
 
 @cad_tool(read_only=False)
@@ -581,6 +587,9 @@ def review_read(review_id: str | None = None, kind: str | None = None, session: 
     when it has ended (committed / cancelled / abandoned). If the USER opened the window by hand (HVACROOMS /
     HVACREVIEW / HVACLOADUNITS) leave review_id out and pass kind (rooms | load_units; needed only when both are
     open): the reply carries the review_id to use next (and for cad_result). cad_drawing_info lists review_windows.
+    Rows come in the window's order (floor left to right then top to bottom, rows top to bottom, left to right) and each
+    has `floor` (the number in the id: room 203 is on floor 2); rooms may carry floor_warnings (duplicate / unreadable
+    HVAC-FLOOR frame numbers). Ids are floor ids ("101"); an id given in an open review stays until Commit renumbers.
     load_units rows also carry wall_mm / gap_along_mm / gap_across_mm / rows / row_facing (the row's own values) and `variants` (the
     assembly ids valid for the row's family: set_variant and rooms[].variant refuse any other id and list the valid ones)."""
     return cad_tools.review_read(review_id, session, privacy_mode, _progress(ctx), kind)
@@ -591,7 +600,7 @@ def review_edit(review_id: str | None, ops: list[dict], kind: str | None = None,
                 privacy_mode: str | None = None, ctx: Context | None = None) -> CadToolResult:
     """Edits the OPEN review window of review_id, the window shows it; one undo group per call. For a window the USER
     opened by hand pass review_id = null and kind (rooms | load_units). ops in order, e.g.
-    {op: "set_wm2", id: "R2", value: 200}. rooms: rename(name), shaft, set_type(kind room|shaft), delete,
+    {op: "set_wm2", id: "102", value: 200}. rooms: rename(name), shaft, set_type(kind room|shaft), delete,
     move_vertex(index, x, y). load_units: set_type(type), set_wm2(value), set_safety(value), set_model(model kW, count),
     auto_model, skip, reset_units, move_unit(index, x, y, keep_diffusers: true = the supply diffusers stay, the rigid duct
     between takes the move, then the flexes), set_family(family), set_variant(variant), set_flex(value mm),

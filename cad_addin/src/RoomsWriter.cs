@@ -334,7 +334,7 @@ namespace HvacAiCadAddin.Rooms
         /// with HVACAI_ROOM data gets a snapshot in the review context, moves to the draft layer and gets the draft tag. HVACAI_ROOM and
         /// HVACAI_LOAD are kept. Returns the number reopened.
         /// </summary>
-        internal static int ReopenRooms(Database db, IList<ObjectId> ids, double textHeight)
+        internal static int ReopenRooms(Database db, IList<ObjectId> ids, double textHeight, double floorGapMm = 0)
         {
             int count = 0;
             using (Transaction transaction = db.TransactionManager.StartTransaction())
@@ -342,6 +342,8 @@ namespace HvacAiCadAddin.Rooms
                 EnsureLayer(transaction, db, RoomsSettings.DraftLayer, RoomsSettings.DraftLayerColor, false);
                 EnsureRegApp(transaction, db, RoomsSettings.DraftXDataApp);
                 ReviewContext context = ReadContext(transaction, db) ?? new ReviewContext();
+                if (floorGapMm > 0)
+                    context.FloorGapMm = floorGapMm;   // docs/ROOM_ORDER_PLAN.md: the gap this review was asked for
                 foreach (ObjectId id in ids)
                 {
                     Polyline polyline = transaction.GetObject(id, OpenMode.ForRead) as Polyline;
