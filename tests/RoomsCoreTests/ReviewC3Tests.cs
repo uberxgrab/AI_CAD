@@ -413,7 +413,7 @@ namespace RoomsCoreTests
             string error;
             ReviewEdit add = model.Plan(new ReviewOp { Op = "add_boundary", X = 1000, Y = 2000, Name = "Kho" }, out error);
             Check.True("add_boundary planned", add != null && add.Kind == ReviewEditKind.AddBoundary, error);
-            Check.Equal("its point, new id, name, kind", "1000 2000 U1 Kho room", add.X + " " + add.Y + " " + add.NewId + " " + add.Name + " " + add.RoomKind);
+            Check.Equal("its point, new id, name, kind", "1000 2000 101 Kho room", add.X + " " + add.Y + " " + add.NewId + " " + add.Name + " " + add.RoomKind);
             ReviewEdit poly = model.Plan(new ReviewOp { Op = "ADD_FROM_POLYLINE", X = 5, Y = 6, Kind = "shaft" }, out error);
             Check.True("add_from_polyline planned (case-insensitive), as a shaft", poly != null && poly.Kind == ReviewEditKind.AddFromPolyline && poly.RoomKind == "shaft", error);
             Check.True("a point that is not finite is refused", model.Plan(new ReviewOp { Op = "add_boundary", X = double.NaN }, out error) == null
@@ -673,7 +673,7 @@ namespace RoomsCoreTests
             Check.True("decoded", back != null && back.Originals.Count == 3);
             string shape;
             Check.True("read back, handle case-insensitive", back.NameNotCarried.TryGetValue("2a3", out shape) && shape == "4:00000000000000ab");
-            Check.True("cut inside the section", ReviewContext.Decode(values.GetRange(0, values.Count - 1)) == null);
+            Check.True("cut inside the section", ReviewContext.Decode(values.GetRange(0, values.Count - 2)) == null);
             Check.Equal("a C3 context reads with none", 0, ReviewContext.Decode(SampleContext().Encode()).NameNotCarried.Count);
         }
     }

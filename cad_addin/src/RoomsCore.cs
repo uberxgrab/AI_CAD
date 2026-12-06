@@ -35,6 +35,12 @@ namespace HvacAiCadAddin.Rooms
         /// <summary>Lines the user draws on this layer always count as walls (to split open spaces).</summary>
         public const string SplitLayer = "HVAC-ROOM-SPLIT";
 
+        /// <summary>
+        /// Layer of the floor frames the user draws (docs/ROOM_ORDER_PLAN.md): closed polylines around a floor, with an optional text inside
+        /// that names it ("T3"). Read only; the add-in never writes on it.
+        /// </summary>
+        public const string FloorLayer = "HVAC-FLOOR";
+
         /// <summary>Extended-data application name of the polylines and labels this command writes.</summary>
         public const string XDataApp = "HVACAI_ROOM";
 
@@ -74,6 +80,9 @@ namespace HvacAiCadAddin.Rooms
 
         public double TextHeight = 250;
 
+        /// <summary>Rooms whose boxes are closer than this (mm) are on one floor when no frame says otherwise (list order and ids).</summary>
+        public double FloorGapMm = 4000;
+
         /// <summary>How the rooms are checked before they are written: the review window (default) or the quick Yes/No preview.</summary>
         public const string ReviewPalette = "palette";
 
@@ -103,6 +112,8 @@ namespace HvacAiCadAddin.Rooms
                 error = "The narrowest room must be between 50 and 5000 mm.";
             else if (!InRange(TextHeight, 1, 100000))
                 error = "The text height must be between 1 and 100000.";
+            else if (!InRange(FloorGapMm, 100, 100000))
+                error = "The distance between floors must be between 100 and 100000 mm.";
             else if (WallLayers.Count == 0)
                 error = "Tick at least one wall layer.";
             return error == null;
@@ -121,6 +132,7 @@ namespace HvacAiCadAddin.Rooms
             Add(text, "minarea", Num(MinRoomAreaM2));
             Add(text, "minwidth", Num(MinRoomWidth));
             Add(text, "textheight", Num(TextHeight));
+            Add(text, "floorgap", Num(FloorGapMm));
             Add(text, "review", QuickReview ? ReviewQuick : ReviewPalette);
             Add(text, "python", OneLine(PythonExe));
             Add(text, "script", OneLine(ScriptPath));
@@ -168,6 +180,10 @@ namespace HvacAiCadAddin.Rooms
                     case "textheight":
                         if (TryNumber(value, out number) && InRange(number, 1, 100000))
                             settings.TextHeight = number;
+                        break;
+                    case "floorgap":
+                        if (TryNumber(value, out number) && InRange(number, 100, 100000))
+                            settings.FloorGapMm = number;
                         break;
                     case "review":
                         settings.Review = string.Equals(value.Trim(), ReviewQuick, StringComparison.OrdinalIgnoreCase) ? ReviewQuick : ReviewPalette;

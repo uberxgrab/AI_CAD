@@ -51,6 +51,9 @@ namespace HvacAiCadAddin.Review
         /// </summary>
         public bool Reopened;
 
+        /// <summary>The floor number the model gave the row at its last Sync / Apply (docs/ROOM_ORDER_PLAN.md); 0 before.</summary>
+        public int Floor;
+
         public bool IsShaft
         {
             get { return string.Equals(Kind, "shaft", StringComparison.Ordinal); }
@@ -82,7 +85,7 @@ namespace HvacAiCadAddin.Review
             return new DraftRoom
             {
                 Key = Key, Id = Id, Kind = Kind, Name = Name, Source = Source,
-                Polygon = Polygon, Bulges = Bulges, LabelPoint = LabelPoint, LabelAreaM2 = LabelAreaM2, XMark = XMark, Reopened = Reopened
+                Polygon = Polygon, Bulges = Bulges, LabelPoint = LabelPoint, LabelAreaM2 = LabelAreaM2, XMark = XMark, Reopened = Reopened, Floor = Floor
             };
         }
     }
@@ -459,6 +462,540 @@ namespace HvacAiCadAddin.Review
         public const string OverlapsPrefix = "chồng lên phòng ";
     }
 
+    // ---- docs/ROOM_ORDER_PLAN.md: floors, the order of the review lists and the room ids "<floor><seq>"
+
+    /// <summary>A floor frame the user drew on layer HVAC-FLOOR: a closed outline and the text inside it that names the floor (or null).</summary>
+    public sealed class FloorFrame
+    {
+        public double[][] Polygon;
+        public string Text;
+    }
+
+    /// <summary>The floors of a set of outlines and their order (see <see cref="RoomOrder.Layout"/>).</summary>
+    public sealed class FloorLayout
+    {
+        /// <summary>The input indexes in list order: floors left to right then top to bottom, rows top to bottom, left to right.</summary>
+        public int[] Order = new int[0];
+
+        /// <summary>Per input index: the floor number (the one printed in the ids).</summary>
+        public int[] Floor = new int[0];
+
+        /// <summary>Per input index: the 0-based place of its floor in the floor order.</summary>
+        public int[] FloorIndex = new int[0];
+
+        /// <summary>Per floor (in floor order): its number, and true when the number came from a frame's text.</summary>
+        public int[] FloorNumbers = new int[0];
+        public bool[] FloorFramed = new bool[0];
+
+        public readonly List<string> Warnings = new List<string>();
+    }
+
+    /// <summary>
+    /// Floors, list order and room ids of the room review (docs/ROOM_ORDER_PLAN.md). One rule for the rooms the python run found, the
+    /// rooms the user draws, the review list, Commit and HVACLOADUNITS. No CAD API: the CAD side reads the frames and passes outlines.
+    /// </summary>
+    public static class RoomOrder
+    {
+        /// <summary>Two rooms whose boxes are closer than this (mm) are on one floor when no frame says otherwise.</summary>
+        public const double DefaultGapMm = 4000;
+
+        public const double MinGapMm = 100;
+        public const double MaxGapMm = 100000;
+
+        /// <summary>The first integer (1 to 999) in the text of a frame ("T3", "TẦNG 3", "3F" give 3), or -1.</summary>
+        public static int FirstInteger(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return -1;
+            int start = -1;
+            for (int i = 0; i <= text.Length; i++)
+            {
+                bool digit = i < text.Length && text[i] >= '0' && text[i] <= '9';
+                if (digit && start < 0)
+                    start = i;
+                if (!digit && start >= 0)
+                {
+                    string number = text.Substring(start, i - start);
+                    int value;
+                    if (number.Length <= 3 && int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out value) && value >= 1)
+                        return value;
+                    return -1;
+                }
+            }
+
+            return -1;
+        }
+
+        /// <summary>MText contents without formatting codes (\P, \f...;, \H...;, braces).</summary>
+        public static string PlainMText(string contents)
+        {
+            if (string.IsNullOrEmpty(contents))
+                return "";
+            StringBuilder text = new StringBuilder();
+            for (int i = 0; i < contents.Length; i++)
+            {
+                char ch = contents[i];
+                if (ch == '{' || ch == '}')
+                    continue;
+                if (ch != '\\' || i + 1 >= contents.Length)
+                {
+                    text.Append(ch);
+                    continue;
+                }
+
+                char code = contents[i + 1];
+                if (code == '\\' || code == '{' || code == '}')
+                {
+                    text.Append(code);
+                    i++;
+                }
+                else if (code == 'P' || code == 'p' || code == 'N' || code == '~')
+                {
+                    text.Append(' ');
+                    i++;
+                }
+                else
+                {
+                    int end = contents.IndexOf(';', i + 2);
+                    if (char.IsLetter(code) && end > 0)
+                        i = end;
+                    else
+                        i++;
+                }
+            }
+
+            return text.ToString();
+        }
+
+        /// <summary>"101": the floor number and a sequence number of <paramref name="digits"/> digits at least.</summary>
+        public static string FormatId(int floor, int seq, int digits)
+        {
+            return floor.ToString(CultureInfo.InvariantCulture) + seq.ToString("D" + digits.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>The digits of the sequence on a floor holding this many rooms: 2, or 3 above 99 rooms.</summary>
+        public static int DigitsFor(int roomsOnFloor)
+        {
+            return roomsOnFloor > 99 ? 3 : 2;
+        }
+
+        /// <summary>The first id of a floor that is not taken (the sequence starts at 1).</summary>
+        public static string NextFreeId(int floor, int roomsOnFloor, ICollection<string> taken)
+        {
+            int digits = DigitsFor(roomsOnFloor);
+            for (int seq = 1; ; seq++)
+            {
+                string id = FormatId(floor, seq, digits);
+                if (taken == null || !taken.Contains(id))
+                    return id;
+            }
+        }
+
+        /// <summary>
+        /// Ids for items already in list order: per floor 1, 2, 3... skipping the taken ids (and the ones given out here). The result
+        /// is aligned with <paramref name="floors"/> (the floor number of each item).
+        /// </summary>
+        public static string[] AssignIds(IList<int> floors, ICollection<string> taken)
+        {
+            Dictionary<int, int> count = new Dictionary<int, int>();
+            foreach (int floor in floors)
+            {
+                int c;
+                count.TryGetValue(floor, out c);
+                count[floor] = c + 1;
+            }
+
+            HashSet<string> used = new HashSet<string>(taken ?? new string[0], StringComparer.Ordinal);
+            Dictionary<int, int> next = new Dictionary<int, int>();
+            string[] ids = new string[floors.Count];
+            for (int i = 0; i < floors.Count; i++)
+            {
+                int floor = floors[i];
+                int seq;
+                next.TryGetValue(floor, out seq);
+                int digits = DigitsFor(count[floor]);
+                string id;
+                do
+                {
+                    seq++;
+                    id = FormatId(floor, seq, digits);
+                }
+                while (used.Contains(id));
+                next[floor] = seq;
+                used.Add(id);
+                ids[i] = id;
+            }
+
+            return ids;
+        }
+
+        /// <summary>
+        /// Gives the rooms their ids: the list is put in list order (<see cref="Layout"/>) and every room gets "&lt;floor&gt;&lt;seq&gt;".
+        /// The rooms' own ids (python's R1...) are replaced. Returns the layout (aligned with the list as it was before).
+        /// </summary>
+        public static FloorLayout AssignRoomIds(List<RoomItem> rooms, IList<FloorFrame> frames, double gapMm)
+        {
+            List<double[][]> polygons = new List<double[][]>();
+            List<double[]> points = new List<double[]>();
+            foreach (RoomItem room in rooms)
+            {
+                polygons.Add(room.Polygon);
+                bool ok = room.Polygon != null && room.Polygon.Length >= 3;
+                double[] label = room.LabelPoint;
+                points.Add(!ok ? null
+                    : label != null && label.Length >= 2 && ReviewGeometry.Contains(room.Polygon, label[0], label[1]) ? label
+                    : ReviewGeometry.InteriorPoint(room.Polygon));
+            }
+
+            FloorLayout layout = Layout(polygons, points, frames, gapMm);
+            List<RoomItem> sorted = new List<RoomItem>();
+            List<int> floors = new List<int>();
+            foreach (int index in layout.Order)
+            {
+                sorted.Add(rooms[index]);
+                floors.Add(layout.Floor[index]);
+            }
+
+            string[] ids = AssignIds(floors, null);
+            for (int i = 0; i < sorted.Count; i++)
+                sorted[i].Id = ids[i];
+            rooms.Clear();
+            rooms.AddRange(sorted);
+            return layout;
+        }
+
+        private sealed class Group
+        {
+            internal readonly List<int> Items = new List<int>();
+            internal int Frame = -1;
+            internal bool Invalid;
+            internal double MinX = double.MaxValue, MinY = double.MaxValue, MaxX = double.MinValue, MaxY = double.MinValue;
+            internal int Number;
+            internal bool Framed;
+        }
+
+        /// <summary>
+        /// The floors of the outlines and the list order. A point (the label point, else an interior point: <paramref name="points"/>
+        /// may be null or hold nulls) inside a frame puts the outline on that floor (the smallest frame wins); the others are chained into
+        /// floors when their boxes are less than <paramref name="gapMm"/> apart. Floors go left to right (floors whose X ranges overlap
+        /// by more than half of the narrower one form a column, top first), inside a floor rows go top to bottom (a row is half the median
+        /// height thick) and left to right. An outline with fewer than 3 vertices has no place: it is last, on a floor of its own.
+        /// </summary>
+        public static FloorLayout Layout(IList<double[][]> polygons, IList<double[]> points, IList<FloorFrame> frames, double gapMm)
+        {
+            int n = polygons.Count;
+            double gap = gapMm >= MinGapMm && gapMm <= MaxGapMm ? gapMm : DefaultGapMm;
+            FloorLayout result = new FloorLayout { Order = new int[n], Floor = new int[n], FloorIndex = new int[n] };
+            double[][] box = new double[n][];
+            for (int i = 0; i < n; i++)
+            {
+                double[][] polygon = polygons[i];
+                if (polygon == null || polygon.Length < 3)
+                    continue;
+                double[] b = { double.MaxValue, double.MaxValue, double.MinValue, double.MinValue };
+                foreach (double[] p in polygon)
+                {
+                    b[0] = Math.Min(b[0], p[0]);
+                    b[1] = Math.Min(b[1], p[1]);
+                    b[2] = Math.Max(b[2], p[0]);
+                    b[3] = Math.Max(b[3], p[1]);
+                }
+
+                box[i] = b;
+            }
+
+            // Frames, smallest first.
+            List<int> frameOrder = new List<int>();
+            if (frames != null)
+            {
+                for (int f = 0; f < frames.Count; f++)
+                {
+                    if (frames[f] != null && frames[f].Polygon != null && frames[f].Polygon.Length >= 3)
+                        frameOrder.Add(f);
+                }
+
+                frameOrder.Sort((a, b) =>
+                {
+                    int byArea = ReviewGeometry.AreaMm2(frames[a].Polygon, null).CompareTo(ReviewGeometry.AreaMm2(frames[b].Polygon, null));
+                    return byArea != 0 ? byArea : a.CompareTo(b);
+                });
+            }
+
+            int[] frameOf = new int[n];
+            for (int i = 0; i < n; i++)
+            {
+                frameOf[i] = -1;
+                if (box[i] == null || frameOrder.Count == 0)
+                    continue;
+                double[] p = points != null && i < points.Count ? points[i] : null;
+                if (p == null || p.Length < 2)
+                    p = ReviewGeometry.InteriorPoint(polygons[i]);
+                foreach (int f in frameOrder)
+                {
+                    if (ReviewGeometry.Contains(frames[f].Polygon, p[0], p[1]))
+                    {
+                        frameOf[i] = f;
+                        break;
+                    }
+                }
+            }
+
+            // Chain the rest by the distance of their boxes.
+            int[] parent = new int[n];
+            for (int i = 0; i < n; i++)
+                parent[i] = i;
+            for (int i = 0; i < n; i++)
+            {
+                if (box[i] == null || frameOf[i] >= 0)
+                    continue;
+                for (int j = i + 1; j < n; j++)
+                {
+                    if (box[j] == null || frameOf[j] >= 0)
+                        continue;
+                    double dx = Math.Max(0, Math.Max(box[i][0], box[j][0]) - Math.Min(box[i][2], box[j][2]));
+                    double dy = Math.Max(0, Math.Max(box[i][1], box[j][1]) - Math.Min(box[i][3], box[j][3]));
+                    if (dx < gap && dy < gap && Math.Sqrt(dx * dx + dy * dy) < gap)
+                    {
+                        int a = Find(parent, i), b = Find(parent, j);
+                        if (a != b)
+                            parent[Math.Max(a, b)] = Math.Min(a, b);
+                    }
+                }
+            }
+
+            List<Group> groups = new List<Group>();
+            Dictionary<int, Group> byFrame = new Dictionary<int, Group>();
+            Dictionary<int, Group> byRoot = new Dictionary<int, Group>();
+            Group invalid = null;
+            for (int i = 0; i < n; i++)
+            {
+                Group group;
+                if (box[i] == null)
+                {
+                    if (invalid == null)
+                    {
+                        invalid = new Group { Invalid = true };
+                        groups.Add(invalid);
+                    }
+
+                    group = invalid;
+                }
+                else if (frameOf[i] >= 0)
+                {
+                    if (!byFrame.TryGetValue(frameOf[i], out group))
+                    {
+                        byFrame[frameOf[i]] = group = new Group { Frame = frameOf[i] };
+                        groups.Add(group);
+                    }
+                }
+                else
+                {
+                    int root = Find(parent, i);
+                    if (!byRoot.TryGetValue(root, out group))
+                    {
+                        byRoot[root] = group = new Group();
+                        groups.Add(group);
+                    }
+                }
+
+                group.Items.Add(i);
+                if (box[i] != null)
+                {
+                    group.MinX = Math.Min(group.MinX, box[i][0]);
+                    group.MinY = Math.Min(group.MinY, box[i][1]);
+                    group.MaxX = Math.Max(group.MaxX, box[i][2]);
+                    group.MaxY = Math.Max(group.MaxY, box[i][3]);
+                }
+            }
+
+            List<Group> floors = OrderFloors(groups);
+            NumberFloors(floors, frames, result.Warnings);
+
+            List<int> order = new List<int>();
+            result.FloorNumbers = new int[floors.Count];
+            result.FloorFramed = new bool[floors.Count];
+            for (int fi = 0; fi < floors.Count; fi++)
+            {
+                Group floor = floors[fi];
+                result.FloorNumbers[fi] = floor.Number;
+                result.FloorFramed[fi] = floor.Framed;
+                foreach (int item in OrderRooms(floor, box))
+                {
+                    order.Add(item);
+                    result.Floor[item] = floor.Number;
+                    result.FloorIndex[item] = fi;
+                }
+            }
+
+            result.Order = order.ToArray();
+            return result;
+        }
+
+        private static int Find(int[] parent, int i)
+        {
+            while (parent[i] != i)
+            {
+                parent[i] = parent[parent[i]];
+                i = parent[i];
+            }
+
+            return i;
+        }
+
+        // Columns of floors that overlap in X (top first inside a column), the columns left to right, the floor of invalid outlines last.
+        private static List<Group> OrderFloors(List<Group> groups)
+        {
+            List<Group> valid = new List<Group>();
+            Group invalid = null;
+            foreach (Group group in groups)
+            {
+                if (group.Invalid)
+                    invalid = group;
+                else
+                    valid.Add(group);
+            }
+
+            int[] parent = new int[valid.Count];
+            for (int i = 0; i < parent.Length; i++)
+                parent[i] = i;
+            for (int i = 0; i < valid.Count; i++)
+            {
+                for (int j = i + 1; j < valid.Count; j++)
+                {
+                    double overlap = Math.Min(valid[i].MaxX, valid[j].MaxX) - Math.Max(valid[i].MinX, valid[j].MinX);
+                    double narrow = Math.Min(valid[i].MaxX - valid[i].MinX, valid[j].MaxX - valid[j].MinX);
+                    if (overlap >= 0 && overlap > 0.5 * narrow)
+                    {
+                        int a = Find(parent, i), b = Find(parent, j);
+                        if (a != b)
+                            parent[Math.Max(a, b)] = Math.Min(a, b);
+                    }
+                }
+            }
+
+            Dictionary<int, List<Group>> columns = new Dictionary<int, List<Group>>();
+            List<int> roots = new List<int>();
+            for (int i = 0; i < valid.Count; i++)
+            {
+                int root = Find(parent, i);
+                List<Group> column;
+                if (!columns.TryGetValue(root, out column))
+                {
+                    columns[root] = column = new List<Group>();
+                    roots.Add(root);
+                }
+
+                column.Add(valid[i]);
+            }
+
+            roots.Sort((a, b) =>
+            {
+                int byX = ColumnMinX(columns[a]).CompareTo(ColumnMinX(columns[b]));
+                return byX != 0 ? byX : a.CompareTo(b);
+            });
+            List<Group> floors = new List<Group>();
+            foreach (int root in roots)
+            {
+                List<Group> column = columns[root];
+                column.Sort((a, b) =>
+                {
+                    int byY = b.MaxY.CompareTo(a.MaxY);
+                    return byY != 0 ? byY : a.MinX.CompareTo(b.MinX);
+                });
+                floors.AddRange(column);
+            }
+
+            if (invalid != null)
+                floors.Add(invalid);
+            return floors;
+        }
+
+        private static double ColumnMinX(List<Group> column)
+        {
+            double min = double.MaxValue;
+            foreach (Group group in column)
+                min = Math.Min(min, group.MinX);
+            return min;
+        }
+
+        // The frame's number when its text has one (a duplicate warns), then 1, 2, ... in floor order for the others.
+        private static void NumberFloors(List<Group> floors, IList<FloorFrame> frames, List<string> warnings)
+        {
+            HashSet<int> used = new HashSet<int>();
+            foreach (Group floor in floors)
+            {
+                if (floor.Frame < 0)
+                    continue;
+                string text = frames[floor.Frame].Text;
+                int number = FirstInteger(text);
+                if (number < 0)
+                {
+                    if (!string.IsNullOrWhiteSpace(text))
+                        warnings.Add("floor frame text \"" + text.Trim() + "\" has no number from 1 to 999: the floor is numbered by its place");
+                    continue;
+                }
+
+                if (used.Contains(number))
+                {
+                    warnings.Add("two floor frames are numbered " + number.ToString(CultureInfo.InvariantCulture) + ": the later one is numbered by its place");
+                    continue;
+                }
+
+                used.Add(number);
+                floor.Number = number;
+                floor.Framed = true;
+            }
+
+            int next = 1;
+            foreach (Group floor in floors)
+            {
+                if (floor.Number > 0)
+                    continue;
+                while (used.Contains(next))
+                    next++;
+                floor.Number = next;
+                used.Add(next);
+            }
+        }
+
+        // Rows top to bottom (a row is half the median box height thick), left to right inside a row.
+        private static List<int> OrderRooms(Group floor, double[][] box)
+        {
+            List<int> items = new List<int>(floor.Items);
+            if (floor.Invalid)
+                return items;
+            List<double> heights = new List<double>();
+            foreach (int item in items)
+                heights.Add(box[item][3] - box[item][1]);
+            heights.Sort();
+            double median = heights.Count == 0 ? 0 : heights[heights.Count / 2];
+            double tolerance = Math.Max(median / 2, 1.0);
+            items.Sort((a, b) =>
+            {
+                int byY = ((box[b][1] + box[b][3]) / 2).CompareTo((box[a][1] + box[a][3]) / 2);
+                return byY != 0 ? byY : a.CompareTo(b);
+            });
+            List<int> ordered = new List<int>();
+            for (int start = 0; start < items.Count;)
+            {
+                double top = (box[items[start]][1] + box[items[start]][3]) / 2;
+                int end = start;
+                while (end < items.Count && top - (box[items[end]][1] + box[items[end]][3]) / 2 <= tolerance)
+                    end++;
+                List<int> row = items.GetRange(start, end - start);
+                row.Sort((a, b) =>
+                {
+                    int byX = ((box[a][0] + box[a][2]) / 2).CompareTo((box[b][0] + box[b][2]) / 2);
+                    return byX != 0 ? byX : a.CompareTo(b);
+                });
+                ordered.AddRange(row);
+                start = end;
+            }
+
+            return ordered;
+        }
+    }
+
     public enum ReviewEditKind
     {
         Rename,
@@ -527,6 +1064,9 @@ namespace HvacAiCadAddin.Review
         public readonly List<DraftRoom> Drafts = new List<DraftRoom>();
         public readonly List<RoomItem> Rooms = new List<RoomItem>();
         public readonly List<DraftRoom> Skipped = new List<DraftRoom>();
+
+        /// <summary>Old row id to the id Commit writes (every row of <see cref="Rooms"/> that was renumbered; docs/ROOM_ORDER_PLAN.md).</summary>
+        public readonly Dictionary<string, string> IdMap = new Dictionary<string, string>(StringComparer.Ordinal);
     }
 
     /// <summary>The review state: the drafts read from the drawing, their flags, and the planning of edits.</summary>
@@ -622,9 +1162,14 @@ namespace HvacAiCadAddin.Review
                 _rooms.Add(room);
             }
 
-            foreach (DraftRoom room in needId)
+            // Floors and list order first (they only need the outlines), then the ids of the rows that have none: the next free number
+            // of the floor that holds the row (docs/ROOM_ORDER_PLAN.md; it used to be U<n>).
+            Relayout();
+            foreach (DraftRoom room in _rooms)
             {
-                room.Id = NextUserId(taken);
+                if (!needId.Contains(room))
+                    continue;
+                room.Id = NextFreeIdOnFloor(room.Floor, taken, null, 0);
                 taken.Add(room.Id);
                 if (room.Key != null)
                     _assigned[room.Key] = room.Id;
@@ -633,24 +1178,109 @@ namespace HvacAiCadAddin.Review
             }
         }
 
-        /// <summary>The next free "U<n>".</summary>
-        public string NextUserId()
+        /// <summary>The floor frames the CAD side read from layer HVAC-FLOOR (the list order and the ids use them).</summary>
+        public IList<FloorFrame> Frames = new List<FloorFrame>();
+
+        /// <summary>Rooms closer than this (mm) are on one floor when no frame says otherwise.</summary>
+        public double FloorGapMm = RoomOrder.DefaultGapMm;
+
+        /// <summary>What the last floor layout said (duplicate frame numbers, frame text without a number).</summary>
+        public readonly List<string> FloorWarnings = new List<string>();
+
+        // Floors and order of the rows: sets each row's Floor and puts the list in list order.
+        private void Relayout()
         {
-            HashSet<string> taken = new HashSet<string>(StringComparer.Ordinal);
-            foreach (DraftRoom room in _rooms)
-                taken.Add(room.Id);
-            return NextUserId(taken);
+            FloorLayout layout = LayoutOf(null);
+            List<DraftRoom> sorted = new List<DraftRoom>();
+            foreach (int index in layout.Order)
+            {
+                _rooms[index].Floor = layout.Floor[index];
+                sorted.Add(_rooms[index]);
+            }
+
+            _rooms.Clear();
+            _rooms.AddRange(sorted);
+            FloorWarnings.Clear();
+            FloorWarnings.AddRange(layout.Warnings);
         }
 
-        private string NextUserId(HashSet<string> taken)
+        // The layout of the rows plus (optionally) one more outline at the end.
+        private FloorLayout LayoutOf(double[][] extra)
         {
-            HashSet<string> mapped = new HashSet<string>(_assigned.Values, StringComparer.Ordinal);
-            for (int n = 1; ; n++)
+            List<double[][]> polygons = new List<double[][]>();
+            List<double[]> points = new List<double[]>();
+            foreach (DraftRoom room in _rooms)
             {
-                string id = "U" + n.ToString(CultureInfo.InvariantCulture);
-                if (!taken.Contains(id) && !mapped.Contains(id))
-                    return id;
+                polygons.Add(room.Polygon);
+                points.Add(room.Polygon != null && room.Polygon.Length >= 3 ? LabelPointOf(room) : null);
             }
+
+            if (extra != null)
+            {
+                polygons.Add(extra);
+                points.Add(null);
+            }
+
+            return RoomOrder.Layout(polygons, points, Frames, FloorGapMm);
+        }
+
+        // The next free id of a floor; ids that rows had before (and are gone now) are not given again while this model lives.
+        private string NextFreeIdOnFloor(int floor, ICollection<string> taken, ICollection<string> extraTaken, int newRooms)
+        {
+            HashSet<string> all = new HashSet<string>(_assigned.Values, StringComparer.Ordinal);
+            foreach (DraftRoom room in _rooms)
+            {
+                if (room.Id != null)
+                    all.Add(room.Id);
+            }
+
+            if (taken != null)
+                all.UnionWith(taken);
+            if (extraTaken != null)
+                all.UnionWith(extraTaken);
+            int onFloor = newRooms;
+            foreach (DraftRoom room in _rooms)
+                onFloor += room.Floor == floor ? 1 : 0;
+            return RoomOrder.NextFreeId(floor, onFloor, all);
+        }
+
+        /// <summary>
+        /// The id a new outline gets: the next free number of the floor that would hold it (the floor of the rows it chains to, the frame
+        /// it lies in, else a floor of its own). <paramref name="extraTaken"/> are ids to avoid besides the rows' own.
+        /// </summary>
+        public string NextIdFor(double[][] polygon, ICollection<string> extraTaken = null)
+        {
+            FloorLayout layout = LayoutOf(polygon);
+            int last = _rooms.Count;
+            int floor = -1;
+            for (int i = 0; i < _rooms.Count && floor < 0; i++)
+            {
+                if (layout.FloorIndex[i] == layout.FloorIndex[last])
+                    floor = _rooms[i].Floor;
+            }
+
+            if (floor < 0)
+            {
+                if (layout.FloorFramed[layout.FloorIndex[last]])
+                {
+                    floor = layout.Floor[last];
+                }
+                else
+                {
+                    floor = 0;
+                    foreach (DraftRoom room in _rooms)
+                        floor = Math.Max(floor, room.Floor);
+                    floor++;
+                }
+            }
+
+            return NextFreeIdOnFloor(floor, null, extraTaken, 1);
+        }
+
+        /// <summary>The id of a new outline known only by a point inside it (add_boundary, the Add room button).</summary>
+        public string NextIdAt(double x, double y)
+        {
+            return NextIdFor(new[] { new[] { x - 1, y - 1 }, new[] { x + 1, y - 1 }, new[] { x + 1, y + 1 }, new[] { x - 1, y + 1 } });
         }
 
         /// <summary>The warnings of one row (empty when it looks right).</summary>
@@ -775,7 +1405,7 @@ namespace HvacAiCadAddin.Review
                     return null;
                 }
 
-                return new ReviewEdit { Kind = ReviewEditKind.Add, Points = op.Points, Name = op.Name ?? "", NewId = NextUserId(), RoomKind = NormalKind(op.Kind) ?? "room" };
+                return new ReviewEdit { Kind = ReviewEditKind.Add, Points = op.Points, Name = op.Name ?? "", NewId = NextIdFor(op.Points), RoomKind = NormalKind(op.Kind) ?? "room" };
             }
 
             if (name == "add_boundary" || name == "add_from_polyline")
@@ -789,7 +1419,7 @@ namespace HvacAiCadAddin.Review
                 return new ReviewEdit
                 {
                     Kind = name == "add_boundary" ? ReviewEditKind.AddBoundary : ReviewEditKind.AddFromPolyline,
-                    X = op.X, Y = op.Y, Name = op.Name ?? "", NewId = NextUserId(), RoomKind = NormalKind(op.Kind) ?? "room"
+                    X = op.X, Y = op.Y, Name = op.Name ?? "", NewId = NextIdAt(op.X, op.Y), RoomKind = NormalKind(op.Kind) ?? "room"
                 };
             }
 
@@ -905,6 +1535,8 @@ namespace HvacAiCadAddin.Review
                     room.Polygon = moved;
                     break;
             }
+
+            Relayout();
         }
 
         /// <summary>The label position: the one Python chose while it is still inside the outline, else an interior point.</summary>
@@ -922,6 +1554,16 @@ namespace HvacAiCadAddin.Review
         /// interior point. Outlines that cannot be written (under 3 vertices, no area) are listed as skipped and stay drafts.
         /// </summary>
         public ReviewCommit BuildCommit()
+        {
+            return BuildCommit(null);
+        }
+
+        /// <summary>
+        /// As above, and (docs/ROOM_ORDER_PLAN.md) the rooms written are renumbered per floor in list order, skipping
+        /// <paramref name="taken"/> (the ids committed rooms outside this review keep) and the ids of the drafts left unwritten;
+        /// <see cref="ReviewCommit.IdMap"/> says old id to new id.
+        /// </summary>
+        public ReviewCommit BuildCommit(ICollection<string> taken)
         {
             ReviewCommit commit = new ReviewCommit();
             foreach (DraftRoom draft in _rooms)
@@ -945,6 +1587,25 @@ namespace HvacAiCadAddin.Review
                     LabelPoint = label,
                     Polygon = draft.Polygon
                 });
+            }
+
+            HashSet<string> keep = new HashSet<string>(taken ?? new string[0], StringComparer.Ordinal);
+            foreach (DraftRoom skipped in commit.Skipped)
+            {
+                if (skipped.Id != null)
+                    keep.Add(skipped.Id);
+            }
+
+            List<int> floors = new List<int>();
+            foreach (DraftRoom draft in commit.Drafts)
+                floors.Add(draft.Floor);
+            string[] ids = RoomOrder.AssignIds(floors, keep);
+            for (int i = 0; i < ids.Length; i++)
+            {
+                DraftRoom draft = commit.Drafts[i];
+                commit.Rooms[i].Id = ids[i];
+                if (draft.Id != null && !string.Equals(draft.Id, ids[i], StringComparison.Ordinal))
+                    commit.IdMap[draft.Id] = ids[i];
             }
 
             return commit;
@@ -1132,6 +1793,12 @@ namespace HvacAiCadAddin.Review
         /// <summary>Version 2: the committed rooms reopened in place, as they were (Cancel restores them).</summary>
         public readonly List<ReviewSnapshot> Snapshots = new List<ReviewSnapshot>();
 
+        /// <summary>
+        /// docs/ROOM_ORDER_PLAN.md: the floor gap (mm) this review was made with (0 = not recorded: the remembered setting counts). Encoded
+        /// after the snapshots only when set, so an older reader ignores it.
+        /// </summary>
+        public double FloorGapMm;
+
         /// <summary>False for a context made by a reopen alone: "Recompute from walls" is unavailable.</summary>
         public bool HasWallLayers
         {
@@ -1170,6 +1837,7 @@ namespace HvacAiCadAddin.Review
                 context.MaxOpening = settings.MaxOpening;
                 context.MinRoomAreaM2 = settings.MinRoomAreaM2;
                 context.MinRoomWidth = settings.MinRoomWidth;
+                context.FloorGapMm = settings.FloorGapMm;
             }
 
             context.SetBridges(bridges);
@@ -1324,6 +1992,8 @@ namespace HvacAiCadAddin.Review
                 }
             }
 
+            if (FloorGapMm > 0)
+                values.Add(Pair(40, FloorGapMm));
             return values;
         }
 
@@ -1389,6 +2059,9 @@ namespace HvacAiCadAddin.Review
 
                         context.Snapshots.Add(snapshot);
                     }
+
+                    if (read.More)
+                        context.FloorGapMm = read.Real();
                 }
 
                 return context;
@@ -1516,7 +2189,8 @@ namespace HvacAiCadAddin.Review
         /// when there is no such single room; the other rows are replaced by the rooms found again, except those that lie on a kept row (a
         /// point inside one is inside the other). Rooms found again that only partly overlap a kept row are added; the window flags both.
         /// </summary>
-        public static RecomputePlan Plan(IList<DraftRoom> drafts, ReviewContext context, IList<RoomItem> found)
+        public static RecomputePlan Plan(IList<DraftRoom> drafts, ReviewContext context, IList<RoomItem> found,
+            Func<RoomItem, ICollection<string>, string> freeId = null)
         {
             RecomputePlan plan = new RecomputePlan();
             List<RoomItem> usable = new List<RoomItem>();
@@ -1631,7 +2305,7 @@ namespace HvacAiCadAddin.Review
                     adding.Add(room);
             }
 
-            // Python's own ids stay where no kept or carried row has them; the others get the first free R<n> afterwards.
+            // Python's own ids stay where no kept or carried row has them; the others get a free id afterwards (<paramref name="freeId"/>, else the first free R<n>).
             string[] ids = new string[adding.Count];
             for (int i = 0; i < adding.Count; i++)
             {
@@ -1647,7 +2321,7 @@ namespace HvacAiCadAddin.Review
             {
                 if (ids[i] == null)
                 {
-                    ids[i] = NextFree(taken);
+                    ids[i] = freeId != null ? freeId(adding[i], taken) : NextFree(taken);
                     taken.Add(ids[i]);
                 }
 

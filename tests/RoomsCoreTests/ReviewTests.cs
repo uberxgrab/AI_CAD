@@ -49,6 +49,261 @@ namespace RoomsCoreTests
             Check.Case("review: test script", Script);
             Check.Case("review: a scripted session end to end", Session);
             Check.Case("review: settings", Settings);
+            Check.Case("floors: text numbers and MText codes", FloorText);
+            Check.Case("floors: side by side along X are not interleaved", FloorsAlongX);
+            Check.Case("floors: stacked along Y, top first", FloorsAlongY);
+            Check.Case("floors: the gap with and without frames", FloorGap);
+            Check.Case("floors: frame numbers, none, duplicates", FloorFrameNumbers);
+            Check.Case("floors: more than 99 rooms on a floor", ManyRooms);
+            Check.Case("floors: a new draft gets the next free number of its floor and sits among its neighbours", NewDraft);
+            Check.Case("floors: commit renumbers per floor and skips ids that stay", CommitRenumber);
+            Check.Case("floors: the floor gap is remembered", FloorGapSettings);
+        }
+
+        private static RoomItem Item(double[][] polygon)
+        {
+            return new RoomItem { Id = "R?", Kind = "room", Name = "", Polygon = polygon };
+        }
+
+        // A row of n boxes (2 x 2 m, 0.5 m apart) at (x, y), left to right.
+        private static List<RoomItem> Row(int n, double x, double y)
+        {
+            List<RoomItem> items = new List<RoomItem>();
+            for (int i = 0; i < n; i++)
+                items.Add(Item(Box(x + i * 2500, y, 2, 2)));
+            return items;
+        }
+
+        private static string IdsAndX(List<RoomItem> rooms)
+        {
+            List<string> parts = new List<string>();
+            foreach (RoomItem room in rooms)
+                parts.Add(room.Id);
+            return string.Join(" ", parts);
+        }
+
+        private static void FloorText()
+        {
+            Check.Equal("T3", 3, RoomOrder.FirstInteger("T3"));
+            Check.Equal("TẦNG 3", 3, RoomOrder.FirstInteger("TẦNG 3"));
+            Check.Equal("3F", 3, RoomOrder.FirstInteger("3F"));
+            Check.Equal("the first integer counts", 2, RoomOrder.FirstInteger("T2 (cao 3.6)"));
+            Check.Equal("no digit", -1, RoomOrder.FirstInteger("MAI"));
+            Check.Equal("zero is no floor", -1, RoomOrder.FirstInteger("T0"));
+            Check.Equal("four digits are no floor", -1, RoomOrder.FirstInteger("2024"));
+            Check.Equal("null", -1, RoomOrder.FirstInteger(null));
+            Check.Equal("MText codes are dropped", "TẦNG 4 mái", RoomOrder.PlainMText("{\\fArial|b0|i0;TẦNG 4}\\P{\\H2.5x;mái}").Replace("  ", " ").Trim());
+            Check.Equal("an escaped backslash stays", "a\\b", RoomOrder.PlainMText("a\\\\b"));
+            Check.Equal("ids", "101 1001 207", RoomOrder.FormatId(1, 1, 2) + " " + RoomOrder.FormatId(1, 1, 3) + " " + RoomOrder.FormatId(2, 7, 2));
+        }
+
+        private static void FloorsAlongX()
+        {
+            // Two floors, 40 m apart along X (far more than the gap), their rooms listed in the order arch_rooms.py gives them: by
+            // -y, so the rows of both floors interleave. Floor A has two rows of two rooms, floor B one row of three.
+            List<RoomItem> rooms = new List<RoomItem>();
+            rooms.AddRange(Row(3, 60000, 5000));     // B top
+            rooms.AddRange(Row(2, 0, 5000));         // A top row
+            rooms.AddRange(Row(2, 0, 0));            // A bottom row
+            rooms[0].Name = "B1"; rooms[1].Name = "B2"; rooms[2].Name = "B3";
+            rooms[3].Name = "A1"; rooms[4].Name = "A2"; rooms[5].Name = "A3"; rooms[6].Name = "A4";
+            FloorLayout layout = RoomOrder.AssignRoomIds(rooms, null, RoomOrder.DefaultGapMm);
+            List<string> text = new List<string>();
+            foreach (RoomItem room in rooms)
+                text.Add(room.Name + "=" + room.Id);
+            Check.Equal("floor A (left) is floor 1: top row then bottom row, left to right; floor B is 2", "A1=101 A2=102 A3=103 A4=104 B1=201 B2=202 B3=203", string.Join(" ", text));
+            Check.Equal("two floors", 2, layout.FloorNumbers.Length);
+            Check.Equal("no warnings", 0, layout.Warnings.Count);
+        }
+
+        private static void FloorsAlongY()
+        {
+            // Floor 1 at y 0, floor 2 100 m above it (same X range): stacked, so the top one is first.
+            List<RoomItem> rooms = new List<RoomItem>();
+            rooms.AddRange(Row(2, 0, 0));
+            rooms.AddRange(Row(2, 0, 100000));
+            rooms[0].Name = "low1"; rooms[1].Name = "low2"; rooms[2].Name = "high1"; rooms[3].Name = "high2";
+            RoomOrder.AssignRoomIds(rooms, null, RoomOrder.DefaultGapMm);
+            List<string> text = new List<string>();
+            foreach (RoomItem room in rooms)
+                text.Add(room.Name + "=" + room.Id);
+            Check.Equal("the upper floor is first", "high1=101 high2=102 low1=201 low2=202", string.Join(" ", text));
+            // A grid: columns left to right, inside a column top to bottom.
+            rooms = new List<RoomItem>();
+            rooms.AddRange(Row(1, 0, 0)); rooms.AddRange(Row(1, 0, 100000)); rooms.AddRange(Row(1, 50000, 0)); rooms.AddRange(Row(1, 50000, 100000));
+            rooms[0].Name = "L-low"; rooms[1].Name = "L-high"; rooms[2].Name = "R-low"; rooms[3].Name = "R-high";
+            RoomOrder.AssignRoomIds(rooms, null, RoomOrder.DefaultGapMm);
+            text.Clear();
+            foreach (RoomItem room in rooms)
+                text.Add(room.Name + "=" + room.Id);
+            Check.Equal("left column top to bottom, then the right one", "L-high=101 L-low=201 R-high=301 R-low=401", string.Join(" ", text));
+        }
+
+        private static void FloorGap()
+        {
+            // Two groups 3 m apart: one floor by the 4 m gap, two floors with a 2 m gap, and two floors when frames say so.
+            List<RoomItem> rooms = new List<RoomItem>();
+            rooms.AddRange(Row(2, 0, 0));
+            rooms.AddRange(Row(2, 5000 + 3000, 0));   // the first group ends at x = 4500 + 2000... 
+            FloorLayout layout = RoomOrder.AssignRoomIds(rooms, null, 4000);
+            Check.Equal("boxes 3.5 m apart chain into one floor with the 4 m gap", 1, layout.FloorNumbers.Length);
+            Check.Equal("ids 101..104", "101 102 103 104", IdsAndX(rooms));
+            rooms = new List<RoomItem>();
+            rooms.AddRange(Row(2, 0, 0));
+            rooms.AddRange(Row(2, 8000, 0));
+            layout = RoomOrder.AssignRoomIds(rooms, null, 2000);
+            Check.Equal("two floors with a 2 m gap", 2, layout.FloorNumbers.Length);
+            Check.Equal("ids by floor", "101 102 201 202", IdsAndX(rooms));
+            Check.Equal("a gap out of range falls back to 4 m", 1, RoomOrder.Layout(new[] { Box(0, 0, 2, 2), Box(5000, 0, 2, 2) }, null, null, 5).FloorNumbers.Length);
+
+            // Frames: the same two groups 3 m apart, each in its own frame, are two floors although the gap would chain them.
+            rooms = new List<RoomItem>();
+            rooms.AddRange(Row(2, 0, 0));
+            rooms.AddRange(Row(2, 8000, 0));
+            List<FloorFrame> frames = new List<FloorFrame>
+            {
+                new FloorFrame { Polygon = Box(-1000, -1000, 7.5, 4), Text = "T1" },
+                new FloorFrame { Polygon = Box(7500, -1000, 7.5, 4), Text = "T2" }
+            };
+            layout = RoomOrder.AssignRoomIds(rooms, frames, 20000);
+            Check.Equal("two frames, two floors whatever the gap", "101 102 201 202", IdsAndX(rooms));
+            // A room outside every frame is clustered by distance on its own floor.
+            rooms = new List<RoomItem>();
+            rooms.AddRange(Row(2, 0, 0));
+            rooms.Add(Item(Box(40000, 0, 2, 2)));
+            frames = new List<FloorFrame> { new FloorFrame { Polygon = Box(-1000, -1000, 7.5, 4), Text = "T2" } };
+            layout = RoomOrder.AssignRoomIds(rooms, frames, 4000);
+            Check.Equal("the framed floor keeps its number 2, the free room is floor 1 by order numbers (skipping 2)", "201 202 101", IdsAndX(rooms));
+        }
+
+        private static void FloorFrameNumbers()
+        {
+            List<RoomItem> rooms = new List<RoomItem>();
+            rooms.AddRange(Row(1, 0, 0));
+            rooms.AddRange(Row(1, 30000, 0));
+            rooms.AddRange(Row(1, 60000, 0));
+            List<FloorFrame> frames = new List<FloorFrame>
+            {
+                new FloorFrame { Polygon = Box(-1000, -1000, 4, 4), Text = "TẦNG 5" },
+                new FloorFrame { Polygon = Box(29000, -1000, 4, 4), Text = "mái" },
+                new FloorFrame { Polygon = Box(59000, -1000, 4, 4), Text = "T5" }
+            };
+            FloorLayout layout = RoomOrder.AssignRoomIds(rooms, frames, 4000);
+            Check.Equal("5, then a frame without a number takes the first free order number (1), the duplicate 5 the next (2)", "501 101 201", IdsAndX(rooms));
+            Check.Equal("two warnings (no number, duplicate)", 2, layout.Warnings.Count);
+            Check.Contains("the warning names the text", layout.Warnings[0], "mái");
+            Check.Contains("and the duplicate", layout.Warnings[1], "5");
+            // No frames at all: order numbers.
+            rooms = new List<RoomItem>(); rooms.AddRange(Row(1, 0, 0)); rooms.AddRange(Row(1, 30000, 0));
+            RoomOrder.AssignRoomIds(rooms, new List<FloorFrame>(), 4000);
+            Check.Equal("no frames", "101 201", IdsAndX(rooms));
+            // A frame holding no room is ignored; the smallest of two nested frames wins.
+            rooms = new List<RoomItem>(); rooms.AddRange(Row(1, 0, 0));
+            frames = new List<FloorFrame>
+            {
+                new FloorFrame { Polygon = Box(-50000, -50000, 100, 100), Text = "T9" },
+                new FloorFrame { Polygon = Box(-1000, -1000, 4, 4), Text = "T3" },
+                new FloorFrame { Polygon = Box(200000, 0, 4, 4), Text = "T1" }
+            };
+            RoomOrder.AssignRoomIds(rooms, frames, 4000);
+            Check.Equal("the inner frame names the floor", "301", IdsAndX(rooms));
+        }
+
+        private static void ManyRooms()
+        {
+            List<RoomItem> rooms = new List<RoomItem>();
+            for (int r = 0; r < 10; r++)
+                rooms.AddRange(Row(10, 0, -r * 2500));      // 100 rooms
+            RoomOrder.AssignRoomIds(rooms, null, 4000);
+            Check.Equal("100 rooms: 3 digits", "1001", rooms[0].Id);
+            Check.Equal("the last", "1100", rooms[99].Id);
+            Check.Equal("ids are unique", 100, new HashSet<string>(System.Linq.Enumerable.Select(rooms, x => x.Id)).Count);
+            rooms = new List<RoomItem>();
+            for (int r = 0; r < 9; r++)
+                rooms.AddRange(Row(11, 0, -r * 2500));      // 99 rooms
+            RoomOrder.AssignRoomIds(rooms, null, 4000);
+            Check.Equal("99 rooms: 2 digits", "101", rooms[0].Id);
+            Check.Equal("the last is 199", "199", rooms[98].Id);
+            // A floor of 100 rooms and another of 2: only the big one uses 3 digits.
+            rooms = new List<RoomItem>();
+            for (int r = 0; r < 10; r++)
+                rooms.AddRange(Row(10, 0, -r * 2500));
+            rooms.AddRange(Row(2, 100000, 0));
+            RoomOrder.AssignRoomIds(rooms, null, 4000);
+            Check.Equal("the small floor stays on 2 digits", "201 202", rooms[100].Id + " " + rooms[101].Id);
+        }
+
+        private static ReviewModel Floors2()
+        {
+            // Floor 1: R1 R2 on one row; floor 2 (40 m to the right): R3.
+            return Model(Room("R3", "C", Box(40000, 0, 4, 3)), Room("R2", "B", Box(5000, 0, 4, 3)), Room("R1", "A", Box(0, 0, 4, 3)));
+        }
+
+        private static void NewDraft()
+        {
+            ReviewModel model = Floors2();
+            Check.Equal("sorted by floor, left to right whatever the drawing order", "R1 R2 R3", string.Join(" ", System.Linq.Enumerable.Select(model.Rooms, r => r.Id)));
+            Check.Equal("floor numbers", "1 1 2", string.Join(" ", System.Linq.Enumerable.Select(model.Rooms, r => r.Floor.ToString())));
+            // The user draws a polyline next to R2 on floor 1, in the row below it (2 m below): it has no id yet.
+            DraftRoom drawn = Room(null, "", Box(5000, -4000, 2, 2), key: "HD");
+            drawn.Source = null;
+            model.Sync(new[] { Room("R3", "C", Box(40000, 0, 4, 3)), drawn, Room("R2", "B", Box(5000, 0, 4, 3)), Room("R1", "A", Box(0, 0, 4, 3)) });
+            Check.Equal("the new draft takes the next free number of floor 1", "101", model.Find("101") == null ? "" : "101");
+            Check.Equal("ids stay with their rows", "HD", model.Find("101").Key);
+            Check.Equal("the list: R1, R2 (row 1), the draft (row below), then floor 2", "R1 R2 101 R3", string.Join(" ", System.Linq.Enumerable.Select(model.Rooms, r => r.Id)));
+            // Read again in another order, a row is added in front: nobody changes id.
+            model.Sync(new[] { drawn, Room("R1", "A", Box(0, 0, 4, 3)), Room("R2", "B", Box(5000, 0, 4, 3)), Room("R3", "C", Box(40000, 0, 4, 3)) });
+            Check.Equal("same ids, same order", "R1 R2 101 R3", string.Join(" ", System.Linq.Enumerable.Select(model.Rooms, r => r.Id)));
+            // Planned edits: an outline on floor 2 and one on floor 1 get the next numbers of their floors.
+            string error;
+            ReviewEdit onFloor2 = model.Plan(new ReviewOp { Op = "add_polyline", Points = Box(46000, 0, 2, 2) }, out error);
+            Check.Equal("floor 2: the next free number is 201", "201", onFloor2.NewId);
+            model.Apply(onFloor2);
+            Check.Equal("it sits next to R3, in the list", "R1 R2 101 R3 201", string.Join(" ", System.Linq.Enumerable.Select(model.Rooms, r => r.Id)));
+            ReviewEdit atPoint = model.Plan(new ReviewOp { Op = "add_boundary", X = 1000, Y = 6000 }, out error);
+            Check.Equal("a point near floor 1: 102", "102", atPoint.NewId);
+            ReviewEdit far = model.Plan(new ReviewOp { Op = "add_boundary", X = 500000, Y = 6000 }, out error);
+            Check.Equal("a point far from everything is a new floor (3): 301", "301", far.NewId);
+            model.Apply(model.Plan(new ReviewOp { Op = "delete", Id = "R2" }, out error));
+            Check.Equal("deleting a row keeps the others in order", "R1 101 R3 201", string.Join(" ", System.Linq.Enumerable.Select(model.Rooms, r => r.Id)));
+        }
+
+        private static void CommitRenumber()
+        {
+            ReviewModel model = Floors2();
+            ReviewCommit commit = model.BuildCommit();
+            Check.Equal("renumbered by floor", "101 102 201", string.Join(" ", System.Linq.Enumerable.Select(commit.Rooms, r => r.Id)));
+            Check.Equal("old to new", "R1>101 R2>102 R3>201", string.Join(" ", System.Linq.Enumerable.Select(commit.IdMap, p => p.Key + ">" + p.Value)));
+            // Committed rooms outside the review keep 101 and 103: the review's floor 1 rooms get 102 and 104.
+            commit = model.BuildCommit(new[] { "101", "103" });
+            Check.Equal("ids that stay are skipped", "102 104 201", string.Join(" ", System.Linq.Enumerable.Select(commit.Rooms, r => r.Id)));
+            // A row already numbered right is not in the map; a draft left unwritten keeps its id out of the new numbers.
+            ReviewModel again = Model(Room("101", "A", Box(0, 0, 4, 3)), Room("102", "B", Box(5000, 0, 4, 3)), Room("103", "bad", new[] { new[] { 0.0, 0 }, new[] { 1.0, 1 } }));
+            commit = again.BuildCommit();
+            Check.Equal("nothing to map", 0, commit.IdMap.Count);
+            Check.Equal("the unwritten draft's id is still 103", "103", commit.Skipped[0].Id);
+            // The user's rows: a reopened room and a new one are renumbered together, swapped ids are safe.
+            ReviewModel swap = Model(Room("102", "A", Box(0, 0, 4, 3)), Room("101", "B", Box(5000, 0, 4, 3)));
+            commit = swap.BuildCommit();
+            Check.Equal("list order decides: the left room (102) becomes 101", "102>101 101>102", string.Join(" ", System.Linq.Enumerable.Select(commit.IdMap, p => p.Key + ">" + p.Value)));
+        }
+
+        private static void FloorGapSettings()
+        {
+            Check.Near("default 4000", 4000, new RoomsSettings().FloorGapMm);
+            RoomsSettings back = RoomsSettings.Deserialize(new RoomsSettings { FloorGapMm = 2500 }.Serialize());
+            Check.Near("remembered", 2500, back.FloorGapMm);
+            Check.Near("out of range values keep the default", 4000, RoomsSettings.Deserialize("floorgap=5").FloorGapMm);
+            Check.Near("an old file has none", 4000, RoomsSettings.Deserialize("walls=A").FloorGapMm);
+            RoomsSettings bad = new RoomsSettings { FloorGapMm = 50 };
+            bad.WallLayers.Add("A");
+            string error;
+            Check.False("50 mm is refused", bad.IsValid(out error));
+            Check.Contains("and says why", error, "floors");
+            ReviewContext context = ReviewContext.From(new RoomsSettings { FloorGapMm = 2500 }, null);
+            Check.Near("the review context keeps the gap", 2500, ReviewContext.Decode(context.Encode()).FloorGapMm);
+            context.FloorGapMm = 0;
+            Check.Near("none recorded reads as 0", 0, ReviewContext.Decode(context.Encode()).FloorGapMm);
         }
 
         private static void Areas()
@@ -108,19 +363,22 @@ namespace RoomsCoreTests
             model.Sync(new[] { a, drawn, copy });
             Check.Equal("three rows", 3, model.Rooms.Count);
             Check.Equal("the tagged row keeps its id", "R1", model.Rooms[0].Id);
-            Check.Equal("an outline without a tag becomes U1", "U1", model.Rooms[1].Id);
+            // The three outlines are 6 m apart (more than the 4 m floor gap): three floors, numbered left to right.
+            Check.Equal("an outline without a tag takes the next free number of its floor (floor 2)", "201", model.Rooms[1].Id);
             Check.Equal("and counts as drawn by the user", DraftRoom.SourceUser, model.Rooms[1].Source);
-            Check.Equal("a copy of a tagged outline gets its own id", "U2", model.Rooms[2].Id);
+            Check.Equal("a copy of a tagged outline gets its own id (floor 3)", "301", model.Rooms[2].Id);
             // The drawing is read again: the same handles keep the same ids even when another row is added in front.
             DraftRoom added = Room(null, "", Box(30000, 0, 2, 2), key: "H1");
             model.Sync(new[] { added, a, drawn, copy });
-            Check.Equal("the same handle keeps U1", "H9", model.Find("U1").Key);
-            Check.Equal("the same copy keeps U2", "HC", model.Find("U2").Key);
-            Check.Equal("the new outline takes the next free id", "U3", model.Rooms[0].Id);
+            Check.Equal("the same handle keeps 201", "H9", model.Find("201").Key);
+            Check.Equal("the same copy keeps 301", "HC", model.Find("301").Key);
+            Check.Equal("the new outline (floor 4, last in the list) takes 401", "401", model.Rooms[3].Id);
+            Check.Equal("the list is in floor order whatever the drawing order", "R1 201 301 401", string.Join(" ", System.Linq.Enumerable.Select(model.Rooms, r => r.Id)));
             // A row that vanished takes its id with it, and a deleted U id is not reused for another row of the session.
             model.Sync(new[] { a, drawn });
             Check.Equal("two rows", 2, model.Rooms.Count);
-            Check.Equal("NextUserId skips remembered ids", "U4", model.NextUserId());
+            Check.Equal("a new outline on floor 2 takes the next number", "202", model.NextIdFor(Box(11000, 3000, 1, 1)));
+            Check.Equal("a deleted id is not given again while the model lives (floor 3 was the copy's)", "302", model.NextIdFor(Box(20000, 0, 1, 1)));
         }
 
         private static void Flags()
@@ -166,7 +424,7 @@ namespace RoomsCoreTests
             Check.Equal("a vertex that is not there is refused", null, model.Plan(new ReviewOp { Op = "move_vertex", Id = "R1", Index = 4, X = 0, Y = 0 }, out error));
             Check.Equal("NaN is refused", null, model.Plan(new ReviewOp { Op = "move_vertex", Id = "R1", Index = 0, X = double.NaN, Y = 0 }, out error));
             ReviewEdit add = model.Plan(new ReviewOp { Op = "add_polyline", Points = Box(20000, 0, 2, 2) }, out error);
-            Check.Equal("an added outline gets the next user id", "U1", add.NewId);
+            Check.Equal("an added outline on a floor of its own gets its first number", "201", add.NewId);
             Check.Equal("two points are not an outline", null, model.Plan(new ReviewOp { Op = "add_polyline", Points = new[] { new[] { 0.0, 0 }, new[] { 1.0, 1 } } }, out error));
             Check.Equal("unknown operations are refused", null, model.Plan(new ReviewOp { Op = "explode", Id = "R1" }, out error));
             Check.Equal("empty operations are refused", null, model.Plan(new ReviewOp(), out error));
@@ -187,7 +445,7 @@ namespace RoomsCoreTests
             model.Apply(model.Plan(new ReviewOp { Op = "move_vertex", Id = "R1", Index = 2, X = 5000, Y = 3000 }, out error));
             Check.Near("moving two vertices of 4 x 3 to x = 5000 recomputes the area: 5 x 3", 15.0, model.Find("R1").AreaM2);
             model.Apply(model.Plan(new ReviewOp { Op = "add_polyline", Points = Box(20000, 0, 3, 2), Name = "New" }, out error));
-            DraftRoom added = model.Find("U1");
+            DraftRoom added = model.Find("201");
             Check.True("added outline is a user row with its area", added != null && added.Source == DraftRoom.SourceUser && Math.Abs(added.AreaM2 - 6.0) < 1e-9 && added.Name == "New");
         }
 
@@ -213,7 +471,9 @@ namespace RoomsCoreTests
             Check.Equal("the line is skipped", "R3", commit.Skipped[0].Id);
             Check.Equal("drafts and rooms are in the same order", "R2", commit.Drafts[1].Id);
             RoomItem office = commit.Rooms[0];
-            Check.Equal("id", "R1", office.Id);
+            Check.Equal("id: renumbered by floor, 101 (R1 then R2 in the row)", "101", office.Id);
+            Check.Equal("the shaft is 102", "102", commit.Rooms[1].Id);
+            Check.Equal("the id map says old to new", "R1>101 R2>102", string.Join(" ", System.Linq.Enumerable.Select(commit.IdMap, p => p.Key + ">" + p.Value)));
             Check.Equal("name", "Office", office.Name);
             Check.Near("area", 12.0, office.AreaM2);
             Check.Near("the label point inside is kept", 1500, office.LabelPoint[1]);
@@ -242,9 +502,11 @@ namespace RoomsCoreTests
             Check.Equal("both rooms", 2, commit.Rooms.Count);
             for (int i = 0; i < 2; i++)
             {
-                RoomItem expected = i == 0 ? l : shaft;
+                // One floor, one row (the shaft's centre is 2.3 m above the L room's, less than half the median height): the shaft is
+                // left of the room, so it comes first; the ids are the floor ids.
+                RoomItem expected = i == 0 ? shaft : l;
                 RoomItem actual = commit.Rooms[i];
-                Check.Equal("id " + expected.Id, expected.Id, actual.Id);
+                Check.Equal("id of " + expected.Id, i == 0 ? "101" : "102", actual.Id);
                 Check.Equal("kind " + expected.Id, expected.Kind, actual.Kind);
                 Check.Equal("name " + expected.Id, expected.Name, actual.Name);
                 Check.Near("area " + expected.Id, expected.AreaM2, actual.AreaM2);
@@ -262,8 +524,8 @@ namespace RoomsCoreTests
             model.Sync(new[] { Room("R1", "A", Box(0, 0, 4, 3)), Room(null, "", Box(20000, 0, 2, 2), key: "H77") });
             Check.Equal("two rows", 2, model.Rooms.Count);
             Check.True("the erased row is gone", model.Find("R2") == null);
-            Check.True("the drawn outline is a new row without a name", model.Find("U1") != null && model.Find("U1").Name == "");
-            Check.Contains("and is flagged", ReviewModel.FlagText(model.Find("U1")), "chưa có tên");
+            Check.True("the drawn outline is a new row without a name", model.Find("201") != null && model.Find("201").Name == "");
+            Check.Contains("and is flagged", ReviewModel.FlagText(model.Find("201")), "chưa có tên");
             Check.Near("the text height is kept", 300, model.TextHeight);
             // The grips changed R1: the area follows.
             DraftRoom wider = Room("R1", "A", Box(0, 0, 5, 3));
@@ -320,16 +582,18 @@ namespace RoomsCoreTests
             }
 
             ReviewCommit commit = model.BuildCommit();
-            Check.Equal("three rooms are written: R1, R3 (now a room) and U1", 3, commit.Rooms.Count);
+            Check.Equal("three rooms are written: R1, R3 (now a room) and the new one", 3, commit.Rooms.Count);
             Check.Equal("the deleted row is not written", null, model.Find("R2"));
+            Check.Equal("the new outline is 4.4 m from the others (box to box): a floor of its own, 201; the list is R1, R3 (one row), 201", "R1 R3 201", string.Join(" ", System.Linq.Enumerable.Select(model.Rooms, r => r.Id)));
             RoomItem first = commit.Rooms[0];
             Check.Equal("renamed", "Phong ngu 1", first.Name);
             Check.Near("moved two vertices to x = 7000: 7 x 6 m = 42 m2", 42.0, first.AreaM2);
             Check.Equal("the former shaft is a room", "room", commit.Rooms[1].Kind);
             Check.Near("the 1.4 x 1.4 m box", 1.96, commit.Rooms[1].AreaM2);
-            Check.Equal("the new outline", "U1", commit.Rooms[2].Id);
-            Check.Equal("with its name", "Kho", commit.Rooms[2].Name);
+            Check.Equal("renumbered by floor in list order", "101 102 201", commit.Rooms[0].Id + " " + commit.Rooms[1].Id + " " + commit.Rooms[2].Id);
+            Check.Equal("the new outline", "Kho", commit.Rooms[2].Name);
             Check.Near("and its 2 x 2 m area", 4.0, commit.Rooms[2].AreaM2);
+            Check.Equal("the id map lists the renumbered rows only", "R1>101 R3>102", string.Join(" ", System.Linq.Enumerable.Select(commit.IdMap, p => p.Key + ">" + p.Value)));
             Check.Near("total of the summary: 42 + 1.96 + 4", 47.96, model.TotalAreaM2, 1e-9);
         }
 
