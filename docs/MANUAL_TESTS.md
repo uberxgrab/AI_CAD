@@ -1456,3 +1456,29 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 - Ghi chú:
 
 - Các bước và mong đợi: (1) hai hoặc bốn dàn xếp thành cặp đối xứng hai bên một hành lang (cùng tọa độ dọc trục), `HVACROUTEDRAFT` chỉ bật Power, Tree mode Best hoặc Trunk: dây nháp trên `HVAC-DRAFT-POWER` là một trục thẳng ở giữa các cặp dàn, mỗi dàn một nhánh thẳng vuông góc, hai nhánh của một cặp gặp trục tại cùng một điểm (chữ thập), không có dàn nào nằm giữa tuyến, không có cảnh báo "crossing(s) of four pipes". Bật cả Refrig / Drain: ống ga và ống nước ngưng vẫn tránh chữ thập như trước. (2) `HVACPOWERWIRE` trên bản nháp đó: tại mỗi chữ thập, dàn bên phải chiều đi của trục được nối trước bằng móc ngược (rời trục trước điểm giao một khoảng bằng kích thước móc, xiên 45 độ vào dàn), dây đi thẳng qua điểm giao sang dàn đối diện, móc thường đưa dây về trục, rồi đi tiếp; hai dàn được đánh số liên tiếp; không có thông báo "joint of 4 wires". (3) Cặp dàn sát nguồn hoặc sát chỗ rẽ trước đó (không đủ chỗ cho móc ngược): dàn đó giữ đoạn hạ thẳng, được khoanh tròn và cảnh báo. Một lần `U` hoàn tác mỗi lệnh. Tự động: test lõi `RouteCoreTests` "power: facing units cross the trunk", `PipeCoreTests` "facing units ..." (đạt).
+
+## Phần 21. Thứ tự phòng và mã phòng theo tầng (`docs/ROOM_ORDER_PLAN.md`, 06/12)
+
+### T107. Khung tầng `HVAC-FLOOR` và mã phòng theo tầng (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: bản vẽ có 2 mặt bằng tầng đặt cạnh nhau theo trục X (cách nhau rất xa). (1) Không vẽ khung: `HVACROOMS`, chọn cả hai mặt bằng, OK: danh sách chia theo tầng, tầng bên trái trước (mã 101, 102, ...), rồi tầng bên phải (201, 202, ...); trong một tầng các phòng đi từng hàng từ trên xuống, mỗi hàng từ trái sang phải, các hàng của hai tầng không xen nhau. (2) Hủy, vẽ trên layer `HVAC-FLOOR` một polyline kín quanh mỗi tầng và một chữ (Text hoặc MText) trong khung: "T3" cho tầng bên trái, "TẦNG 5" cho tầng bên phải, chạy lại: mã là 3xx và 5xx. (3) Hai khung cùng số (hai chữ "T3"): dòng lệnh cảnh báo, khung sau được đánh số theo thứ tự (số nhỏ nhất chưa dùng). (4) Hộp thoại có ô "Floors apart (mm)": đặt 1000 với hai mặt bằng cách nhau 3000 mm và không vẽ khung thì hai tầng; để 4000 thì một tầng. Chạy lại HVACROOMS với ô này đã nhớ. Tự động: lõi `RoomsCoreTests` (đạt).
+
+### T108. Phòng vẽ thêm nằm cạnh phòng gần nó trong danh sách (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: cửa sổ duyệt phòng đang mở (HVACROOMS hoặc HVACREVIEW). (1) Vẽ một polyline kín trên layer `HVAC-ROOM-DRAFT` cạnh một phòng của tầng 1, bấm Refresh: dòng mới có mã tiếp theo còn trống của tầng đó (ví dụ 108 chứ không phải U1) và nằm giữa các phòng gần nó trong danh sách, không nằm cuối. (2) "Add room" với một điểm bên trong phòng và với Polyline: cũng mã theo tầng, vẽ vào tầng 2 thì 2xx. (3) Mã đã có không đổi khi bấm Refresh, xóa phòng hay thêm phòng (mã của phòng đã xóa không được cấp lại trong phiên). (4) Chọn một dòng rồi Refresh hoặc vẽ thêm: dòng vẫn được chọn (theo mã), danh sách sắp lại. (5) Cùng điều đó trong `HVACLOADUNITS`: danh sách theo thứ tự tầng - hàng, dòng chọn vẫn giữ sau Refresh. (6) AI: `review_read` trả các dòng theo thứ tự đó, mỗi dòng có `floor`; `propose_rooms(floor_gap_mm=...)` đổi cách gom tầng.
+
+### T109. Commit đánh số lại theo tầng và giữ mã của phòng đã duyệt trước (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) Duyệt một tầng, xóa hai phòng giữa, vẽ thêm một phòng, Commit: mã ghi ra liên tục theo thứ tự danh sách (101, 102, 103, ... không hở) ở polyline `HVAC-ROOM` (xdata `HVACAI_ROOM`) và nhãn (phòng không tên hiện mã mới). (2) Đã có tầng 1 commit trước đó (101-110), mở duyệt tầng 2 trong cùng bản vẽ rồi Commit: mã tầng 2 là 2xx, không đụng 1xx. Duyệt một phòng của tầng 1 (HVACREVIEW trên cả hai tầng mà chỉ sửa tầng 2) vẫn không trùng mã nào còn lại ngoài danh sách duyệt. (3) Dòng lệnh báo "N rooms were renumbered" khi mở lại phòng đã có dàn.
+
+### T110. Mở lại phòng đã Commit rồi Commit: nhãn, tải và dàn theo mã mới (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: bản vẽ có phòng cũ mã kiểu cũ (R1, R2, ... từ phiên trước 06/12) đã có tải (`HVACLOAD`) và dàn đặt (`HVACPLACEUNITS`, kể cả dàn giấu trần có ống mềm, hộp, cửa gió). `HVACREVIEW`, chọn các phòng đó, mở lại, Commit: (1) mã đổi sang 1xx / 2xx theo tầng, nhãn phòng được thay đúng chỗ (không còn nhãn cũ, nhãn mới có kW), polyline giữ nguyên handle; (2) `HVACAI_LOAD` giữ nguyên (kW chỉ đổi nếu sửa đường bao); (3) chọn một dàn và một bộ phận cửa gió / ống mềm của nó bằng `LIST` hoặc `HVACQTO`: dữ liệu mở rộng `HVACAI_PLACED` / `HVACAI_UNITPART` mang mã phòng mới (`HVACQTO` vẫn đếm đủ dàn và phụ kiện); (4) mở `HVACLOADUNITS` trên các phòng: dàn vẫn thuộc đúng phòng, cột phòng hiện mã mới; (5) đổi hai mã chéo nhau (phòng trên đổi chỗ phòng dưới): dàn của từng phòng vẫn đi theo phòng của nó. Một lần `U` hoàn tác cả Commit (mã, nhãn, dàn).
