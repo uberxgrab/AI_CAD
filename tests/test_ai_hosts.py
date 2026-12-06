@@ -55,6 +55,7 @@ class AiHostsTests(unittest.TestCase):
         self.assertTrue((self.target / ".claude" / "commands" / "hvac.md").exists())
         brief = (self.target / "CLAUDE.md").read_text(encoding="utf-8")
         self.assertIn(mcp_server.hvac_assistant(), brief)
+        self.assertIn("row_facing (same | face | back", brief)   # plan F3 (docs/UNIT_FACING_PLAN.md)
         self.assertLess(len(brief.encode("utf-8")), 14000)  # short host brief
         self.assertFalse((self.target / "AGENTS.md").exists())
         self.assertFalse((self.home / ".codex").exists())

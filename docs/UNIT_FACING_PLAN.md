@@ -150,3 +150,7 @@ of F0-F2 goes to an Opus agent with the checklist of section 4; every agent diff
   read), palette drop-down column "Huong" after Rows, `review_read` rows `row_facing`; `RoomUnitPlan` / `RoomUnitOverride` carry it to
   `UnitSpacing.Resolve`; `HVACPLACEUNITS` drop-down Row facing (`row_facing=`); bridge `row_facing` in project args and `rooms[]` (validated,
   settings echo). Core tests Unit, Load, Bridge pass; AutoCAD build passes.
+- 06/12: F3 done: `row_facing` in `aitools/units.py` (`facing_name`, `spacing_values`, `room_options`, profile key on the profile and the
+  `layout` block), `propose_units` / `propose_load_units` project default and `rooms[]`, `set_unit_profile` / `get_unit_profiles`, `review_edit`
+  op `set_facing` (value same / face / back, none or empty clears; sent as `facing`); `mcp_server.py` docstrings and the host brief line.
+  `tests.test_bridge`, `tests.test_ai_hosts`, `tests.test_aitools` pass (full Python discovery passes).

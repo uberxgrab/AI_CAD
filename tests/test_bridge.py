@@ -971,6 +971,43 @@ class Step6Tests(Base):
         with self.assertRaises(cad_tools.CadToolError):
             cad_tools.propose_load_units(gap_along_mm=250, mode="redact")
 
+    def test_units_row_facing_args_f3(self):
+        self.cad.handlers["propose_units"] = lambda a: (["waiting_yes_no"], {"data": {"answer": "no", "rooms": 1, "units": 1}})
+        cad_tools.propose_units(row_facing="Face", rooms=[{"room": "R2", "row_facing": "back"}], mode="redact")
+        self.assertEqual(self.cad.requests[-1][1], {"row_facing": "face", "rooms": [{"room": "R2", "row_facing": "back"}]})
+        seen = []
+        self.cad.handlers["propose_load_units"] = self.load_units_handler(seen)
+        cad_tools.propose_load_units(row_facing="same", rooms=[{"room": "R3", "row_facing": "face"}], mode="redact")
+        self.assertEqual(seen, [{"row_facing": "same", "rooms": [{"room": "R3", "row_facing": "face"}]}])
+        count = len(self.cad.requests)
+        for bad in ({"row_facing": "sideways"}, {"row_facing": 1}, {"row_facing": ""}, {"rooms": [{"room": "R2", "row_facing": "up"}]}):
+            for call in (cad_tools.propose_units, cad_tools.propose_load_units):
+                with self.subTest(bad=bad, tool=call.__name__):
+                    with self.assertRaisesRegex(cad_tools.CadToolError, "same, face, back"):
+                        call(mode="redact", **bad)
+        self.assertEqual(len(self.cad.requests), count)
+
+    def test_review_edit_set_facing_f3(self):
+        seen = []
+        self.cad.handlers["propose_load_units"] = self.load_units_handler()
+        review_id = cad_tools.propose_load_units()["review_id"]
+        self.cad.handlers["review_edit"] = lambda a: (seen.append(a) or [], {"data": {
+            "answer": "edited", "applied": 1, "refused": 0, "results": [], "review_id": a["review_id"], "kind": "load_units",
+            "rows": [{"id": "R2", "row_facing": "face"}], "undo": "U once"}})
+        out = cad_tools.review_edit(review_id, [{"op": "set_facing", "id": "R2", "value": " Face "},
+                                                {"op": "set_facing", "id": "R3", "value": None},
+                                                {"op": "set_facing", "id": "R4", "facing": "back"},
+                                                {"op": "set_facing", "id": "R5", "value": ""}])
+        self.assertEqual(seen[-1]["ops"], [{"op": "set_facing", "id": "R2", "facing": "face"}, {"op": "set_facing", "id": "R3"},
+                                           {"op": "set_facing", "id": "R4", "facing": "back"}, {"op": "set_facing", "id": "R5"}])
+        self.assertEqual(out["rows"][0]["row_facing"], "face")
+        sent = len(seen)
+        for value in ("sideways", 2, True):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(cad_tools.CadToolError, "same, face, back"):
+                    cad_tools.review_edit(review_id, [{"op": "set_facing", "id": "R2", "value": value}])
+        self.assertEqual(len(seen), sent)
+
     def test_units_and_routes_args(self):
         self.cad.handlers["propose_units"] = lambda a: (["waiting_yes_no"], {"data": {
             "answer": "no", "rooms": 2, "units": 3, "items": [{"room": "R2", "name": "CÔNG TY ACME"}]}})

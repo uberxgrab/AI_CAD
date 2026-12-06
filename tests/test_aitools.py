@@ -168,6 +168,29 @@ class UnitProfileTests(Base):
         self.assertNotIn("bedroom", json.loads(self.file.read_text(encoding="utf-8")).get("layout", {}))
         self.assertNotEqual(before, self.file.read_text(encoding="utf-8"))
 
+    def test_set_profile_row_facing_f3(self):
+        out = cad_tools.set_unit_profile("meeting", row_facing="Back")
+        self.assertEqual(out["changed"], ["row_facing"])
+        data = json.loads(self.file.read_text(encoding="utf-8"))
+        self.assertEqual(data["profiles"]["meeting"]["row_facing"], "back")     # ducted families read the profile
+        self.assertEqual(data["layout"]["meeting"]["row_facing"], "back")       # the other families read "layout"
+        rows = {r["room_type"]: r for r in cad_tools.get_unit_profiles()["room_types"]}
+        self.assertEqual(rows["meeting"]["row_facing"], "back")
+        self.assertIsNone(rows["bedroom"]["row_facing"])
+        before = self.file.read_text(encoding="utf-8")
+        for bad in ("sideways", 1, ""):
+            with self.subTest(bad=bad):
+                with self.assertRaisesRegex(cad_tools.CadToolError, "same, face, back"):
+                    cad_tools.set_unit_profile("bedroom", row_facing=bad)
+        self.assertEqual(self.file.read_text(encoding="utf-8"), before)
+
+    def test_room_options_row_facing_f3(self):
+        self.assertEqual(units.room_options([{"room": "R1", "row_facing": " FACE "}]), [{"room": "R1", "row_facing": "face"}])
+        with self.assertRaisesRegex(units.UnitsError, r"rooms\[0\]\.row_facing must be one of same, face, back"):
+            units.room_options([{"room": "R1", "row_facing": "up"}])
+        with self.assertRaisesRegex(units.UnitsError, "row_facing"):
+            units.room_options([{"room": "R1"}])
+
     def test_room_options_spacing_s6(self):
         rows = units.room_options([{"room": "R1", "wall_mm": 0, "gap_along_mm": 300, "gap_across_mm": 0, "rows": 4}])
         self.assertEqual(rows, [{"room": "R1", "wall_mm": 0.0, "gap_along_mm": 300.0, "gap_across_mm": 0.0, "rows": 4}])

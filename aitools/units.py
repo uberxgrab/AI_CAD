@@ -29,7 +29,9 @@ MAX_WALL_MM = 5000.0
 MIN_GAP_MM = 300.0
 MAX_GAP_MM = 10000.0
 MAX_ROWS = 10
-_FIELDS = ("family", "variant", "flex_mm", "offset_mm", "reach_mm") + SPACING_FIELDS
+ROW_FACINGS = ("same", "face", "back")   # plan F3 (docs/UNIT_FACING_PLAN.md): ducted units and cassettes; face / back default gap 3000 mm
+LAYOUT_FIELDS = SPACING_FIELDS + ("row_facing",)
+_FIELDS = ("family", "variant", "flex_mm", "offset_mm", "reach_mm") + LAYOUT_FIELDS
 
 
 class UnitsError(ValueError):
@@ -63,9 +65,17 @@ def variant_id(value, what: str = "variant") -> str:
     return text
 
 
+def facing_name(value, what: str = "row_facing") -> str:
+    """same / face / back (any case), or UnitsError listing them."""
+    text = value.strip().lower() if isinstance(value, str) else ""
+    if text not in ROW_FACINGS:
+        raise UnitsError(f"{what} must be one of {', '.join(ROW_FACINGS)}.")
+    return text
+
+
 def spacing_values(source: dict, at: str = "") -> dict:
     """The four spacing settings found in `source` (wall_mm 0-5000, gap_along_mm / gap_across_mm 0 = auto or 300-10000, rows 0 = auto
-    to 10), validated; the keys that are None or absent are left out. The bridge refuses a gap in (0, 300) for a room item, so it is
+    to 10) and row_facing (same / face / back, plan F3), validated; the keys that are None or absent are left out. The bridge refuses a gap in (0, 300) for a room item, so it is
     refused here with the same rule."""
     prefix = f"{at}." if at else ""
     out: dict = {}
@@ -82,10 +92,12 @@ def spacing_values(source: dict, at: str = "") -> dict:
         if count != int(count):
             raise UnitsError(f"{prefix}rows must be a whole number from 0 (automatic) to {MAX_ROWS}.")
         out["rows"] = int(count)
+    if source.get("row_facing") is not None:
+        out["row_facing"] = facing_name(source["row_facing"], f"{prefix}row_facing")
     return out
 
 
-def project_spacing(wall_mm=None, gap_along_mm=None, gap_across_mm=None, rows=None, clearance=None) -> dict:
+def project_spacing(wall_mm=None, gap_along_mm=None, gap_across_mm=None, rows=None, clearance=None, row_facing=None) -> dict:
     """The project defaults of propose_units / propose_load_units. clearance is the old name of wall_mm: both given and different
     is an error; a lone clearance is forwarded as clearance."""
     if clearance is not None and wall_mm is not None:
@@ -95,7 +107,8 @@ def project_spacing(wall_mm=None, gap_along_mm=None, gap_across_mm=None, rows=No
             same = False
         if not same:
             raise UnitsError("clearance is the old name of wall_mm: give one of them, or the same value.")
-    out = spacing_values({"wall_mm": wall_mm, "gap_along_mm": gap_along_mm, "gap_across_mm": gap_across_mm, "rows": rows})
+    out = spacing_values({"wall_mm": wall_mm, "gap_along_mm": gap_along_mm, "gap_across_mm": gap_across_mm, "rows": rows,
+                          "row_facing": row_facing})
     if clearance is not None and "wall_mm" not in out:
         out["clearance"] = _number(clearance, "clearance", 0, MAX_WALL_MM)   # unchanged for the bridge: it is wall_mm's alias
     return out
@@ -105,12 +118,12 @@ def room_options(rooms, loads: bool = False, room_types=None) -> list[dict] | No
     """[{room, family?, variant?, flex_mm?, model?, units?, offset_mm?, reach_mm?}] -> the add-in's `rooms` (a family name of the
     catalog, flex 300-3000 mm, model = unit kW of the room's family, units 1-50, offset_mm 0-5000, reach_mm 300-30000 = unit to the
     supply diffusers, plan P3: rigid duct first, then the flexible ducts). loads=True (propose_load_units) also
-    takes wall_mm / gap_along_mm / gap_across_mm / rows (plan S6, see spacing_values), type (a key of `room_types`, the W/m2 table) and w_per_m2 (0-2000); propose_units refuses them (its rooms carry a load).
+    takes wall_mm / gap_along_mm / gap_across_mm / rows (plan S6) and row_facing (plan F3; see spacing_values), type (a key of `room_types`, the W/m2 table) and w_per_m2 (0-2000); propose_units refuses them (its rooms carry a load).
     The add-in checks that the model belongs to the room's family (plan P1 of docs/AI_EDIT_FLEX_PLAN.md)."""
     if rooms is None:
         return None
     if not isinstance(rooms, (list, tuple)) or len(rooms) > 500:
-        raise UnitsError("rooms must be a list of {room, family, model, units, variant, flex_mm, offset_mm, reach_mm, wall_mm, gap_along_mm, gap_across_mm, rows} (at most 500).")
+        raise UnitsError("rooms must be a list of {room, family, model, units, variant, flex_mm, offset_mm, reach_mm, wall_mm, gap_along_mm, gap_across_mm, rows, row_facing} (at most 500).")
     rows, seen = [], set()
     for i, item in enumerate(rooms):
         at = f"rooms[{i}]"
@@ -150,12 +163,12 @@ def room_options(rooms, loads: bool = False, room_types=None) -> list[dict] | No
         if item.get("w_per_m2") is not None:
             row["w_per_m2"] = _number(item["w_per_m2"], f"{at}.w_per_m2", 0, MAX_W_PER_M2)
         unknown = sorted(set(item) - {"room", "family", "variant", "flex_mm", "model", "units", "offset_mm", "reach_mm", "type", "w_per_m2",
-                                      *SPACING_FIELDS})
+                                      *LAYOUT_FIELDS})
         if unknown:
             raise UnitsError(f"{at}: unknown field(s) {unknown}.")
         if len(row) == 1:
             raise UnitsError(f"{at} needs " + ("type, w_per_m2, " if loads else "") + "family, model, units, variant, flex_mm, offset_mm, "
-                             "reach_mm, wall_mm, gap_along_mm, gap_across_mm or rows.")
+                             "reach_mm, wall_mm, gap_along_mm, gap_across_mm, rows or row_facing.")
         rows.append(row)
     return rows
 
@@ -190,7 +203,7 @@ def _write(data: dict) -> None:
 
 def _row(key: str, profile: dict, layout: dict | None = None) -> dict:
     row = {"room_type": key, **{k: profile.get(k) for k in ("label_vi",) + _FIELDS}}
-    for name in SPACING_FIELDS:
+    for name in LAYOUT_FIELDS:
         if row.get(name) is None and layout and layout.get(name) is not None:
             row[name] = layout[name]   # non-ducted families read the "layout" block
     row["reach_mm"] = row["reach_mm"] or 0   # plan P3: absent = 0 = as the sample assembly places its supply diffusers
@@ -205,20 +218,23 @@ def get_profiles() -> dict:
 
 
 def set_profile(room_type: str, family=None, variant=None, flex_mm=None, offset_mm=None, reach_mm=None,
-                wall_mm=None, gap_along_mm=None, gap_across_mm=None, rows=None) -> dict:
+                wall_mm=None, gap_along_mm=None, gap_across_mm=None, rows=None, row_facing=None) -> dict:
     """Edits one room type of unit_profiles.json: the given fields only. Known room types (the file's keys), a catalog
     family, a variant id, flex_mm 300 to max_flex_mm (3000), offset_mm 0-5000, reach_mm 300-30000 (unit to the supply diffusers,
     plan P3) or 0 (as the sample: the key is removed). Plan S6: wall_mm / gap_along_mm / gap_across_mm / rows are written on the
     profile (read for the ducted families) AND in the top-level "layout" block of the room type (read for the other families), so the
-    value holds whichever family the room gets. Nothing is written when a value is refused."""
+    value holds whichever family the room gets; plan F3: row_facing (same / face / back) the same way. Nothing is written when a value
+    is refused."""
     data = _read()
     key = str(room_type or "").strip().lower()
     profiles = data["profiles"]
     if key not in profiles:
         raise UnitsError(f"room_type must be one of {', '.join(profiles)}.")
-    spacing = spacing_values({"wall_mm": wall_mm, "gap_along_mm": gap_along_mm, "gap_across_mm": gap_across_mm, "rows": rows})
+    spacing = spacing_values({"wall_mm": wall_mm, "gap_along_mm": gap_along_mm, "gap_across_mm": gap_across_mm, "rows": rows,
+                              "row_facing": row_facing})
     if family is None and variant is None and flex_mm is None and offset_mm is None and reach_mm is None and not spacing:
-        raise UnitsError("Pass at least one of family, variant, flex_mm, offset_mm, reach_mm, wall_mm, gap_along_mm, gap_across_mm, rows.")
+        raise UnitsError("Pass at least one of family, variant, flex_mm, offset_mm, reach_mm, wall_mm, gap_along_mm, gap_across_mm, rows, "
+                         "row_facing.")
     new = dict(profiles[key])
     if family is not None:
         new["family"] = family_name(family)
