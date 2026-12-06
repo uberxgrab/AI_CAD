@@ -24,6 +24,7 @@ namespace PipeCoreTests
             SeriesOrderAndHooks();
             HookGeometryProperties();
             BranchesOnBothSides();
+            FacingUnits();
             LastUnitDropOnly();
             SingleUnitCases();
             ShortBranchFallsBackToPlainDrop();
@@ -334,6 +335,84 @@ namespace PipeCoreTests
                     Show(FirstWire(r).Points));
                 Check.True("the lower hook",
                     SamePoints(FirstWire(r).Points.GetRange(5, 4), 4000, 0, 4000, -1000, 4300, -700, 4300, 0),
+                    Show(FirstWire(r).Points));
+            });
+        }
+
+        // Two units facing each other across the trunk at x = 2000 (user decision 06/12): the unit on the right of the
+        // trunk direction (below) is reached first by a reversed hook, the wire runs straight up across the junction to
+        // the upper unit, whose ordinary hook brings it back to the trunk.
+        private static void FacingUnits()
+        {
+            Check.Case("facing units: a reversed hook, then an ordinary hook on the same straight line", () =>
+            {
+                PowerWireResult r = Plan(
+                    Support.V(0, 0),
+                    Path(0, 0, 2000, 0),
+                    Path(2000, 0, 6000, 0),
+                    Path(2000, 0, 2000, 1500),
+                    Path(2000, 0, 2000, -1000));
+                Check.True("ok", r.Ok, r.Error);
+                Check.Equal("units", 3, r.Units.Count);
+                Check.True("U1 is the lower unit", Support.Near(Support.V(2000, -1000), r.Units[0].Terminal));
+                Check.True("U2 is the upper unit", Support.Near(Support.V(2000, 1500), r.Units[1].Terminal));
+                Check.True("U3 is the trunk end", Support.Near(Support.V(6000, 0), r.Units[2].Terminal));
+                Check.Equal("U1 hooked", PowerWireUnitKind.Hook, r.Units[0].Kind);
+                Check.Equal("U2 hooked", PowerWireUnitKind.Hook, r.Units[1].Kind);
+                Check.Equal("two hooks", 2, r.Hooks);
+                Check.True("the wire",
+                    SamePoints(FirstWire(r).Points,
+                        0, 0, 1700, 0, 1700, -700, 2000, -1000, 2000, 1500, 2300, 1200, 2300, 0, 6000, 0),
+                    Show(FirstWire(r).Points));
+                Check.Equal("one wire, no spurs", 1, r.Runs.Count);
+                Check.Equal("no warnings", 0, r.Warnings.Count);
+                foreach (string note in r.Notes)
+                    Check.False("no plain-cross note", note.Contains("plain cross"), note);
+            });
+
+            Check.Case("facing units drawn as rough lines pass the cleaner", () =>
+            {
+                List<PipeCurve> curves = Curves(
+                    0,
+                    new[] { 0.0, 0.0, 6000.0, 0.0 },
+                    new[] { 2000.0, 0.0, 2000.0, 1500.0 },
+                    new[] { 2000.0, 0.0, 2000.0, -1000.0 });
+                PowerWireResult r = PowerWirePlanner.Run(curves, Settings(), 0, Support.V(0, 0), 500);
+                Check.True("ok", r.Ok, r.Error);
+                Check.Equal("two hooks", 2, r.Hooks);
+            });
+
+            Check.Case("facing units: no room before the junction keeps the first one a plain drop", () =>
+            {
+                PowerWireResult r = Plan(
+                    Support.V(1800, 0),
+                    Path(1800, 0, 2000, 0),
+                    Path(2000, 0, 6000, 0),
+                    Path(2000, 0, 2000, 1500),
+                    Path(2000, 0, 2000, -1000));
+                Check.True("ok", r.Ok, r.Error);
+                Check.Equal("U1 spur", PowerWireUnitKind.Spur, r.Units[0].Kind);
+                Check.Equal("U2 hooked", PowerWireUnitKind.Hook, r.Units[1].Kind);
+                Check.True("the wire stays on the trunk to the junction",
+                    SamePoints(FirstWire(r).Points, 1800, 0, 2000, 0, 2000, 1500, 2300, 1200, 2300, 0, 6000, 0),
+                    Show(FirstWire(r).Points));
+                Check.Equal("one warning", 1, r.Warnings.Count);
+            });
+
+            Check.Case("facing units as the last junction: reversed hook, then the drop to the other unit", () =>
+            {
+                // The trunk ends 200 mm past the junction: an overshoot, so the upper unit is the last one.
+                PowerWireResult r = Plan(
+                    Support.V(0, 0),
+                    Path(0, 0, 2000, 0),
+                    Path(2000, 0, 2200, 0),
+                    Path(2000, 0, 2000, 1500),
+                    Path(2000, 0, 2000, -1000));
+                Check.True("ok", r.Ok, r.Error);
+                Check.Equal("two units", 2, r.Units.Count);
+                Check.Equal("U2 drop", PowerWireUnitKind.Drop, r.Units[1].Kind);
+                Check.True("the wire",
+                    SamePoints(FirstWire(r).Points, 0, 0, 1700, 0, 1700, -700, 2000, -1000, 2000, 1500),
                     Show(FirstWire(r).Points));
             });
         }
@@ -757,13 +836,16 @@ namespace PipeCoreTests
                 Check.Contains("and about the distance", r.Error, "500");
             });
 
-            Check.Case("a joint of four wires is refused", () =>
+            Check.Case("a joint of four wires is refused unless it is two facing units", () =>
             {
+                // The upper branch has a junction of its own, so this is not two facing units.
                 PowerWireResult r = Plan(
                     Support.V(0, 0),
                     Path(0, 0, 2000, 0),
                     Path(2000, 0, 4000, 0),
                     Path(2000, 0, 2000, 1000),
+                    Path(2000, 1000, 2000, 2000),
+                    Path(2000, 1000, 3000, 1000),
                     Path(2000, 0, 2000, -1000));
                 Check.False("not ok", r.Ok);
                 Check.Contains("the message names the joint", r.Error, "4 wires");

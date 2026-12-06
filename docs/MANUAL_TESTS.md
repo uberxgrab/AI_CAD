@@ -1448,3 +1448,11 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 - Ghi chú:
 
 - Các bước và mong đợi: (1) `HVACLOADUNITS` với phòng có 2 dàn giấu trần và Rows 2: cột "Huong" (Same / Face / Back) đổi xong thì dàn nháp đặt lại đúng hướng, cột trống = lấy theo cài đặt dự án; (2) hộp thoại `HVACPLACEUNITS` có ô Row facing, giá trị được nhớ lần sau; (3) Commit giữ hướng: gọi lại cửa sổ duyệt (mở lại phòng) thì cột "Huong" còn nguyên và dàn nằm đúng chỗ; (4) AI: `review_edit` op `set_facing` cho cùng kết quả. Tự động: `loadunits_set_facing` (chưa chạy).
+
+## Phần 20. Dây điện qua hai dàn đối xứng (`HVACROUTEDRAFT` + `HVACPOWERWIRE`, 06/12)
+
+### T106. Hai dàn đối diện nhau qua trục: trục ở giữa, móc ngược rồi móc thường (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) hai hoặc bốn dàn xếp thành cặp đối xứng hai bên một hành lang (cùng tọa độ dọc trục), `HVACROUTEDRAFT` chỉ bật Power, Tree mode Best hoặc Trunk: dây nháp trên `HVAC-DRAFT-POWER` là một trục thẳng ở giữa các cặp dàn, mỗi dàn một nhánh thẳng vuông góc, hai nhánh của một cặp gặp trục tại cùng một điểm (chữ thập), không có dàn nào nằm giữa tuyến, không có cảnh báo "crossing(s) of four pipes". Bật cả Refrig / Drain: ống ga và ống nước ngưng vẫn tránh chữ thập như trước. (2) `HVACPOWERWIRE` trên bản nháp đó: tại mỗi chữ thập, dàn bên phải chiều đi của trục được nối trước bằng móc ngược (rời trục trước điểm giao một khoảng bằng kích thước móc, xiên 45 độ vào dàn), dây đi thẳng qua điểm giao sang dàn đối diện, móc thường đưa dây về trục, rồi đi tiếp; hai dàn được đánh số liên tiếp; không có thông báo "joint of 4 wires". (3) Cặp dàn sát nguồn hoặc sát chỗ rẽ trước đó (không đủ chỗ cho móc ngược): dàn đó giữ đoạn hạ thẳng, được khoanh tròn và cảnh báo. Một lần `U` hoàn tác mỗi lệnh. Tự động: test lõi `RouteCoreTests` "power: facing units cross the trunk", `PipeCoreTests` "facing units ..." (đạt).

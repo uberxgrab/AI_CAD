@@ -423,6 +423,7 @@ namespace HvacAiCadAddin.Commands
             RouteDraftOptions options = RouteDraftOptions.From(settings);
             options.Rooms = rooms;
             options.UnitOut = outs;
+            options.AllowUnitCross = kind == "power"; // HVACPOWERWIRE hooks both units of such a cross (06/12)
             return new RouteDraftSet { Kind = kind, Points = points, Result = RouteDraftCore.Build(target, points, options) };
         }
 

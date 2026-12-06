@@ -300,6 +300,13 @@ namespace HvacAiCadAddin.Routes
         /// </summary>
         public double JunctionSpacing = 2000;
 
+        /// <summary>
+        /// True for the power wire (user decision 06/12): a junction of four where two opposite pipes end straight at
+        /// a unit each (two units facing each other across the trunk) is not counted as a crossing, so the trunk
+        /// can run between them; HVACPOWERWIRE hooks both. The pipe cleaners accept T junctions only.
+        /// </summary>
+        public bool AllowUnitCross;
+
         public static RouteDraftOptions From(RouteDraftSettings settings)
         {
             return new RouteDraftOptions
@@ -448,6 +455,8 @@ namespace HvacAiCadAddin.Routes
             Candidate best = null;
             foreach (Candidate candidate in candidates)
             {
+                if (options.AllowUnitCross)
+                    candidate.CrossJunctions -= candidate.Graph.CountUnitCrosses(unique);
                 if (candidate.IsBetterThan(best))
                     best = candidate;
             }
@@ -1936,6 +1945,53 @@ namespace HvacAiCadAddin.Routes
                 foreach (List<int> edges in _adjacent)
                 {
                     if (edges.Count > degree)
+                        count++;
+                }
+
+                return count;
+            }
+
+            /// <summary>
+            /// Junctions of exactly four pipes where two opposite pipes run straight to a unit that ends there (two
+            /// units facing each other across the trunk): HVACPOWERWIRE takes them, the pipe cleaners do not.
+            /// </summary>
+            public int CountUnitCrosses(IList<Vec2> units)
+            {
+                HashSet<int> unitNodes = new HashSet<int>();
+                foreach (Vec2 u in units)
+                {
+                    int index;
+                    if (_index.TryGetValue(Key(u), out index))
+                        unitNodes.Add(index);
+                }
+
+                int count = 0;
+                for (int n = 0; n < _nodes.Count; n++)
+                {
+                    if (_adjacent[n].Count != 4)
+                        continue;
+                    List<Vec2> toUnits = new List<Vec2>();
+                    foreach (int e in _adjacent[n])
+                    {
+                        int other = _edges[e][0] == n ? _edges[e][1] : _edges[e][0];
+                        if (unitNodes.Contains(other) && _adjacent[other].Count == 1)
+                            toUnits.Add((_nodes[other] - _nodes[n]).Normalized());
+                    }
+
+                    bool opposite = false;
+                    for (int i = 0; i < toUnits.Count && !opposite; i++)
+                    {
+                        for (int j = i + 1; j < toUnits.Count; j++)
+                        {
+                            if (toUnits[i].Dot(toUnits[j]) < -0.999)
+                            {
+                                opposite = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (opposite)
                         count++;
                 }
 

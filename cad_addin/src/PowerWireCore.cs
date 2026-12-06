@@ -387,6 +387,14 @@ namespace HvacAiCadAddin.Pipes
             public Chain Sub;
 
             public PowerWireUnit Unit;
+
+            /// <summary>
+            /// At a cross of two facing units: the straight branch to the unit reached first (on the right of the trunk)
+            /// and that unit. Its reversed hook leaves the trunk one hook size before the junction, slants into the unit
+            /// and runs straight back across the junction to <see cref="Unit"/>. Null at a T.
+            /// </summary>
+            public List<Vec2> PreBranch;
+            public PowerWireUnit PreUnit;
         }
 
         private sealed class Chain
@@ -425,8 +433,16 @@ namespace HvacAiCadAddin.Pipes
 
             public void Execute()
             {
+                HashSet<string> handledCrosses = new HashSet<string>();
                 foreach (DrainNode node in _tree.Nodes)
                 {
+                    if (node.Kind == DrainNodeKind.Cross && IsUnitCross(node))
+                    {
+                        handledCrosses.Add("A joint with " + node.Degree + " pipes at " + DrainNetwork.At(node.Point)
+                            + " is not handled: it is left as a plain cross.");
+                        continue;
+                    }
+
                     if (node.Kind == DrainNodeKind.Cross)
                     {
                         _result.Error = "A joint of " + node.Degree + " wires at " + At(node.Point)
@@ -441,7 +457,10 @@ namespace HvacAiCadAddin.Pipes
                 _result.Root = _tree.Nodes[_tree.RootNode].Point;
                 _result.Unreached.AddRange(_tree.Unreached);
                 foreach (string report in _tree.Reports)
-                    _result.Notes.Add(report);
+                {
+                    if (!handledCrosses.Contains(report))
+                        _result.Notes.Add(report);
+                }
 
                 Chain main = BuildChain(first);
                 if (_failed)
@@ -498,24 +517,17 @@ namespace HvacAiCadAddin.Pipes
                     if (up.Kind == DrainNodeKind.Unit)
                         break;
 
-                    if (up.UpSegments.Count != 2)
+                    Vec2 junction = up.Point;
+                    Vec2 arrival = (chain.Trunk[chain.Trunk.Count - 1] - chain.Trunk[chain.Trunk.Count - 2]).Normalized();
+                    DrainSegment through;
+                    DrainSegment branch;
+                    DrainSegment pre = null;
+                    if (!SplitJunction(up, arrival, out through, out branch, out pre))
                     {
                         Fail("A joint of " + up.Degree + " wires at " + At(up.Point)
                             + " is not supported. Nothing was changed.", up.Point);
                         return chain;
                     }
-
-                    Vec2 junction = up.Point;
-                    Vec2 arrival = (chain.Trunk[chain.Trunk.Count - 1] - chain.Trunk[chain.Trunk.Count - 2]).Normalized();
-                    DrainSegment firstKid = _tree.Segments[up.UpSegments[0]];
-                    DrainSegment secondKid = _tree.Segments[up.UpSegments[1]];
-                    Vec2 firstDirection = (FromRoot(firstKid)[1] - junction).Normalized();
-                    Vec2 secondDirection = (FromRoot(secondKid)[1] - junction).Normalized();
-
-                    // The through branch is the one that goes on straighter; the other is the branch.
-                    bool firstThrough = arrival.Dot(firstDirection) >= arrival.Dot(secondDirection);
-                    DrainSegment through = firstThrough ? firstKid : secondKid;
-                    DrainSegment branch = firstThrough ? secondKid : firstKid;
 
                     List<Vec2> throughPoints = FromRoot(through);
                     Station station = new Station
@@ -524,6 +536,13 @@ namespace HvacAiCadAddin.Pipes
                         Junction = junction,
                         Along = (throughPoints[1] - junction).Normalized()
                     };
+
+                    if (pre != null)
+                    {
+                        List<Vec2> prePath = FromRoot(pre);
+                        station.PreBranch = prePath;
+                        station.PreUnit = new PowerWireUnit { Terminal = prePath[prePath.Count - 1], Junction = junction };
+                    }
 
                     if (_tree.Nodes[branch.UpNode].Kind == DrainNodeKind.Unit)
                     {
@@ -552,6 +571,84 @@ namespace HvacAiCadAddin.Pipes
                 }
 
                 return chain;
+            }
+
+            // The first point after the junction of an outgoing segment, as a direction from the junction.
+            private static Vec2 Leaving(DrainSegment segment, Vec2 junction)
+            {
+                return (FromRoot(segment)[1] - junction).Normalized();
+            }
+
+            private bool EndsAtUnit(DrainSegment segment)
+            {
+                return _tree.Nodes[segment.UpNode].Kind == DrainNodeKind.Unit;
+            }
+
+            // Two units facing each other across the trunk (user decision 06/12): a joint of four where two of the
+            // outgoing wires end at a unit each and leave in opposite directions.
+            private bool IsUnitCross(DrainNode node)
+            {
+                if (node.Degree != 4 || node.UpSegments.Count != 3)
+                    return false;
+                for (int i = 0; i < 3; i++)
+                {
+                    for (int j = i + 1; j < 3; j++)
+                    {
+                        DrainSegment a = _tree.Segments[node.UpSegments[i]];
+                        DrainSegment b = _tree.Segments[node.UpSegments[j]];
+                        if (EndsAtUnit(a) && EndsAtUnit(b) && Opposite(Leaving(a, node.Point), Leaving(b, node.Point)))
+                            return true;
+                    }
+                }
+
+                return false;
+            }
+
+            private bool Opposite(Vec2 a, Vec2 b)
+            {
+                return a.Dot(b) < 0 && Math.Abs(a.Cross(b)) <= _rightAngleLimit;
+            }
+
+            // The through wire (the one that goes on straighter) and the branch of a T. At a cross of two facing units
+            // the branch on the left of the trunk is the ordinary hook and the one on the right (pre) is reached first,
+            // by a reversed hook whose slant comes before the unit. False for any other joint.
+            private bool SplitJunction(DrainNode up, Vec2 arrival, out DrainSegment through, out DrainSegment branch, out DrainSegment pre)
+            {
+                through = null;
+                branch = null;
+                pre = null;
+                int count = up.UpSegments.Count;
+                if (count != 2 && !(count == 3 && IsUnitCross(up)))
+                    return false;
+
+                List<DrainSegment> kids = new List<DrainSegment>();
+                foreach (int s in up.UpSegments)
+                    kids.Add(_tree.Segments[s]);
+                int best = 0;
+                for (int i = 1; i < kids.Count; i++)
+                {
+                    if (arrival.Dot(Leaving(kids[i], up.Point)) > arrival.Dot(Leaving(kids[best], up.Point)))
+                        best = i;
+                }
+
+                through = kids[best];
+                kids.RemoveAt(best);
+                if (count == 2)
+                {
+                    branch = kids[0];
+                    return true;
+                }
+
+                Vec2 first = Leaving(kids[0], up.Point);
+                Vec2 second = Leaving(kids[1], up.Point);
+                if (!EndsAtUnit(kids[0]) || !EndsAtUnit(kids[1]) || !Opposite(first, second))
+                    return false;
+
+                Vec2 along = Leaving(through, up.Point);
+                bool firstOnRight = along.Cross(first) < 0;
+                pre = firstOnRight ? kids[0] : kids[1];
+                branch = firstOnRight ? kids[1] : kids[0];
+                return true;
             }
 
             private void Fail(string message, Vec2 point)
@@ -620,6 +717,9 @@ namespace HvacAiCadAddin.Pipes
                     if (!byIndex.TryGetValue(k, out st) || st.Sub != null)
                         continue;
 
+                    if (st.PreUnit != null)
+                        AddReversedHook(trunk, byIndex, st, k, wire, spurs);
+
                     if (k == lastVertex)
                     {
                         // The last unit of the wire: down the branch and stop.
@@ -663,6 +763,72 @@ namespace HvacAiCadAddin.Pipes
                     if (station.Sub != null)
                         Evaluate(station.Sub);
                 }
+            }
+
+            // The unit reached first at a cross of two facing units (user decision 06/12). The wire, which has just
+            // reached the junction X, instead leaves the trunk one hook size s before X, runs parallel to the branch to
+            // s short of the unit, slants 45 degrees into the unit's terminal and goes straight back to X, from where
+            // the other unit's hook (or drop) follows on the same straight line. When the reversed hook does not fit,
+            // the unit keeps a plain drop (a spur) and the wire stays on the trunk.
+            private void AddReversedHook(
+                List<Vec2> trunk, Dictionary<int, Station> byIndex, Station st, int k, List<Vec2> wire, List<PowerWireRun> spurs)
+            {
+                double size = _settings.HookSize;
+                double least = size + PowerWireSettings.HookMargin;
+                List<Vec2> path = st.PreBranch;
+                string problem = null;
+                Vec2 toUnit = path.Count >= 2 ? (path[1] - st.Junction).Normalized() : new Vec2(0, 0);
+                double length = path.Count >= 2 ? st.Junction.DistanceTo(path[1]) : 0;
+                if (path.Count != 2)
+                {
+                    problem = "its branch has a bend";
+                }
+                else if (length < least)
+                {
+                    problem = "its branch is " + Num(length) + " mm, shorter than the hook needs (" + Num(least) + " mm)";
+                }
+                else if (Math.Abs(st.Along.Dot(toUnit)) > _rightAngleLimit)
+                {
+                    problem = "its branch does not leave the trunk at a right angle";
+                }
+                else
+                {
+                    // Room on the trunk before the junction: the hook size, plus the previous unit's hook when the
+                    // previous vertex is a junction with one.
+                    Station previous;
+                    bool previousHook = byIndex.TryGetValue(k - 1, out previous) && previous.Sub == null;
+                    double needed = least + (previousHook ? size : 0);
+                    double before = k > 0 ? trunk[k - 1].DistanceTo(trunk[k]) : 0;
+                    if (before < needed - 1e-9)
+                    {
+                        problem = "the previous bend or junction is " + Num(before) + " mm back along the trunk, closer than the hook needs ("
+                            + Num(needed) + " mm)";
+                    }
+                }
+
+                if (problem != null)
+                {
+                    st.PreUnit.Kind = PowerWireUnitKind.Spur;
+                    st.PreUnit.Problem = problem;
+                    Station view = new Station { Junction = st.Junction, Along = st.Along, Branch = path };
+                    st.PreUnit.Text = DropText(view);
+                    PowerWireRun spur = new PowerWireRun { Kind = PowerWireRunKind.Spur };
+                    spur.Points.AddRange(path);
+                    spurs.Add(spur);
+                    return;
+                }
+
+                Vec2 leave = st.Junction - st.Along * size;
+                Vec2 slantStart = leave + toUnit * (length - size);
+                Vec2 terminal = path[1];
+                wire.RemoveAt(wire.Count - 1); // the junction: the wire comes back to it from the unit
+                wire.Add(leave);
+                wire.Add(slantStart);
+                wire.Add(terminal);
+                wire.Add(st.Junction);
+                st.PreUnit.Kind = PowerWireUnitKind.Hook;
+                st.PreUnit.Text = PlaceText(slantStart, -toUnit, -st.Along);
+                _result.Hooks++;
             }
 
             // Why the hook cannot be drawn at a junction, or null when it can.
@@ -761,9 +927,14 @@ namespace HvacAiCadAddin.Pipes
                 foreach (Station station in chain.Stations)
                 {
                     if (station.Sub != null)
+                    {
                         Collect(station.Sub, units);
-                    else
-                        units.Add(station.Unit);
+                        continue;
+                    }
+
+                    if (station.PreUnit != null)
+                        units.Add(station.PreUnit);
+                    units.Add(station.Unit);
                 }
 
                 if (chain.EndUnit != null)

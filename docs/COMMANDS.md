@@ -211,6 +211,15 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
   (`DrainSizing.ReferenceFactor`) and is scaled by 0.71 / factor = 0.312: D34 up to 37 kW, D48 76, D60 145, D90 281 kW at 1/100
   (55, 108, 207, 400 kW at 1/50). A remembered factor of exactly 0.71 is read as the new default. Open item: `HVACWATERSIZE`
   condenser water multiplies a unit's LPM / m3/h reading (converted to kW) by 1 + 1/COP again; the user will have it fixed later.
+- Power wire through two facing units (user decision 06/12, T106). `HVACROUTEDRAFT` power drafts set
+  `RouteDraftOptions.AllowUnitCross`: a four-way joint where two opposite pipes end straight at a unit each is not counted as a
+  crossing (`Graph.CountUnitCrosses`), so the trunk runs between facing units like the refrigerant and drain trunks (pipes keep
+  refusing crosses). `HVACPOWERWIRE` accepts such a joint (`IsUnitCross` / `SplitJunction`): the unit on the right of the trunk
+  direction comes first by a reversed hook (leaves the trunk one hook size before the joint, runs parallel to the branch, slants
+  45 degrees into the unit), the wire runs straight across the joint to the other unit, whose ordinary hook (or drop, when last)
+  follows. Without room before the joint (hook size + 50 mm, plus a hook size after an earlier hooked junction) the first unit
+  keeps a plain drop (spur, warned). Other four-way joints are still refused. Tests: `RouteCoreTests` "power: facing units cross
+  the trunk", `PipeCoreTests` "facing units ...".
 - `HVACAIBRIDGE`: U5 (02/12) added `move_unit`, `propose_risers`, per-room family options and the unit profile tools. Headless on
   both CADs; the Idle path needs manual tests.
 - `HVACAIRUN` runs these bridge command tools: `apply_norm`, `propose_ductline`, `propose_water_sizes`, `export_boq`,

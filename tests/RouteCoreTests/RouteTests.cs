@@ -33,6 +33,7 @@ namespace RouteCoreTests
             Check.Case("port rules", PortRules);
             Check.Case("port pick (world to block)", PortPick);
             Check.Case("draft tags and replacing earlier runs", DraftReplacing);
+            Check.Case("power: facing units cross the trunk", PowerUnitCross);
             Check.Case("corridor names", CorridorNames);
             Check.Case("corridor settings", CorridorSettings);
             Check.Case("corridor U scene", CorridorUScene);
@@ -52,6 +53,26 @@ namespace RouteCoreTests
         private static RouteDraftResult Draft(Vec2 target, IList<Vec2> units, string mode = "best", string axis = "auto")
         {
             return RouteDraftCore.Build(target, units, new RouteDraftOptions { Mode = mode, TrunkAxis = axis, MinStub = Stub });
+        }
+
+        // Two pairs of units facing each other across y = 0 (user decision 06/12). With AllowUnitCross (the power wire) the
+        // trunk runs between them and each unit gets a straight branch of its own; the pipes keep refusing four-way joints.
+        private static void PowerUnitCross()
+        {
+            Vec2 t = V(0, 0);
+            List<Vec2> units = new List<Vec2> { V(5000, 2000), V(5000, -2000), V(9000, 2000), V(9000, -2000) };
+            RouteDraftResult power = RouteDraftCore.Build(t, units, new RouteDraftOptions { MinStub = Stub, AllowUnitCross = true });
+            Check.True("power: a trunk wins", power.ModeUsed.StartsWith("trunk", StringComparison.Ordinal), power.ModeUsed);
+            Check.Equal("power: no counted crossings", 0, power.CrossJunctions);
+            Check.Equal("power: every unit at a wire end", 0, power.NonLeafUnits);
+            Check.Near("power: the shortest tree, trunk between the units", 9000 + 4 * 2000, power.TotalLength, 1e-6);
+            Check.Near("power: facing units get the same length (first pair)", power.UnitPathLengths[0], power.UnitPathLengths[1], 1e-6);
+            Check.Near("power: facing units get the same length (second pair)", power.UnitPathLengths[2], power.UnitPathLengths[3], 1e-6);
+
+            RouteDraftResult pipe = RouteDraftCore.Build(t, units, new RouteDraftOptions { MinStub = Stub });
+            Check.Equal("pipes: still no four-way junctions", 0, pipe.CrossJunctions);
+            Check.True("pipes: the facing-unit trunk is not taken", pipe.TotalLength > power.TotalLength + 1e-6,
+                pipe.TotalLength.ToString(CultureInfo.InvariantCulture));
         }
 
         private static string Key(Vec2 p)
