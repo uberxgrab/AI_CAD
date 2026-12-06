@@ -2459,4 +2459,126 @@ namespace HvacAiCadAddin.Routes
             return false;
         }
     }
+
+    /// <summary>
+    /// The HVACAI_DRAFT xdata of one draft piece after its kind: the handles of every unit of the run that wrote it
+    /// (after the marker <see cref="UnitsMarker"/>) and of the units at its two ends (after <see cref="EndsMarker"/>).
+    /// Drafts of older versions carry the kind only (<see cref="Units"/> null).
+    /// </summary>
+    public sealed class DraftTag
+    {
+        public const string UnitsMarker = "units";
+        public const string EndsMarker = "ends";
+
+        /// <summary>The most unit handles kept in one piece's xdata (it holds 16 KB); a larger run stores none.</summary>
+        public const int MaxRunUnits = 1000;
+
+        public string Kind = "";
+
+        /// <summary>The run's unit handles, or null (an older draft, or a run of more than <see cref="MaxRunUnits"/> units).</summary>
+        public List<string> Units;
+
+        public List<string> Ends = new List<string>();
+
+        /// <summary>The xdata strings after the application name: kind, then the two marked handle lists.</summary>
+        public List<string> ToStrings()
+        {
+            List<string> values = new List<string> { Kind ?? "" };
+            if (Units != null)
+            {
+                values.Add(UnitsMarker);
+                values.AddRange(Units);
+            }
+
+            values.Add(EndsMarker);
+            values.AddRange(Ends);
+            return values;
+        }
+
+        /// <summary>The tag of the xdata strings after the application name; null when there is no kind.</summary>
+        public static DraftTag Parse(IList<string> values)
+        {
+            if (values == null || values.Count == 0 || string.IsNullOrEmpty(values[0]))
+                return null;
+            DraftTag tag = new DraftTag { Kind = values[0] };
+            List<string> current = null;
+            for (int i = 1; i < values.Count; i++)
+            {
+                string v = values[i] ?? "";
+                if (v == UnitsMarker)
+                {
+                    tag.Units = new List<string>();
+                    current = tag.Units;
+                }
+                else if (v == EndsMarker)
+                {
+                    current = tag.Ends;
+                }
+                else if (current != null && v.Length > 0)
+                {
+                    current.Add(v);
+                }
+            }
+
+            return tag;
+        }
+    }
+
+    /// <summary>Which pieces of earlier HVACROUTEDRAFT runs a new run replaces.</summary>
+    public static class DraftReplace
+    {
+        /// <summary>
+        /// The handles of the units whose pipe point is an end (first or last vertex) of the piece, within
+        /// <paramref name="tolerance"/>. <paramref name="points"/> and <paramref name="handles"/> are in unit order.
+        /// </summary>
+        public static List<string> EndUnits(IList<Vec2> line, IList<Vec2> points, IList<string> handles, double tolerance)
+        {
+            List<string> ends = new List<string>();
+            if (line == null || line.Count == 0 || points == null || handles == null)
+                return ends;
+            Vec2 a = line[0], b = line[line.Count - 1];
+            for (int i = 0; i < points.Count && i < handles.Count; i++)
+            {
+                if (string.IsNullOrEmpty(handles[i]) || ends.Contains(handles[i]))
+                    continue;
+                if (Near(points[i], a, tolerance) || Near(points[i], b, tolerance))
+                    ends.Add(handles[i]);
+            }
+
+            return ends;
+        }
+
+        /// <summary>
+        /// Whether an earlier piece of a kind being written is replaced: it touches a unit point (the rule of the older
+        /// drafts), or it ends at one of the selected units (its pipe point may have moved: a new port), or every unit of
+        /// its run is selected again (the whole earlier tree, trunk pieces included).
+        /// </summary>
+        public static bool ShouldErase(DraftTag tag, bool touchesUnitPoint, ICollection<string> selected)
+        {
+            if (touchesUnitPoint)
+                return true;
+            if (tag == null || selected == null || selected.Count == 0)
+                return false;
+            foreach (string end in tag.Ends)
+            {
+                if (selected.Contains(end))
+                    return true;
+            }
+
+            if (tag.Units == null || tag.Units.Count == 0)
+                return false;
+            foreach (string unit in tag.Units)
+            {
+                if (!selected.Contains(unit))
+                    return false;
+            }
+
+            return true;
+        }
+
+        private static bool Near(Vec2 p, Vec2 q, double tolerance)
+        {
+            return Math.Abs(p.X - q.X) <= tolerance && Math.Abs(p.Y - q.Y) <= tolerance;
+        }
+    }
 }

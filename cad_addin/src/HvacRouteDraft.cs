@@ -335,7 +335,9 @@ namespace HvacAiCadAddin.Commands
 
         /// <summary>
         /// Writes the drafts (one undo group), replacing earlier drafts that touch an insertion point or any port of
-        /// these units, and reports where to run the cleaners. Returns false when nothing was written.
+        /// these units, that end at one of these units (also at an earlier port) or whose run had only these units
+        /// (<see cref="DraftReplace.ShouldErase"/>), and reports where to run the cleaners. Returns false when nothing
+        /// was written.
         /// </summary>
         internal static bool Write(Database db, Editor editor, List<RouteDraftSet> sets, List<UnitRef> units, Action<string> log,
             out int written, out int erased)
@@ -343,7 +345,9 @@ namespace HvacAiCadAddin.Commands
             List<Vec2> touch = units.ConvertAll(u => u.Insertion);
             foreach (RouteDraftSet set in sets)
                 touch.AddRange(set.Points);
-            bool ok = RouteDraftWriter.Write(db, db.CurrentSpaceId, sets, touch, EarlierDrafts(editor), out written, out erased);
+            // The handles let a new run replace the branches that end at an earlier port of the same unit.
+            List<string> handles = units.ConvertAll(u => u.Id.IsNull ? "" : u.Id.Handle.ToString());
+            bool ok = RouteDraftWriter.Write(db, db.CurrentSpaceId, sets, touch, handles, EarlierDrafts(editor), out written, out erased);
             if (!ok)
             {
                 log("\nNothing was written.");

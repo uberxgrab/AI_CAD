@@ -32,6 +32,7 @@ namespace RouteCoreTests
             Check.Case("port transform", PortTransform);
             Check.Case("port rules", PortRules);
             Check.Case("port pick (world to block)", PortPick);
+            Check.Case("draft tags and replacing earlier runs", DraftReplacing);
             Check.Case("corridor names", CorridorNames);
             Check.Case("corridor settings", CorridorSettings);
             Check.Case("corridor U scene", CorridorUScene);
@@ -549,6 +550,56 @@ namespace RouteCoreTests
             Check.True("bad rule: not a number", PortRule.Parse("a|x|2|+X|3|4|+X") == null);
             Check.True("bad rule: direction", PortRule.Parse("a|1|2|up|3|4|+X") == null);
             Check.True("empty direction allowed", PortRule.Parse("a|1|2||3|4|") != null);
+        }
+
+        // A new run replaces the branch ending at a unit's earlier port and the whole earlier tree when all its units are
+        // selected again, but keeps the pieces of an earlier run that still serve units outside the selection.
+        private static void DraftReplacing()
+        {
+            DraftTag tag = new DraftTag { Kind = "refrig", Units = new List<string> { "2A1", "2B3" }, Ends = new List<string> { "2A1" } };
+            List<string> strings = tag.ToStrings();
+            Check.Equal("xdata strings", "refrig|units|2A1|2B3|ends|2A1", string.Join("|", strings));
+            DraftTag back = DraftTag.Parse(strings);
+            Check.Equal("round trip kind", "refrig", back.Kind);
+            Check.Equal("round trip units", "2A1,2B3", string.Join(",", back.Units));
+            Check.Equal("round trip ends", "2A1", string.Join(",", back.Ends));
+
+            DraftTag old = DraftTag.Parse(new[] { "drain" });
+            Check.Equal("older draft: kind", "drain", old.Kind);
+            Check.True("older draft: no run units", old.Units == null);
+            Check.Equal("older draft: no ends", 0, old.Ends.Count);
+            Check.True("no kind: no tag", DraftTag.Parse(new string[0]) == null && DraftTag.Parse(new[] { "" }) == null);
+            DraftTag noUnits = DraftTag.Parse(new[] { "power", "ends" });
+            Check.True("run without the unit list", noUnits.Units == null && noUnits.Ends.Count == 0);
+
+            // End units: the first and last vertices against the unit points (1 mm), duplicates once.
+            List<Vec2> points = new List<Vec2> { V(3475, 3175), V(8975, 2475), V(3475, 3175) };
+            List<string> handles = new List<string> { "2A1", "2B3", "2A1" };
+            Check.Equal("leaf piece ends at the first unit", "2A1", string.Join(",",
+                DraftReplace.EndUnits(new List<Vec2> { V(3475.5, 3175), V(3900, 3175), V(6300, 4700) }, points, handles, 1.0)));
+            Check.Equal("piece between two units", "2A1,2B3", string.Join(",",
+                DraftReplace.EndUnits(new List<Vec2> { V(3475, 3175), V(8975, 2475) }, points, handles, 1.0)));
+            Check.Equal("trunk piece: no unit", "", string.Join(",",
+                DraftReplace.EndUnits(new List<Vec2> { V(6700, 5300), V(6300, 4700) }, points, handles, 1.0)));
+            Check.Equal("a middle vertex does not count", "", string.Join(",",
+                DraftReplace.EndUnits(new List<Vec2> { V(0, 0), V(3475, 3175), V(10, 10) }, points, handles, 1.0)));
+
+            HashSet<string> both = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "2A1", "2B3" };
+            HashSet<string> first = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "2a1" };
+            HashSet<string> none = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            DraftTag trunk = new DraftTag { Kind = "refrig", Units = new List<string> { "2A1", "2B3" } };
+            DraftTag leafA = new DraftTag { Kind = "refrig", Units = new List<string> { "2A1", "2B3" }, Ends = new List<string> { "2A1" } };
+            DraftTag leafB = new DraftTag { Kind = "refrig", Units = new List<string> { "2A1", "2B3" }, Ends = new List<string> { "2B3" } };
+
+            Check.True("touching a unit point erases (older rule)", DraftReplace.ShouldErase(null, true, none));
+            Check.True("older draft not touching stays", !DraftReplace.ShouldErase(old, false, both));
+            Check.True("branch to the earlier port of a selected unit is erased", DraftReplace.ShouldErase(leafA, false, first));
+            Check.True("branch of an unselected unit stays", !DraftReplace.ShouldErase(leafB, false, first));
+            Check.True("trunk of a run with unselected units stays", !DraftReplace.ShouldErase(trunk, false, first));
+            Check.True("trunk of a run whose units are all selected is erased", DraftReplace.ShouldErase(trunk, false, both));
+            Check.True("nothing selected: only touching erases", !DraftReplace.ShouldErase(leafA, false, none));
+            Check.True("empty run list never selects all", !DraftReplace.ShouldErase(
+                new DraftTag { Kind = "refrig", Units = new List<string>() }, false, both));
         }
 
         // World -> block (the pick flow of the HVACROUTEDRAFT dialog) is the inverse of Resolve.

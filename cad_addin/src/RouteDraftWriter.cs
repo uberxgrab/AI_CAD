@@ -19,8 +19,11 @@ namespace HvacAiCadAddin.Routes
 
     // Writes the HVACROUTEDRAFT result in one transaction (one undo group): one LWPOLYLINE per tree piece
     // on HVAC-DRAFT-REFRIG / -DRAIN / -POWER (created when missing), each tagged with the HVACAI_DRAFT
-    // xdata [1001 app][1000 kind]. Earlier drafts of the same kind that touch one of the unit points are
-    // erased first, so running the command again on the same units replaces them.
+    // xdata [1001 app][1000 kind][1000 "units"][1000 handle]...[1000 "ends"][1000 handle]... (DraftTag: the
+    // units of the run and the units at the piece's ends). Earlier drafts of the same kind are erased first
+    // (DraftReplace.ShouldErase): those touching a unit point, those ending at a selected unit (also at a port
+    // picked elsewhere since) and whole earlier runs whose units are all selected again, so running the
+    // command again on the same units replaces them.
     internal static class RouteDraftWriter
     {
         /// <summary>A draft piece this close to a unit point (mm) counts as touching it.</summary>
@@ -79,11 +82,13 @@ namespace HvacAiCadAddin.Routes
         }
 
         /// <summary>
-        /// Erases the earlier drafts (entities carrying the HVACAI_DRAFT xdata) of the written kinds that touch
-        /// a unit point, then writes the new trees. Returns false (writing nothing) when there is nothing to write.
+        /// Erases the earlier drafts (entities carrying the HVACAI_DRAFT xdata) of the written kinds that
+        /// <see cref="DraftReplace.ShouldErase"/> picks, then writes the new trees tagged with a <see cref="DraftTag"/>.
+        /// <paramref name="unitHandles"/> are the handles of the units in the order of each set's
+        /// <see cref="RouteDraftSet.Points"/>. Returns false (writing nothing) when there is nothing to write.
         /// </summary>
         internal static bool Write(
-            Database db, ObjectId spaceId, IList<RouteDraftSet> sets, IList<Vec2> unitPoints,
+            Database db, ObjectId spaceId, IList<RouteDraftSet> sets, IList<Vec2> unitPoints, IList<string> unitHandles,
             IEnumerable<ObjectId> earlier, out int written, out int erased)
         {
             written = 0;
@@ -104,7 +109,15 @@ namespace HvacAiCadAddin.Routes
                     EnsureLayer(transaction, db, LayerOf(set.Kind), ColorOf(set.Kind));
                 EnsureRegApp(transaction, db, RouteDraftSettings.XDataApp);
 
-                erased = EraseEarlier(transaction, earlier, kinds, unitPoints);
+                HashSet<string> selected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                List<string> runUnits = new List<string>();
+                foreach (string handle in unitHandles ?? new string[0])
+                {
+                    if (!string.IsNullOrEmpty(handle) && selected.Add(handle))
+                        runUnits.Add(handle);
+                }
+
+                erased = EraseEarlier(transaction, earlier, kinds, unitPoints, selected);
 
                 BlockTableRecord space = (BlockTableRecord)transaction.GetObject(spaceId, OpenMode.ForWrite);
                 foreach (RouteDraftSet set in sets)
@@ -113,7 +126,13 @@ namespace HvacAiCadAddin.Routes
                     {
                         if (line.Count < 2)
                             continue;
-                        AddPolyline(transaction, db, space, set.Kind, line);
+                        DraftTag tag = new DraftTag
+                        {
+                            Kind = set.Kind,
+                            Units = runUnits.Count <= DraftTag.MaxRunUnits ? runUnits : null,
+                            Ends = DraftReplace.EndUnits(line, set.Points, unitHandles, TouchTolerance)
+                        };
+                        AddPolyline(transaction, db, space, line, tag);
                         written++;
                     }
                 }
@@ -124,25 +143,26 @@ namespace HvacAiCadAddin.Routes
             return written > 0;
         }
 
-        private static void AddPolyline(Transaction transaction, Database db, BlockTableRecord space, string kind, List<Vec2> line)
+        private static void AddPolyline(Transaction transaction, Database db, BlockTableRecord space, List<Vec2> line, DraftTag tag)
         {
             Polyline polyline = new Polyline();
             polyline.SetDatabaseDefaults(db);
             for (int i = 0; i < line.Count; i++)
                 polyline.AddVertexAt(i, new Point2d(line[i].X, line[i].Y), 0, 0, 0);
-            polyline.Layer = LayerOf(kind);
+            polyline.Layer = LayerOf(tag.Kind);
             space.AppendEntity(polyline);
             transaction.AddNewlyCreatedDBObject(polyline, true);
-            using (ResultBuffer tag = new ResultBuffer(
-                new TypedValue((int)DxfCode.ExtendedDataRegAppName, RouteDraftSettings.XDataApp),
-                new TypedValue((int)DxfCode.ExtendedDataAsciiString, kind)))
+            using (ResultBuffer data = new ResultBuffer(new TypedValue((int)DxfCode.ExtendedDataRegAppName, RouteDraftSettings.XDataApp)))
             {
-                polyline.XData = tag;
+                foreach (string value in tag.ToStrings())
+                    data.Add(new TypedValue((int)DxfCode.ExtendedDataAsciiString, value));
+                polyline.XData = data;
             }
         }
 
         private static int EraseEarlier(
-            Transaction transaction, IEnumerable<ObjectId> earlier, HashSet<string> kinds, IList<Vec2> unitPoints)
+            Transaction transaction, IEnumerable<ObjectId> earlier, HashSet<string> kinds, IList<Vec2> unitPoints,
+            ICollection<string> selected)
         {
             int erased = 0;
             foreach (ObjectId id in earlier)
@@ -150,10 +170,10 @@ namespace HvacAiCadAddin.Routes
                 Entity entity = transaction.GetObject(id, OpenMode.ForRead) as Entity;
                 if (entity == null || entity.IsErased)
                     continue;
-                string kind = KindOf(entity);
-                if (kind == null || !kinds.Contains(kind))
+                DraftTag tag = TagOf(entity);
+                if (tag == null || !kinds.Contains(tag.Kind))
                     continue;
-                if (!Touches(entity, unitPoints))
+                if (!DraftReplace.ShouldErase(tag, Touches(entity, unitPoints), selected))
                     continue;
                 entity.UpgradeOpen();
                 entity.Erase();
@@ -163,13 +183,14 @@ namespace HvacAiCadAddin.Routes
             return erased;
         }
 
-        /// <summary>The kind stored in the HVACAI_DRAFT xdata, or null when the entity has none.</summary>
-        internal static string KindOf(Entity entity)
+        /// <summary>The HVACAI_DRAFT xdata of the entity, or null when it has none.</summary>
+        internal static DraftTag TagOf(Entity entity)
         {
             using (ResultBuffer data = entity.GetXDataForApplication(RouteDraftSettings.XDataApp))
             {
                 if (data == null)
                     return null;
+                List<string> values = new List<string>();
                 bool first = true;
                 foreach (TypedValue value in data)
                 {
@@ -180,11 +201,11 @@ namespace HvacAiCadAddin.Routes
                     }
 
                     if (value.TypeCode == (int)DxfCode.ExtendedDataAsciiString)
-                        return value.Value as string;
+                        values.Add(value.Value as string ?? "");
                 }
-            }
 
-            return null;
+                return DraftTag.Parse(values);
+            }
         }
 
         private static bool Touches(Entity entity, IList<Vec2> unitPoints)

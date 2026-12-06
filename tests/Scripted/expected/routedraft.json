@@ -1,9 +1,13 @@
 {
  "scenario": "routedraft",
- "about": "HVACROUTEDRAFT (CLAUDE.md): both cassettes selected, dialog defaults (refrigerant and drain drafts, corridor mode on the HVAC-ROOM polygons, pipes end at the unit ports: FCU-CAS refrigerant (475,-300), drain (475,-650) leaving +X, which are ASSUMPTIONS), target = the centre of the shaft nearest to the units ([Shaft]: 6700,5300). Yes writes one connected orthogonal tree per kind on HVAC-DRAFT-REFRIG / HVAC-DRAFT-DRAIN with HVACAI_DRAFT [kind], from the shaft centre to each unit's port. [run-derived]: the polylines.",
+ "about": "HVACROUTEDRAFT (CLAUDE.md): both cassettes selected, dialog defaults (refrigerant and drain drafts, corridor mode on the HVAC-ROOM polygons, pipes end at the unit ports: FCU-CAS refrigerant (475,-300), drain (475,-650) leaving +X, which are ASSUMPTIONS), target = the centre of the shaft nearest to the units ([Shaft]: 6700,5300). Yes writes one connected orthogonal tree per kind on HVAC-DRAFT-REFRIG / HVAC-DRAFT-DRAIN with HVACAI_DRAFT [kind, \"units\", unit handles of the run, \"ends\", handles of the units at the piece's ends], from the shaft centre to each unit's port. [run-derived]: the polylines.",
  "checks": [
-  {"name": "three refrigerant polylines", "where": {"type": "LWPOLYLINE", "layer": "HVAC-DRAFT-REFRIG", "xdata": {"HVACAI_DRAFT": ["refrig"]}}, "count": 3},
-  {"name": "three drain polylines", "where": {"type": "LWPOLYLINE", "layer": "HVAC-DRAFT-DRAIN", "xdata": {"HVACAI_DRAFT": ["drain"]}}, "count": 3},
+  {"name": "three refrigerant polylines", "where": {"type": "LWPOLYLINE", "layer": "HVAC-DRAFT-REFRIG"}, "count": 3},
+  {"name": "refrigerant trunk piece: HVACAI_DRAFT [kind, units of the run, no unit at its ends]", "where": {"type": "LWPOLYLINE", "layer": "HVAC-DRAFT-REFRIG", "xdata": {"HVACAI_DRAFT": ["refrig", "units", "<handle>", "<handle>", "ends"]}}, "count": 1},
+  {"name": "refrigerant leaf pieces name the unit at their end", "where": {"type": "LWPOLYLINE", "layer": "HVAC-DRAFT-REFRIG", "xdata": {"HVACAI_DRAFT": ["refrig", "units", "<handle>", "<handle>", "ends", "<handle>"]}}, "count": 2},
+  {"name": "three drain polylines", "where": {"type": "LWPOLYLINE", "layer": "HVAC-DRAFT-DRAIN"}, "count": 3},
+  {"name": "drain trunk piece", "where": {"type": "LWPOLYLINE", "layer": "HVAC-DRAFT-DRAIN", "xdata": {"HVACAI_DRAFT": ["drain", "units", "<handle>", "<handle>", "ends"]}}, "count": 1},
+  {"name": "drain leaf pieces name the unit at their end", "where": {"type": "LWPOLYLINE", "layer": "HVAC-DRAFT-DRAIN", "xdata": {"HVACAI_DRAFT": ["drain", "units", "<handle>", "<handle>", "ends", "<handle>"]}}, "count": 2},
   {"name": "the refrigerant tree starts at the shaft centre", "where": {"layer": "HVAC-DRAFT-REFRIG", "vertices": [[6700, 5300, 0], [6700, 6900, 0], [6300, 6900, 0], [6300, 4700, 0]]}, "count": 1},
   {"name": "refrigerant leaf at the 7.1 kW unit's port (3000+475, 3475-300)", "where": {"layer": "HVAC-DRAFT-REFRIG", "vertices": [[3475, 3175, 0], [3900, 3175, 0], [3900, 4700, 0], [6300, 4700, 0]]}, "count": 1},
   {"name": "refrigerant leaf at the 11.2 kW unit's port (8500+475, 2775-300)", "where": {"layer": "HVAC-DRAFT-REFRIG", "vertices": [[6300, 4700, 0], [9300, 4700, 0], [9300, 2475, 0], [8975, 2475, 0]]}, "count": 1},

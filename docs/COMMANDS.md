@@ -200,6 +200,12 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
 - `HVACRISER`: option (R3, default off) draws gas + liquid as touching `c-sec` pairs that `HVACQTO` counts.
 - `HVACROUTEDRAFT`: unit port offsets are ASSUMPTIONS; a dialog button picks one model's connection ports (03/12, T76); AI
   `propose_routes` `pick_ports` (T77).
+- `HVACROUTEDRAFT` replacing earlier drafts (fix 06/12, T102): `HVACAI_DRAFT` is now [kind]["units"][handle of each unit of the
+  run]...["ends"][handles of the units at the piece's ends] (`DraftTag`; a run over 1000 units stores no unit list). A new run
+  erases an earlier piece of a written kind that touches a unit point (the old rule, still the only one for older drafts), ends at
+  a selected unit (its branch to a port picked elsewhere since: before the fix it stayed, so a re-picked port looked ignored) or
+  belongs to a run whose units are all selected again (its trunk pieces too: before, they were never erased and piled up);
+  pieces of a run that also serves unselected units stay (`DraftReplace.ShouldErase`, `RouteCoreTests` "draft tags").
 - `HVACAIBRIDGE`: U5 (02/12) added `move_unit`, `propose_risers`, per-room family options and the unit profile tools. Headless on
   both CADs; the Idle path needs manual tests.
 - `HVACAIRUN` runs these bridge command tools: `apply_norm`, `propose_ductline`, `propose_water_sizes`, `export_boq`,

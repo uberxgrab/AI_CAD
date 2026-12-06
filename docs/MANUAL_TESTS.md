@@ -1420,3 +1420,11 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 - Ghi chú:
 
 - Các bước và mong đợi: mở lại hai phòng; xóa (`E`) đường bao phòng thứ nhất; ở phòng thứ hai thêm một đỉnh (grip "Add vertex" hoặc `PEDIT`) và kéo đỉnh khác; đổi tên trong cửa sổ; bấm Cancel: phòng thứ nhất hiện lại, phòng thứ hai trở về đúng số đỉnh và hình cũ, cả hai trên `HVAC-ROOM`, tên / m2 / tải và nhãn như trước khi mở lại, không còn gì trên `HVAC-ROOM-DRAFT`. Tự động: `review_reopen_cancel`, `bridge_rooms_reopen_cancel` (chưa chạy).
+
+## Phần 18. `HVACROUTEDRAFT` vẽ lại sau khi chọn lại cổng nối (sửa lỗi 06/12)
+
+### T102. Chọn lại cổng nối rồi chạy lại: bản nháp cũ bị thay hết (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) chọn 2-3 dàn cùng model, `HVACROUTEDRAFT`, bấm "Pick ports from a unit...", chọn cổng A, OK, pick đích, Yes: ống nháp tới cổng A. (2) Chạy lại trên CÙNG các dàn, chọn cổng B ở chỗ khác, cùng đích, Yes: dòng lệnh báo "replaced N of an earlier run"; trên `HVAC-DRAFT-REFRIG` / `-DRAIN` chỉ còn ống tới cổng B, không còn nhánh tới cổng A và không có đoạn trục nằm chồng hai lần (chọn một đoạn trục: chỉ một đối tượng). (3) Chạy lại chỉ với MỘT dàn của nhóm: nhánh cũ của dàn đó bị xóa, ống của các dàn còn lại (kể cả đoạn trục chung) vẫn giữ. (4) Bản vẽ có bản nháp vẽ bằng bản cũ (trước 06/12): vẫn thay như trước (các đoạn chạm điểm dàn). Một lần `U` hoàn tác cả lần vẽ.
