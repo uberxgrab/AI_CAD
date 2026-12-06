@@ -2400,8 +2400,8 @@ namespace HvacAiCadAddin.Commands
 
             json.EndArray()
                 .Prop("ports_note", settings.PortMode == RouteDraftSettings.PortsBlock
-                    ? "The cassette port positions (FCU-CAS / IU-CAS: refrigerant 475,-300, drain 475,-650 in block units) are ASSUMPTIONS: " +
-                      "the template blocks show no ports. Check them on the real units."
+                    ? "The cassette ports (FCU-CAS / IU-CAS: refrigerant and drain at the insertion point, the pipe connection in the middle " +
+                      "of the body's -X edge, pipes leaving along -X) follow the template blocks; check them on the real units."
                     : "The pipes end at the block insertion points.");
             WriteRoutePorts(json, ports);
         }

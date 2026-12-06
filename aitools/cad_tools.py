@@ -564,7 +564,7 @@ def export_boq(contingency_factor: float | None = None, gauge_bands: list[dict] 
 PLACEHOLDER_NOTE = ("Các giá trị W/m2 trong heat_load_table.json là GIÁ TRỊ TẠM (placeholder) cho đến khi người dùng gửi bảng "
                     "của họ: kết quả kW chỉ để tham khảo. (W/m2 values are PLACEHOLDERS.)")
 PORTS_NOTE = ("Cổng ống của các model CHƯA có quy tắc do người dùng bấm là GIẢ ĐỊNH: quy tắc mặc định của cassette (FCU-CAS / "
-              "IU-CAS: gas 475,-300, nước ngưng 475,-650 theo toạ độ block; block mẫu không có cổng) hoặc điểm chèn block. "
+              "IU-CAS: gas và nước ngưng cùng ở điểm chèn, giữa cạnh -X của thân, ống đi theo -X) hoặc điểm chèn block. "
               "Danh sách `ports` cho biết từng model: picked (vừa bấm), rule (quy tắc có sẵn, xem pattern), insertion "
               "(điểm chèn). Nhắc người dùng kiểm tra; pick_ports=\"missing\" cho họ bấm cổng trong CAD. (Port offsets of "
               "models without a picked rule are ASSUMPTIONS.)")

@@ -4,9 +4,9 @@
  "checks": [
   {"name": "one 7.1 kW cassette in R2", "where": {"type": "INSERT", "block": "FCU-CAS-7.1 kW", "layer": "EIA_1 MECHANICAL EQUIPMENT", "xdata": {"HVACAI_PLACED": ["R2", 63, 7.1, 1, 1]}}, "count": 1},
   {"name": "two 11.2 kW cassettes in R3", "where": {"type": "INSERT", "block": "FCU-CAS-11.2 kW", "layer": "EIA_1 MECHANICAL EQUIPMENT"}, "count": 2},
-  {"name": "[run-derived] R2 cassette at the pole of the room (body centre 3000,3000)", "where": {"type": "INSERT", "block": "FCU-CAS-7.1 kW", "pos": [3000, 3475, 0], "rot": 0}, "count": 1},
-  {"name": "[run-derived] R3 first cassette", "where": {"type": "INSERT", "pos": [8000, 2475, 0], "xdata": {"HVACAI_PLACED": ["R3", 100, 11.2, 1, 2]}}, "count": 1},
-  {"name": "[run-derived] R3 second cassette", "where": {"type": "INSERT", "pos": [8350, 3725, 0], "xdata": {"HVACAI_PLACED": ["R3", 100, 11.2, 2, 2]}}, "count": 1},
+  {"name": "[run-derived] R2 cassette at the pole of the room (body centre 3000,3000)", "where": {"type": "INSERT", "block": "FCU-CAS-7.1 kW", "pos": [2525, 3000, 0], "rot": 0}, "count": 1},
+  {"name": "[run-derived] R3 first cassette", "where": {"type": "INSERT", "pos": [7525, 2000, 0], "xdata": {"HVACAI_PLACED": ["R3", 100, 11.2, 1, 2]}}, "count": 1},
+  {"name": "[run-derived] R3 second cassette", "where": {"type": "INSERT", "pos": [7875, 3250, 0], "xdata": {"HVACAI_PLACED": ["R3", 100, 11.2, 2, 2]}}, "count": 1},
   {"name": "rooms unchanged: 3 outlines, 3 labels, 3 units", "where": {}, "count": 9}
  ]
 }

@@ -37,6 +37,7 @@ namespace UnitCoreTests
             Check.Case("place in narrow room", NarrowRoom);
             Check.Case("place in tiny room", TinyRoom);
             Check.Case("insertion point", Insertion);
+            Check.Case("cassette footprint from the block definition (F0)", DrawnFootprint);
             Check.Case("local outdoor units are plan views", OutdoorPlanViews);
             Check.Case("assembly files load", AssemblyLoad);
             Check.Case("extractor matches the golden table of the former unit_assemblies.json", AssemblyGolden);
@@ -1025,7 +1026,8 @@ namespace UnitCoreTests
             Check.Near("ceiling 7.1 depth", 1270, UnitCatalog.LocalCeiling.HeightOf(UnitCatalog.LocalCeiling.Models[2]));
             Check.Near("ceiling base is the left end", 579.5, UnitCatalog.LocalCeiling.CentreXOf(UnitCatalog.LocalCeiling.Models[0]));
             Check.Near("local cassette keeps the cassette body", 950, UnitCatalog.LocalCassette.WidthOf(UnitCatalog.LocalCassette.Models[0]));
-            Check.Near("local cassette centre y", -475, UnitCatalog.LocalCassette.CentreYOf(UnitCatalog.LocalCassette.Models[0]));
+            Check.Near("local cassette centre y (F0: base point on the -X edge)", 0, UnitCatalog.LocalCassette.CentreYOf(UnitCatalog.LocalCassette.Models[0]));
+            Check.Near("local cassette centre x (F0)", 475, UnitCatalog.LocalCassette.CentreXOf(UnitCatalog.LocalCassette.Models[0]));
             Check.Equal("local wall models", 5, UnitCatalog.LocalWall.Models.Length);
             Check.True("local wall is one dynamic block", UnitCatalog.LocalWall.Models.All(m => m.BlockName == UnitCatalog.LocalWallBlock));
             Check.Equal("local wall 2.5 state", "9000/12000 btu/h", UnitCatalog.LocalWall.Models[0].Visibility);
@@ -1051,7 +1053,8 @@ namespace UnitCoreTests
 
             Check.Equal("the cassette is unchanged", 9, UnitCatalog.Cassette.Models.Length);
             Check.Near("the cassette body is unchanged", 950, UnitCatalog.Cassette.WidthOf(UnitCatalog.Cassette.Models[0]));
-            Check.Near("the cassette centre is unchanged", -475, UnitCatalog.Cassette.CentreYOf(UnitCatalog.Cassette.Models[0]));
+            Check.Near("the cassette centre y (F0)", 0, UnitCatalog.Cassette.CentreYOf(UnitCatalog.Cassette.Models[0]));
+            Check.Near("the cassette centre x (F0)", 475, UnitCatalog.Cassette.CentreXOf(UnitCatalog.Cassette.Models[0]));
         }
 
         private static void FamilyChoose()
@@ -1365,14 +1368,52 @@ namespace UnitCoreTests
 
         private static void Insertion()
         {
+            // plan F0: the new cassette blocks have the base point at the middle of the body's -X edge, body centre (475, 0)
             UnitFamily f = UnitCatalog.Cassette;
             double[] p0 = UnitPlacer.InsertionPoint(new PlacedUnitPose { X = 1000, Y = 2000, Rotation = 0 }, f);
-            Check.Near("x", 1000, p0[0]);
-            Check.Near("y", 2475, p0[1]);
-            // Rotated 90 degrees: the body (0,-475) maps to (475, 0) from the base point.
+            Check.Near("x", 525, p0[0]);
+            Check.Near("y", 2000, p0[1]);
+            // Rotated 90 degrees: the body (475, 0) maps to (0, 475) from the base point.
             double[] p90 = UnitPlacer.InsertionPoint(new PlacedUnitPose { X = 1000, Y = 2000, Rotation = Math.PI / 2 }, f);
-            Check.Near("x 90", 525, p90[0], 1e-6);
-            Check.Near("y 90", 2000, p90[1], 1e-6);
+            Check.Near("x 90", 1000, p90[0], 1e-6);
+            Check.Near("y 90", 1525, p90[1], 1e-6);
+        }
+
+        private static void DrawnFootprint()
+        {
+            // plan F0: the body is the closed outline of largest area; the stub and a small outline are left out
+            double[][] body = { new[] { 0.0, -475 }, new[] { 950.0, -475 }, new[] { 950.0, 475 }, new[] { 0.0, 475 } };
+            double[][] stub = { new[] { -185.0, 316 }, new[] { 0.0, 316 }, new[] { 0.0, 364 }, new[] { -185.0, 364 } };
+            double[] fp = UnitFootprint.Body(new[] { stub, body });
+            Check.True("a body is found", fp != null);
+            Check.Near("width", 950, fp[0]);
+            Check.Near("depth", 950, fp[1]);
+            Check.Near("centre x", 475, fp[2]);
+            Check.Near("centre y", 0, fp[3]);
+            Check.True("no outline: none", UnitFootprint.Body(new double[0][][]) == null);
+            Check.True("a degenerate outline: none", UnitFootprint.Body(new[] { new[] { new[] { 0.0, 0 }, new[] { 10.0, 0 }, new[] { 20.0, 0 } } }) == null);
+
+            // an OLD definition (base point at the middle of the top edge) still places the body where the core put it
+            UnitFamily f = UnitCatalog.Cassette;
+            UnitModel catalog = f.Models[3];
+            double[][] oldBody = { new[] { -475.0, -950 }, new[] { 475.0, -950 }, new[] { 475.0, 0 }, new[] { -475.0, 0 } };
+            UnitModel old = UnitFootprint.Apply(catalog, catalog.BlockName, UnitFootprint.Body(new[] { oldBody }));
+            Check.True("a copy, the catalog model is unchanged", !ReferenceEquals(old, catalog) && catalog.Width == 0);
+            Check.Equal("the copy keeps the block", catalog.BlockName, old.BlockName);
+            Check.Near("the copy keeps the kW", catalog.Kw, old.Kw);
+            Check.Near("old centre x", 0, f.CentreXOf(old));
+            Check.Near("old centre y", -475, f.CentreYOf(old));
+            PlacedUnitPose pose = new PlacedUnitPose { X = 1000, Y = 2000, Rotation = Math.PI / 2 };
+            double[] at = UnitPlacer.InsertionPoint(pose, f, old);
+            Check.Near("old block at 90: x", 525, at[0], 1e-6);
+            Check.Near("old block at 90: y", 2000, at[1], 1e-6);
+            // the new definition read from the drawing gives the catalog's insertion
+            UnitModel drawn = UnitFootprint.Apply(catalog, null, fp);
+            double[] atNew = UnitPlacer.InsertionPoint(pose, f, drawn), atCatalog = UnitPlacer.InsertionPoint(pose, f, catalog);
+            Check.Near("new block = catalog: x", atCatalog[0], atNew[0], 1e-6);
+            Check.Near("new block = catalog: y", atCatalog[1], atNew[1], 1e-6);
+            Check.True("no body: the model itself", ReferenceEquals(UnitFootprint.Apply(catalog, null, null), catalog));
+            Check.Equal("no model: a bare one of the block", "FCU-CAS-x", UnitFootprint.Apply(null, "FCU-CAS-x", fp).BlockName);
         }
         // ---- unit assemblies (step U2)
 

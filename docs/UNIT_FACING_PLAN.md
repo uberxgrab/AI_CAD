@@ -128,3 +128,11 @@ of F0-F2 goes to an Opus agent with the checklist of section 4; every agent diff
 ## 10. Progress
 
 - 06/12: plan written, user answers recorded; revised the same day (no `gap_rear_mm`; cassette tail = pipe side; F0 for the new cassette blocks).
+- 06/12: F0 done: catalog FCU-CAS / IU-CAS now the new block (`UnitFamily.CentreX` = 475, `CentreY` = 0); the cassette footprint is read from
+  the block definition in the drawing (`UnitPlacementWriter.DrawnFootprint`, closed polyline of largest area, core `UnitFootprint`) when placing
+  (`UnitPlacementWriter.Write`) and when turning a draft's insertion back into its body (`LoadUnitsReview.CentreOf` / highlight), so old
+  definitions still place right; fallback block on the new convention; route-draft default cassette ports at the insertion point leaving -X
+  (`RoutePorts.DefaultRules`, bridge `ports_note`, `aitools` `PORTS_NOTE`); template change committed. Core tests Unit, Route, Load, Bridge pass;
+  `tests.test_bridge`, `tests.test_ai_hosts` pass; AutoCAD build passes. Scripted expectations shifted by (-475, -475) (all rooms axis-aligned,
+  rotation 0): `units`, `load_then_units`, `loadunits_drafts`. Expectations to regenerate in the Admin run: `routedraft`, `bridge_routes` (ports
+  moved), and, because the template cassette blocks changed shape (extents now x -185..950), check `refrig`, `drain`, `ctrlwire`, `odu_local`.

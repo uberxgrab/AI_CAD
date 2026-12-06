@@ -209,7 +209,8 @@ namespace HvacAiCadAddin.Units
                         }
                     }
 
-                    double[] at = UnitPlacer.InsertionPoint(unit.Pose, unit.Family, unit.Model);
+                    // plan F0: a cassette's body is read from the definition in the drawing (old or new block), else the catalog's
+                    double[] at = UnitPlacer.InsertionPoint(unit.Pose, unit.Family, DrawnFootprint(transaction, db, unit.Family, unit.Model));
                     BlockReference reference = new BlockReference(new Point3d(at[0], at[1], 0), definitions[name]);
                     reference.SetDatabaseDefaults(db);
                     reference.Layer = UnitSettings.UnitLayer;
@@ -585,7 +586,58 @@ namespace HvacAiCadAddin.Units
             }
         }
 
-        // A plain plan symbol with the template cassettes' base point (middle of the top edge, body below).
+        /// <summary>
+        /// Plan F0: a cassette model with the body of its block definition in <paramref name="db"/> (the closed polyline of largest area,
+        /// UnitFootprint.Body), so a drawing that still holds an older cassette definition places it right; the model itself for the other
+        /// families, when the block is not in the drawing or has no closed outline (the catalog footprint is used then). <paramref name="blockName"/>
+        /// names the block when <paramref name="model"/> is null.
+        /// </summary>
+        internal static UnitModel DrawnFootprint(Transaction transaction, Database db, UnitFamily family, UnitModel model, string blockName = null)
+        {
+            string name = model != null ? model.BlockName : blockName;
+            if (family == null || family.Mount != UnitMount.Cassette || string.IsNullOrEmpty(name))
+                return model;
+            BlockTable table = (BlockTable)transaction.GetObject(db.BlockTableId, OpenMode.ForRead);
+            if (!table.Has(name))
+                return model;
+            BlockTableRecord record = (BlockTableRecord)transaction.GetObject(table[name], OpenMode.ForRead);
+            List<double[][]> outlines = new List<double[][]>();
+            foreach (ObjectId id in record)
+            {
+                Polyline line = transaction.GetObject(id, OpenMode.ForRead) as Polyline;
+                if (line == null || line.NumberOfVertices < 3)
+                    continue;
+                Point2d first = line.GetPoint2dAt(0), last = line.GetPoint2dAt(line.NumberOfVertices - 1);
+                if (!line.Closed && first.GetDistanceTo(last) > 1e-6)
+                    continue;
+                double[][] points = new double[line.NumberOfVertices][];
+                for (int i = 0; i < line.NumberOfVertices; i++)
+                {
+                    Point2d point = line.GetPoint2dAt(i);
+                    points[i] = new[] { point.X, point.Y };
+                }
+
+                outlines.Add(points);
+            }
+
+            return UnitFootprint.Apply(model, name, UnitFootprint.Body(outlines));
+        }
+
+        /// <summary><see cref="DrawnFootprint(Transaction, Database, UnitFamily, UnitModel, string)"/> in its own read-only transaction.</summary>
+        internal static UnitModel DrawnFootprint(Database db, UnitFamily family, UnitModel model, string blockName = null)
+        {
+            if (family == null || family.Mount != UnitMount.Cassette)
+                return model;
+            using (Transaction transaction = db.TransactionManager.StartOpenCloseTransaction())
+            {
+                UnitModel drawn = DrawnFootprint(transaction, db, family, model, blockName);
+                transaction.Commit();
+                return drawn;
+            }
+        }
+
+        // A plain plan symbol. Cassettes (plan F0): the base point at the middle of the body's -X edge, the body around (CentreX, CentreY);
+        // the other families: the base point at the middle of the top edge, body below.
         private static ObjectId CreateFallback(
             Transaction transaction, Database db, BlockTable blockTable, UnitFamily family, string name)
         {
@@ -594,23 +646,26 @@ namespace HvacAiCadAddin.Units
             ObjectId id = blockTable.Add(record);
             transaction.AddNewlyCreatedDBObject(record, true);
 
-            double hw = family.Width / 2, top = 0, bottom = -family.Height;
+            bool cassette = family.Mount == UnitMount.Cassette;
+            double cx = cassette ? family.CentreX : 0;
+            double left = cx - family.Width / 2, right = cx + family.Width / 2;
+            double top = cassette ? family.CentreY + family.Height / 2 : 0, bottom = top - family.Height;
             Polyline outline = new Polyline();
             outline.SetDatabaseDefaults(db);
-            outline.AddVertexAt(0, new Point2d(-hw, bottom), 0, 0, 0);
-            outline.AddVertexAt(1, new Point2d(hw, bottom), 0, 0, 0);
-            outline.AddVertexAt(2, new Point2d(hw, top), 0, 0, 0);
-            outline.AddVertexAt(3, new Point2d(-hw, top), 0, 0, 0);
+            outline.AddVertexAt(0, new Point2d(left, bottom), 0, 0, 0);
+            outline.AddVertexAt(1, new Point2d(right, bottom), 0, 0, 0);
+            outline.AddVertexAt(2, new Point2d(right, top), 0, 0, 0);
+            outline.AddVertexAt(3, new Point2d(left, top), 0, 0, 0);
             outline.Closed = true;
             Append(transaction, record, outline);
-            Append(transaction, record, new Line(new Point3d(-hw, bottom, 0), new Point3d(hw, top, 0)));
-            Append(transaction, record, new Line(new Point3d(-hw, top, 0), new Point3d(hw, bottom, 0)));
-            Append(transaction, record, new Circle(new Point3d(0, family.CentreY, 0), Vector3d.ZAxis, family.Width / 4));
+            Append(transaction, record, new Line(new Point3d(left, bottom, 0), new Point3d(right, top, 0)));
+            Append(transaction, record, new Line(new Point3d(left, top, 0), new Point3d(right, bottom, 0)));
+            Append(transaction, record, new Circle(new Point3d(cx, family.CentreY, 0), Vector3d.ZAxis, family.Width / 4));
             DBText label = new DBText();
             label.SetDatabaseDefaults(db);
             label.Height = 100;
             label.TextString = name;
-            label.Position = new Point3d(-hw + 50, family.CentreY - family.Width / 4 - 150, 0);
+            label.Position = new Point3d(left + 50, family.CentreY - family.Width / 4 - 150, 0);
             Append(transaction, record, label);
             return id;
         }

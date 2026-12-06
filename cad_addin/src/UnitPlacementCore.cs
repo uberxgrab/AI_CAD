@@ -39,15 +39,17 @@ namespace HvacAiCadAddin.Units
 
     /// <summary>
     /// A family of indoor unit blocks. The body is a square of <see cref="Width"/> x <see cref="Height"/>
-    /// whose centre is at (0, <see cref="CentreY"/>) in block coordinates (the template cassettes have
-    /// their base point at the middle of one edge). Families added for the unit-families plan carry their footprint
-    /// per model (<see cref="UnitModel.Width"/>); read it with <see cref="WidthOf"/> and the other *Of methods.
+    /// whose centre is at (<see cref="CentreX"/>, <see cref="CentreY"/>) in block coordinates (the template cassettes have
+    /// their base point at the middle of the body's -X edge, plan F0). Families added for the unit-families plan carry their footprint
+    /// per model (<see cref="UnitModel.Width"/>); read it with <see cref="WidthOf"/> and the other *Of methods. A cassette model whose
+    /// block definition is in the drawing gets its footprint from there (<see cref="UnitFootprint"/>, plan F0).
     /// </summary>
     public sealed class UnitFamily
     {
         public string Name;
         public double Width;
         public double Height;
+        public double CentreX;
         public double CentreY;
         public UnitModel[] Models;
 
@@ -62,24 +64,96 @@ namespace HvacAiCadAddin.Units
 
         public double WidthOf(UnitModel model) { return model != null && model.Width > 0 ? model.Width : Width; }
         public double HeightOf(UnitModel model) { return model != null && model.Width > 0 ? model.Depth : Height; }
-        public double CentreXOf(UnitModel model) { return model != null && model.Width > 0 ? model.CentreX : 0; }
+        public double CentreXOf(UnitModel model) { return model != null && model.Width > 0 ? model.CentreX : CentreX; }
         public double CentreYOf(UnitModel model) { return model != null && model.Width > 0 ? model.CentreY : CentreY; }
+    }
+
+    /// <summary>
+    /// Plan F0: the body of a unit block read from its definition in the drawing, so drawings that still hold an older definition of a
+    /// cassette (base point at the middle of the top edge) place as well as the new one (base point at the middle of the -X edge). The
+    /// AutoCAD side passes the closed outlines of the definition (vertex lists in block coordinates); texts, stubs and open curves are left out.
+    /// </summary>
+    public static class UnitFootprint
+    {
+        /// <summary>
+        /// The body: the bounding box of the closed outline of largest area, as { width (block X), depth (block Y), centre x, centre y };
+        /// null when no outline has an area (the catalog footprint is used then).
+        /// </summary>
+        public static double[] Body(IEnumerable<double[][]> closedOutlines)
+        {
+            double[][] best = null;
+            double bestArea = 1.0;
+            if (closedOutlines == null)
+                return null;
+            foreach (double[][] outline in closedOutlines)
+            {
+                if (outline == null || outline.Length < 3)
+                    continue;
+                double twice = 0;
+                for (int i = 0; i < outline.Length; i++)
+                {
+                    double[] a = outline[i], b = outline[(i + 1) % outline.Length];
+                    twice += a[0] * b[1] - b[0] * a[1];
+                }
+
+                double area = Math.Abs(twice) / 2;
+                if (area > bestArea)
+                {
+                    bestArea = area;
+                    best = outline;
+                }
+            }
+
+            if (best == null)
+                return null;
+            double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+            foreach (double[] p in best)
+            {
+                minX = Math.Min(minX, p[0]);
+                maxX = Math.Max(maxX, p[0]);
+                minY = Math.Min(minY, p[1]);
+                maxY = Math.Max(maxY, p[1]);
+            }
+
+            return new[] { maxX - minX, maxY - minY, (minX + maxX) / 2, (minY + maxY) / 2 };
+        }
+
+        /// <summary>
+        /// A copy of <paramref name="model"/> (or a bare model of <paramref name="blockName"/> when it is null) with the footprint
+        /// <paramref name="body"/> of <see cref="Body"/>; the model itself when <paramref name="body"/> is null.
+        /// </summary>
+        public static UnitModel Apply(UnitModel model, string blockName, double[] body)
+        {
+            if (body == null || body.Length < 4 || body[0] <= 0 || body[1] <= 0)
+                return model;
+            UnitModel copy = model == null
+                ? new UnitModel { BlockName = blockName }
+                : new UnitModel { Index = model.Index, Kw = model.Kw, BlockName = model.BlockName, Btuh = model.Btuh, Visibility = model.Visibility };
+            copy.Width = body[0];
+            copy.Depth = body[1];
+            copy.CentreX = body[2];
+            copy.CentreY = body[3];
+            return copy;
+        }
     }
 
     public static class UnitCatalog
     {
         /// <summary>
-        /// FCU-CAS-n kW of CAD\MEP_DWT_3.dwg: 950 x 950 plan view, body spans y = -950..0 and x = -475..475
-        /// around the base point. The template has no 71 (8.0 kW) or 15/20 cassette, so those are not offered.
+        /// FCU-CAS-n kW of CAD\MEP_DWT_3.dwg (blocks changed by the user 06/12, plan F0): 950 x 950 plan view, body spans x = 0..950 and
+        /// y = -475..475; the base point is the middle of the body's -X edge, the pipe connection. Only the fallback: the footprint is read
+        /// from the block definition in the drawing when it is there (UnitFootprint). The template has no 71 (8.0 kW) or 15/20 cassette,
+        /// so those are not offered.
         /// </summary>
         public static readonly UnitFamily Cassette = new UnitFamily
         {
             Name = "FCU-CAS",
             UsesMaxIndex = true,
-            BasePoint = "middle of one edge, body y = -950..0",
+            BasePoint = "middle of the -X edge (pipe connection), body x = 0..950, y = -475..475",
             Width = 950,
             Height = 950,
-            CentreY = -475,
+            CentreX = 475,
+            CentreY = 0,
             Models = new[]
             {
                 new UnitModel { Index = 25, Kw = 2.8, BlockName = "FCU-CAS-2.8 kW" },
@@ -164,8 +238,8 @@ namespace HvacAiCadAddin.Units
         /// <summary>Local cassette `IU-CAS n kW` (same body and base point as `FCU-CAS-n kW`, so the cassette footprint).</summary>
         public static readonly UnitFamily LocalCassette = new UnitFamily
         {
-            Name = "IU-CAS", System = UnitSystem.Local, Mount = UnitMount.Cassette, Width = 950, Height = 950, CentreY = -475,
-            BasePoint = "middle of one edge, body y = -950..0",
+            Name = "IU-CAS", System = UnitSystem.Local, Mount = UnitMount.Cassette, Width = 950, Height = 950, CentreX = 475, CentreY = 0,
+            BasePoint = "middle of the -X edge (pipe connection), body x = 0..950, y = -475..475",
             Models = LocalModels("IU-CAS ", " kW", kw => new[] { 0.0, 0, 0, 0 })
         };
 
@@ -1227,7 +1301,7 @@ namespace HvacAiCadAddin.Units
 
         /// <summary>
         /// The block insertion point for a unit body centre; the model's own body centre (its footprint, U1) when it has one, else the
-        /// family's (0, CentreY). The body centre is at (cx, cy) in block coordinates: insertion = centre - R * (cx, cy).
+        /// family's (CentreX, CentreY). The body centre is at (cx, cy) in block coordinates: insertion = centre - R * (cx, cy).
         /// </summary>
         public static double[] InsertionPoint(PlacedUnitPose pose, UnitFamily family, UnitModel model)
         {

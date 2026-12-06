@@ -2295,18 +2295,17 @@ namespace HvacAiCadAddin.Routes
     public static class RoutePorts
     {
         /// <summary>
-        /// Default ports of the user's template cassettes. FCU-CAS-n kW (and IU-CAS) have a 950 x 950 body,
-        /// x = -475..475 and y = -950..0 in block coordinates, base point at the middle of the top edge. The
-        /// template blocks hold no pipe-connection marks (only the text "%%C12.7/6.4" of the gas/liquid size),
-        /// so these offsets are ASSUMED: both connections on the +X side of the body, refrigerant 300 mm and
-        /// drain 650 mm below the top edge, pipes leaving along +X. Change them in the dialog.
+        /// Default ports of the user's template cassettes (blocks changed by the user 06/12, plan F0). FCU-CAS-n kW (and IU-CAS)
+        /// have a 950 x 950 body, x = 0..950 and y = -475..475 in block coordinates; the base point (0, 0), the middle of the body's
+        /// -X edge, is the pipe connection (user answer 06/12; a pipe stub is drawn toward -X). So both the refrigerant and the drain
+        /// port are at the insertion point, pipes leaving along -X. Change them in the dialog.
         /// </summary>
         public static List<PortRule> DefaultRules()
         {
             return new List<PortRule>
             {
-                new PortRule { Pattern = "FCU-CAS", RefrigX = 475, RefrigY = -300, RefrigDir = "+X", DrainX = 475, DrainY = -650, DrainDir = "+X" },
-                new PortRule { Pattern = "IU-CAS", RefrigX = 475, RefrigY = -300, RefrigDir = "+X", DrainX = 475, DrainY = -650, DrainDir = "+X" }
+                new PortRule { Pattern = "FCU-CAS", RefrigX = 0, RefrigY = 0, RefrigDir = "-X", DrainX = 0, DrainY = 0, DrainDir = "-X" },
+                new PortRule { Pattern = "IU-CAS", RefrigX = 0, RefrigY = 0, RefrigDir = "-X", DrainX = 0, DrainY = 0, DrainDir = "-X" }
             };
         }
 

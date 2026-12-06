@@ -536,6 +536,14 @@ namespace RouteCoreTests
             Check.True("matching ignores case", RoutePorts.Find(rules, "fcu-cas-16 kw") != null);
             Check.True("IU-CAS matches", RoutePorts.Find(rules, "IU-CAS 14.0 kW") != null);
             Check.True("other blocks do not match", RoutePorts.Find(rules, "Water Cassette Unit_6.2 kW") == null);
+            // plan F0: the new cassette blocks connect at the insertion point (middle of the -X edge), pipes leaving along -X
+            foreach (string cassette in new[] { "FCU-CAS-5.6 kW", "IU-CAS 14.0 kW" })
+            {
+                PortRule d = RoutePorts.Find(rules, cassette);
+                Check.True(cassette + ": both ports at the insertion point", d.RefrigX == 0 && d.RefrigY == 0 && d.DrainX == 0 && d.DrainY == 0);
+                Check.Equal(cassette + ": refrigerant leaves along -X", "-X", d.RefrigDir);
+                Check.Equal(cassette + ": drain leaves along -X", "-X", d.DrainDir);
+            }
 
             rules.Add(new PortRule { Pattern = "FCU-CAS-16", RefrigX = 1, RefrigY = 2, DrainX = 3, DrainY = 4 });
             Check.Equal("longest pattern wins", "FCU-CAS-16", RoutePorts.Find(rules, "FCU-CAS-16 kW").Pattern);

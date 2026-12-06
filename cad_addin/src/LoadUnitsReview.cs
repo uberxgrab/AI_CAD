@@ -398,8 +398,8 @@ namespace HvacAiCadAddin.Review
             UnitFamily family = Model.FamilyOf(row);
             foreach (LoadUnitsUnit unit in row.Units)
             {
-                UnitModel unitModel = ModelOf(family, unit);
-                double[][] corners = UnitPlacer.Corners(CentreOf(unit, family, unitModel), family.WidthOf(unitModel), family.HeightOf(unitModel));
+                UnitModel unitModel = DrawnModel(_document.Database, family, unit, ModelOf(family, unit));
+                double[][] corners = UnitPlacer.Corners(CentreOf(_document.Database, unit, family, unitModel), family.WidthOf(unitModel), family.HeightOf(unitModel));
                 Polyline body = new Polyline();
                 for (int i = 0; i < corners.Length; i++)
                     body.AddVertexAt(i, new Point2d(corners[i][0], corners[i][1]), 0, 0, 0);
@@ -410,12 +410,28 @@ namespace HvacAiCadAddin.Review
             }
         }
 
-        /// <summary>The body pose of a unit from its insertion (the base point is the middle of the top edge, see UnitPlacer.InsertionPoint).</summary>
-        internal static PlacedUnitPose CentreOf(LoadUnitsUnit unit, UnitFamily family, UnitModel model = null)
+        /// <summary>
+        /// The body pose of a unit from its insertion (the inverse of UnitPlacer.InsertionPoint). A cassette's body is the one of the block that
+        /// stands there, read from its definition in the drawing (plan F0, <see cref="DrawnModel"/>); the other families use <paramref name="model"/>.
+        /// </summary>
+        internal static PlacedUnitPose CentreOf(Database db, LoadUnitsUnit unit, UnitFamily family, UnitModel model = null)
         {
+            model = DrawnModel(db, family, unit, model);
             double cx = family.CentreXOf(model), cy = family.CentreYOf(model);
             double cos = Math.Cos(unit.Rotation), sin = Math.Sin(unit.Rotation);
             return new PlacedUnitPose { X = unit.X + cx * cos - cy * sin, Y = unit.Y + cx * sin + cy * cos, Rotation = unit.Rotation };
+        }
+
+        /// <summary>
+        /// Plan F0: for a cassette, the model of the block that stands (its own block, else <paramref name="model"/>) with the body of its
+        /// definition in the drawing (UnitPlacementWriter.DrawnFootprint); <paramref name="model"/> itself for the other families or when it
+        /// already carries a drawn footprint.
+        /// </summary>
+        internal static UnitModel DrawnModel(Database db, UnitFamily family, LoadUnitsUnit unit, UnitModel model)
+        {
+            if (family == null || family.Mount != UnitMount.Cassette || (model != null && model.Width > 0))
+                return model;
+            return UnitPlacementWriter.DrawnFootprint(db, family, ModelOf(family, unit) ?? model, unit.BlockName);
         }
 
         /// <summary>The model of a draft unit in its family: the block and the kW it was written with (null: not found, the family's body is used).</summary>
@@ -723,7 +739,7 @@ namespace HvacAiCadAddin.Review
                     PlannedUnit swapped = new PlannedUnit
                     {
                         RoomId = row.Id, RoomKey = row.Key, Family = family, Model = row.Choice.Model, Number = unit.Number, OfCount = unit.Of,
-                        Pose = CentreOf(unit, family, row.Choice.Model), Original = new[] { unit.OrigX, unit.OrigY, unit.OrigRotation }
+                        Pose = CentreOf(db, unit, family, row.Choice.Model), Original = new[] { unit.OrigX, unit.OrigY, unit.OrigRotation }
                     };
                     if (LoadUnitsModel.IsAssemblyFamily(family))
                     {
