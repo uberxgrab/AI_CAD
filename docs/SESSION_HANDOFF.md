@@ -348,16 +348,18 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 | 05/12 | máy không ghi lại | Sửa `HVACLOADUNITS` (`8ebd2fd` danh sách Model theo họ máy của dòng; `049a530`, `4fe34e0` vị trí cửa gió). Kế hoạch khoảng cách máy `docs/UNIT_SPACING_PLAN.md` S0–S7 xong (`4b78fde` … `5cc5930`: `wall_mm` / `gap_along_mm` / `gap_across_mm` / `rows`, ô Var. dạng danh sách; quyết định: máy giấu trần không có khoảng cách tường mặc định); S8 kịch bản + S9 chạy hai CAD còn chờ trên máy `Admin`. |
 | 05/12 – 06/12 | `76f36aa6` (máy `PC`) | Kế hoạch `docs/REVIEW_REOPEN_PLAN.md` (`HVACREVIEW` mở lại phòng đã Commit) V1–V5 xong (`739a8f5`, `d695004`, `a23b7d1`, `e638131`, `67dd59c`, review sửa lỗi `6f46464`, kịch bản + tài liệu `a48d370`). Sửa hai lỗi người dùng báo trong `HVACLOADUNITS` (`2c3023b`): Gap L / Gap W / Rows trở về mặc định khi Enter; W/m² trong `HVACAI_LOAD` bị đưa về 180. Quy tắc mới về agent (Opus / Sonnet, review diff). |
 | 06/12 | `76f36aa6` (máy `PC`, tiếp) | Kế hoạch hướng quay hàng máy `docs/UNIT_FACING_PLAN.md` (`e1194e3`, `2caee43`) F0–F4 xong (`5de1beb`, `de4646c`, `01c6a62`, `f75ee16`, `09e5635`): block cassette mới của template, `row_facing` same / face / back cho máy giấu trần và cassette. Cùng ngày, ngoài phiên này: `598a7ff` (nháp tuyến kết thúc ở cổng máy cũ), `6bce2bf` (T102 qua trên AutoCAD), `d3cb35f` / `5e322f4` (hệ số nước ngưng mặc định 6 L/h mỗi HP). |
+| 05/12 – 06/12 tối | `5673cecc` (máy `PC`, agent con Sonnet) | Sửa Model > 7,1 kW trong `HVACLOADUNITS` (`8ebd2fd`); cửa gió lệch ngang (`049a530`) và cửa gió cấp / hồi cách đều máy (`4fe34e0`); điều tra phía hồi không rút ống cứng: lỗi `IsStraightRec` ở FCU 22,4 / 28 kW biến thể 4, chưa quyết (`f9b8386`, mục 4.1 ý 15). Thứ tự phòng và mã theo tầng `docs/ROOM_ORDER_PLAN.md` O0–O4 (`811b3e3` … `b0bd3fc`, mã `101`, khung `HVAC-FLOOR`, Commit đánh lại mã, T107–T110). Build lại `bin` 22:20. |
 
 ## 4. Việc đang dở
 
-### 4.0 Tiếp tục từ đâu (06/12, máy `PC`, session `76f36aa6`)
+### 4.0 Tiếp tục từ đâu (06/12 tối, máy `PC`, session `5673cecc`)
 
-**Trạng thái git:** mọi thứ đã commit trên `main`, không có phần dở. `origin/main` = `e525d2b`; 43 commit từ `304713a` tới `09e5635`
-(và commit handoff này) chưa push (người dùng tự push). Add-in AutoCAD sau F0–F4 chỉ build được ra thư mục tạm (0 lỗi) vì AutoCAD
-đang mở khoá `bin\x64\Debug\net48`: **đóng AutoCAD rồi build lại vào `bin`** (`dotnet build cad_addin\HvacAiCadAddin.csproj --no-restore
--p:Configuration=Debug -p:Platform=x64`). Máy `PC` không có ZWCAD:
+**Trạng thái git:** mọi thứ đã commit trên `main`. `origin/main` = `e525d2b`; 52 commit tới `b0bd3fc` (và commit handoff này) chưa
+push (người dùng tự push). Phần dở duy nhất: `CAD/MEP_DWT_3.dwg` đang sửa (không phải do Claude; agent không đụng vào, không commit).
+Add-in AutoCAD đã build lại vào `bin\x64\Debug\net48` lúc 22:20 06/12 sau khi người dùng đóng AutoCAD (gồm O0–O4 và các sửa cửa gió).
+Máy `PC` không có ZWCAD:
 **`bin\Zw` phải build lại trên máy `Admin`** (`dotnet build cad_addin\HvacAiCadAddin.Zw.csproj -p:Configuration=Debug -p:Platform=x64`).
+Server MCP `hvac-cad` phải khởi động lại (khởi động lại Claude Code) để thấy `floor_gap_mm` / `floor`.
 
 **Còn chờ (trên máy `Admin`, một lần chạy đủ hai CAD):** P5 của `docs/AI_EDIT_FLEX_PLAN.md`, S8 + S9 của `docs/UNIT_SPACING_PLAN.md`,
 và các kịch bản chưa chạy lần nào: `review_reopen`, `review_reopen_cancel`, `bridge_rooms_reopen`, `bridge_rooms_reopen_cancel`,
@@ -367,10 +369,40 @@ góc quay cassette và khe vào kết quả mong đợi). Block cassette mới (
 `routedraft`, `bridge_routes`; **xem lại** `refrig`, `drain`, `ctrlwire`, `odu_local` (đoạn ống trong block vẽ tới x = −185). Hai kịch bản
 `review_reopen*` kết thúc review qua đường "cửa sổ mở bằng tay" của bridge giống `bridge_review_hand_rooms`: nếu đường đó hỏng thì
 chúng hỏng theo. `known-failures.json` có 4 mục so sánh AutoCAD / ZWCAD mới (vô hại; người dùng đã bỏ bước `-ZwDump` từ 02/12).
-**Thử tay:** T84–T105 (T99–T101 mở lại phòng; T102 đã qua; T103–T105 hướng quay hàng máy) trong `docs/MANUAL_TESTS.md`, người dùng
-làm một đợt; không hỏi sau từng bước.
+**Mã phòng theo tầng (O1–O4) đổi mã `R<n>` / `U<n>` thành `101`…:** tạo lại kết quả mong đợi của mọi kịch bản có mã phòng
+(`rooms_*`, `review_*`, `bridge_rooms_*`, `rooms_review_*`, `load_then_units`, `units_*`, `loadunits_*`, `bridge_units*`,
+`bridge_load_units*`, `routedraft`, `bridge_routes`); danh sách trong `docs/ROOM_ORDER_PLAN.md` phần tiến độ.
+**Thử tay:** T84–T110 (T99–T101 mở lại phòng; T102 đã qua; T103–T105 hướng quay hàng máy; T107–T110 tầng và mã phòng) trong
+`docs/MANUAL_TESTS.md`, người dùng làm một đợt; không hỏi sau từng bước.
 
-**Người dùng chưa quyết (06/12):** cửa gió / ống phía hồi của cụm máy giấu trần, mục 4.1 ý 15.
+**Người dùng chưa quyết (06/12):** cửa gió / ống phía hồi của cụm máy giấu trần, mục 4.1 ý 15. Đề xuất nhỏ chưa trả lời: hiện
+`floor_warnings` (khung trùng số tầng, text không có số) trên cửa sổ review hoặc dòng lệnh; hiện chỉ AI đọc qua `review_read`.
+**Chú ý:** O1–O4 (gồm ghi xdata và đánh lại mã khi Commit ở O2) do agent Sonnet làm và CHƯA được review diff ở luồng chính, trái quy tắc
+05/12 (mục 5, "Cách làm với agent"); nên review `99d3979..b0bd3fc` (nhất là `RoomsWriter.cs` Commit / `RemapUnitRoomIds`) trước khi thử tay.
+
+**Đã xong 06/12 tối (máy `PC`, session `5673cecc`): thứ tự phòng và mã theo tầng** (`docs/ROOM_ORDER_PLAN.md`, O0 `811b3e3`, O1
+`99d3979`, O2 `445535c`, O3 `f837f44`, O4 `b0bd3fc`). Quyết định người dùng 06/12:
+- Danh sách `HVACREVIEW` / `HVACLOADUNITS` xếp theo tầng (trái → phải, trên → dưới), trong tầng theo hàng trên → dưới, trái → phải;
+  dòng đang chọn giữ theo key. Trước đó danh sách theo thứ tự đọc từ bản vẽ (nháp vẽ thêm nằm cuối, mã `U<n>`) và `arch_rooms.py`
+  xếp `-y, x` trên cả bản vẽ nên các tầng xếp theo X bị xen kẽ.
+- Tầng: khung polyline kín trên layer `HVAC-FLOOR` do người dùng vẽ (AI không vẽ), số tầng = số nguyên đầu tiên trong text / mtext
+  trong khung (`T3`, `TẦNG 3`, `3F`); ngoài khung thì gom theo khoảng cách khung bao < `floor_gap_mm` = **4000 mm** (người dùng giảm từ
+  6000), sửa ở dòng "Floors apart (mm)" của hộp thoại `HVACROOMS`. Hai khung trùng số / text không số: cảnh báo, đánh số theo thứ tự.
+- Mã phòng **`<tầng><2 chữ số>`** (101, 102, 201; >99 phòng thì 3 chữ số), người dùng chọn cho ngắn. Cấp một chỗ
+  (`RoomsOperation.UsableRooms`) cho `HVACROOMS`, Yes/No, "Recompute from walls", AI; `arch_rooms.py` vẫn trả `R<n>` và C# đổi lại.
+  Trong review mã đã cấp không đổi; nháp mới lấy số kế tiếp của tầng chứa nó.
+- **Commit đánh lại mã theo tầng** (người dùng chọn), kể cả phòng mở lại, bỏ qua số của phòng đã Commit ngoài review
+  (`RoomsWriter.SurvivingRoomIds`). Cập nhật cùng transaction: `HVACAI_ROOM` của polyline và nhãn (nhãn cũ tìm theo mã cũ trước khi ghi),
+  `HVACAI_PLACED` / `HVACAI_UNITPART` / `HVACAI_UNITDRAFT` / `HVACAI_UNITPARTDRAFT` của phòng mở lại (`RoomsWriter.RemapUnitRoomIds`).
+  `HVACAI_LOAD`, `HVACAI_DRAFT`, `HVACAI_ODU` không giữ mã phòng. Giới hạn: chạy lại `HVACROOMS` (không mở lại) trên phòng đã có máy thì
+  mã có thể lệch như trước.
+- AI: `review_read` có `floor` mỗi dòng (rooms và load_units) và `floor_warnings`; `propose_rooms(floor_gap_mm)` (100–100000); không
+  thêm tool. `found.rows` của Python bỏ mã `arch_rooms`.
+- Test: Rooms 1 632, Load 1 794, Unit 35 760, Bridge 3 039; Python 160. Chưa chạy CAD.
+
+**Cũng 05/12 – 06/12, session `5673cecc`:** sửa danh sách Model của `HVACLOADUNITS` theo họ máy từng dòng (`8ebd2fd`); cửa gió ở đầu
+ống mềm chỉ dời dọc trục gió (`049a530`) và cửa gió cấp / hồi cách đều máy (`4fe34e0`, T91); điều tra phía hồi không rút ống cứng
+(mục 4.1 ý 15).
 
 **Đã xong 05/12 – 06/12 (máy `PC`):**
 1. **`HVACREVIEW` mở lại phòng đã Commit** (`docs/REVIEW_REOPEN_PLAN.md`):
@@ -899,6 +931,13 @@ chưa lưu. Cần: người dùng lưu template (hoặc chỉ ra file chứa hai
 - Một khe chung `gap_across_mm` (bỏ `gap_rear_mm`), mặc định 3000 mm khi quay. Máy giấu trần đo từ mép cửa gió (quy tắc 05/12),
   không có cửa gió phía sau thì lấy cửa gió cấp gần nhất; cassette đo từ thân máy (đuôi / đầu), với tường cũng vậy.
 - Block cassette: ống nối ở điểm chèn của block (người dùng đã đổi trong template 06/12).
+
+**Cửa gió cụm máy giấu trần (05/12–06/12)**
+- Cửa gió ở đầu ống mềm chỉ dời dọc trục gió, không lệch ngang; cửa gió cấp cách đều máy, cửa gió hồi cách đều máy.
+
+**Thứ tự phòng và mã theo tầng (06/12, `docs/ROOM_ORDER_PLAN.md`)**
+- Gom tầng theo khoảng cách 4000 mm; có tùy chọn khung tầng `HVAC-FLOOR` khi các tầng đặt sát hơn.
+- Mã dạng `101` (tầng + 2 chữ số) cho ít ký tự; Commit đánh lại mã theo tầng (kể cả phòng mở lại).
 
 **Cách làm với agent (05/12)**
 - Người dùng thấy agent Sonnet gây nhiều lỗi: C# ghi xdata / Commit / Cancel / undo / luồng lệnh giao Opus; Sonnet chỉ việc máy móc
