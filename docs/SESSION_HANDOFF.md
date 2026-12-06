@@ -640,6 +640,16 @@ Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_P
 7. Đề xuất giảm usage cũ (18/11): `model: sonnet` cho agent `research` và
    `CLAUDE_CODE_SUBAGENT_MODEL=sonnet`, người dùng đã dừng. Cách tiết kiệm hiện hành: giao việc
    cho agent con (mục 5, "Git và cách làm việc").
+8. **Người dùng yêu cầu 06/12, ghi lại để sửa sau (chưa làm, chưa lập kế hoạch).** Mạng nháp có chỗ giao 4 đường (hai nhánh
+   đối diện nhau đổ vào trục chính tại cùng một điểm, ví dụ hai dàn đối xứng qua trục):
+   - `HVACREFRIG`: dịch hai nhánh vào trục chính về **cùng một phía**, mỗi nhánh một khoảng cách khác nhau, sao cho đủ chỗ đặt
+     **hai bộ chia ga** (refnet) riêng; hiện cleaner chỉ nhận chữ T và báo lỗi ở chữ thập.
+   - `HVACDRAIN`: ống nước ngưng **không dịch**; chỉ vát 45° cả hai nhánh sao cho hai điểm vát chạm trục chính ở **hai điểm khác
+     nhau** (hiện chữ thập 4 ống không được xử lý, giữ nguyên như vẽ).
+   - Liên quan: từ 06/12 dây điện đã xử lý chữ thập hai dàn đối diện (móc ngược + móc thường, T106, `docs/COMMANDS.md`); bản
+     nháp ống ga / nước ngưng của `HVACROUTEDRAFT` vẫn tránh chữ thập. Đây là thay đổi luồng lệnh: cần kế hoạch được duyệt
+     (hai CAD, AI host) trước khi sửa.
+   - Cũng để sau (06/12): `HVACWATERSIZE` nước giải nhiệt nhân 1 + 1/COP thêm lần nữa vào lưu lượng đọc dạng LPM / m³/h của dàn.
 
 ### 4.3 Trục đứng ống gió và ống nước: ĐÃ LÀM XONG 02/12
 
