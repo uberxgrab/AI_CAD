@@ -1,6 +1,6 @@
-# Facing of unit rows (`row_facing`, `gap_rear_mm`)
+# Facing of unit rows (`row_facing`)
 
-Draft 06/12/2026, user answers recorded the same day (section 5). Steps F1-F4; progress in section 10. Builds on
+Draft 06/12/2026, user answers recorded the same day (section 5). Steps F0-F4; progress in section 10. Builds on
 `docs/UNIT_SPACING_PLAN.md` (S0-S7: `wall_mm`, `gap_along_mm`, `gap_across_mm`, `rows`). Style as that plan.
 
 ## 1. User request
@@ -14,6 +14,12 @@ to face each other in pairs." The user also asked for the opposite (back to back
   rotation `wall.SupplyRotation` (supply side, block +Y, into the room). Row r+1 is placed `gap_across_mm` beyond the front-most diffuser
   edge of row r. So the supply side of row 1 faces the rear of row 2. This followed the user's answer 4 of 05/12 ("all facing the same direction").
 - Cassettes (`UnitPlacer` grid, `cad_addin/src/UnitPlacementCore.cs` around line 1075): every unit gets `Rotation = angle` (dominant wall direction).
+- Cassette blocks of the template (`FCU-CAS-*`, `IU-CAS *`, changed by the user 06/12, read from a DXF copy): body 950 x 950 at x 0..950,
+  y -475..475; the insertion point (0, 0) is the middle of the body's -X edge and is the pipe connection (user answer 06/12); a pipe stub is
+  drawn toward -X to x = -185. The code still assumes the OLD block: base point at the middle of the top edge, body centre (0, -475)
+  (`UnitCatalog`, `UnitPlacementCore.cs` around line 80, `CentreY = -475` for FCU-CAS and IU-CAS) and the route-draft ports refrigerant
+  (475, -300) / drain (475, -650) leaving +X (`RoutePorts.DefaultRules`, `RouteDraftCore.cs` around line 2298). Placed cassettes are
+  therefore offset by (475, 475) rotated until F0.
 - Turning a unit today: only the AI tool `move_unit` (`rotation`, one committed unit with its assembly, Yes/No in CAD) or the user's CAD `ROTATE`.
   The `HVACLOADUNITS` op `move_unit` does not turn.
 
@@ -24,49 +30,56 @@ to face each other in pairs." The user also asked for the opposite (back to back
 `row_facing` = `same` | `face` | `back`; default `same` (the behaviour of section 2, so nothing changes for old drawings, profiles and calls).
 
 - `same`: all rows as today.
-- `face`: rows alternate. Row 1 turns its rear to the chosen wall as today. Row 2 is turned 180 degrees, so rows 1 and 2 face each other.
+- `face`: rows alternate (heads of a pair toward each other). Row 1 turns its rear to the chosen wall as today. Row 2 is turned 180 degrees, so rows 1 and 2 face each other.
   Row 3 is as row 1 (its rear against the rear of row 2), row 4 as row 2, and so on. With an odd count, the last row follows the alternation.
 - `back`: rows alternate the other way. Row 1 is turned 180 degrees (supply toward the chosen wall), row 2 as today: rows 1 and 2 are back to
   back, blowing toward the two sides. Row 3 as row 1, and so on.
 
-"Head" / front = the supply side of the unit (block +Y, the side of the supply diffusers); "rear" = the opposite side.
+"Head" / front and "rear" / tail:
+- ducted units: front = the supply side (block +Y, the side of the supply diffusers); rear = the opposite side;
+- cassettes: rear = the pipe-connection side, the block's -X edge where the insertion point is (user answers 06/12); front = the +X edge.
+  In `face` / `back` the cassettes are turned so that this axis runs across the rows (pipe sides of a `back` pair toward each other: one
+  shared pipe / drain route between them; `face`: pipe sides away from each other). In `same` they keep today's rotation (the room's
+  dominant wall angle).
 
-### 3.2 How each clear distance is measured (the user's question, 06/12)
+### 3.2 How each clear distance is measured (user answers 06/12)
 
-| Between | Measured from / to | Setting |
+One setting for every gap between rows: `gap_across_mm` (no separate rear gap). When it is not set: `same` keeps today's automatic
+spacing; `face` and `back` use 3000 mm.
+
+| Between | Ducted units | Cassettes |
 | --- | --- | --- |
-| two fronts (rows facing each other) | the supply diffuser EDGES of the two rows (user answer 1 of 05/12: diffuser edges, round diffusers at quadrant points), not the unit bodies | `gap_across_mm` (as today) |
-| two rears (rows back to back) | the rear-most solid parts of the two assemblies (unit body, return box, return grille behind the unit; flexes and ducts do not count), as the rear is measured today for the wall offset | NEW `gap_rear_mm`, default 3000 mm |
-| the wall and the row nearest to it | when the row's front faces the wall (`back`): the wall to its supply diffuser edges, `wall_mm` | `wall_mm` |
-|  | when the row's rear faces the wall (`same`, `face`): as today: `wall_mm` to the nearest diffuser edge when set, else `offset_mm` from the rear of the assembly | `wall_mm` / `offset_mm` |
-| the far wall | not set: the existing room checks warn when an assembly leaves the room | (warning) |
+| two fronts (`face` pair) | the supply diffuser EDGES of the two rows (answer 1 of 05/12: edges, round diffusers at quadrant points) | the body edges |
+| two rears (`back` pair, or between pairs of `face`) | the edges of the diffusers BEHIND the units (return grilles); a row with no diffuser behind the unit: its nearest supply diffuser | the body edges (pipe sides) |
+| the wall and a row whose front faces it (`back`) | `wall_mm` to the supply diffuser edges | `wall_mm` to the body |
+| the wall and a row whose rear faces it (`same`, `face`) | as today: `wall_mm` to the nearest diffuser edge when set, else `offset_mm` from the rear of the assembly | as today (grid, `wall_mm`) |
+| the far wall | not set: the existing room checks warn when an assembly leaves the room | as today |
 
 `back` with no `wall_mm` set at any level (ducted units have no default wall distance, answer 11 of 05/12): the group of rows is centred across
 the room depth (the back-to-back pair in the middle, blowing to both walls). `face` with no `wall_mm`: row 1 at `offset_mm` as today.
 
 ### 3.3 Cassettes
 
-Cassettes (4-way, no assembly) keep their grid positions (`gap_along_mm` / `gap_across_mm` / cells, plan S2); `row_facing` only turns the
-alternating rows by 180 degrees (head = block +Y), which sets the side of the pipe connection. `gap_rear_mm` does not apply to them
-(ASSUMPTION A: the rows of cassettes are spaced body to body by `gap_across_mm` whatever their facing).
+Cassettes keep their grid (plan S2: cells, `gap_along_mm`, `gap_across_mm` body to body, `wall_mm`). `row_facing` turns them so the pipe
+axis (block X) runs across the rows and alternates it per row; with a fixed `gap_across_mm` (or the 3000 mm of `face` / `back`) the rows
+are that far apart body to body.
 
 ### 3.4 Warnings (Vietnamese, in the review table and the dialog log, as plan S)
 
-- `gap_rear_mm` below 300 mm: "khe duoi may ... mm nho hon 300 mm".
-- The rows do not fit the room depth: the existing "chua dat" / outside-the-room warnings, with the rear gap reached.
-- `row_facing` on a family it does not apply to (wall, ceiling-suspended, floor): ignored with a note.
+- The rows do not fit the room depth: the existing "chua dat" / outside-the-room warnings, with the gap reached.
+- `row_facing` on a family it does not apply to (wall, ceiling-suspended, floor standing): ignored with a note (user answer 4).
 
 ## 4. Settings: where each lives
 
 Same levels and precedence as plan S (`RoomSpacing`, `UnitAssemblyCore.cs` around line 216): review row / room item > project settings > room-type
 profile > default.
 
-| Level | `row_facing` | `gap_rear_mm` |
-| --- | --- | --- |
-| room-type profile (`unit_profiles.json`, `set_unit_profile`) | optional key | optional key |
-| project settings (`HVACPLACEUNITS` dialog, settings file) | drop-down Same / Face / Back | text box, empty = 3000 |
-| review row (`HVACLOADUNITS` palette) | column "Huong" (drop-down) | column "Gap R" |
-| draft tag `HVACAI_LOADDRAFT` | value index 15 (0 same, 1 face, 2 back) | value index 16 (real, 0 = default) |
+| Level | `row_facing` |
+| --- | --- |
+| room-type profile (`unit_profiles.json`, `set_unit_profile`) | optional key |
+| project settings (`HVACPLACEUNITS` dialog, settings file) | drop-down Same / Face / Back |
+| review row (`HVACLOADUNITS` palette) | column "Huong" (drop-down) |
+| draft tag `HVACAI_LOADDRAFT` | value index 15 (0 same, 1 face, 2 back) |
 
 Draft-tag checklist (the Gap L / Gap W / Rows bug of 05/12 was a field missing from `LoadUnitsReview.WithAssembly`): builder
 (`LoadUnitsTags.RoomValues`), CAD writer (`WithAssembly`), reader (`ReadRoom`, offset +1), round-trip test, review ops, bridge echo.
@@ -74,10 +87,12 @@ Draft-tag checklist (the Gap L / Gap W / Rows bug of 05/12 was a field missing f
 ## 5. User answers (06/12)
 
 1. Make both `face` and `back`.
-2. The rear clear gap defaults to 3000 mm. (The user asked whether the gap is measured rear to rear, front to front, and likewise to the wall:
-   section 3.2.)
+2. No separate rear gap: `gap_across_mm` serves `face` and `back`, default 3000 mm there. Ducted units measure at diffuser edges (rule of
+   05/12), at the rear the diffusers behind the unit, else the nearest supply diffuser; cassettes measure body edges (section 3.2).
 3. No button / op to turn one unit by 180 degrees in the review window.
 4. Only ducted units and cassettes.
+5. Cassette pipe connection = the block insertion point; the user moved the insertion point in the template (06/12): the tail of a cassette is
+   that side (section 2, F0).
 
 ## 6. AutoCAD and ZWCAD
 
@@ -88,10 +103,10 @@ step; the ZWCAD build and the scenarios run on machine Admin.
 
 ## 7. AI host
 
-- `propose_units` / `propose_load_units`: `rooms[].row_facing` (`same` / `face` / `back`) and `rooms[].gap_rear_mm`, and the same two as
-  project defaults next to the spacing keys (validated in `aitools/units.py`).
-- `set_unit_profile`: the two keys per room type.
-- `review_edit` ops `set_facing` and `set_gap_rear`; `review_read` rows return both values.
+- `propose_units` / `propose_load_units`: `rooms[].row_facing` (`same` / `face` / `back`) and the same as a project default next to the
+  spacing keys (validated in `aitools/units.py`).
+- `set_unit_profile`: the key per room type.
+- `review_edit` op `set_facing`; `review_read` rows return the value.
 - Update the `mcp_server.py` docstrings and rerun `hosts/setup-ai-hosts.ps1` (test `tests/test_ai_hosts.py`).
 - What the user does in CAD: nothing new (selection, the review window, Commit / Cancel and Yes/No stay the user's).
 
@@ -99,16 +114,17 @@ step; the ZWCAD build and the scenarios run on machine Admin.
 
 | Step | What | Files |
 | --- | --- | --- |
-| F1 | Core: rotation per row for `face` / `back`, row positions with front-to-front `gap_across_mm`, rear-to-rear `gap_rear_mm`, the wall rules of 3.2 (centred group for `back` without `wall_mm`), cassette rotation, warnings; `RoomSpacing` / settings / profile fields and their parsing. UnitCoreTests. | `UnitAssemblyCore.cs`, `UnitPlacementCore.cs`, `tests/UnitCoreTests` |
-| F2 | Review window and dialog: draft tag 15-16 (checklist of section 4), ops `set_facing` / `set_gap_rear`, palette columns, `HVACPLACEUNITS` dialog fields, bridge echo. LoadCoreTests, BridgeCoreTests. | `LoadUnitsCore.cs`, `LoadUnitsReview.cs`, `ReviewPalette.cs`, the placement form, `BridgeHandlers.cs` |
+| F0 | Follow the new cassette blocks: footprint of FCU-CAS / IU-CAS read from the block definition in the drawing (the body outline), the catalog value (new: centre (475, 0)) only as fallback, so drawings that still hold the OLD block definition place correctly too; route-draft default ports at the insertion point leaving -X; commit the user's template change; update the expectations that hold cassette positions (core tests now, scripted expectations written for the Admin run). | `UnitPlacementCore.cs`, `UnitPlacementWriter.cs` / `LoadUnitsReview.cs` (where the footprint is read), `RouteDraftCore.cs`, `BridgeHandlers.cs` (port note), tests |
+| F1 | Core: rotation per row for `face` / `back` (ducted and cassettes), row positions with `gap_across_mm` (3000 mm default for `face` / `back`) measured as in 3.2, the wall rules of 3.2 (centred group for `back` without `wall_mm`), warnings; `RoomSpacing` / settings / profile field and parsing. UnitCoreTests. | `UnitAssemblyCore.cs`, `UnitPlacementCore.cs`, `tests/UnitCoreTests` |
+| F2 | Review window and dialog: draft tag index 15 (checklist of section 4), op `set_facing`, palette column, `HVACPLACEUNITS` dialog field, bridge echo. LoadCoreTests, BridgeCoreTests. | `LoadUnitsCore.cs`, `LoadUnitsReview.cs`, `ReviewPalette.cs`, the placement form, `BridgeHandlers.cs` |
 | F3 | AI host (section 7). `tests.test_bridge`, `tests.test_ai_hosts`. | `aitools/`, `mcp_server.py`, `hosts/` |
-| F4 | Scripted scenarios `units_ducted_rows_face`, `units_ducted_rows_back`, `loadunits_set_facing` (written, run on machine Admin with P5 / S9); docs: this plan's progress, `docs/COMMANDS.md`, `CLAUDE.md` line, `docs/MANUAL_TESTS.md` T102-T103. | `tests/Scripted`, docs |
+| F4 | Scripted scenarios `units_ducted_rows_face`, `units_ducted_rows_back`, `units_cassette_rows_back`, `loadunits_set_facing` (written, run on machine Admin with P5 / S9); docs: this plan's progress, `docs/COMMANDS.md`, `CLAUDE.md` line, `docs/MANUAL_TESTS.md` T102-T104 (cassette placement and route ports with the new blocks among them). | `tests/Scripted`, docs |
 
 ## 9. Tests
 
 During F1-F3 only the C# core tests (Unit, Load, Bridge) and the Python tests run; no AutoCAD / ZWCAD run (usage rule of 04/12). The C#
-of F1 and F2 goes to an Opus agent with the checklist of section 4; every agent diff is reviewed in the main thread.
+of F0-F2 goes to an Opus agent with the checklist of section 4; every agent diff is reviewed in the main thread.
 
 ## 10. Progress
 
-- 06/12: plan written, user answers recorded.
+- 06/12: plan written, user answers recorded; revised the same day (no `gap_rear_mm`; cassette tail = pipe side; F0 for the new cassette blocks).
