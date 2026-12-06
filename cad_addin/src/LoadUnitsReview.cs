@@ -198,6 +198,7 @@ namespace HvacAiCadAddin.Review
             Dictionary<string, ObjectId> unitIds = new Dictionary<string, ObjectId>(StringComparer.OrdinalIgnoreCase);
             Dictionary<string, List<ObjectId>> partIds = new Dictionary<string, List<ObjectId>>(StringComparer.OrdinalIgnoreCase);
             double safety = 0;
+            FloorFrameReader frames = new FloorFrameReader();
             using (_document.LockDocument())
             using (Transaction transaction = _document.TransactionManager.StartOpenCloseTransaction())
             {
@@ -208,6 +209,7 @@ namespace HvacAiCadAddin.Review
                     Entity entity = transaction.GetObject(id, OpenMode.ForRead) as Entity;
                     if (entity == null || entity.IsErased)
                         continue;
+                    frames.Offer(entity);
                     if (entity is Polyline)
                     {
                         List<object> values = Values(entity, LoadUnitsTags.RoomDraftApp);
@@ -266,6 +268,8 @@ namespace HvacAiCadAddin.Review
 
             if (safety > 0)
                 Model.Safety = safety;
+            Model.Frames = frames.Frames();
+            Model.FloorGapMm = RoomsSettingsStore.Load().FloorGapMm;
             Model.Sync(rows, units);
             _rooms.Clear();
             foreach (KeyValuePair<string, ObjectId> pair in rooms)

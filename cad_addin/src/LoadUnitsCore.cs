@@ -5,6 +5,7 @@ using System.IO;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Text;
+using HvacAiCadAddin.Review;
 using HvacAiCadAddin.Units;
 
 namespace HvacAiCadAddin.Load
@@ -67,6 +68,9 @@ namespace HvacAiCadAddin.Load
         public string Kind = "room";
         public double AreaM2;
         public double[][] Polygon = new double[0][];
+
+        /// <summary>The floor number the model gave the row at its last Sync (docs/ROOM_ORDER_PLAN.md); 0 before.</summary>
+        public int Floor;
 
         // ---- the review's values (the HVACAI_LOADDRAFT tag)
         public string Type = LoadCore.OtherType;
@@ -135,7 +139,7 @@ namespace HvacAiCadAddin.Load
         {
             return new LoadUnitsRow
             {
-                Key = Key, Id = Id, Name = Name, Kind = Kind, AreaM2 = AreaM2, Polygon = Polygon,
+                Key = Key, Id = Id, Name = Name, Kind = Kind, AreaM2 = AreaM2, Polygon = Polygon, Floor = Floor,
                 Type = Type, TypeByUser = TypeByUser, WOverride = WOverride, Skipped = Skipped, PinIndex = PinIndex, PinCount = PinCount,
                 Family = Family, Variant = Variant, FlexMm = FlexMm, OffsetMm = OffsetMm, ReachMm = ReachMm, Units = Units,
                 WallMm = WallMm, GapAlongMm = GapAlongMm, GapAcrossMm = GapAcrossMm, Rows = Rows, RowFacing = RowFacing
@@ -599,6 +603,10 @@ namespace HvacAiCadAddin.Load
         public double Safety = 1.1;
         public readonly List<LoadUnitsRow> Rows = new List<LoadUnitsRow>();
 
+        /// <summary>docs/ROOM_ORDER_PLAN.md: the floor frames of the drawing and the floor gap (mm); the rows are listed in floor order.</summary>
+        public IList<FloorFrame> Frames = new List<FloorFrame>();
+        public double FloorGapMm = RoomOrder.DefaultGapMm;
+
         /// <summary>Draft units whose room is not under review (its outline erased): erased at Commit and Cancel.</summary>
         public readonly List<LoadUnitsUnit> Orphans = new List<LoadUnitsUnit>();
 
@@ -671,11 +679,26 @@ namespace HvacAiCadAddin.Load
                 Compute(row);
             }
 
+            // The list order of the room review (floors left to right and top to bottom, rows, left to right): the id and the key
+            // only break a tie, so the order is the same on every refresh.
             Rows.Sort((a, b) =>
             {
                 int byId = string.Compare(a.Id, b.Id, StringComparison.OrdinalIgnoreCase);
                 return byId != 0 ? byId : string.Compare(a.Key, b.Key, StringComparison.OrdinalIgnoreCase);
             });
+            List<double[][]> polygons = new List<double[][]>();
+            foreach (LoadUnitsRow row in Rows)
+                polygons.Add(row.Polygon);
+            FloorLayout layout = RoomOrder.Layout(polygons, null, Frames, FloorGapMm);
+            List<LoadUnitsRow> ordered = new List<LoadUnitsRow>();
+            foreach (int index in layout.Order)
+            {
+                Rows[index].Floor = layout.Floor[index];
+                ordered.Add(Rows[index]);
+            }
+
+            Rows.Clear();
+            Rows.AddRange(ordered);
         }
 
         /// <summary>The row's W/m2 and kW (LoadCore.RoomLoad, the formula of heat_load.py) and the units it asks for.</summary>

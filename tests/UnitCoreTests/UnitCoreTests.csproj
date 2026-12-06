@@ -29,6 +29,8 @@
     <Compile Remove="Acad\**" />
     <Compile Include="..\..\cad_addin\src\LoadCore.cs" Link="LoadCore.cs" />
     <Compile Include="..\..\cad_addin\src\LoadUnitsCore.cs" Link="LoadUnitsCore.cs" />
+    <Compile Include="..\..\cad_addin\src\RoomsCore.cs" Link="RoomsCore.cs" />
+    <Compile Include="..\..\cad_addin\src\ReviewCore.cs" Link="ReviewCore.cs" />
     <Compile Include="..\..\cad_addin\src\UnitPlacementCore.cs" Link="UnitPlacementCore.cs" />
     <Compile Include="..\..\cad_addin\src\UnitAssemblyCore.cs" Link="UnitAssemblyCore.cs" />
     <Compile Include="..\..\cad_addin\src\FlexDuctCore.cs" Link="FlexDuctCore.cs" />

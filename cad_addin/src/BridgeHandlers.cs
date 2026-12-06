@@ -763,7 +763,7 @@ namespace HvacAiCadAddin.Commands
             }
 
             log.Add(string.Format(CultureInfo.InvariantCulture, "\nAI bridge, apply_rooms: rooms found in a snapshot of {0} objects.", meta.Objects));
-            List<RoomItem> rooms = RoomsOperation.UsableRooms(result, log.Add);
+            List<RoomItem> rooms = RoomsOperation.UsableRooms(result, log.Add, db, settings.FloorGapMm);
             bool keepText = BridgeReadJson.KeepsText(work.Privacy);
             BridgeJsonWriter json = new BridgeJsonWriter().BeginObject();
             if (rooms.Count == 0)

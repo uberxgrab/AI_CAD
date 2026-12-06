@@ -121,7 +121,7 @@ namespace HvacAiCadAddin.Commands
             if (result == null)
                 return;
 
-            List<RoomItem> rooms = RoomsOperation.UsableRooms(result, log);
+            List<RoomItem> rooms = RoomsOperation.UsableRooms(result, log, db, settings.FloorGapMm);
             if (rooms.Count == 0)
             {
                 log(RoomsOperation.NoRoomsMessage);
@@ -201,8 +201,12 @@ namespace HvacAiCadAddin.Commands
             return result;
         }
 
-        /// <summary>The rooms with a usable polygon, after the result's warnings were written.</summary>
-        internal static List<RoomItem> UsableRooms(RoomsResult result, Action<string> log)
+        /// <summary>
+        /// The rooms with a usable polygon, after the result's warnings were written, in list order with their floor ids
+        /// (docs/ROOM_ORDER_PLAN.md: the floors come from the HVAC-FLOOR frames of the drawing and <paramref name="floorGapMm"/>; python's
+        /// R1... ids are replaced). The one place that gives the ids of the review, the quick Yes/No path and the AI bridge.
+        /// </summary>
+        internal static List<RoomItem> UsableRooms(RoomsResult result, Action<string> log, Database db, double floorGapMm)
         {
             foreach (string warning in result.Warnings)
                 log("\nWarning: " + warning);
@@ -212,6 +216,13 @@ namespace HvacAiCadAddin.Commands
             {
                 if (RoomsExchangeCore.IsUsable(room))
                     rooms.Add(room);
+            }
+
+            if (rooms.Count > 0)
+            {
+                FloorLayout layout = RoomOrder.AssignRoomIds(rooms, FloorFrameReader.Read(db), floorGapMm);
+                foreach (string warning in layout.Warnings)
+                    log("\nWarning: " + warning);
             }
 
             return rooms;

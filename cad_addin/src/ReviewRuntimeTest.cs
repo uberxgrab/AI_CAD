@@ -746,8 +746,9 @@ namespace HvacAiCadAddin.Review
                 yield return true;
             for (int i = 0; i < 24 && !RoomCountIs(app, session, 5); i++)
                 yield return true;
-            DraftRoom copied = session.Model.Find("U1");
-            Check("C3 add from a polyline: row U1 of the user, 12 m2", copied != null && copied.Source == DraftRoom.SourceUser && Math.Abs(copied.AreaM2 - 12.0) < 0.01,
+            // docs/ROOM_ORDER_PLAN.md: a new row takes the next free number of its floor (no longer U1); it is the only row of the user.
+            DraftRoom copied = session.Model.Rooms.FirstOrDefault(r => r.Source == DraftRoom.SourceUser);
+            Check("C3 add from a polyline: a row of the user, 12 m2", copied != null && copied.Source == DraftRoom.SourceUser && Math.Abs(copied.AreaM2 - 12.0) < 0.01,
                 copied == null ? "missing " + session.Model.Rooms.Count : copied.Source + " " + copied.AreaM2);
             Check("C3 the source polyline stays on its layer", CountLayer(doc, "C3-AREA") == 1, CountLayer(doc, "C3-AREA").ToString());
             Check("C3 a point inside a row is found (Add room refuses it)", session.RowAt(2000, 3000) == "R1", Convert.ToString(session.RowAt(2000, 3000)));
@@ -756,7 +757,7 @@ namespace HvacAiCadAddin.Review
             string zoom = "ok";
             try
             {
-                app.Zoom("U1");
+                app.Zoom(copied == null ? "" : copied.Id);
             }
             catch (System.Exception ex) { zoom = ex.GetType().Name + ": " + ex.Message; }
             int before = CountAll(doc);
@@ -776,15 +777,15 @@ namespace HvacAiCadAddin.Review
             {
                 for (int i = 0; i < 24 && !RoomCountIs(app, session, 6); i++)
                     yield return true;
-                DraftRoom traced = session.Model.Find("U2");
-                Check("C3 add with a point: -BOUNDARY traced the 0.5 x 0.5 m box as row U2 (zoom " + zoom + ")",
+                DraftRoom traced = session.Model.Rooms.FirstOrDefault(r => r.Source == DraftRoom.SourceUser && copied != null && r.Id != copied.Id);
+                Check("C3 add with a point: -BOUNDARY traced the 0.5 x 0.5 m box as a second row of the user (zoom " + zoom + ")",
                     traced != null && traced.Source == DraftRoom.SourceUser && Math.Abs(traced.AreaM2 - 0.25) < 0.01,
                     traced == null ? "missing; rows " + session.Model.Rooms.Count + "; log " + string.Join(" | ", app.Log) : traced.AreaM2.ToString(CultureInfo.InvariantCulture));
                 Check("C3 nothing that -BOUNDARY made is left: one object more (the draft)", CountAll(doc) == before + 1, (CountAll(doc) - before).ToString());
                 RequestUndo(doc);
                 for (int i = 0; i < 24 && !RoomCountIs(app, session, 5); i++)
                     yield return true;
-                Check("C3 one U undid the boundary add", session.Model.Find("U2") == null && CountAll(doc) == before, session.Model.Rooms.Count + " rows, " + (CountAll(doc) - before));
+                Check("C3 one U undid the boundary add", session.Model.Rooms.All(r => r.Source != DraftRoom.SourceUser || (copied != null && r.Id == copied.Id)) && CountAll(doc) == before, session.Model.Rooms.Count + " rows, " + (CountAll(doc) - before));
             }
 
             // Commit removes the context; U brings it back with the drafts.

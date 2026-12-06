@@ -115,7 +115,8 @@ namespace HvacAiCadAddin.Review
                 if (polyline == null)
                     return false;
                 return _objects.ContainsValue(polyline.ObjectId)
-                    || string.Equals(polyline.Layer, RoomsSettings.DraftLayer, StringComparison.OrdinalIgnoreCase);
+                    || string.Equals(polyline.Layer, RoomsSettings.DraftLayer, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(polyline.Layer, RoomsSettings.FloorLayer, StringComparison.OrdinalIgnoreCase);
             }
             catch (System.Exception)
             {
@@ -132,6 +133,7 @@ namespace HvacAiCadAddin.Review
             double textHeight = 0;
             double[][] region = null;
             ReviewContext context;
+            FloorFrameReader frames = new FloorFrameReader();
             using (_document.LockDocument())
             using (Transaction transaction = _document.TransactionManager.StartOpenCloseTransaction())
             {
@@ -140,7 +142,9 @@ namespace HvacAiCadAddin.Review
                 BlockTableRecord model = (BlockTableRecord)transaction.GetObject(table[BlockTableRecord.ModelSpace], OpenMode.ForRead);
                 foreach (ObjectId id in model)
                 {
-                    Polyline polyline = transaction.GetObject(id, OpenMode.ForRead) as Polyline;
+                    Entity entity = transaction.GetObject(id, OpenMode.ForRead) as Entity;
+                    frames.Offer(entity);
+                    Polyline polyline = entity as Polyline;
                     if (polyline == null || polyline.IsErased || !polyline.Closed
                         || !string.Equals(polyline.Layer, RoomsSettings.DraftLayer, StringComparison.OrdinalIgnoreCase))
                         continue;
@@ -179,6 +183,9 @@ namespace HvacAiCadAddin.Review
                 Model.TextHeight = textHeight;
             Model.Region = region;
             Context = context;
+            // docs/ROOM_ORDER_PLAN.md: the floor frames and the gap decide the list order and the ids of rows without one.
+            Model.Frames = frames.Frames();
+            Model.FloorGapMm = context != null && context.FloorGapMm > 0 ? context.FloorGapMm : RoomsSettingsStore.Load().FloorGapMm;
             Model.NameNotCarried = context == null
                 ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
                 : new Dictionary<string, string>(context.NameNotCarried, StringComparer.OrdinalIgnoreCase);
@@ -736,6 +743,7 @@ namespace HvacAiCadAddin.Review
             double area = ReviewGeometry.AreaMm2(polygon, bulges) / 1e6;
             if (area < ReviewThresholds.MinWritableM2)
                 return "that polyline has no area";
+            id = id ?? Model.NextIdFor(polygon);
             RoomsWriter.AddDraft(db, SymbolUtilityServices.GetBlockModelSpaceId(db), id, kind, name, polygon, bulges, Model.TextHeight, Model.Region);
             log(string.Format(CultureInfo.InvariantCulture, "\nHVACREVIEW: added {0} from a closed polyline on {1}: {2:0.00} m2 (the polyline stays).", id, layer, area));
             return null;
@@ -760,11 +768,11 @@ namespace HvacAiCadAddin.Review
                     ObjectId picked = AskPolyline(_document);
                     if (picked.IsNull)
                         continue;
-                    problem = AddFromPolyline(picked, Model.NextUserId(), "room", "", log);
+                    problem = AddFromPolyline(picked, null, "room", "", log);
                 }
                 else
                 {
-                    problem = AddFromBoundary(point.X, point.Y, Model.NextUserId(), "room", "", log);
+                    problem = AddFromBoundary(point.X, point.Y, Model.NextIdAt(point.X, point.Y), "room", "", log);
                 }
 
                 if (problem != null)
@@ -828,13 +836,14 @@ namespace HvacAiCadAddin.Review
             RoomsResult result = RoomsOperation.FindRooms(db, ids, region, settings, python, script, log);
             if (result == null)
                 return "arch_rooms.py gave no result (see above); the drafts are unchanged";
-            List<RoomItem> found = RoomsOperation.UsableRooms(result, log);
-            RecomputePlan plan = ReviewMerge.Plan(Model.Rooms, Context, found);
+            List<RoomItem> found = RoomsOperation.UsableRooms(result, log, db, Model.FloorGapMm);
+            RecomputePlan plan = ReviewMerge.Plan(Model.Rooms, Context, found, (room, taken) => Model.NextIdFor(room.Polygon, taken));
 
             // The context goes on: the same layers, the new openings, the kept drafts as they were first written, the renamed rows whose
             // name could not be carried (flagged while their outline stays), and the new drafts (a carried row is recorded with the name
             // Python gave it, so it still counts as renamed at the next recompute).
             ReviewContext next = ReviewContext.From(settings, result.Bridges);
+            next.FloorGapMm = Model.FloorGapMm;
             // Reopened committed rooms keep their snapshots, else Cancel would erase them instead of restoring them.
             next.Snapshots.AddRange(Context.Snapshots);
             foreach (DraftRoom kept in plan.Kept)
@@ -958,6 +967,9 @@ namespace HvacAiCadAddin.Review
 
             List<ObjectId> earlier = ReviewReopen.WithoutReopened(
                 RoomsOperation.EarlierRoomEntities(_document.Editor), id => id.Handle.ToString(), reopened);
+
+            // docs/ROOM_ORDER_PLAN.md: the rooms are renumbered per floor in list order, skipping the ids of the committed rooms that stay.
+            commit = Model.BuildCommit(RoomsWriter.SurvivingRoomIds(_document.Database, earlier, replaceBox));
 
             // V5: a reopened room left as a draft (invalid outline) keeps its old label: it is not erased by the replace box.
             List<ObjectId> leftPolylines = new List<ObjectId>();

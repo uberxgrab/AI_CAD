@@ -58,6 +58,7 @@ namespace RoomsCoreTests
             Check.Case("floors: a new draft gets the next free number of its floor and sits among its neighbours", NewDraft);
             Check.Case("floors: commit renumbers per floor and skips ids that stay", CommitRenumber);
             Check.Case("floors: the floor gap is remembered", FloorGapSettings);
+            Check.Case("floors: recompute gives a found room a free floor id when a kept row has its id", RecomputeFreeId);
         }
 
         private static RoomItem Item(double[][] polygon)
@@ -286,6 +287,18 @@ namespace RoomsCoreTests
             ReviewModel swap = Model(Room("102", "A", Box(0, 0, 4, 3)), Room("101", "B", Box(5000, 0, 4, 3)));
             commit = swap.BuildCommit();
             Check.Equal("list order decides: the left room (102) becomes 101", "102>101 101>102", string.Join(" ", System.Linq.Enumerable.Select(commit.IdMap, p => p.Key + ">" + p.Value)));
+        }
+
+        private static void RecomputeFreeId()
+        {
+            DraftRoom user = new DraftRoom { Key = "U", Id = "101", Source = DraftRoom.SourceUser, Polygon = Box(0, 0, 3, 3) };
+            ReviewModel model = new ReviewModel();
+            model.Sync(new[] { user });
+            RoomItem found = new RoomItem { Id = "101", Kind = "room", Name = "X", AreaM2 = 9, Polygon = Box(5000, 0, 3, 3) };
+            RecomputePlan plan = ReviewMerge.Plan(model.Rooms, null, new List<RoomItem> { found }, (room, taken) => model.NextIdFor(room.Polygon, taken));
+            Check.Equal("the found room takes the next free id of the floor", "102", plan.Added[0].Id);
+            plan = ReviewMerge.Plan(model.Rooms, null, new List<RoomItem> { found });
+            Check.Equal("without the callback the old R<n> fallback stays", "R1", plan.Added[0].Id);
         }
 
         private static void FloorGapSettings()

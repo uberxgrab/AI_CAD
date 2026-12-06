@@ -89,6 +89,7 @@ namespace HvacAiCadAddin.Commands
         private readonly TextBox areaBox = new TextBox { Width = 90 };
         private readonly TextBox widthBox = new TextBox { Width = 90 };
         private readonly TextBox heightBox = new TextBox { Width = 90 };
+        private readonly TextBox floorGapBox = new TextBox { Width = 90 };
         private readonly ComboBox reviewBox = new ComboBox { Width = 330, DropDownStyle = ComboBoxStyle.DropDownList };
         private readonly TextBox pythonBox = new TextBox { Width = 330 };
         private readonly TextBox scriptBox = new TextBox { Width = 330 };
@@ -168,7 +169,7 @@ namespace HvacAiCadAddin.Commands
             {
                 Dock = DockStyle.Bottom,
                 ColumnCount = 2,
-                Height = 262,
+                Height = 292,
                 Padding = new Padding(8, 4, 8, 0)
             };
             options.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 270));
@@ -177,6 +178,7 @@ namespace HvacAiCadAddin.Commands
             AddRow(options, "Smallest room (m2)", areaBox);
             AddRow(options, "Narrowest room (mm); thinner = wall cavity", widthBox);
             AddRow(options, "Label text height", heightBox);
+            AddRow(options, "Floors apart (mm); " + RoomsSettings.FloorLayer + " frames win", floorGapBox);
             reviewBox.Items.AddRange(new object[] { "Review window (edit, then Commit)", "Quick: preview and Yes/No" });
             AddRow(options, "Check the rooms with", reviewBox);
             AddRow(options, "python.exe (blank = repository venv)", pythonBox);
@@ -215,6 +217,7 @@ namespace HvacAiCadAddin.Commands
             areaBox.Text = Format(last.MinRoomAreaM2);
             widthBox.Text = Format(last.MinRoomWidth);
             heightBox.Text = Format(last.TextHeight);
+            floorGapBox.Text = Format(last.FloorGapMm);
             reviewBox.SelectedIndex = last.QuickReview ? 1 : 0;
             pythonBox.Text = last.PythonExe;
             scriptBox.Text = last.ScriptPath;
@@ -272,7 +275,8 @@ namespace HvacAiCadAddin.Commands
             if (!TryNumber(openingBox.Text, out settings.MaxOpening)
                 || !TryNumber(areaBox.Text, out settings.MinRoomAreaM2)
                 || !TryNumber(widthBox.Text, out settings.MinRoomWidth)
-                || !TryNumber(heightBox.Text, out settings.TextHeight))
+                || !TryNumber(heightBox.Text, out settings.TextHeight)
+                || !TryNumber(floorGapBox.Text, out settings.FloorGapMm))
             {
                 errorLabel.Text = "The thresholds and the text height must be numbers.";
                 return;

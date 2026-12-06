@@ -48,6 +48,7 @@ namespace LoadCoreTests
         public static void Run()
         {
             Check.Case("classify vectors (parity with heat_load.classify)", ClassifyVector);
+            Check.Case("rows are listed in floor order (docs/ROOM_ORDER_PLAN.md)", FloorOrder);
             Check.Case("classify details", ClassifyDetails);
             Check.Case("room load and W/m2 override", RoomLoad);
             Check.Case("room tag round trip", RoomTag);
@@ -261,6 +262,29 @@ namespace LoadCoreTests
 
             model.Sync(rows, units);
             return model;
+        }
+
+        private static void FloorOrder()
+        {
+            LoadTable table = Table();
+            // Two floors 40 m apart: ids 101 / 102 on the left one, 201 on the right one, the drawing lists them the other way round and
+            // 102 sits above 101 (a row higher).
+            LoadUnitsRow Placed(string key, string id, double x, double y)
+            {
+                LoadUnitsRow row = Row(table, key, id, "Phòng", 12);
+                row.Polygon = Box(x, y, 3000, 2000);
+                return row;
+            }
+
+            LoadUnitsModel model = new LoadUnitsModel { Table = table, Safety = 1.1 };
+            model.Sync(new List<LoadUnitsRow> { Placed("c", "201", 40000, 0), Placed("b", "101", 0, 0), Placed("a", "102", 0, 5000) }, new List<LoadUnitsUnit>());
+            Check.Equal("the upper row first, then the lower, then the next floor", "102 101 201", string.Join(" ", model.Rows.Select(r => r.Id).ToArray()));
+            Check.Equal("floor numbers", "1 1 2", string.Join(" ", model.Rows.Select(r => r.Floor.ToString()).ToArray()));
+            model.Sync(new List<LoadUnitsRow> { Placed("b", "101", 0, 0), Placed("a", "102", 0, 5000), Placed("c", "201", 40000, 0) }, new List<LoadUnitsUnit>());
+            Check.Equal("the same on every refresh, whatever the reading order", "102 101 201", string.Join(" ", model.Rows.Select(r => r.Id).ToArray()));
+            model.Frames = new List<HvacAiCadAddin.Review.FloorFrame> { new HvacAiCadAddin.Review.FloorFrame { Polygon = Box(-1000, -1000, 60000, 10000), Text = "T4" } };
+            model.Sync(new List<LoadUnitsRow> { Placed("c", "201", 40000, 0), Placed("b", "101", 0, 0) }, new List<LoadUnitsUnit>());
+            Check.Equal("a frame makes them one floor, numbered by its text", "4 4", string.Join(" ", model.Rows.Select(r => r.Floor.ToString()).ToArray()));
         }
 
         private static void ModelRows()
