@@ -208,6 +208,7 @@ namespace HvacAiCadAddin.Commands
                     plan.GapAlongMm = own.GapAlongMm;
                     plan.GapAcrossMm = own.GapAcrossMm;
                     plan.Rows = own.Rows;
+                    plan.RowFacing = own.RowFacing;
                 }
 
                 plans.Add(plan);

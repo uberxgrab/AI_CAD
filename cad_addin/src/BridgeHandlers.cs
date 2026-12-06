@@ -1099,6 +1099,7 @@ namespace HvacAiCadAddin.Commands
                 .Prop("gap_along_mm", environment.Units.GapAlongMm)
                 .Prop("gap_across_mm", environment.Units.GapAcrossMm)
                 .Prop("rows", (long)environment.Units.Rows)
+                .Prop("row_facing", UnitSpacing.NormalizeFacing(environment.Units.RowFacing) ?? UnitSpacing.FacingSame)
                 .Prop("tolerance_pct", Math.Round(environment.Units.Tolerance * 100.0, 3))
                 .EndObject()
                 .Name("items").BeginArray();
@@ -1166,6 +1167,8 @@ namespace HvacAiCadAddin.Commands
                     json.Prop("gap_across_mm", row.GapAcrossMm.Value);
                 if (row.Rows.HasValue)
                     json.Prop("rows", (long)row.Rows.Value);
+                if (row.RowFacing != null)
+                    json.Prop("row_facing", row.RowFacing);
                 string flags = model.FlagTextOf(row);
                 if (flags.Length > 0)
                     json.Prop("flags", flags);
@@ -1220,6 +1223,8 @@ namespace HvacAiCadAddin.Commands
                     ops.Add(new LoadUnitsOp { Op = "set_gap_across", Id = row.Key, Value = own.GapAcrossMm });
                 if (own.Rows.HasValue)
                     ops.Add(new LoadUnitsOp { Op = "set_rows", Id = row.Key, Value = own.Rows });
+                if (own.RowFacing != null)
+                    ops.Add(new LoadUnitsOp { Op = "set_facing", Id = row.Key, Facing = own.RowFacing });
                 foreach (LoadUnitsOp op in ops)
                 {
                     string error = RunLoadUnitsOp(app, op, log);
@@ -1428,7 +1433,7 @@ namespace HvacAiCadAddin.Commands
                     {
                         Op = name, Id = item.Id, Type = item.Type, Value = item.Value, Index = item.Index ?? 0, Count = item.Count ?? 0, Model = item.Model,
                         Family = item.Family, Variant = item.Variant, X = item.X ?? double.NaN, Y = item.Y ?? double.NaN, Part = item.Part,
-                        KeepDiffusers = item.KeepDiffusers == true
+                        KeepDiffusers = item.KeepDiffusers == true, Facing = item.Facing
                     }, log.Add);
                 results.BeginObject().Prop("op", name);
                 if (item.Id != null)
@@ -1866,6 +1871,8 @@ namespace HvacAiCadAddin.Commands
                 settings.GapAcrossMm = args.GapAcrossMm.Value;
             if (args.Rows.HasValue)
                 settings.Rows = args.Rows.Value;
+            if (args.RowFacing != null)
+                settings.RowFacing = UnitSpacing.NormalizeFacing(args.RowFacing) ?? args.RowFacing;
             if (args.TolerancePct.HasValue)
                 settings.Tolerance = args.TolerancePct.Value / 100.0;
             return settings.IsValid(out error) ? settings : null;
@@ -1930,6 +1937,7 @@ namespace HvacAiCadAddin.Commands
                     Family = family == null ? null : family.Name, Variant = item.Variant == null ? null : item.Variant.Trim(), FlexMm = flex,
                     ModelKw = item.Model, Units = item.Units ?? 0, OffsetMm = item.OffsetMm, ReachMm = item.ReachMm ?? 0,
                     WallMm = item.WallMm, GapAlongMm = item.GapAlongMm, GapAcrossMm = item.GapAcrossMm, Rows = item.Rows,
+                    RowFacing = UnitSpacing.NormalizeFacing(item.RowFacing),
                     Type = item.Type == null ? null : item.Type.Trim(), WPerM2 = item.WPerM2
                 };
             }
@@ -2028,6 +2036,7 @@ namespace HvacAiCadAddin.Commands
                 .Prop("gap_along_mm", settings.GapAlongMm)
                 .Prop("gap_across_mm", settings.GapAcrossMm)
                 .Prop("rows", (long)settings.Rows)
+                .Prop("row_facing", UnitSpacing.NormalizeFacing(settings.RowFacing) ?? UnitSpacing.FacingSame)
                 .Prop("tolerance_pct", Math.Round(settings.Tolerance * 100.0, 3))
                 .EndObject()
                 .Prop("rooms", (long)plans.Count)

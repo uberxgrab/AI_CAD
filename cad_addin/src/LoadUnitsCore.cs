@@ -95,8 +95,11 @@ namespace HvacAiCadAddin.Load
         public double? GapAcrossMm;
         public int? Rows;
 
-        /// <summary>True when the row sets any of the four spacing values.</summary>
-        public bool HasSpacing { get { return WallMm.HasValue || GapAlongMm.HasValue || GapAcrossMm.HasValue || Rows.HasValue; } }
+        /// <summary>Plan F2 (docs/UNIT_FACING_PLAN.md): this room's own row facing "same" | "face" | "back"; null = the project's / the room type's (op set_facing).</summary>
+        public string RowFacing;
+
+        /// <summary>True when the row sets any of the four spacing values or the row facing.</summary>
+        public bool HasSpacing { get { return WallMm.HasValue || GapAlongMm.HasValue || GapAcrossMm.HasValue || Rows.HasValue || RowFacing != null; } }
 
         // ---- computed by LoadUnitsModel.Compute
         public bool Cooled;
@@ -135,7 +138,7 @@ namespace HvacAiCadAddin.Load
                 Key = Key, Id = Id, Name = Name, Kind = Kind, AreaM2 = AreaM2, Polygon = Polygon,
                 Type = Type, TypeByUser = TypeByUser, WOverride = WOverride, Skipped = Skipped, PinIndex = PinIndex, PinCount = PinCount,
                 Family = Family, Variant = Variant, FlexMm = FlexMm, OffsetMm = OffsetMm, ReachMm = ReachMm, Units = Units,
-                WallMm = WallMm, GapAlongMm = GapAlongMm, GapAcrossMm = GapAcrossMm, Rows = Rows
+                WallMm = WallMm, GapAlongMm = GapAlongMm, GapAcrossMm = GapAcrossMm, Rows = Rows, RowFacing = RowFacing
             };
         }
     }
@@ -243,6 +246,9 @@ namespace HvacAiCadAddin.Load
         /// <summary>move_unit (plan P3): keep the supply diffusers (and the parts past the rigid duct) where they are; the duct takes the move.</summary>
         [DataMember(Name = "keep_diffusers")] public bool KeepDiffusers;
 
+        /// <summary>set_facing (plan F2 of docs/UNIT_FACING_PLAN.md): "same" | "face" | "back"; null or empty clears (the project's / the room type's).</summary>
+        [DataMember(Name = "facing")] public string Facing;
+
         public bool IsEnd { get { return IsOp("commit") || IsOp("cancel"); } }
 
         public bool IsOp(string name)
@@ -267,7 +273,8 @@ namespace HvacAiCadAddin.Load
         /// "keep_diffusers":true, plan P3: its supply diffusers stay, the rigid duct between is lengthened or cut, then the flexible ducts),
         /// {"op":"move_part","id":"R2","index":1,"part":"p4","x":5000,"y":3000} (the user's MOVE of a draft part of unit 1: the new insertion point),
         /// {"op":"reconnect_flex","id":"R2"} (the flexible ducts drawn again between their end parts, the rigid duct lengthened first when diffusers
-        /// moved further; plans P2, P3), {"op":"commit"}]}. Without a final commit or cancel the review stays open.
+        /// moved further; plans P2, P3), {"op":"set_facing","id":"R2","facing":"face"} (same / face / back; empty or none: the project's / the room
+        /// type's; plan F2), {"op":"commit"}]}. Without a final commit or cancel the review stays open.
         /// </summary>
         public static LoadUnitsScript Parse(string json)
         {
@@ -305,11 +312,36 @@ namespace HvacAiCadAddin.Load
         /// the room has them (unit-families plan U3b), family name ("" = the project default), assembly variant ("" = the profile's) and flexible
         /// duct length (0 = the profile's); then, only when the room has one (plan P1 of docs/AI_EDIT_FLEX_PLAN.md), the unit to wall offset in mm
         /// (-1 = the profile's when only a reach follows); then, only when the room has one (plan P3), the unit to supply diffuser distance in mm;
-        /// then, only when the room has any (plan S4), wall distance, gap along, gap across (mm) and rows (-1 = not set for each).
+        /// then, only when the room has any (plan S4), wall distance, gap along, gap across (mm) and rows (-1 = not set for each); then, only
+        /// when the room has one (plan F2 of docs/UNIT_FACING_PLAN.md), the row facing as an integer (<see cref="FacingCode"/>: 0 same, 1 face, 2 back).
         /// </summary>
         public static object[] RoomValues(LoadUnitsRow row, double safety)
         {
             int flags = (row.TypeByUser ? FlagTypeByUser : 0) | (row.Skipped ? FlagSkipped : 0);
+            int facing = FacingCode(row.RowFacing);
+            if (row.HasSpacing && facing >= 0)
+            {
+                return new object[]
+                {
+                    row.Type ?? LoadCore.OtherType,
+                    row.WOverride.HasValue ? row.WOverride.Value : -1.0,
+                    safety,
+                    (short)flags,
+                    row.PinIndex,
+                    (short)row.PinCount,
+                    row.Family ?? "",
+                    row.Variant ?? "",
+                    row.FlexMm,
+                    row.OffsetMm.HasValue ? row.OffsetMm.Value : -1.0,
+                    row.ReachMm,
+                    row.WallMm.HasValue ? row.WallMm.Value : -1.0,
+                    row.GapAlongMm.HasValue ? row.GapAlongMm.Value : -1.0,
+                    row.GapAcrossMm.HasValue ? row.GapAcrossMm.Value : -1.0,
+                    row.Rows.HasValue ? row.Rows.Value : -1,
+                    facing
+                };
+            }
+
             if (row.HasSpacing)
             {
                 return new object[]
@@ -420,6 +452,7 @@ namespace HvacAiCadAddin.Load
             row.GapAlongMm = null;
             row.GapAcrossMm = null;
             row.Rows = null;
+            row.RowFacing = null;
             if (values.Count >= 10)
             {
                 string family = values[7] as string, variant = values[8] as string;
@@ -444,8 +477,25 @@ namespace HvacAiCadAddin.Load
                 if (AsDouble(values[15], out spacing) && spacing >= 0) row.Rows = (int)Math.Round(spacing);
             }
 
+            // plan F2: the row facing at index 15 (16 with the application name); older tags stop before it (not set)
+            if (values.Count >= 17 && AsDouble(values[16], out spacing))
+                row.RowFacing = FacingOfCode((int)Math.Round(spacing));
+
             safety = s;
             return true;
+        }
+
+        /// <summary>Plan F2: the tag integer of a row facing: 0 same, 1 face, 2 back; -1 for null or unknown text (not set).</summary>
+        public static int FacingCode(string facing)
+        {
+            string t = UnitSpacing.NormalizeFacing(facing);
+            return t == UnitSpacing.FacingSame ? 0 : t == UnitSpacing.FacingFace ? 1 : t == UnitSpacing.FacingBack ? 2 : -1;
+        }
+
+        /// <summary>Plan F2: the row facing of a tag integer (null for any other value).</summary>
+        public static string FacingOfCode(int code)
+        {
+            return code == 0 ? UnitSpacing.FacingSame : code == 1 ? UnitSpacing.FacingFace : code == 2 ? UnitSpacing.FacingBack : null;
         }
 
         /// <summary>Reads a HVACAI_UNITDRAFT tag; null when the values are not one. The insertion now is set by the caller.</summary>
@@ -1107,6 +1157,21 @@ namespace HvacAiCadAddin.Load
                     else if (name == "set_gap_across") next.GapAcrossMm = parsed;
                     else next.Rows = parsed.HasValue ? (int?)(int)Math.Round(parsed.Value) : null;
                     // a gap in (0, 300) is accepted; the placement warns (UnitGrid), so the edit only redraws the room's units
+                    edit.Kind = LoadUnitsEditKind.Placement;
+                    break;
+                }
+                case "set_facing":
+                {
+                    // plan F2: same / face / back; none or empty clears (the project's / the room type's value)
+                    string text = (op.Facing ?? "").Trim();
+                    string facing = UnitSpacing.NormalizeFacing(text);
+                    if (text.Length > 0 && facing == null)
+                    {
+                        error = "the row facing must be same, face or back (empty: the project's / the room type's)";
+                        return null;
+                    }
+
+                    next.RowFacing = facing;
                     edit.Kind = LoadUnitsEditKind.Placement;
                     break;
                 }

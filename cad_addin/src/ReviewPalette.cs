@@ -465,6 +465,9 @@ namespace HvacAiCadAddin.Review
 
         void SetRows(string key, int? rows);
 
+        /// <summary>F2 (docs/UNIT_FACING_PLAN.md): the room's own row facing "same" | "face" | "back" (null: the room type's / project's value; op set_facing).</summary>
+        void SetFacing(string key, string facing);
+
         /// <summary>The flexible ducts of the row's ducted units drawn again between their end parts (after a unit, box or diffuser was moved; plan P2).</summary>
         void ReconnectFlex(string key);
 
@@ -499,9 +502,20 @@ namespace HvacAiCadAddin.Review
         internal const int GapAlongColumn = 14;
         internal const int GapAcrossColumn = 15;
         internal const int RowsColumn = 16;
-        internal const int FlagsColumn = 17;
+        internal const int FacingColumn = 17;
+        internal const int FlagsColumn = 18;
 
         internal const string Auto = "auto";
+
+        /// <summary>F2: the Huong list entry for "not set for this room" (the room type's / project's facing).</summary>
+        internal const string FacingNone = "";
+
+        /// <summary>F2: the Huong list label of a row facing (Same / Face / Back).</summary>
+        internal static string FacingLabel(string facing)
+        {
+            string t = HvacAiCadAddin.Units.UnitSpacing.NormalizeFacing(facing);
+            return t == null ? FacingNone : char.ToUpperInvariant(t[0]) + t.Substring(1);
+        }
 
         /// <summary>The Family list entry for "the project default family".</summary>
         internal const string DefaultFamily = "(default)";
@@ -512,6 +526,7 @@ namespace HvacAiCadAddin.Review
         private readonly DataGridViewComboBoxColumn _model;
         private readonly DataGridViewComboBoxColumn _family;
         private readonly DataGridViewComboBoxColumn _variant;
+        private readonly DataGridViewComboBoxColumn _facing;
         private readonly Label _note;
         private readonly Label _summary;
         private readonly TextBox _safety;
@@ -583,9 +598,14 @@ namespace HvacAiCadAddin.Review
             _grid.Columns.Add("gapalong", "Gap L");
             _grid.Columns.Add("gapacross", "Gap W");
             _grid.Columns.Add("rows", "Rows");
+            // F2: the row facing, a fixed drop-down (empty: not set for this room)
+            _facing = new DataGridViewComboBoxColumn { Name = "facing", HeaderText = "Huong", FlatStyle = FlatStyle.Flat };
+            _facing.Items.AddRange(FacingNone, FacingLabel(HvacAiCadAddin.Units.UnitSpacing.FacingSame),
+                FacingLabel(HvacAiCadAddin.Units.UnitSpacing.FacingFace), FacingLabel(HvacAiCadAddin.Units.UnitSpacing.FacingBack));
+            _grid.Columns.Add(_facing);
             _grid.Columns.Add("flags", "Warnings");
             _grid.Columns[KeyColumn].Visible = false;
-            float[] weights = { 1, 34, 30, 14, 14, 14, 22, 9, 22, 22, 9, 12, 13, 10, 10, 10, 8, 50 };
+            float[] weights = { 1, 34, 30, 14, 14, 14, 22, 9, 22, 22, 9, 12, 13, 10, 10, 10, 8, 12, 50 };
             for (int i = 0; i < weights.Length; i++)
                 _grid.Columns[i].FillWeight = weights[i];
             foreach (int index in new[] { KeyColumn, RoomColumn, AreaColumn, KwColumn, UnitsColumn, FlagsColumn })
@@ -609,7 +629,7 @@ namespace HvacAiCadAddin.Review
             edits.Controls.Add(_reconnect);
             edits.Controls.Add(_refresh);
             FlowLayoutPanel ends = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.LeftToRight };
-            ends.Controls.Add(new Label { AutoSize = true, Text = "Edit Type, W/m2, Model, n, Family, Var., Flex, Reach, Wall, Gap L (along), Gap W (across) and Rows in the list (bold: set for this room; empty: the room type's / project's value); move or rotate units in the drawing.", Margin = new Padding(3, 8, 12, 3), MaximumSize = new Size(280, 0) });
+            ends.Controls.Add(new Label { AutoSize = true, Text = "Edit Type, W/m2, Model, n, Family, Var., Flex, Reach, Wall, Gap L (along), Gap W (across), Rows and Huong (row facing) in the list (bold: set for this room; empty: the room type's / project's value); move or rotate units in the drawing.", Margin = new Padding(3, 8, 12, 3), MaximumSize = new Size(280, 0) });
             ends.Controls.Add(_commit);
             ends.Controls.Add(_cancel);
             Controls.Add(_grid);
@@ -639,7 +659,7 @@ namespace HvacAiCadAddin.Review
             _grid.CellDoubleClick += (sender, args) =>
             {
                 if (args.RowIndex >= 0 && args.ColumnIndex != TypeColumn && args.ColumnIndex != ModelColumn && args.ColumnIndex != FamilyColumn
-                    && args.ColumnIndex != VariantColumn)
+                    && args.ColumnIndex != VariantColumn && args.ColumnIndex != FacingColumn)
                     _actions.Zoom(KeyOf(args.RowIndex));
             };
             _grid.CellClick += (sender, args) => BeginComboEdit(args.RowIndex, args.ColumnIndex);
@@ -648,7 +668,8 @@ namespace HvacAiCadAddin.Review
                 // A pick in a drop-down list counts at once (not when the cell is left).
                 if (_grid.IsCurrentCellDirty && _grid.CurrentCell != null
                     && (_grid.CurrentCell.ColumnIndex == TypeColumn || _grid.CurrentCell.ColumnIndex == ModelColumn
-                        || _grid.CurrentCell.ColumnIndex == FamilyColumn || _grid.CurrentCell.ColumnIndex == VariantColumn))
+                        || _grid.CurrentCell.ColumnIndex == FamilyColumn || _grid.CurrentCell.ColumnIndex == VariantColumn
+                        || _grid.CurrentCell.ColumnIndex == FacingColumn))
                     _grid.CommitEdit(DataGridViewDataErrorContexts.Commit);
             };
             _grid.CellValueChanged += (sender, args) => OnCellChanged(args.RowIndex, args.ColumnIndex);
@@ -691,7 +712,8 @@ namespace HvacAiCadAddin.Review
 
         private void BeginComboEdit(int row, int column)
         {
-            if (row < 0 || (column != TypeColumn && column != ModelColumn && column != FamilyColumn && column != VariantColumn) || _grid.Rows[row].Cells[column].ReadOnly)
+            if (row < 0 || (column != TypeColumn && column != ModelColumn && column != FamilyColumn && column != VariantColumn && column != FacingColumn)
+                || _grid.Rows[row].Cells[column].ReadOnly)
                 return;
             _armed = true;
             _grid.CurrentCell = _grid.Rows[row].Cells[column];
@@ -807,6 +829,18 @@ namespace HvacAiCadAddin.Review
                         _actions.SetRows(key, (int)Math.Round(value));
                     else
                         SetStatus("Rows: type a whole number (0 = automatic; empty: the room type's / project's value).");
+                    break;
+                }
+                case FacingColumn:
+                {
+                    // F2: Same / Face / Back; empty clears (the room type's / project's facing)
+                    string facing = HvacAiCadAddin.Units.UnitSpacing.NormalizeFacing(text);
+                    if (text.Length == 0)
+                        _actions.SetFacing(key, null);
+                    else if (facing != null)
+                        _actions.SetFacing(key, facing);
+                    else
+                        SetStatus("Huong: pick Same, Face or Back (empty: the room type's / project's value).");
                     break;
                 }
                 case CountColumn:
@@ -1035,6 +1069,7 @@ namespace HvacAiCadAddin.Review
                         HvacAiCadAddin.Units.UnitSpacing.CellText(row.GapAlongMm, row.EffGapAlongMm, true),
                         HvacAiCadAddin.Units.UnitSpacing.CellText(row.GapAcrossMm, row.EffGapAcrossMm, true),
                         HvacAiCadAddin.Units.UnitSpacing.CellText(row.Rows, row.EffRows, true),
+                        row.RowFacing == null ? FacingNone : FacingLabel(row.RowFacing),
                         row.Flags);
                     DataGridViewRow gridRow = _grid.Rows[index];
                     // This row's Model list: "auto" and the models of its family; a pin the family lacks shows "auto".
@@ -1088,6 +1123,7 @@ namespace HvacAiCadAddin.Review
                     gridRow.Cells[GapAlongColumn].ReadOnly = !unitsEditable;
                     gridRow.Cells[GapAcrossColumn].ReadOnly = !unitsEditable;
                     gridRow.Cells[RowsColumn].ReadOnly = !unitsEditable;
+                    gridRow.Cells[FacingColumn].ReadOnly = !unitsEditable;
                     if (row.WallMm.HasValue)
                         gridRow.Cells[WallColumn].Style.Font = new Font(_grid.Font, FontStyle.Bold);
                     if (row.GapAlongMm.HasValue)
@@ -1096,6 +1132,8 @@ namespace HvacAiCadAddin.Review
                         gridRow.Cells[GapAcrossColumn].Style.Font = new Font(_grid.Font, FontStyle.Bold);
                     if (row.Rows.HasValue)
                         gridRow.Cells[RowsColumn].Style.Font = new Font(_grid.Font, FontStyle.Bold);
+                    if (row.RowFacing != null)
+                        gridRow.Cells[FacingColumn].Style.Font = new Font(_grid.Font, FontStyle.Bold);
                     if (row.WByUser)
                         gridRow.Cells[WColumn].Style.Font = new Font(_grid.Font, FontStyle.Bold);
                     if (row.Skipped)

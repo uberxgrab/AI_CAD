@@ -58,6 +58,10 @@ namespace HvacAiCadAddin.Review
         internal double EffGapAcrossMm;
         internal int EffRows;
 
+        /// <summary>F2: the room's own row facing (null: not set) and the one in force (same / face / back).</summary>
+        internal string RowFacing;
+        internal string EffRowFacing = UnitSpacing.FacingSame;
+
         /// <summary>The models of the row's family (its own, else the project default): pin key and label, the Model cell's pick list.</summary>
         internal List<KeyValuePair<int, string>> Models = new List<KeyValuePair<int, string>>();
     }
@@ -334,12 +338,13 @@ namespace HvacAiCadAddin.Review
                 AssemblyLibrary library = assembly ? UnitAssets.Library(null) : null;
                 RoomAssemblyProfile profile = library == null ? null : library.ProfileFor(RoomProfiles.OfType(row.Type));
                 bool ducted = rowFamily.Mount == UnitMount.Ducted || rowFamily.Mount == UnitMount.Packaged;
-                SpacingValues spacing = UnitSpacing.Resolve(new RoomSpacing { WallMm = row.WallMm, GapAlongMm = row.GapAlongMm, GapAcrossMm = row.GapAcrossMm, Rows = row.Rows },
+                SpacingValues spacing = UnitSpacing.Resolve(new RoomSpacing { WallMm = row.WallMm, GapAlongMm = row.GapAlongMm, GapAcrossMm = row.GapAcrossMm, Rows = row.Rows, RowFacing = row.RowFacing },
                     Model.Settings, UnitAssets.Spacing(RoomProfiles.OfType(row.Type), ducted), ducted, rowFamily.Mount == UnitMount.Wall);
                 rows.Add(new LoadUnitsRowView
                 {
-                    WallMm = row.WallMm, GapAlongMm = row.GapAlongMm, GapAcrossMm = row.GapAcrossMm, Rows = row.Rows,
+                    WallMm = row.WallMm, GapAlongMm = row.GapAlongMm, GapAcrossMm = row.GapAcrossMm, Rows = row.Rows, RowFacing = row.RowFacing,
                     EffWallMm = spacing.WallMm, EffGapAlongMm = spacing.GapAlongMm, EffGapAcrossMm = spacing.GapAcrossMm, EffRows = spacing.Rows,
+                    EffRowFacing = spacing.RowFacing,
                     Family = row.Family, Variant = row.Variant, FlexMm = row.FlexMm, HasAssembly = assembly, Variants = Model.VariantsFor(row), Models = LoadUnitsModel.ModelChoices(rowFamily),
                     ProfileVariant = profile == null ? null : profile.Variant, ProfileFlexMm = profile == null ? 0 : profile.FlexMm,
                     ReachMm = row.ReachMm, ProfileReachMm = profile == null ? 0 : profile.ReachMm,
@@ -719,6 +724,9 @@ namespace HvacAiCadAddin.Review
                     all.Add(new TypedValue((int)DxfCode.ExtendedDataReal, (double)values[i]));
                 all.Add(new TypedValue((int)DxfCode.ExtendedDataInteger32, (int)values[14]));
             }
+            // plan F2: the row facing (0 same, 1 face, 2 back) when the room has one; without it an edit of the Huong column was lost at the next reading
+            if (values.Length > 15)
+                all.Add(new TypedValue((int)DxfCode.ExtendedDataInteger32, (int)values[15]));
             return new ResultBuffer(all.ToArray());
         }
 
@@ -1095,7 +1103,7 @@ namespace HvacAiCadAddin.Review
             {
                 Room = new RoomUnitInput { Id = row.Id, Name = row.Name, AreaM2 = row.AreaM2, Polygon = row.Polygon },
                 Choice = row.Choice, Family = row.Family, Variant = row.Variant, FlexMm = row.FlexMm, OffsetMm = row.OffsetMm, ReachMm = row.ReachMm,
-                WallMm = row.WallMm, GapAlongMm = row.GapAlongMm, GapAcrossMm = row.GapAcrossMm, Rows = row.Rows,
+                WallMm = row.WallMm, GapAlongMm = row.GapAlongMm, GapAcrossMm = row.GapAcrossMm, Rows = row.Rows, RowFacing = row.RowFacing,
                 ProfileKey = RoomProfiles.OfType(row.Type)
             };
             List<RoomUnitInput> neighbours = new List<RoomUnitInput>();
@@ -1550,6 +1558,11 @@ namespace HvacAiCadAddin.Review
             Edit(new LoadUnitsOp { Op = "set_rows", Id = key, Value = rows });
         }
 
+        public void SetFacing(string key, string facing)
+        {
+            Edit(new LoadUnitsOp { Op = "set_facing", Id = key, Facing = facing });
+        }
+
         public void AutoModel(string key)
         {
             Edit(new LoadUnitsOp { Op = "auto_model", Id = key });
@@ -1854,6 +1867,13 @@ namespace HvacAiCadAddin.Review
                         : op.IsOp("set_gap_across") ? LoadUnitsPalette.GapAcrossColumn : LoadUnitsPalette.RowsColumn;
                     palette.SimulateEdit(row, column,
                         op.Value.HasValue && op.Value.Value >= 0 ? op.Value.Value.ToString("R", CultureInfo.InvariantCulture) : "");
+                    return;
+                }
+
+                if (op.IsOp("set_facing"))
+                {
+                    palette.SimulateEdit(row, LoadUnitsPalette.FacingColumn,
+                        UnitSpacing.NormalizeFacing(op.Facing) != null ? LoadUnitsPalette.FacingLabel(op.Facing) : (op.Facing ?? "").Trim());
                     return;
                 }
 

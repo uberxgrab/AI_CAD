@@ -145,3 +145,8 @@ of F0-F2 goes to an Opus agent with the checklist of section 4; every agent diff
   (ASSUMPTION) row 0's nearest solid part is `offset_mm` from the wall. Cassettes: block X turned across the rows, alternating, 3000 mm body to
   body by default, corners with the turned extents. Wall / ceiling / floor families: note "row_facing chi ap dung ...". Room items, review
   row, dialog and bridge: F2 / F3. UnitCoreTests 3 new cases; core tests Unit, Load, Bridge pass; AutoCAD build passes.
+- 06/12: F2 done: review row `RowFacing` (op `set_facing`, field `facing`: same / face / back, empty clears; the AI-facing `value` is mapped by
+  `aitools` in F3), draft tag `HVACAI_LOADDRAFT` index 15 (0 / 1 / 2; builder, `WithAssembly`, `ReadRoom`, round-trip test; 15-value tags still
+  read), palette drop-down column "Huong" after Rows, `review_read` rows `row_facing`; `RoomUnitPlan` / `RoomUnitOverride` carry it to
+  `UnitSpacing.Resolve`; `HVACPLACEUNITS` drop-down Row facing (`row_facing=`); bridge `row_facing` in project args and `rooms[]` (validated,
+  settings echo). Core tests Unit, Load, Bridge pass; AutoCAD build passes.

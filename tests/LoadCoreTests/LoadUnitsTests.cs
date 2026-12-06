@@ -749,6 +749,43 @@ namespace LoadCoreTests
             Check.True("S4 a script reads set_rows", LoadUnitsScript.Parse("{\"ops\":[{\"op\":\"set_rows\",\"id\":\"R1\",\"value\":2}]}").Ops[0].Value.Value == 2);
             Check.True("S4 a script reads a cleared wall", !LoadUnitsScript.Parse("{\"ops\":[{\"op\":\"set_wall\",\"id\":\"R1\",\"value\":null}]}").Ops[0].Value.HasValue);
 
+            // plan F2 (docs/UNIT_FACING_PLAN.md): set_facing same / face / back, empty or none clears, other text refused with the list
+            edit = PlanOk(model, new LoadUnitsOp { Op = "set_facing", Id = "R1", Facing = "face" });
+            Check.Equal("F2 facing set", "face", edit.Row.RowFacing);
+            Check.True("F2 a placement edit", edit.Kind == LoadUnitsEditKind.Placement);
+            Check.Equal("F2 facing any case", "back", PlanOk(model, new LoadUnitsOp { Op = "set_facing", Id = "R1", Facing = " Back " }).Row.RowFacing);
+            Check.Equal("F2 same is a value", "same", PlanOk(model, new LoadUnitsOp { Op = "set_facing", Id = "R1", Facing = "same" }).Row.RowFacing);
+            Check.True("F2 none clears", PlanOk(model, new LoadUnitsOp { Op = "set_facing", Id = "R1" }).Row.RowFacing == null);
+            Check.True("F2 empty clears", PlanOk(model, new LoadUnitsOp { Op = "set_facing", Id = "R1", Facing = "" }).Row.RowFacing == null);
+            Check.True("F2 sideways refused", model.Plan(new LoadUnitsOp { Op = "set_facing", Id = "R1", Facing = "sideways" }, out error) == null);
+            Check.Contains("F2 the refusal lists the values", error, "same, face or back");
+            Check.True("F2 a script reads set_facing", LoadUnitsScript.Parse("{\"ops\":[{\"op\":\"set_facing\",\"id\":\"R1\",\"facing\":\"back\"}]}").Ops[0].Facing == "back");
+            LoadUnitsRow faced = PlanOk(model, new LoadUnitsOp { Op = "set_facing", Id = "R1", Facing = "back" }).Row;
+            Check.Equal("F2 a copy keeps the facing", "back", faced.CloneValues().RowFacing);
+            Check.True("F2 facing alone counts as spacing", faced.HasSpacing);
+            // tag round trip: index 15 (16 with the app name), alone and with the S4 values; a 15-value tag (S4) still reads, facing not set
+            foreach (LoadUnitsRow source in new[] { faced, spacedCopy })
+            {
+                if (source == spacedCopy)
+                    source.RowFacing = "face";
+                object[] facedTag = LoadUnitsTags.RoomValues(source, 1.1);
+                Check.Equal("F2 tag has 16 values", 16, facedTag.Length);
+                Check.True("F2 facing stored as an integer", facedTag[15] is int);
+                object[] facedApp = new object[facedTag.Length + 1];
+                facedApp[0] = LoadUnitsTags.RoomDraftApp;
+                Array.Copy(facedTag, 0, facedApp, 1, facedTag.Length);
+                LoadUnitsRow facedBack = new LoadUnitsRow();
+                Check.True("F2 tag round trip " + source.RowFacing, LoadUnitsTags.ReadRoom(facedApp, facedBack, out safetyBack) && facedBack.RowFacing == source.RowFacing
+                    && facedBack.WallMm == source.WallMm && facedBack.GapAlongMm == source.GapAlongMm && facedBack.Rows == source.Rows);
+            }
+
+            Check.Equal("F2 tag codes", 0, (int)LoadUnitsTags.RoomValues(PlanOk(model, new LoadUnitsOp { Op = "set_facing", Id = "R1", Facing = "same" }).Row, 1.1)[15]);
+            Check.Equal("F2 back is 2", 2, (int)LoadUnitsTags.RoomValues(faced, 1.1)[15]);
+            LoadUnitsRow oldRead = new LoadUnitsRow { RowFacing = "face" };
+            Check.True("F2 an S4 tag (15 values) still reads, facing not set", LoadUnitsTags.ReadRoom(withApp, oldRead, out safetyBack) && oldRead.RowFacing == null
+                && oldRead.WallMm == 900 && oldRead.Rows == 2);
+            Check.True("F2 a row without facing keeps 15 values", LoadUnitsTags.RoomValues(spaced, 1.1).Length == 15);
+
             // plan P3: move_unit with keep_diffusers (ducted / packaged rows only), read from a review script too
             r1.Units.Add(new LoadUnitsUnit { Number = 1, Of = 1 });
             edit = PlanOk(model, new LoadUnitsOp { Op = "move_unit", Id = "R1", Index = 1, X = 100, Y = 200, KeepDiffusers = true });

@@ -46,10 +46,13 @@ namespace HvacAiCadAddin.Commands
         public double? GapAcrossMm;
         public int? Rows;
 
+        /// <summary>Plan F2 (docs/UNIT_FACING_PLAN.md): this room's own row facing "same" | "face" | "back" (null = not set).</summary>
+        public string RowFacing;
+
         /// <summary>The room's own spacing as one value (for <see cref="UnitSpacing.Resolve"/>).</summary>
         public RoomSpacing Own()
         {
-            return new RoomSpacing { WallMm = WallMm, GapAlongMm = GapAlongMm, GapAcrossMm = GapAcrossMm, Rows = Rows };
+            return new RoomSpacing { WallMm = WallMm, GapAlongMm = GapAlongMm, GapAcrossMm = GapAcrossMm, Rows = Rows, RowFacing = RowFacing };
         }
 
         /// <summary>The room-type key of unit_profiles.json (null: from the room name).</summary>
@@ -74,6 +77,7 @@ namespace HvacAiCadAddin.Commands
         public double? GapAlongMm;
         public double? GapAcrossMm;
         public int? Rows;
+        public string RowFacing;
         public string Type;
         public double? WPerM2;
     }
@@ -162,6 +166,7 @@ namespace HvacAiCadAddin.Commands
         private readonly TextBox gapAlongBox = new TextBox { Width = 70 };
         private readonly TextBox gapAcrossBox = new TextBox { Width = 70 };
         private readonly TextBox rowsBox = new TextBox { Width = 70 };
+        private readonly ComboBox facingBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 80 };
         private readonly Label errorLabel = new Label();
         private readonly Label summaryLabel = new Label { AutoSize = true, ForeColor = Color.DimGray };
         private readonly IList<RoomUnitInput> rooms;
@@ -193,7 +198,7 @@ namespace HvacAiCadAddin.Commands
             StartPosition = FormStartPosition.CenterParent;
 
             // Options on top.
-            FlowLayoutPanel options = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 110, Padding = new Padding(6, 6, 6, 0) };
+            FlowLayoutPanel options = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 150, Padding = new Padding(6, 6, 6, 0) };
             foreach (UnitFamily family in UnitCatalog.Families)
                 familyBox.Items.Add(family.Name);
             familyBox.SelectedItem = UnitCatalog.Find(last.Family).Name;
@@ -207,6 +212,10 @@ namespace HvacAiCadAddin.Commands
             gapAlongBox.Text = last.GapAlongMm.ToString("0.##", CultureInfo.InvariantCulture);
             gapAcrossBox.Text = last.GapAcrossMm.ToString("0.##", CultureInfo.InvariantCulture);
             rowsBox.Text = last.Rows.ToString(CultureInfo.InvariantCulture);
+            // F2 (docs/UNIT_FACING_PLAN.md): Same / Face / Back, saved as row_facing=
+            facingBox.Items.AddRange(new object[] { "Same", "Face", "Back" });
+            string lastFacing = UnitSpacing.NormalizeFacing(last.RowFacing) ?? UnitSpacing.FacingSame;
+            facingBox.SelectedIndex = lastFacing == UnitSpacing.FacingFace ? 1 : lastFacing == UnitSpacing.FacingBack ? 2 : 0;
             clearanceLegacy = last.WallMm >= 0 && last.WallIsLegacyClearance;
             clearanceExplicit = last.WallMm >= 0 && !clearanceLegacy;
             AddOption(options, "Unit block", familyBox);
@@ -217,6 +226,7 @@ namespace HvacAiCadAddin.Commands
             AddOption(options, "Gap along mm (0 auto)", gapAlongBox);
             AddOption(options, "Gap across mm (0 auto)", gapAcrossBox);
             AddOption(options, "Rows (0 auto)", rowsBox);
+            AddOption(options, "Row facing", facingBox);
             familyBox.SelectedIndexChanged += (sender, e) =>
             {
                 FillMaxIndex(SelectedMaxIndex());
@@ -500,6 +510,7 @@ namespace HvacAiCadAddin.Commands
             }
             if (clearanceLegacy && !clearanceExplicit && Math.Abs(clearance - shownClearance) <= 1e-9)
                 settings.Clearance = shownClearance;
+            settings.RowFacing = facingBox.SelectedIndex == 1 ? UnitSpacing.FacingFace : facingBox.SelectedIndex == 2 ? UnitSpacing.FacingBack : UnitSpacing.FacingSame;
             settings.MaxUnitsPerRoom = units;
             string error;
             if (!settings.IsValid(out error))

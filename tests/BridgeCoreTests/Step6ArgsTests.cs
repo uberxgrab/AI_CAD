@@ -250,7 +250,19 @@ namespace BridgeCoreTests
             BridgeWork drained;
             while ((drained = hub.TakeNext()) != null)   // the queue holds a few requests only: end the acked ones
                 hub.Succeed(drained, "{}");
-            BridgeUnitsArgs project = BridgeJson.FromJson<BridgeUnitsArgs>("{\"wall_mm\":900,\"gap_along_mm\":600,\"gap_across_mm\":0,\"rows\":2}");
+            // plan F2 (docs/UNIT_FACING_PLAN.md): row_facing same | face | back, project default and per room (alone a choice of its own)
+            Check.Equal("units: room facing", "ack", units("{\"rooms\":[{\"room\":\"R1\",\"row_facing\":\"face\"}]}"));
+            Check.Equal("load units: project facing", "ack", loadUnits("{\"row_facing\":\"Back\"}"));
+            Check.Equal("units: project facing same", "ack", units("{\"row_facing\":\"same\"}"));
+            Check.Equal("units: room facing sideways", "bad_args", units("{\"rooms\":[{\"room\":\"R1\",\"row_facing\":\"sideways\"}]}"));
+            Check.Contains("units: the refusal lists the facings", Answer(hub, "propose_units", "{\"row_facing\":\"up\"}"), "same, face, back");
+            Check.Equal("load units: project facing empty", "bad_args", loadUnits("{\"row_facing\":\"\"}"));
+            Check.Contains("units: an empty room names row_facing", Answer(hub, "propose_units", "{\"rooms\":[{\"room\":\"R1\"}]}"), "row_facing");
+            while ((drained = hub.TakeNext()) != null)
+                hub.Succeed(drained, "{}");
+            Check.Equal("F2 room item read", "face", BridgeJson.FromJson<BridgeUnitsArgs>("{\"rooms\":[{\"room\":\"R1\",\"row_facing\":\"face\"}]}").Rooms[0].RowFacing);
+            Check.Equal("F2 project read (load units)", "back", BridgeJson.FromJson<BridgeLoadUnitsArgs>("{\"row_facing\":\"back\"}").ToUnitsArgs().RowFacing);
+            BridgeUnitsArgs project =BridgeJson.FromJson<BridgeUnitsArgs>("{\"wall_mm\":900,\"gap_along_mm\":600,\"gap_across_mm\":0,\"rows\":2}");
             Check.True("S6 project read", project.WallMm == 900 && project.GapAlongMm == 600 && project.GapAcrossMm == 0 && project.Rows == 2);
             Check.True("S6 project read (load units)", BridgeJson.FromJson<BridgeLoadUnitsArgs>("{\"rows\":3}").ToUnitsArgs().Rows == 3);
             Check.True("S4 room item read", BridgeJson.FromJson<BridgeUnitsArgs>("{\"rooms\":[{\"room\":\"R1\",\"wall_mm\":900,\"rows\":2}]}").Rooms[0].Rows == 2);
@@ -272,6 +284,10 @@ namespace BridgeCoreTests
                 "{\"op\":\"set_model\",\"id\":\"R3\",\"model\":7.1,\"count\":2},{\"op\":\"rename\",\"id\":\"R1\",\"name\":\"Kho\"},{\"op\":\"set_offset\",\"id\":\"R1\",\"value\":800}]}"));
             Check.Equal("review_edit set_reach (plan P3)", "ack", edit("{\"review_id\":\"r1\",\"ops\":[{\"op\":\"set_reach\",\"id\":\"R1\",\"value\":4500}]}"));
             Check.Equal("review_edit set_rows (plan S4)", "ack", edit("{\"review_id\":\"r1\",\"ops\":[{\"op\":\"set_rows\",\"id\":\"R1\",\"value\":2}]}"));
+            Check.Equal("review_edit set_facing (plan F2)", "ack", edit("{\"review_id\":\"r1\",\"ops\":[{\"op\":\"set_facing\",\"id\":\"R1\",\"facing\":\"face\"}]}"));
+            Check.Equal("review_edit set_facing cleared", "ack", edit("{\"review_id\":\"r1\",\"ops\":[{\"op\":\"set_facing\",\"id\":\"R1\"}]}"));
+            Check.Equal("review_edit set_facing sideways", "bad_args", edit("{\"review_id\":\"r1\",\"ops\":[{\"op\":\"set_facing\",\"id\":\"R1\",\"facing\":\"sideways\"}]}"));
+            Check.Equal("F2 op read", "back", BridgeJson.FromJson<BridgeReviewEditArgs>("{\"ops\":[{\"op\":\"set_facing\",\"id\":\"R1\",\"facing\":\"back\"}]}").Ops[0].Facing);
             Check.Equal("review_edit without ops", "bad_args", edit("{\"review_id\":\"r1\"}"));
             Check.Equal("review_edit with no op", "bad_args", edit("{\"review_id\":\"r1\",\"ops\":[]}"));
             Check.Contains("commit is the user's", Answer(hub, "review_edit", "{\"review_id\":\"r1\",\"ops\":[{\"op\":\"commit\"}]}"), "user's buttons");
