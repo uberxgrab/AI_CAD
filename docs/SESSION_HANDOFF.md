@@ -347,21 +347,28 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 | 04/12 tối | máy `Admin` (mã session không ghi lại) | `docs/AI_EDIT_FLEX_PLAN.md` P3 xong (`304713a`, `bd79224`: kéo dài ống cứng `REC_` trước rồi ống mềm, `reach_mm`, `move_unit` / op `move_unit` có `keep_diffusers`); P4 cũ (bảng modal) người dùng bỏ; P4 mới xong (`73d7aad`: `review_read` / `review_edit` không cần `review_id` cho cửa sổ người dùng tự mở, dùng `kind`); P5 = lần chạy đủ hai CAD duy nhất, còn chờ trên máy `Admin`. |
 | 05/12 | máy không ghi lại | Sửa `HVACLOADUNITS` (`8ebd2fd` danh sách Model theo họ máy của dòng; `049a530`, `4fe34e0` vị trí cửa gió). Kế hoạch khoảng cách máy `docs/UNIT_SPACING_PLAN.md` S0–S7 xong (`4b78fde` … `5cc5930`: `wall_mm` / `gap_along_mm` / `gap_across_mm` / `rows`, ô Var. dạng danh sách; quyết định: máy giấu trần không có khoảng cách tường mặc định); S8 kịch bản + S9 chạy hai CAD còn chờ trên máy `Admin`. |
 | 05/12 – 06/12 | `76f36aa6` (máy `PC`) | Kế hoạch `docs/REVIEW_REOPEN_PLAN.md` (`HVACREVIEW` mở lại phòng đã Commit) V1–V5 xong (`739a8f5`, `d695004`, `a23b7d1`, `e638131`, `67dd59c`, review sửa lỗi `6f46464`, kịch bản + tài liệu `a48d370`). Sửa hai lỗi người dùng báo trong `HVACLOADUNITS` (`2c3023b`): Gap L / Gap W / Rows trở về mặc định khi Enter; W/m² trong `HVACAI_LOAD` bị đưa về 180. Quy tắc mới về agent (Opus / Sonnet, review diff). |
+| 06/12 | `76f36aa6` (máy `PC`, tiếp) | Kế hoạch hướng quay hàng máy `docs/UNIT_FACING_PLAN.md` (`e1194e3`, `2caee43`) F0–F4 xong (`5de1beb`, `de4646c`, `01c6a62`, `f75ee16`, `09e5635`): block cassette mới của template, `row_facing` same / face / back cho máy giấu trần và cassette. Cùng ngày, ngoài phiên này: `598a7ff` (nháp tuyến kết thúc ở cổng máy cũ), `6bce2bf` (T102 qua trên AutoCAD), `d3cb35f` / `5e322f4` (hệ số nước ngưng mặc định 6 L/h mỗi HP). |
 
 ## 4. Việc đang dở
 
 ### 4.0 Tiếp tục từ đâu (06/12, máy `PC`, session `76f36aa6`)
 
-**Trạng thái git:** mọi thứ đã commit trên `main`, không có phần dở. `origin/main` = `e525d2b`; 31 commit từ `304713a` tới `a48d370`
-chưa push (người dùng tự push). Add-in AutoCAD build lại vào `bin\x64\Debug\net48` ngày 06/12 (0 lỗi). Máy `PC` không có ZWCAD:
+**Trạng thái git:** mọi thứ đã commit trên `main`, không có phần dở. `origin/main` = `e525d2b`; 43 commit từ `304713a` tới `09e5635`
+(và commit handoff này) chưa push (người dùng tự push). Add-in AutoCAD sau F0–F4 chỉ build được ra thư mục tạm (0 lỗi) vì AutoCAD
+đang mở khoá `bin\x64\Debug\net48`: **đóng AutoCAD rồi build lại vào `bin`** (`dotnet build cad_addin\HvacAiCadAddin.csproj --no-restore
+-p:Configuration=Debug -p:Platform=x64`). Máy `PC` không có ZWCAD:
 **`bin\Zw` phải build lại trên máy `Admin`** (`dotnet build cad_addin\HvacAiCadAddin.Zw.csproj -p:Configuration=Debug -p:Platform=x64`).
 
 **Còn chờ (trên máy `Admin`, một lần chạy đủ hai CAD):** P5 của `docs/AI_EDIT_FLEX_PLAN.md`, S8 + S9 của `docs/UNIT_SPACING_PLAN.md`,
 và các kịch bản chưa chạy lần nào: `review_reopen`, `review_reopen_cancel`, `bridge_rooms_reopen`, `bridge_rooms_reopen_cancel`,
-`bridge_rooms_reopen_refused` (V5), `loadunits_reach`, `loadunits_keep_diffusers` (P3), `bridge_review_hand_*` (P4). Hai kịch bản
+`bridge_rooms_reopen_refused` (V5), `loadunits_reach`, `loadunits_keep_diffusers` (P3), `bridge_review_hand_*` (P4),
+`units_ducted_rows_face`, `units_ducted_rows_back`, `units_cassette_rows_back`, `loadunits_set_facing` (F4; sau lần chạy đầu thêm toạ độ,
+góc quay cassette và khe vào kết quả mong đợi). Block cassette mới (F0) đổi điểm chèn và cổng ống: **tạo lại** kết quả mong đợi
+`routedraft`, `bridge_routes`; **xem lại** `refrig`, `drain`, `ctrlwire`, `odu_local` (đoạn ống trong block vẽ tới x = −185). Hai kịch bản
 `review_reopen*` kết thúc review qua đường "cửa sổ mở bằng tay" của bridge giống `bridge_review_hand_rooms`: nếu đường đó hỏng thì
 chúng hỏng theo. `known-failures.json` có 4 mục so sánh AutoCAD / ZWCAD mới (vô hại; người dùng đã bỏ bước `-ZwDump` từ 02/12).
-**Thử tay:** T84–T101 (gồm T99–T101 mở lại phòng) trong `docs/MANUAL_TESTS.md`, người dùng làm một đợt; không hỏi sau từng bước.
+**Thử tay:** T84–T105 (T99–T101 mở lại phòng; T102 đã qua; T103–T105 hướng quay hàng máy) trong `docs/MANUAL_TESTS.md`, người dùng
+làm một đợt; không hỏi sau từng bước.
 
 **Đã xong 05/12 – 06/12 (máy `PC`):**
 1. **`HVACREVIEW` mở lại phòng đã Commit** (`docs/REVIEW_REOPEN_PLAN.md`):
@@ -379,6 +386,20 @@ chúng hỏng theo. `known-failures.json` có 4 mục so sánh AutoCAD / ZWCAD m
 2. **`HVACLOADUNITS`** (`2c3023b`): `WithAssembly` không ghi Gap L / Gap W / Rows (chỉ số 11–14) vào thẻ nháp nên Enter làm mất giá trị;
    phòng có `HVACAI_LOAD` giờ giữ loại phòng cũ (nếu có trong bảng) và W/m² cũ (`LoadCore.PriorOverride`; khác bảng thì thành giá trị
    người dùng sửa). `HVACLOAD` (lệnh gõ) chưa đọc W/m² cũ: đã đề xuất, người dùng chưa yêu cầu.
+3. **Hướng quay hàng máy** (`docs/UNIT_FACING_PLAN.md`, F0–F4), chỉ cho máy giấu trần và cassette (họ khác: bỏ qua kèm ghi chú):
+   - F0: người dùng đổi block `FCU-CAS-<n> kW` / `IU-CAS <n> kW` trong template (thân 950 × 950, điểm chèn = giữa cạnh −X = chỗ nối ống,
+     đoạn ống tới x = −185). Kích thước và tâm thân đọc từ định nghĩa block trong bản vẽ (`UnitFootprint`), catalog dự phòng
+     `CentreX` = 475; cổng tuyến của `HVACROUTEDRAFT` cho cassette = điểm chèn, hướng −X. Template đã commit.
+   - F1: `row_facing` = `same` (mặc định, như cũ) / `face` (đầu hai hàng quay vào nhau) / `back` (đuôi quay vào nhau), áp dụng từ 2 hàng.
+     Dùng chung `gap_across_mm` (không có `gap_rear_mm`), mặc định 3000 mm khi quay. Khe đo: máy giấu trần từ mép cửa gió (quy tắc
+     05/12; phía sau không có cửa gió hồi thì lấy cửa gió cấp gần nhất); cassette từ thân máy. `back` không có `wall_mm` thì cụm nằm
+     giữa chiều sâu phòng. Thứ tự ưu tiên như khoảng cách (dòng review > cài đặt dự án > hồ sơ loại phòng); `same` ở cài đặt dự án
+     coi như chưa đặt.
+   - F2: thẻ nháp `HVACAI_LOADDRAFT` thêm chỉ số 15 (0 same / 1 face / 2 back); cột "Huong" trong `HVACLOADUNITS`, ô chọn trong hộp
+     thoại `HVACPLACEUNITS`; bridge nhận `row_facing`; op `set_facing` của CAD dùng trường chuỗi `facing`.
+   - F3: MCP `propose_units` / `propose_load_units` / `rooms[].row_facing`, profile; AI gửi `{"op":"set_facing","value":"face"}`,
+     Python đổi sang `facing`. F4: 4 kịch bản (chưa chạy), T103–T105, `CLAUDE.md`.
+   - Test: Unit 35 760, Load 1 782, Bridge 3 012 kiểm tra; Python 159 qua. Chưa chạy CAD.
 
 ### 4.0a Ghi chú cũ 04/12 chiều (máy `Admin`)
 
@@ -842,6 +863,12 @@ chưa lưu. Cần: người dùng lưu template (hoặc chỉ ra file chứa hai
 - Mở lại TẠI CHỖ trên chính polyline (giữ handle, `HVACAI_ROOM`, `HVACAI_LOAD`), không tạo polyline mới.
 - Biên dạng đổi: tính lại kW, chỉ cảnh báo về máy trong phòng, không tự sửa máy. Có làm phần AI host (V4).
 - `HVACLOADUNITS`: phòng đã có `HVACAI_LOAD` thì lấy loại phòng và W/m² từ đó ("khi commit thì có xdata rồi").
+
+**Hướng quay hàng máy (06/12, `docs/UNIT_FACING_PLAN.md`)**
+- Làm cả `face` và `back`; chỉ cho máy giấu trần và cassette; không cần đổi hướng từng máy riêng.
+- Một khe chung `gap_across_mm` (bỏ `gap_rear_mm`), mặc định 3000 mm khi quay. Máy giấu trần đo từ mép cửa gió (quy tắc 05/12),
+  không có cửa gió phía sau thì lấy cửa gió cấp gần nhất; cassette đo từ thân máy (đuôi / đầu), với tường cũng vậy.
+- Block cassette: ống nối ở điểm chèn của block (người dùng đã đổi trong template 06/12).
 
 **Cách làm với agent (05/12)**
 - Người dùng thấy agent Sonnet gây nhiều lỗi: C# ghi xdata / Commit / Cancel / undo / luồng lệnh giao Opus; Sonnet chỉ việc máy móc
