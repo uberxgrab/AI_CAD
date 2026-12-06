@@ -277,7 +277,7 @@ namespace HvacAiCadAddin.Commands
             {
                 List<PlacedUnitPose> poses = UnitPlacer.Place(
                     plan.Room.Polygon, count, family.WidthOf(model), family.HeightOf(model),
-                    spacing.WallMm, spacing.GapAlongMm, spacing.GapAcrossMm, spacing.Rows);
+                    spacing.WallMm, spacing.GapAlongMm, spacing.GapAcrossMm, spacing.Rows, spacing.RowFacing);
                 for (int i = 0; i < poses.Count; i++)
                     units.Add(NewUnit(plan, family, model, i, poses.Count, poses[i]));
                 return units;
@@ -300,6 +300,9 @@ namespace HvacAiCadAddin.Commands
                     wall, family, model, count, spacing.WallMm, spacing.GapAlongMm, spacing.GapAcrossMm, spacing.Rows, plan.Room.Polygon);
                 for (int i = 0; i < poses.Count; i++)
                     units.Add(NewUnit(plan, family, model, i, poses.Count, poses[i]));
+                // F1 (docs/UNIT_FACING_PLAN.md answer 4): wall, ceiling-suspended and floor-standing units ignore row_facing
+                if (units.Count > 0 && UnitSpacing.Alternates(spacing.RowFacing))
+                    units[0].Warnings.Add(UnitSpacing.FacingIgnoredNote);
                 return units;
             }
 
@@ -314,7 +317,7 @@ namespace HvacAiCadAddin.Commands
             double maxFlex = library == null ? AssemblyLibrary.MaxFlexMm : library.MaxFlex;
             List<DuctedPlacement> ducted = DuctedPlacement.Place(
                 wall, family, model, pick == null ? null : pick.Sample, count, offset, flex, maxFlex, plan.Room.Polygon, reach,
-                spacing.WallMm, spacing.GapAlongMm, spacing.GapAcrossMm, spacing.Rows);
+                spacing.WallMm, spacing.GapAlongMm, spacing.GapAcrossMm, spacing.Rows, spacing.RowFacing);
             for (int i = 0; i < ducted.Count; i++)
             {
                 PlannedUnit unit = NewUnit(plan, family, model, i, ducted.Count, ducted[i].Pose);

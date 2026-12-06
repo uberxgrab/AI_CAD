@@ -68,6 +68,9 @@ namespace UnitCoreTests
             Check.Case("ducted: wall by diffuser edge, gap along, rows, overlap (S3a)", DuctedSpacingCase);
             Check.Case("settings: wall / gaps / rows text, clearance alias, ranges (S2)", SettingsSpacingCase);
             Check.Case("ducted: gap between the diffusers of one unit (S3b)", InUnitDiffuserGapCase);
+            Check.Case("row facing: settings text, profile keys, precedence (F1 of UNIT_FACING_PLAN)", RowFacingSettingsCase);
+            Check.Case("ducted rows face / back: rotations, gaps at diffuser edges, wall, centring (F1)", DuctedFacingCase);
+            Check.Case("cassette rows face / back: rotations across the rows, 3000 mm default (F1)", CassetteFacingCase);
         }
 
         // ---- S1 of docs/UNIT_SPACING_PLAN.md
@@ -2602,6 +2605,211 @@ namespace UnitCoreTests
                 Check.Near("clear gap across (" + across + ")", across > 0 ? across : top - rear + 300, minDiff0 - maxSolid1, 1);
                 Check.Near("second row keeps the column x", grid[0].Origin[0], grid[2].Origin[0], 1e-6);
             }
+        }
+
+        // ---- F1 of docs/UNIT_FACING_PLAN.md: row_facing
+
+        private static bool SameAngle(double a, double b)
+        {
+            return Math.Abs(Math.IEEERemainder(a - b, 2 * Math.PI)) < 1e-9;
+        }
+
+        private static void RowFacingSettingsCase()
+        {
+            UnitSettings d = new UnitSettings();
+            Check.Equal("default same", "same", d.RowFacing);
+            Check.True("saved as row_facing=", d.Serialize().Contains("row_facing=same\n"), d.Serialize());
+            Check.Equal("round trip back", "back", UnitSettings.Deserialize(new UnitSettings { RowFacing = "back" }.Serialize()).RowFacing);
+            Check.Equal("parse trims and ignores case", "face", UnitSettings.Deserialize("row_facing= Face ").RowFacing);
+            Check.Equal("unknown text ignored", "same", UnitSettings.Deserialize("row_facing=sideways").RowFacing);
+            string error;
+            Check.False("unknown value refused", new UnitSettings { RowFacing = "x" }.IsValid(out error));
+            Check.True("face is valid", new UnitSettings { RowFacing = "face" }.IsValid(out error), error);
+
+            AssemblyLibrary library = Library();
+            Check.True("repository profiles set no row_facing", library.SpacingFor("office", true).RowFacing == null && library.SpacingFor("office", false).RowFacing == null);
+            AssemblyLibrary spaced = AssemblyLibrary.Create(library.Assemblies,
+                "{\"version\":1,\"max_flex_mm\":3000,\"profiles\":{\"other\":{\"family\":\"FCU-DUCT\",\"variant\":\"1\",\"flex_mm\":1500,\"offset_mm\":500},"
+                + "\"office\":{\"family\":\"FCU-DUCT\",\"variant\":\"1\",\"flex_mm\":1500,\"offset_mm\":500,\"row_facing\":\"back\"}},"
+                + "\"layout\":{\"office\":{\"row_facing\":\"face\"}}}");
+            Check.Equal("profile key read", "back", spaced.SpacingFor("office", true).RowFacing);
+            Check.Equal("layout key read", "face", spaced.SpacingFor("office", false).RowFacing);
+
+            RoomSpacing type = new RoomSpacing { RowFacing = "back" };
+            Check.Equal("default same", "same", UnitSpacing.Resolve(null, new UnitSettings(), null, true, false).RowFacing);
+            Check.Equal("room type beats default (project same = not set)", "back", UnitSpacing.Resolve(null, new UnitSettings(), type, true, false).RowFacing);
+            Check.Equal("project beats room type", "face", UnitSpacing.Resolve(null, new UnitSettings { RowFacing = "face" }, type, true, false).RowFacing);
+            Check.Equal("row beats project", "same",
+                UnitSpacing.Resolve(new RoomSpacing { RowFacing = "same" }, new UnitSettings { RowFacing = "face" }, type, true, false).RowFacing);
+            Check.Equal("unknown row text ignored", "face",
+                UnitSpacing.Resolve(new RoomSpacing { RowFacing = "up" }, new UnitSettings { RowFacing = "face" }, type, true, false).RowFacing);
+            Check.Equal("unknown room-type text -> same", "same", UnitSpacing.Resolve(null, new UnitSettings(), new RoomSpacing { RowFacing = "up" }, false, false).RowFacing);
+        }
+
+        /// <summary>F1: supply (front) and rear edges of a ducted unit as distances from a wall at y = wallY (rear: the diffusers behind the body, else the nearest supply diffuser).</summary>
+        private static void FacingEdges(DuctedPlacement unit, double wallY, bool intoRoom, out double frontEdge, out double rearEdge)
+        {
+            double body = wallY - unit.Assembly.UnitCorners.Average(c => c[1]);
+            double sign = intoRoom ? 1 : -1;
+            var boxes = Diffusers(unit.Assembly).Select(p => new
+            {
+                Lo = p.Corners.Min(c => sign * (wallY - c[1] - body)),
+                Hi = p.Corners.Max(c => sign * (wallY - c[1] - body))
+            }).ToList();
+            var supply = boxes.Where(x => (x.Lo + x.Hi) / 2 >= 0).ToList();
+            var behind = boxes.Where(x => (x.Lo + x.Hi) / 2 < 0).ToList();
+            frontEdge = body + sign * supply.Max(x => x.Hi);
+            double rearS = behind.Count > 0 ? behind.Min(x => x.Lo) : supply.OrderBy(x => (x.Lo + x.Hi) / 2).First().Lo;
+            rearEdge = body + sign * rearS;
+        }
+
+        private static void DuctedFacingCase()
+        {
+            AssemblyLibrary library = Library();
+            const double wallY = 40000;      // deep enough that no row is shortened by the far wall
+            double[][] room = Rect(0, 0, 8000, wallY);
+            WallChoice north = new WallChoice { A = new[] { 8000.0, wallY }, B = new[] { 0.0, wallY }, Length = 8000, Tangent = new[] { -1.0, 0 }, Normal = new[] { 0.0, -1 } };
+
+            // one sample with a diffuser behind the body (return grille) and one without (the rear is measured at the nearest supply diffuser)
+            AssemblySample withBehind = null, noBehind = null;
+            UnitFamily famB = null, famN = null;
+            UnitModel modB = null, modN = null;
+            foreach (UnitFamily fam in new[] { UnitCatalog.VrvDucted, UnitCatalog.LocalDucted, UnitCatalog.Packaged })
+                foreach (UnitModel m in fam.Models)
+                    foreach (string v in new[] { "1", "2", "2c", "3", "4", "5", "6", "7", "8" })
+                    {
+                        AssemblyPick pick = library.Pick(fam, m, v);
+                        if (pick == null || pick.Sample == null)
+                            continue;
+                        PlacedAssembly fl = AssemblyPlacer.Place(pick.Sample, 0, 0, 0, false, 1500, 3000);
+                        double by = fl.UnitCorners.Average(c => c[1]);
+                        Func<PlacedPart, double> centre = p => (p.Corners.Min(c => c[1]) + p.Corners.Max(c => c[1])) / 2;
+                        if (!Diffusers(fl).Any(p => centre(p) >= by))
+                            continue;
+                        bool behind = Diffusers(fl).Any(p => centre(p) < by);
+                        if (behind && withBehind == null)
+                        {
+                            withBehind = pick.Sample;
+                            famB = fam;
+                            modB = m;
+                        }
+                        else if (!behind && noBehind == null)
+                        {
+                            noBehind = pick.Sample;
+                            famN = fam;
+                            modN = m;
+                        }
+                    }
+
+            Check.True("a sample with a diffuser behind the body exists", withBehind != null);
+            Check.True("a sample without a diffuser behind the body exists", noBehind != null);
+            foreach (int which in new[] { 0, 1 })
+            {
+                AssemblySample smp = which == 0 ? withBehind : noBehind;
+                UnitFamily fam = which == 0 ? famB : famN;
+                UnitModel model = which == 0 ? modB : modN;
+                if (smp == null)
+                    continue;
+                string tag = which == 0 ? " (diffuser behind)" : " (no diffuser behind)";
+                Func<string, double, double, int, int, List<DuctedPlacement>> place = (facing, wallMm, across, count, rows) =>
+                    DuctedPlacement.Place(north, fam, model, smp, count, 400, 1500, 3000, room, 0, wallMm, 0, across, rows, facing);
+
+                // same: identical to the call without the facing; one row: facing has no effect
+                List<DuctedPlacement> same = DuctedPlacement.Place(north, fam, model, smp, 4, 400, 1500, 3000, room, 0, -1, 0, 2500, 2);
+                List<DuctedPlacement> sameNamed = place("same", -1, 2500, 4, 2);
+                Check.True("same = today" + tag, same.Zip(sameNamed, (a, b) => a.Origin[0] == b.Origin[0] && a.Origin[1] == b.Origin[1] && a.Pose.Rotation == b.Pose.Rotation).All(x => x));
+                double theta0 = same[0].Pose.Rotation;
+                List<DuctedPlacement> oneSame = place("same", -1, 2500, 2, 1), oneFace = place("face", -1, 2500, 2, 1), oneBack = place("back", -1, 2500, 2, 1);
+                Check.True("one row: face has no effect" + tag, oneSame.Zip(oneFace, (a, b) => a.Origin[1] == b.Origin[1] && a.Pose.Rotation == b.Pose.Rotation).All(x => x));
+                Check.True("one row: back has no effect" + tag, oneSame.Zip(oneBack, (a, b) => a.Origin[1] == b.Origin[1] && a.Pose.Rotation == b.Pose.Rotation).All(x => x));
+
+                // face, three rows: row 0 as today, row 1 turned, row 2 as row 0; fronts and rears 2500 apart at the diffuser edges
+                List<DuctedPlacement> face = place("face", -1, 2500, 6, 3);
+                Check.Equal("face: six units" + tag, 6, face.Count);
+                Check.True("face: rotations per row" + tag, SameAngle(face[0].Pose.Rotation, theta0) && SameAngle(face[1].Pose.Rotation, theta0)
+                    && SameAngle(face[2].Pose.Rotation, theta0 + Math.PI) && SameAngle(face[3].Pose.Rotation, theta0 + Math.PI) && SameAngle(face[4].Pose.Rotation, theta0));
+                Check.Near("face: row 0 where same puts it" + tag, same[0].Origin[1], face[0].Origin[1], 1e-6);
+                Check.Near("face: row 1 keeps the column x" + tag, face[0].Assembly.UnitCorners.Average(c => c[0]), face[2].Assembly.UnitCorners.Average(c => c[0]), 1e-6);
+                double f0, r0, f1, r1, f2, r2;
+                FacingEdges(face[0], wallY, true, out f0, out r0);
+                FacingEdges(face[2], wallY, false, out f1, out r1);
+                FacingEdges(face[4], wallY, true, out f2, out r2);
+                Check.Near("face: front to front at the supply diffuser edges" + tag, 2500, f1 - f0, 1);
+                Check.Near("face: rear to rear at the rear diffuser edges" + tag, 2500, r2 - r1, 1);
+
+                // face, default gap 3000 with a note
+                List<DuctedPlacement> faceDefault = place("face", -1, 0, 4, 2);
+                FacingEdges(faceDefault[0], wallY, true, out f0, out r0);
+                FacingEdges(faceDefault[2], wallY, false, out f1, out r1);
+                Check.Near("face: default 3000 front to front" + tag, 3000, f1 - f0, 1);
+                Check.True("face: default gap note" + tag, faceDefault[0].Warnings.Any(s => s.Contains("khe giua hang 3000")), string.Join(" | ", faceDefault[0].Warnings));
+
+                // back with wall_mm: row 0 turned, its supply diffuser edges wall_mm from the wall; rear to rear = gap
+                List<DuctedPlacement> back = place("back", 1500, 2500, 4, 2);
+                Check.True("back: rotations per row" + tag, SameAngle(back[0].Pose.Rotation, theta0 + Math.PI) && SameAngle(back[2].Pose.Rotation, theta0));
+                double nearest = Diffusers(back[0].Assembly).Min(p => wallY - p.Corners.Max(c => c[1]));
+                Check.Near("back: supply diffuser edges wall_mm from the wall" + tag, 1500, nearest, 1);
+                FacingEdges(back[0], wallY, false, out f0, out r0);
+                FacingEdges(back[2], wallY, true, out f1, out r1);
+                Check.Near("back: rear to rear" + tag, 2500, r1 - r0, 1);
+                Check.Near("back: front edge of row 0 = wall_mm" + tag, 1500, f0, 1);
+
+                // back without wall_mm: the group centred across the room depth, default gap 3000
+                List<DuctedPlacement> centred = place("back", -1, 0, 4, 2);
+                double lo = double.PositiveInfinity, hi = double.NegativeInfinity;
+                foreach (DuctedPlacement u in centred)
+                {
+                    IEnumerable<double[]> solid = u.Assembly.Parts.Where(p => p.Source.Kind != "flex" && p.Source.Kind != "duct").SelectMany(p => p.Corners).Concat(u.Assembly.UnitCorners);
+                    lo = Math.Min(lo, solid.Min(c => wallY - c[1]));
+                    hi = Math.Max(hi, solid.Max(c => wallY - c[1]));
+                }
+
+                Check.Near("back centred: group in the middle of the depth" + tag, wallY / 2, (lo + hi) / 2, 1);
+                Check.True("back centred: note" + tag, centred[0].Warnings.Any(s => s.Contains("giua chieu sau phong")), string.Join(" | ", centred[0].Warnings));
+                FacingEdges(centred[0], wallY, false, out f0, out r0);
+                FacingEdges(centred[2], wallY, true, out f1, out r1);
+                Check.Near("back centred: rear to rear 3000" + tag, 3000, r1 - r0, 1);
+            }
+        }
+
+        private static void CassetteFacingCase()
+        {
+            double[][] room = Rect(0, 0, 10000, 8000);
+            List<PlacedUnitPose> same = UnitPlacer.Place(room, 6, W, H, 500, 1000, 0, 2);
+            List<PlacedUnitPose> sameNamed = UnitPlacer.Place(room, 6, W, H, 500, 1000, 0, 2, "same");
+            Check.True("same = today", same.Zip(sameNamed, (a, b) => a.X == b.X && a.Y == b.Y && a.Rotation == b.Rotation).All(x => x));
+            Check.True("same: rotation 0", same.All(p => p.Rotation == 0));
+
+            List<PlacedUnitPose> face = UnitPlacer.Place(room, 6, W, H, 500, 1000, 0, 2, "face");
+            List<PlacedUnitPose> fixedGap = UnitPlacer.Place(room, 6, W, H, 500, 1000, 3000, 2);
+            Check.True("face: row 0 head +y (toward row 1)", face.Take(3).All(p => SameAngle(p.Rotation, Math.PI / 2)));
+            Check.True("face: row 1 head -y (toward row 0)", face.Skip(3).All(p => SameAngle(p.Rotation, 3 * Math.PI / 2)));
+            Check.Near("face: 3000 mm body to body by default", H + 3000, face[3].Y - face[0].Y, 1e-6);
+            Check.True("face: positions of the 3000 mm grid", face.Zip(fixedGap, (a, b) => Math.Abs(a.X - b.X) < 1e-6 && Math.Abs(a.Y - b.Y) < 1e-6).All(x => x));
+            Check.True("face: default gap note", face[0].Warning.Contains("khe giua hang 3000"), face[0].Warning);
+            Check.True("face: all fit", face.All(p => p.Fits));
+            double[] tail0 = UnitPlacer.InsertionPoint(face[0], UnitCatalog.Cassette), tail1 = UnitPlacer.InsertionPoint(face[3], UnitCatalog.Cassette);
+            Check.True("face: pipe sides away from each other", tail0[1] < face[0].Y && tail1[1] > face[3].Y);
+
+            List<PlacedUnitPose> back = UnitPlacer.Place(room, 6, W, H, 500, 1000, 1000, 2, "back");
+            Check.True("back: row 0 tail toward row 1", back.Take(3).All(p => SameAngle(p.Rotation, 3 * Math.PI / 2)));
+            Check.True("back: row 1 tail toward row 0", back.Skip(3).All(p => SameAngle(p.Rotation, Math.PI / 2)));
+            Check.Near("back: the set gap across is kept", H + 1000, back[3].Y - back[0].Y, 1e-6);
+            Check.True("back: no default note with a set gap", !back[0].Warning.Contains("khe giua hang 3000"), back[0].Warning);
+            tail0 = UnitPlacer.InsertionPoint(back[0], UnitCatalog.Cassette);
+            tail1 = UnitPlacer.InsertionPoint(back[3], UnitCatalog.Cassette);
+            Check.True("back: pipe sides toward each other", tail0[1] > back[0].Y && tail1[1] < back[3].Y);
+
+            // rows along y (a tall room): the units turn along x
+            List<PlacedUnitPose> tall = UnitPlacer.Place(Rect(0, 0, 8000, 10000), 6, W, H, 500, 1000, 0, 2, "face");
+            Check.True("tall room: row 0 head +x", tall.Take(3).All(p => SameAngle(p.Rotation, 0)));
+            Check.True("tall room: row 1 head -x", tall.Skip(3).All(p => SameAngle(p.Rotation, Math.PI)));
+            Check.Near("tall room: 3000 mm body to body", W + 3000, tall[3].X - tall[0].X, 1e-6);
+
+            // one row: facing has no effect
+            List<PlacedUnitPose> oneSame = UnitPlacer.Place(Rect(0, 0, 10000, 4000), 2, W, H, 600, 0, 0, 1);
+            List<PlacedUnitPose> oneFace = UnitPlacer.Place(Rect(0, 0, 10000, 4000), 2, W, H, 600, 0, 0, 1, "face");
+            Check.True("one row: unchanged", oneSame.Zip(oneFace, (a, b) => a.X == b.X && a.Y == b.Y && a.Rotation == b.Rotation && a.Warning == b.Warning).All(x => x));
         }
     }
 }

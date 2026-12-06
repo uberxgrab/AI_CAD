@@ -136,3 +136,12 @@ of F0-F2 goes to an Opus agent with the checklist of section 4; every agent diff
   `tests.test_bridge`, `tests.test_ai_hosts` pass; AutoCAD build passes. Scripted expectations shifted by (-475, -475) (all rooms axis-aligned,
   rotation 0): `units`, `load_then_units`, `loadunits_drafts`. Expectations to regenerate in the Admin run: `routedraft`, `bridge_routes` (ports
   moved), and, because the template cassette blocks changed shape (extents now x -185..950), check `refrig`, `drain`, `ctrlwire`, `odu_local`.
+- 06/12: F1 done: `row_facing` (`same` default / `face` / `back`) in `RoomSpacing`, the profile / `layout` key `row_facing`, `SpacingValues`,
+  `UnitSettings` (`row_facing=` line, validated; project value counts only when not `same`, as a gap of 0), `UnitSpacing.Resolve`. Ducted:
+  `DuctedPlacement.Place` gets the facing (`PlaceFacing`; `same` and one row run the old code); rows alternate by 180 degrees, every gap
+  `gap_across_mm` (else 3000 mm, note "khe giua hang 3000 mm") at diffuser edges (`RowSides`: diffusers behind the body centre, else the nearest
+  supply diffuser); each row after the first (and a turned row 0 at `wall_mm`) is re-measured on the placed assembly and moved up to three
+  times (the room may shorten it); `back` without `wall_mm` centres the group on the room depth along the wall normal, without a room polygon
+  (ASSUMPTION) row 0's nearest solid part is `offset_mm` from the wall. Cassettes: block X turned across the rows, alternating, 3000 mm body to
+  body by default, corners with the turned extents. Wall / ceiling / floor families: note "row_facing chi ap dung ...". Room items, review
+  row, dialog and bridge: F2 / F3. UnitCoreTests 3 new cases; core tests Unit, Load, Bridge pass; AutoCAD build passes.

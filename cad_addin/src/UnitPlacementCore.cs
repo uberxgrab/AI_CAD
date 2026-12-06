@@ -449,6 +449,9 @@ namespace HvacAiCadAddin.Units
         /// <summary>Number of rows; 0 = auto.</summary>
         public int Rows;
 
+        /// <summary>Facing of the rows (docs/UNIT_FACING_PLAN.md F1): "same" (default, as before), "face" or "back"; ducted units and cassettes only.</summary>
+        public string RowFacing = UnitSpacing.FacingSame;
+
         /// <summary>True when WallMm came only from the old clearance setting (key clearance=, untouched dialog value, bridge clearance):
         /// it then applies to NON-ducted units only (user rule 05/12: ducted units get a wall distance only from an explicit wall / wall_mm).</summary>
         public bool WallIsLegacyClearance;
@@ -489,6 +492,8 @@ namespace HvacAiCadAddin.Units
                 error = "The gap across must be 0 (auto) or 300 to 10000 mm.";
             else if (!UnitGrid.ValidRows(Rows))
                 error = "The number of rows must be between 0 (auto) and 10.";
+            else if (UnitSpacing.NormalizeFacing(RowFacing) == null)
+                error = "The row facing must be same, face or back.";
             else if (double.IsNaN(Tolerance) || Tolerance < 0 || Tolerance > 0.5)
                 error = "The tolerance must be between 0 and 50 percent.";
             else if (MaxUnitsPerRoom < 1 || MaxUnitsPerRoom > 50)
@@ -548,6 +553,7 @@ namespace HvacAiCadAddin.Units
             text.Append("gapalong=").Append(GapAlongMm.ToString("R", CultureInfo.InvariantCulture)).Append('\n');
             text.Append("gapacross=").Append(GapAcrossMm.ToString("R", CultureInfo.InvariantCulture)).Append('\n');
             text.Append("rows=").Append(Rows.ToString(CultureInfo.InvariantCulture)).Append('\n');
+            text.Append("row_facing=").Append(UnitSpacing.NormalizeFacing(RowFacing) ?? UnitSpacing.FacingSame).Append('\n');
             text.Append("maxindex=").Append(MaxIndex.ToString(CultureInfo.InvariantCulture)).Append('\n');
             text.Append("tolerance=").Append(Tolerance.ToString("R", CultureInfo.InvariantCulture)).Append('\n');
             text.Append("maxunits=").Append(MaxUnitsPerRoom.ToString(CultureInfo.InvariantCulture)).Append('\n');
@@ -594,6 +600,10 @@ namespace HvacAiCadAddin.Units
                     case "rows":
                         if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out whole) && UnitGrid.ValidRows(whole))
                             settings.Rows = whole;
+                        break;
+                    case "row_facing":
+                        if (UnitSpacing.NormalizeFacing(value) != null)
+                            settings.RowFacing = UnitSpacing.NormalizeFacing(value);
                         break;
                     case "maxindex":
                         if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out whole) && whole > 0)
@@ -1145,8 +1155,14 @@ namespace HvacAiCadAddin.Units
         /// reduced in steps when nothing fits). A gap above 0: pitch width + gap, group centred; conflicts: wall distance down to 0 first, then the
         /// gap down to 300, then equal spread with Fits = false. Warnings (Vietnamese, no diacritics) are on the first pose.
         /// </summary>
+        /// <remarks>
+        /// F1 (docs/UNIT_FACING_PLAN.md 3.3): <paramref name="rowFacing"/> "face" / "back" with two or more rows turns every unit so the block X axis
+        /// (pipe side -X = tail, +X = head) runs across the rows, alternating per row from the low side: face = row 0 head toward row 1, row 1 head
+        /// toward row 0, ...; back = row 0 tail toward row 1, row 1 tail toward row 0, ... Positions are as for "same" except that a gap across
+        /// of 0 becomes <see cref="UnitSpacing.FacingGapMm"/> body to body. "same", null or one row: unchanged.
+        /// </remarks>
         public static List<PlacedUnitPose> Place(double[][] polygon, int count, double width, double height,
-            double wall, double gapAlong, double gapAcross, int rows)
+            double wall, double gapAlong, double gapAcross, int rows, string rowFacing = UnitSpacing.FacingSame)
         {
             List<PlacedUnitPose> result = new List<PlacedUnitPose>();
             if (polygon == null || polygon.Length < 3 || count < 1)
@@ -1188,7 +1204,29 @@ namespace HvacAiCadAddin.Units
                 if (n > 0)
                     nrows++;
 
+            // F1: face / back turn the units across the rows (block X along V); the body extents in the local frame follow the turn
+            string facing = UnitSpacing.NormalizeFacing(rowFacing);
+            bool turned = nrows >= 2 && UnitSpacing.Alternates(facing);
+            if (turned)
+            {
+                if (alongX)
+                {
+                    double swap = width;
+                    width = height;
+                    height = swap;
+                    sizeU = width;
+                    sizeV = height;
+                }
+
+                if (!(gapAcross > 0))
+                {
+                    gapAcross = UnitSpacing.FacingGapMm;
+                    notes.Add("khe giua hang " + gapAcross.ToString("0", CultureInfo.InvariantCulture) + " mm (mac dinh khi hang doi mat / quay lung)");
+                }
+            }
+
             List<double[]> spots = new List<double[]>();
+            List<int> rowOf = new List<int>();
             List<bool> fitted = new List<bool>();
             if (gapAlong > 0 || gapAcross > 0)
             {
@@ -1216,6 +1254,7 @@ namespace HvacAiCadAddin.Units
                         double u = lo + usedWall + cu[k] + shift, v = vLo + usedWall + cv[r];
                         double[] spot = alongX ? new[] { u, v } : new[] { v, u };
                         spots.Add(spot);
+                        rowOf.Add(r);
                         fitted.Add(grid && BoxInside(local, spot[0], spot[1], width / 2, height / 2));
                     }
                 }
@@ -1270,6 +1309,7 @@ namespace HvacAiCadAddin.Units
 
                         placed.Add(spot);
                         spots.Add(spot);
+                        rowOf.Add(r);
                         fitted.Add(ok);
                     }
                 }
@@ -1280,13 +1320,23 @@ namespace HvacAiCadAddin.Units
                     notes.Add("luoi khong vua phong");
             }
 
+            // F1: +V is local +y when the rows run along local x, else local +x; head (+X) toward +V or -V per row
+            double angleV = alongX ? angle + Math.PI / 2 : angle;
             for (int i = 0; i < spots.Count; i++)
             {
                 double wx = spots[i][0] * cos - spots[i][1] * sin;
                 double wy = spots[i][0] * sin + spots[i][1] * cos;
+                double rotation = angle;
+                if (turned)
+                {
+                    bool headUp = (rowOf[i] % 2 == 0) == (facing == UnitSpacing.FacingFace);
+                    rotation = headUp ? angleV : angleV + Math.PI;
+                    rotation -= 2 * Math.PI * Math.Floor(rotation / (2 * Math.PI));
+                }
+
                 result.Add(new PlacedUnitPose
                 {
-                    X = wx, Y = wy, Rotation = angle, Fits = fitted[i], Warning = i == 0 ? string.Join("; ", notes) : ""
+                    X = wx, Y = wy, Rotation = rotation, Fits = fitted[i], Warning = i == 0 ? string.Join("; ", notes) : ""
                 });
             }
 

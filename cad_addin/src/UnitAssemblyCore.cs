@@ -166,9 +166,12 @@ namespace HvacAiCadAddin.Units
         [DataMember(Name = "gap_across_mm", EmitDefaultValue = false)] public double? GapAcrossMm;
         [DataMember(Name = "rows", EmitDefaultValue = false)] public int? Rows;
 
+        /// <summary>Plan F1 of docs/UNIT_FACING_PLAN.md: "same" | "face" | "back"; absent = not set.</summary>
+        [DataMember(Name = "row_facing", EmitDefaultValue = false)] public string RowFacing;
+
         public RoomSpacing Spacing()
         {
-            return new RoomSpacing { WallMm = WallMm, GapAlongMm = GapAlongMm, GapAcrossMm = GapAcrossMm, Rows = Rows };
+            return new RoomSpacing { WallMm = WallMm, GapAlongMm = GapAlongMm, GapAcrossMm = GapAcrossMm, Rows = Rows, RowFacing = RowFacing };
         }
     }
 
@@ -183,6 +186,9 @@ namespace HvacAiCadAddin.Units
         [DataMember(Name = "gap_along_mm", EmitDefaultValue = false)] public double? GapAlongMm;
         [DataMember(Name = "gap_across_mm", EmitDefaultValue = false)] public double? GapAcrossMm;
         [DataMember(Name = "rows", EmitDefaultValue = false)] public int? Rows;
+
+        /// <summary>Plan F1 of docs/UNIT_FACING_PLAN.md: "same" | "face" | "back"; null (or unknown text) = not set at this level.</summary>
+        [DataMember(Name = "row_facing", EmitDefaultValue = false)] public string RowFacing;
     }
 
     /// <summary>The spacing a room is placed with after <see cref="UnitSpacing.Resolve"/> (WallMm -1 = the ducted unit's offset_mm behaviour).</summary>
@@ -192,6 +198,9 @@ namespace HvacAiCadAddin.Units
         public double GapAlongMm;
         public double GapAcrossMm;
         public int Rows;
+
+        /// <summary>F1: <see cref="UnitSpacing.FacingSame"/> (default), <see cref="UnitSpacing.FacingFace"/> or <see cref="UnitSpacing.FacingBack"/>.</summary>
+        public string RowFacing = UnitSpacing.FacingSame;
     }
 
     public static class UnitSpacing
@@ -212,10 +221,33 @@ namespace HvacAiCadAddin.Units
         /// </summary>
         public const double DuctedDefaultWallMm = -1;
 
+        /// <summary>Row facing (docs/UNIT_FACING_PLAN.md 3.1): all rows as today / rows alternate heads toward each other / rows alternate backs toward each other.</summary>
+        public const string FacingSame = "same", FacingFace = "face", FacingBack = "back";
+
+        /// <summary>F1: the clear distance between rows of <see cref="FacingFace"/> / <see cref="FacingBack"/> when gap_across_mm is not set (plan 3.2).</summary>
+        public const double FacingGapMm = 3000;
+
+        /// <summary>F1: "same" / "face" / "back" (any case, trimmed); null for null, empty or unknown text.</summary>
+        public static string NormalizeFacing(string text)
+        {
+            string t = (text ?? "").Trim().ToLowerInvariant();
+            return t == FacingSame || t == FacingFace || t == FacingBack ? t : null;
+        }
+
+        /// <summary>F1: the note of a family that row_facing does not apply to (wall, ceiling-suspended, floor-standing units).</summary>
+        public const string FacingIgnoredNote = "row_facing chi ap dung cho may giau tran va cassette: bo qua.";
+
+        /// <summary>F1: true for "face" and "back" (rows alternate).</summary>
+        public static bool Alternates(string facing)
+        {
+            string t = NormalizeFacing(facing);
+            return t == FacingFace || t == FacingBack;
+        }
+
         /// <summary>
         /// Precedence per value: review row / room item > project settings (only when the user set it: wall >= 0, a legacy clearance only for non-ducted units, gaps and rows above 0)
         /// > room type (profile of a ducted family, "layout" block of the others) > default (non-ducted: UnitGrid.DefaultWallMm; ducted:
-        /// <see cref="DuctedDefaultWallMm"/>; gaps 0; rows 0 = auto).
+        /// <see cref="DuctedDefaultWallMm"/>; gaps 0; rows 0 = auto; row_facing "same", project settings only when not "same").
         /// </summary>
         public static SpacingValues Resolve(RoomSpacing row, UnitSettings settings, RoomSpacing type, bool ducted, bool wallMounted)
         {
@@ -236,6 +268,13 @@ namespace HvacAiCadAddin.Units
             if (row.Rows.HasValue) v.Rows = row.Rows.Value;
             else if (settings.Rows > 0) v.Rows = settings.Rows;
             else v.Rows = type.Rows ?? 0;
+            // F1: row_facing, same precedence; project settings count only when not "same" (the default, as a gap of 0); unknown text is ignored
+            string facing = NormalizeFacing(row.RowFacing);
+            if (facing == null && NormalizeFacing(settings.RowFacing) != null && NormalizeFacing(settings.RowFacing) != FacingSame)
+                facing = NormalizeFacing(settings.RowFacing);
+            if (facing == null)
+                facing = NormalizeFacing(type.RowFacing);
+            v.RowFacing = facing ?? FacingSame;
             return v;
         }
     }
@@ -1715,10 +1754,12 @@ namespace HvacAiCadAddin.Units
         /// distance is reduced first, then the gap down to 300, then the equal spread with Fits = false). <paramref name="rows"/> above 1 puts the
         /// units in rows that all face the wall's room side; the clear distance between the diffuser edges of a row and the next row is
         /// <paramref name="gapAcrossMm"/> (0 = assembly depth + UnitGap). Warnings are in <see cref="Warnings"/>.
+        /// F1 (docs/UNIT_FACING_PLAN.md 3.1, 3.2): <paramref name="rowFacing"/> "face" / "back" with two or more rows alternates the rows
+        /// (see <see cref="PlaceFacing"/>); "same", null or one row: as before.
         /// </summary>
         public static List<DuctedPlacement> Place(WallChoice wall, UnitFamily family, UnitModel model, AssemblySample sample, int count,
             double offsetMm, double flexMm, double maxFlexMm, double[][] room, double reachMm,
-            double wallMm, double gapAlongMm, double gapAcrossMm, int rows)
+            double wallMm, double gapAlongMm, double gapAcrossMm, int rows, string rowFacing = UnitSpacing.FacingSame)
         {
             if (wall == null || count < 1 || sample == null || (wallMm < 0 && gapAlongMm <= 0 && gapAcrossMm <= 0 && rows <= 1))
                 return Place(wall, family, model, sample, count, offsetMm, flexMm, maxFlexMm, room, reachMm);
@@ -1814,6 +1855,14 @@ namespace HvacAiCadAddin.Units
                 fits = cols * width + (cols - 1) * UnitPlacer.UnitGap <= wall.Length + 1e-6;
             }
 
+            if (nrows >= 2 && UnitSpacing.Alternates(rowFacing))
+            {
+                bool fitsRow = gapAlongMm > 0 ? fits : cols * width + (cols - 1) * UnitPlacer.UnitGap <= wall.Length + 1e-6;
+                return PlaceFacing(wall, family, model, sample, flexMm, maxFlexMm, room, reachMm, wallMm, gapAlongMm, gapAcrossMm,
+                    UnitSpacing.NormalizeFacing(rowFacing) == UnitSpacing.FacingBack, nrows, rowCounts, cols, cu, fitsRow,
+                    offsetMm, offset, rear, flat, cx, cy, notes);
+            }
+
             double rowOffset = offset;
             for (int r = 0; r < nrows; r++)
             {
@@ -1863,6 +1912,177 @@ namespace HvacAiCadAddin.Units
 
         /// <summary>Warnings of this unit from the spacing placement (plan S3a); empty for the old overload.</summary>
         public List<string> Warnings = new List<string>();
+
+        /// <summary>
+        /// F1 (docs/UNIT_FACING_PLAN.md 3.1, 3.2): rows that alternate. face: row 0 supply into the room (as today), row 1 turned 180 degrees, ...;
+        /// back: row 0 turned (supply toward the wall), row 1 as today, ... Every clear distance between rows is <paramref name="gapAcrossMm"/>
+        /// (0: <see cref="UnitSpacing.FacingGapMm"/>), measured at diffuser EDGES: fronts = the supply diffusers (ahead of the body along the flow
+        /// axis); rears = the diffusers behind the body (return grilles), else the nearest supply diffuser's edge toward the gap; no diffuser at all:
+        /// the solid parts. Row 0: rear to the wall as today (<paramref name="offset"/>); front to the wall (back): <paramref name="wallMm"/> to the
+        /// supply diffuser edges, else the group of rows centred across the room depth along the wall normal, else (no room polygon)
+        /// <paramref name="offsetMm"/> from the wall to the nearest solid part of row 0 (ASSUMPTION F1).
+        /// </summary>
+        private static List<DuctedPlacement> PlaceFacing(WallChoice wall, UnitFamily family, UnitModel model, AssemblySample sample,
+            double flexMm, double maxFlexMm, double[][] room, double reachMm, double wallMm, double gapAlongMm, double gapAcrossMm,
+            bool back, int nrows, int[] rowCounts, int cols, double[] cu, bool fits, double offsetMm, double offset, double rear,
+            PlacedAssembly flat, double cx, double cy, List<string> notes)
+        {
+            List<DuctedPlacement> result = new List<DuctedPlacement>();
+            double mcx = family.CentreXOf(model), mcy = family.CentreYOf(model);
+            double theta = wall.SupplyRotation;
+            double[] t = wall.Tangent, n = wall.Normal;
+            double gapRows = gapAcrossMm > 0 ? gapAcrossMm : UnitSpacing.FacingGapMm;
+            if (back)
+                notes.RemoveAll(x => x.StartsWith("wall_mm ", StringComparison.Ordinal));   // the rear clamp of row 0 does not apply: its front faces the wall
+            if (!(gapAcrossMm > 0))
+                notes.Add("khe giua hang " + Mm(gapRows) + " mm (mac dinh khi hang doi mat / quay lung).");
+
+            // the sides of one row in the local frame (+y = supply), with the reach applied
+            PlacedAssembly local = reachMm > 0 ? AssemblyFit.Place(sample, 0, 0, 0, false, flexMm, maxFlexMm, null, reachMm) : flat;
+            double fEdge, bEdge, lo, hi;
+            RowSides(local, 0, 0, 0, 1, out fEdge, out bEdge, out lo, out hi);
+            bool[] reversed = new bool[nrows];
+            for (int r = 0; r < nrows; r++)
+                reversed[r] = (r % 2 == 0) == back;
+
+            // provisional distances of each row's origin from the wall (along n), from the local sides
+            double[] o = new double[nrows];
+            bool centred = false;
+            if (!reversed[0])
+                o[0] = offset - rear;
+            else if (wallMm >= 0)
+                o[0] = wallMm + fEdge;
+            else if (room != null && room.Length >= 3)
+                centred = true;
+            else
+            {
+                o[0] = offsetMm + hi;
+                notes.Add("khong co duong bao phong: hang 1 cach tuong offset_mm " + Mm(offsetMm) + " mm (phia cua gio cap).");
+            }
+
+            for (int r = 1; r < nrows; r++)
+            {
+                double far = reversed[r - 1] ? o[r - 1] - bEdge : o[r - 1] + fEdge;
+                o[r] = reversed[r] ? far + gapRows + fEdge : far + gapRows - bEdge;
+            }
+
+            if (centred)
+            {
+                double gLo = double.PositiveInfinity, gHi = double.NegativeInfinity;
+                for (int r = 0; r < nrows; r++)
+                {
+                    gLo = Math.Min(gLo, reversed[r] ? o[r] - hi : o[r] + lo);
+                    gHi = Math.Max(gHi, reversed[r] ? o[r] - lo : o[r] + hi);
+                }
+
+                double pLo = room.Min(p => (p[0] - wall.A[0]) * n[0] + (p[1] - wall.A[1]) * n[1]);
+                double pHi = room.Max(p => (p[0] - wall.A[0]) * n[0] + (p[1] - wall.A[1]) * n[1]);
+                o[0] += (pLo + pHi) / 2 - (gLo + gHi) / 2;
+                notes.Add("khong co wall_mm: " + nrows + " hang dat giua chieu sau phong.");
+            }
+
+            double rowO = o[0], nextTarget = double.NaN;
+            for (int r = 0; r < nrows; r++)
+            {
+                bool rev = reversed[r];
+                double th = rev ? theta + Math.PI : theta;
+                th -= 2 * Math.PI * Math.Floor(th / (2 * Math.PI));
+                double cos = Math.Cos(th), sin = Math.Sin(th);
+                double along = (cx * cos - cy * sin) * t[0] + (cx * sin + cy * cos) * t[1];
+                double ux = rev ? -n[0] : n[0], uy = rev ? -n[1] : n[1];
+                int m = rowCounts[r];
+                double shift = gapAlongMm > 0 ? (cu[cols - 1] - cu[m - 1]) / 2 : 0;
+                // the near side measured on the placed assembly (the room may shorten it, which moves the diffusers): a row after the first,
+                // and a turned row 0 at wall_mm, is moved until its near edge is where the gap / wall_mm puts it (at most three corrections)
+                double target = r > 0 ? nextTarget : rev && wallMm >= 0 ? wallMm : double.NaN;
+                for (int pass = 0; pass < 3 && !double.IsNaN(target); pass++)
+                {
+                    double[] p0 = wall.PointAt(gapAlongMm > 0 ? cu[0] + shift : 0.5 / m * wall.Length);
+                    double px = p0[0] + n[0] * rowO - t[0] * along, py = p0[1] + n[1] * rowO - t[1] * along;
+                    double pf, pb, pl, ph;
+                    RowSides(AssemblyFit.Place(sample, px, py, th, false, flexMm, maxFlexMm, room, reachMm), px, py, ux, uy, out pf, out pb, out pl, out ph);
+                    double near = rev ? rowO - pf : rowO + pb;
+                    if (Math.Abs(near - target) < 0.01)
+                        break;
+                    rowO += target - near;
+                }
+
+                double far = double.NegativeInfinity;
+                for (int k = 0; k < m; k++)
+                {
+                    double pos = gapAlongMm > 0 ? cu[k] + shift : (k + 0.5) / m * wall.Length;
+                    double[] on = wall.PointAt(pos);
+                    double ox = on[0] + n[0] * rowO - t[0] * along;
+                    double oy = on[1] + n[1] * rowO - t[1] * along;
+                    DuctedPlacement item = new DuctedPlacement { Origin = new[] { ox, oy } };
+                    item.Pose = new PlacedUnitPose { X = ox + mcx * cos - mcy * sin, Y = oy + mcx * sin + mcy * cos, Rotation = th, Fits = fits };
+                    item.Assembly = AssemblyFit.Place(sample, ox, oy, th, false, flexMm, maxFlexMm, room, reachMm);
+                    if (result.Count == 0)
+                        item.Warnings.AddRange(notes);
+                    item.Warnings.AddRange(AssemblyChecks.WallDistance(item.Assembly, room, wallMm));
+                    for (int i = 0; i < result.Count; i++)
+                    {
+                        if (AssemblyChecks.AssembliesOverlap(result[i].Assembly, item.Assembly))
+                            item.Warnings.Add("cum ong gio cua may " + (result.Count + 1) + " de len cum cua may " + (i + 1) + ".");
+                    }
+
+                    double fe, be, l2, h2;
+                    RowSides(item.Assembly, ox, oy, ux, uy, out fe, out be, out l2, out h2);
+                    far = Math.Max(far, rev ? rowO - be : rowO + fe);
+                    result.Add(item);
+                }
+
+                nextTarget = far + gapRows;
+                if (r + 1 < nrows)
+                    rowO = reversed[r + 1] ? far + gapRows + fEdge : far + gapRows - bEdge;
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// F1: the sides of a placed assembly along the supply direction (ux, uy), measured from (ox, oy): <paramref name="front"/> = the farthest
+        /// supply diffuser edge (diffusers whose centre is not behind the body centre), <paramref name="back"/> = the rearmost edge of the diffusers
+        /// behind the body, else the near edge of the supply diffuser nearest the body, else the rear of the solid parts; lo / hi = the solid parts.
+        /// </summary>
+        internal static void RowSides(PlacedAssembly placed, double ox, double oy, double ux, double uy,
+            out double front, out double back, out double lo, out double hi)
+        {
+            Func<double[], double> s = p => (p[0] - ox) * ux + (p[1] - oy) * uy;
+            lo = placed.UnitCorners.Min(s);
+            hi = placed.UnitCorners.Max(s);
+            double body = placed.UnitCorners.Average(s);
+            front = double.NaN;
+            back = double.NaN;
+            double nearestCentre = double.PositiveInfinity, nearestEdge = double.NaN;
+            foreach (PlacedPart part in placed.Parts)
+            {
+                if (part.Source.Kind == "flex" || part.Source.Kind == "duct" || part.Corners == null || part.Corners.Length == 0)
+                    continue;
+                double pLo = part.Corners.Min(s), pHi = part.Corners.Max(s);
+                lo = Math.Min(lo, pLo);
+                hi = Math.Max(hi, pHi);
+                if (part.Source.Kind != "diffuser")
+                    continue;
+                double centre = (pLo + pHi) / 2;
+                if (centre < body)
+                    back = double.IsNaN(back) ? pLo : Math.Min(back, pLo);
+                else
+                {
+                    front = double.IsNaN(front) ? pHi : Math.Max(front, pHi);
+                    if (centre < nearestCentre)
+                    {
+                        nearestCentre = centre;
+                        nearestEdge = pLo;
+                    }
+                }
+            }
+
+            if (double.IsNaN(back))
+                back = double.IsNaN(nearestEdge) ? lo : nearestEdge;
+            if (double.IsNaN(front))
+                front = hi;
+        }
 
         private static double[] Shift(double[] values, double by)
         {
