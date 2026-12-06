@@ -37,7 +37,7 @@ namespace HvacAiCadAddin.Rooms
 
         /// <summary>
         /// Layer of the floor frames the user draws (docs/ROOM_ORDER_PLAN.md): closed polylines around a floor, with an optional text inside
-        /// that names it ("T3"). Read only; the add-in never writes on it.
+        /// that names it ("T3"). The add-in creates the layer when missing (not plotted, colour 30) but never draws on it.
         /// </summary>
         public const string FloorLayer = "HVAC-FLOOR";
 
@@ -64,6 +64,7 @@ namespace HvacAiCadAddin.Rooms
         public const short RoomLayerColor = 3;
         public const short TextLayerColor = 2;
         public const short SplitLayerColor = 1;
+        public const short FloorLayerColor = 30;
 
         /// <summary>Colour of shaft boundaries (rooms take the layer colour).</summary>
         public const short ShaftColor = 6;

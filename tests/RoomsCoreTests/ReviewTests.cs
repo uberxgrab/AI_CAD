@@ -59,6 +59,179 @@ namespace RoomsCoreTests
             Check.Case("floors: commit renumbers per floor and skips ids that stay", CommitRenumber);
             Check.Case("floors: the floor gap is remembered", FloorGapSettings);
             Check.Case("floors: recompute gives a found room a free floor id when a kept row has its id", RecomputeFreeId);
+            Check.Case("floors O5: the floor number committed ids show", FloorFromIds);
+            Check.Case("floors O5: HVACROOMS floor by floor without frames (committed rooms are context)", FloorByFloorRuns);
+            Check.Case("floors O5: committed context with frames", CommittedWithFrames);
+            Check.Case("floors O5: legacy R<n> committed rooms", CommittedLegacy);
+            Check.Case("floors O5: the review sees the committed rooms (list floors, new draft ids, commit)", ReviewWithCommitted);
+            Check.Case("floors O5: unit ids of a reopened room when two rooms share its old id", UnitRemap);
+        }
+
+        // Committed rooms: a row of n boxes like Row(), with ids first..first+n-1 (or the given ids).
+        private static List<CommittedRoom> CommittedRow(double x, double y, params string[] ids)
+        {
+            List<CommittedRoom> rooms = new List<CommittedRoom>();
+            for (int i = 0; i < ids.Length; i++)
+                rooms.Add(new CommittedRoom { Id = ids[i], Polygon = Box(x + i * 2500, y, 2, 2) });
+            return rooms;
+        }
+
+        private static string[] Ids(int floor, int first, int count)
+        {
+            string[] ids = new string[count];
+            for (int i = 0; i < count; i++)
+                ids[i] = RoomOrder.FormatId(floor, first + i, 2);
+            return ids;
+        }
+
+        private static void FloorFromIds()
+        {
+            Check.Equal("101..110: floor 1", 1, RoomOrder.FloorFromIds(Ids(1, 1, 10)));
+            Check.Equal("1001..1010: floor 10 (2 digits win a tie under 100 ids)", 10, RoomOrder.FloorFromIds(new[] { "1001", "1002", "1003", "1010" }));
+            List<string> big = new List<string>();
+            for (int i = 1; i <= 120; i++)
+                big.Add(RoomOrder.FormatId(1, i, 3));
+            Check.Equal("1001..1120 (a floor of 120 rooms): floor 1", 1, RoomOrder.FloorFromIds(big));
+            Check.Equal("legacy R ids: none", -1, RoomOrder.FloorFromIds(new[] { "R1", "R2" }));
+            Check.Equal("2 of 5 is not most: none", -1, RoomOrder.FloorFromIds(new[] { "101", "102", "R1", "R2", "R3" }));
+            Check.Equal("2 of 3: floor 2", 2, RoomOrder.FloorFromIds(new[] { "201", "202", "R1" }));
+            Check.Equal("a leading zero is no floor", -1, RoomOrder.FloorFromIds(new[] { "012", "013" }));
+            Check.Equal("nothing", -1, RoomOrder.FloorFromIds(new string[0]));
+        }
+
+        private static void FloorByFloorRuns()
+        {
+            // Run 1 committed floor 1 (101..110, one row). Run 2 finds only floor 2, 60 m to the right: it is floor 2, not floor 1 again.
+            List<CommittedRoom> floor1 = CommittedRow(0, 0, Ids(1, 1, 10));
+            List<RoomItem> rooms = Row(10, 60000, 0);
+            FloorLayout layout = RoomOrder.AssignRoomIds(rooms, null, 4000, floor1);
+            Check.Equal("run 2 gives 201..210", string.Join(" ", Ids(2, 1, 10)), IdsAndX(rooms));
+            Check.Equal("two floors in the layout (the committed one is context)", 2, layout.FloorNumbers.Length);
+            Check.Equal("the committed floor keeps 1 by its ids", "1 True", layout.FloorNumbers[0] + " " + layout.FloorFromIds[0]);
+            Check.Equal("context rooms are not listed", 10, layout.Order.Length);
+            Check.Equal("their floor is known", 0, layout.CommittedFloorIndex[0]);
+            // Floor 2 drawn to the LEFT of floor 1: floor 1 still keeps 1, the new floor takes the next free number.
+            rooms = Row(3, -60000, 0);
+            RoomOrder.AssignRoomIds(rooms, null, 4000, floor1);
+            Check.Equal("left of floor 1: 201..203", "201 202 203", IdsAndX(rooms));
+            // Stacked below floor 1 (same X): 201.
+            rooms = Row(2, 0, -100000);
+            RoomOrder.AssignRoomIds(rooms, null, 4000, floor1);
+            Check.Equal("below: 201 202", "201 202", IdsAndX(rooms));
+            // Quick Yes/No path: new rooms that chain to floor 1 (0.5 m past its last room, outside the replaced area) never repeat its ids.
+            rooms = Row(2, 25000, 0);
+            RoomOrder.AssignRoomIds(rooms, null, 4000, floor1);
+            Check.Equal("same floor: 111 112, no duplicate", "111 112", IdsAndX(rooms));
+            List<CommittedRoom> gaps = CommittedRow(0, 0, "101", "102", "104");
+            rooms = Row(2, 7500, 0);
+            RoomOrder.AssignRoomIds(rooms, null, 4000, gaps);
+            Check.Equal("free numbers between the committed ones", "103 105", IdsAndX(rooms));
+            // A label without an outline only takes its id.
+            List<CommittedRoom> labelOnly = new List<CommittedRoom> { new CommittedRoom { Id = "101" } };
+            rooms = Row(2, 0, 0);
+            layout = RoomOrder.AssignRoomIds(rooms, null, 4000, labelOnly);
+            Check.Equal("a lone label's id is skipped", "102 103", IdsAndX(rooms));
+            Check.Equal("and adds no floor", 1, layout.FloorNumbers.Length);
+            // Two committed floors both carrying floor-1 ids (the old bug: floor 2 committed as 111..120): the left one keeps 1, the
+            // other is numbered by its place (2, warned), a new floor further right is 3.
+            List<CommittedRoom> both = CommittedRow(0, 0, Ids(1, 1, 10));
+            both.AddRange(CommittedRow(60000, 0, Ids(1, 11, 10)));
+            rooms = Row(2, 120000, 0);
+            layout = RoomOrder.AssignRoomIds(rooms, null, 4000, both);
+            Check.Equal("a new floor after both: 301 302", "301 302", IdsAndX(rooms));
+            Check.Equal("one warning", 1, layout.Warnings.Count);
+            Check.Contains("it names the floor", layout.Warnings[0], "floor 1");
+        }
+
+        private static void CommittedWithFrames()
+        {
+            List<CommittedRoom> floor1 = CommittedRow(0, 0, Ids(1, 1, 3));
+            // The new rooms lie in a frame "T3": 301...
+            List<RoomItem> rooms = Row(2, 60000, 0);
+            List<FloorFrame> frames = new List<FloorFrame> { new FloorFrame { Polygon = Box(59000, -1000, 10, 4), Text = "T3" } };
+            RoomOrder.AssignRoomIds(rooms, frames, 4000, floor1);
+            Check.Equal("the frame names the new floor", "301 302", IdsAndX(rooms));
+            // A frame "T2" around the committed 1xx rooms wins over their ids; new rooms in that frame are floor 2, new rooms outside any
+            // frame (far right) take the free number 1 and skip the ids 101..103 the committed rooms keep.
+            frames = new List<FloorFrame> { new FloorFrame { Polygon = Box(-1000, -1000, 20, 4), Text = "T2" } };
+            rooms = Row(1, 10000, 0);
+            rooms.AddRange(Row(1, 80000, 0));
+            FloorLayout layout = RoomOrder.AssignRoomIds(rooms, frames, 4000, floor1);
+            Check.Equal("frame numbers win", "201 104", IdsAndX(rooms));
+            Check.Equal("no warning", 0, layout.Warnings.Count);
+        }
+
+        private static void CommittedLegacy()
+        {
+            // Committed legacy rooms R1..R3 on the left: their floor is numbered by its place (1), a new floor on the right is 2.
+            List<CommittedRoom> legacy = CommittedRow(0, 0, "R1", "R2", "R3");
+            List<RoomItem> rooms = Row(2, 60000, 0);
+            RoomOrder.AssignRoomIds(rooms, null, 4000, legacy);
+            Check.Equal("new floor right of a legacy one: 201 202", "201 202", IdsAndX(rooms));
+            rooms = Row(2, 7500, 0);
+            RoomOrder.AssignRoomIds(rooms, null, 4000, legacy);
+            Check.Equal("new rooms on the legacy floor: 101 102 (R ids never clash)", "101 102", IdsAndX(rooms));
+        }
+
+        private static void ReviewWithCommitted()
+        {
+            // Committed floor 1 (101..110) stays; the review holds a reopened room 60 m to the right that the old bug committed as 111.
+            DraftRoom reopened = Room("111", "B", Box(60000, 0, 2, 2));
+            reopened.Reopened = true;
+            ReviewModel model = new ReviewModel { Committed = CommittedRow(0, 0, Ids(1, 1, 10)) };
+            model.Sync(new[] { reopened });
+            Check.Equal("the list shows it on floor 2", 2, model.Rooms[0].Floor);
+            ReviewCommit commit = model.BuildCommit();
+            Check.Equal("commit gives 201", "201", commit.Rooms[0].Id);
+            Check.Equal("old to new", "111>201", string.Join(" ", System.Linq.Enumerable.Select(commit.IdMap, p => p.Key + ">" + p.Value)));
+            // A new outline next to committed floor 1 (no row there) is on floor 1 and skips the committed ids and the row's own id.
+            Check.Equal("new draft by floor 1", "112", model.NextIdFor(Box(25000, 0, 2, 2)));
+            Check.Equal("new draft by the reopened room", "201", model.NextIdFor(Box(63000, 0, 2, 2)));
+            Check.Equal("new draft far away: floor 3", "301", model.NextIdFor(Box(200000, 0, 2, 2)));
+            // A row without an id read from the drawing (drawn by the user) next to floor 1 gets 1xx past the committed ids.
+            DraftRoom drawn = Room(null, "", Box(25000, 0, 2, 2), key: "HD");
+            drawn.Source = null;
+            model.Sync(new[] { reopened, drawn });
+            Check.Equal("the drawn draft gets 112 (111 is the reopened row's)", "HD", model.Find("112") == null ? "" : model.Find("112").Key);
+            commit = model.BuildCommit();
+            Check.Equal("commit: 111 (floor 1, now free) then 201", "111 201", string.Join(" ", System.Linq.Enumerable.Select(commit.Rooms, r => r.Id)));
+            // Floor 3 reopened alone (nothing else committed): its ids keep it floor 3, nothing is renumbered.
+            DraftRoom a = Room("301", "A", Box(0, 0, 2, 2)), b = Room("302", "B", Box(2500, 0, 2, 2));
+            a.Reopened = b.Reopened = true;
+            ReviewModel alone = Model(a, b);
+            Check.Equal("floor 3 stays", "3 3", alone.Rooms[0].Floor + " " + alone.Rooms[1].Floor);
+            Check.Equal("no id changes", 0, alone.BuildCommit().IdMap.Count);
+            // Without context and without reopened ids, nothing changed from O1: the new rows are numbered by place.
+            Check.Equal("plain model: floor 1", 1, Model(Room("R1", "A", Box(0, 0, 2, 2))).Rooms[0].Floor);
+        }
+
+        private static void UnitRemap()
+        {
+            // Two committed rooms carry R1 (two old HVACROOMS runs); the one at the origin was reopened and becomes 101.
+            List<RoomIdChange> changes = new List<RoomIdChange>
+            {
+                new RoomIdChange { OldId = "R1", NewId = "101", OldPolygon = Box(0, 0, 4, 3), NewPolygon = Box(0, 0, 5, 3) }
+            };
+            HashSet<string> duplicated = new HashSet<string> { "R1" };
+            Check.Equal("a unit inside the reopened room", "101", ReviewReopen.UnitRoomTarget("R1", new[] { 1000.0, 1000 }, changes, duplicated));
+            Check.Equal("a unit inside the new outline only", "101", ReviewReopen.UnitRoomTarget("R1", new[] { 4500.0, 1000 }, changes, duplicated));
+            Check.Equal("3 mm outside: still the room", "101", ReviewReopen.UnitRoomTarget("R1", new[] { 5003.0, 1000 }, changes, duplicated));
+            Check.Equal("20 mm outside: not", null, ReviewReopen.UnitRoomTarget("R1", new[] { 5020.0, 1000 }, changes, duplicated));
+            Check.Equal("a unit of the OTHER R1 keeps its id", null, ReviewReopen.UnitRoomTarget("R1", new[] { 50000.0, 1000 }, changes, duplicated));
+            Check.Equal("no point: not remapped", null, ReviewReopen.UnitRoomTarget("R1", null, changes, duplicated));
+            Check.Equal("a unique id: by id alone, as before", "101", ReviewReopen.UnitRoomTarget("R1", new[] { 50000.0, 1000 }, changes, new HashSet<string>()));
+            Check.Equal("another id", null, ReviewReopen.UnitRoomTarget("R2", new[] { 1000.0, 1000 }, changes, duplicated));
+            // Swapped ids (unique): each unit is mapped once.
+            List<RoomIdChange> swap = new List<RoomIdChange>
+            {
+                new RoomIdChange { OldId = "101", NewId = "102" }, new RoomIdChange { OldId = "102", NewId = "101" }
+            };
+            Check.Equal("101 to 102", "102", ReviewReopen.UnitRoomTarget("101", null, swap, null));
+            Check.Equal("102 to 101", "101", ReviewReopen.UnitRoomTarget("102", null, swap, null));
+            // Both R1 rooms reopened and renumbered: each unit follows its own room.
+            changes.Add(new RoomIdChange { OldId = "R1", NewId = "201", OldPolygon = Box(48000, 0, 4, 3), NewPolygon = Box(48000, 0, 4, 3) });
+            Check.Equal("the first R1's unit", "101", ReviewReopen.UnitRoomTarget("R1", new[] { 1000.0, 1000 }, changes, duplicated));
+            Check.Equal("the second R1's unit", "201", ReviewReopen.UnitRoomTarget("R1", new[] { 50000.0, 1000 }, changes, duplicated));
         }
 
         private static RoomItem Item(double[][] polygon)

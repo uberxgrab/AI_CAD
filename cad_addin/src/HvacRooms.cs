@@ -53,6 +53,9 @@ namespace HvacAiCadAddin.Commands
 
             Action<string> log = text => editor.WriteMessage("{0}", text);
 
+            // O5 of docs/ROOM_ORDER_PLAN.md: the layer of the floor frames exists, so the user only draws on it.
+            RoomsWriter.EnsureFloorLayer(db);
+
             // 0. Drafts of an earlier run that are still in the drawing: review them or start again.
             if (!RoomsSettingsStore.Load().QuickReview)
             {
@@ -121,7 +124,7 @@ namespace HvacAiCadAddin.Commands
             if (result == null)
                 return;
 
-            List<RoomItem> rooms = RoomsOperation.UsableRooms(result, log, db, settings.FloorGapMm);
+            List<RoomItem> rooms = RoomsOperation.UsableRooms(result, log, db, settings.FloorGapMm, region);
             if (rooms.Count == 0)
             {
                 log(RoomsOperation.NoRoomsMessage);
@@ -206,7 +209,29 @@ namespace HvacAiCadAddin.Commands
         /// (docs/ROOM_ORDER_PLAN.md: the floors come from the HVAC-FLOOR frames of the drawing and <paramref name="floorGapMm"/>; python's
         /// R1... ids are replaced). The one place that gives the ids of the review, the quick Yes/No path and the AI bridge.
         /// </summary>
-        internal static List<RoomItem> UsableRooms(RoomsResult result, Action<string> log, Database db, double floorGapMm)
+        /// <remarks>
+        /// O5: the committed rooms of the drawing that stay (outside the box this run replaces: <see cref="ReplaceBox"/> of
+        /// <paramref name="region"/> and the rooms, as the writers erase) are the context: they place and number the floors (a floor of
+        /// committed rooms 101... stays floor 1, so a run on the next floor gives 201...) and their ids are skipped.
+        /// </remarks>
+        internal static List<RoomItem> UsableRooms(RoomsResult result, Action<string> log, Database db, double floorGapMm, double[][] region)
+        {
+            List<RoomItem> rooms = Usable(result, log);
+            if (rooms.Count > 0)
+                AssignIds(rooms, log, db, floorGapMm, CommittedRoomReader.Read(db, null, ReplaceBox(region, rooms), null));
+            return rooms;
+        }
+
+        /// <summary>As above with the committed context given by the caller (the review's "Recompute from walls" uses the review's own).</summary>
+        internal static List<RoomItem> UsableRooms(RoomsResult result, Action<string> log, Database db, double floorGapMm, IList<CommittedRoom> committed)
+        {
+            List<RoomItem> rooms = Usable(result, log);
+            if (rooms.Count > 0)
+                AssignIds(rooms, log, db, floorGapMm, committed);
+            return rooms;
+        }
+
+        private static List<RoomItem> Usable(RoomsResult result, Action<string> log)
         {
             foreach (string warning in result.Warnings)
                 log("\nWarning: " + warning);
@@ -218,14 +243,14 @@ namespace HvacAiCadAddin.Commands
                     rooms.Add(room);
             }
 
-            if (rooms.Count > 0)
-            {
-                FloorLayout layout = RoomOrder.AssignRoomIds(rooms, FloorFrameReader.Read(db), floorGapMm);
-                foreach (string warning in layout.Warnings)
-                    log("\nWarning: " + warning);
-            }
-
             return rooms;
+        }
+
+        private static void AssignIds(List<RoomItem> rooms, Action<string> log, Database db, double floorGapMm, IList<CommittedRoom> committed)
+        {
+            FloorLayout layout = RoomOrder.AssignRoomIds(rooms, FloorFrameReader.Read(db), floorGapMm, committed);
+            foreach (string warning in layout.Warnings)
+                log("\nWarning: " + warning);
         }
 
         /// <summary>

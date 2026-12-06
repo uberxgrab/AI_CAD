@@ -134,6 +134,7 @@ namespace HvacAiCadAddin.Review
             double[][] region = null;
             ReviewContext context;
             FloorFrameReader frames = new FloorFrameReader();
+            CommittedRoomReader committed = new CommittedRoomReader();
             using (_document.LockDocument())
             using (Transaction transaction = _document.TransactionManager.StartOpenCloseTransaction())
             {
@@ -144,6 +145,7 @@ namespace HvacAiCadAddin.Review
                 {
                     Entity entity = transaction.GetObject(id, OpenMode.ForRead) as Entity;
                     frames.Offer(entity);
+                    committed.Offer(entity);
                     Polyline polyline = entity as Polyline;
                     if (polyline == null || polyline.IsErased || !polyline.Closed
                         || !string.Equals(polyline.Layer, RoomsSettings.DraftLayer, StringComparison.OrdinalIgnoreCase))
@@ -186,6 +188,9 @@ namespace HvacAiCadAddin.Review
             // docs/ROOM_ORDER_PLAN.md: the floor frames and the gap decide the list order and the ids of rows without one.
             Model.Frames = frames.Frames();
             Model.FloorGapMm = context != null && context.FloorGapMm > 0 ? context.FloorGapMm : RoomsSettingsStore.Load().FloorGapMm;
+            // O5: the committed rooms that stay at Commit (outside its replace box, not reopened) place and number the floors, and their
+            // ids are never given to a row, so the floor shown and a new draft's id agree with what Commit gives.
+            Model.Committed = committed.Rooms(RoomsOperation.ReplaceBox(region, UsableOutlines(read)), ReopenedHandles(context));
             Model.NameNotCarried = context == null
                 ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
                 : new Dictionary<string, string>(context.NameNotCarried, StringComparer.OrdinalIgnoreCase);
@@ -194,6 +199,31 @@ namespace HvacAiCadAddin.Review
             foreach (KeyValuePair<string, ObjectId> pair in objects)
                 _objects[pair.Key] = pair.Value;
             Dirty = false;
+        }
+
+        // The drafts with a usable outline, as rooms (the box Commit replaces is around them when the review has no searched area).
+        private static List<RoomItem> UsableOutlines(IEnumerable<DraftRoom> drafts)
+        {
+            List<RoomItem> rooms = new List<RoomItem>();
+            foreach (DraftRoom draft in drafts)
+            {
+                if (draft.Polygon != null && draft.Polygon.Length >= 3)
+                    rooms.Add(new RoomItem { Id = draft.Id, Polygon = draft.Polygon });
+            }
+
+            return rooms;
+        }
+
+        private static HashSet<string> ReopenedHandles(ReviewContext context)
+        {
+            HashSet<string> handles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (context != null)
+            {
+                foreach (ReviewSnapshot snapshot in context.Snapshots)
+                    handles.Add(snapshot.Handle);
+            }
+
+            return handles;
         }
 
         private static void ReadTag(TypedValue[] values, DraftRoom room, ref double textHeight, ref double[][] region)
@@ -836,7 +866,7 @@ namespace HvacAiCadAddin.Review
             RoomsResult result = RoomsOperation.FindRooms(db, ids, region, settings, python, script, log);
             if (result == null)
                 return "arch_rooms.py gave no result (see above); the drafts are unchanged";
-            List<RoomItem> found = RoomsOperation.UsableRooms(result, log, db, Model.FloorGapMm);
+            List<RoomItem> found = RoomsOperation.UsableRooms(result, log, db, Model.FloorGapMm, Model.Committed);
             RecomputePlan plan = ReviewMerge.Plan(Model.Rooms, Context, found, (room, taken) => Model.NextIdFor(room.Polygon, taken));
 
             // The context goes on: the same layers, the new openings, the kept drafts as they were first written, the renamed rows whose
@@ -965,11 +995,13 @@ namespace HvacAiCadAddin.Review
                     reopened.Add(snapshot.Handle);
             }
 
-            List<ObjectId> earlier = ReviewReopen.WithoutReopened(
-                RoomsOperation.EarlierRoomEntities(_document.Editor), id => id.Handle.ToString(), reopened);
+            List<ObjectId> all = RoomsOperation.EarlierRoomEntities(_document.Editor);
+            List<ObjectId> earlier = ReviewReopen.WithoutReopened(all, id => id.Handle.ToString(), reopened);
 
             // docs/ROOM_ORDER_PLAN.md: the rooms are renumbered per floor in list order, skipping the ids of the committed rooms that stay.
-            commit = Model.BuildCommit(RoomsWriter.SurvivingRoomIds(_document.Database, earlier, replaceBox));
+            // O5: the same committed rooms (outside the replace box, not reopened) place and number the floors, as in the list.
+            Model.UseCommitted(CommittedRoomReader.Read(_document.Database, all, replaceBox, reopened));
+            commit = Model.BuildCommit();
 
             // V5: a reopened room left as a draft (invalid outline) keeps its old label: it is not erased by the replace box.
             List<ObjectId> leftPolylines = new List<ObjectId>();

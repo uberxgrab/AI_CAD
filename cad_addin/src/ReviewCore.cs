@@ -487,7 +487,34 @@ namespace HvacAiCadAddin.Review
         public int[] FloorNumbers = new int[0];
         public bool[] FloorFramed = new bool[0];
 
+        /// <summary>Per floor (in floor order): true when the number came from the ids of the committed rooms on it (O5).</summary>
+        public bool[] FloorFromIds = new bool[0];
+
+        /// <summary>Per committed room given to the layout (aligned with that list): the 0-based place of its floor, -1 without an outline.</summary>
+        public int[] CommittedFloorIndex = new int[0];
+
         public readonly List<string> Warnings = new List<string>();
+    }
+
+    /// <summary>
+    /// A committed room of the drawing that stays (docs/ROOM_ORDER_PLAN.md, O5): its id is taken, and its outline (when it has one; a
+    /// label alone gives only the id) takes part in the floor layout as context: it chains floors and names a floor by its ids, but it
+    /// is not listed and gets no new id.
+    /// </summary>
+    public sealed class CommittedRoom
+    {
+        public string Id;
+        public double[][] Polygon;
+        public double[] Point;
+    }
+
+    /// <summary>A reopened room renumbered at Commit: old and new id, its outline when reopened (snapshot) and as committed now (O5).</summary>
+    public sealed class RoomIdChange
+    {
+        public string OldId;
+        public string NewId;
+        public double[][] OldPolygon;
+        public double[][] NewPolygon;
     }
 
     /// <summary>
@@ -635,6 +662,15 @@ namespace HvacAiCadAddin.Review
         /// </summary>
         public static FloorLayout AssignRoomIds(List<RoomItem> rooms, IList<FloorFrame> frames, double gapMm)
         {
+            return AssignRoomIds(rooms, frames, gapMm, null);
+        }
+
+        /// <summary>
+        /// As above with the committed rooms that stay in the drawing (O5): they place and number the floors (<see cref="Layout(IList{double[][]}, IList{double[]}, IList{FloorFrame}, double, IList{CommittedRoom}, IList{string})"/>)
+        /// and their ids are skipped.
+        /// </summary>
+        public static FloorLayout AssignRoomIds(List<RoomItem> rooms, IList<FloorFrame> frames, double gapMm, IList<CommittedRoom> committed)
+        {
             List<double[][]> polygons = new List<double[][]>();
             List<double[]> points = new List<double[]>();
             foreach (RoomItem room in rooms)
@@ -647,7 +683,7 @@ namespace HvacAiCadAddin.Review
                     : ReviewGeometry.InteriorPoint(room.Polygon));
             }
 
-            FloorLayout layout = Layout(polygons, points, frames, gapMm);
+            FloorLayout layout = Layout(polygons, points, frames, gapMm, committed, null);
             List<RoomItem> sorted = new List<RoomItem>();
             List<int> floors = new List<int>();
             foreach (int index in layout.Order)
@@ -656,12 +692,99 @@ namespace HvacAiCadAddin.Review
                 floors.Add(layout.Floor[index]);
             }
 
-            string[] ids = AssignIds(floors, null);
+            string[] ids = AssignIds(floors, TakenIds(committed));
             for (int i = 0; i < sorted.Count; i++)
                 sorted[i].Id = ids[i];
             rooms.Clear();
             rooms.AddRange(sorted);
             return layout;
+        }
+
+        /// <summary>The ids of the committed rooms (labels without an outline too), the ones no new room may take.</summary>
+        public static HashSet<string> TakenIds(IEnumerable<CommittedRoom> committed)
+        {
+            HashSet<string> ids = new HashSet<string>(StringComparer.Ordinal);
+            if (committed != null)
+            {
+                foreach (CommittedRoom room in committed)
+                {
+                    if (room != null && !string.IsNullOrEmpty(room.Id))
+                        ids.Add(room.Id);
+                }
+            }
+
+            return ids;
+        }
+
+        /// <summary>
+        /// The floor number that the ids of a floor's committed rooms show (O5): an id "&lt;floor&gt;&lt;2 or 3 digits&gt;" (101, 1001) votes for
+        /// its floor; "1001" can be floor 10 (2 digits) or floor 1 (3 digits) and votes for both, a tie goes to 2 digits unless the floor
+        /// holds more than 99 ids. The winner needs more than half of the ids (legacy R&lt;n&gt; ids vote for nothing). Returns -1 when none.
+        /// </summary>
+        public static int FloorFromIds(IList<string> ids)
+        {
+            if (ids == null || ids.Count == 0)
+                return -1;
+            Dictionary<int, int> two = new Dictionary<int, int>();
+            Dictionary<int, int> three = new Dictionary<int, int>();
+            int total = 0;
+            foreach (string raw in ids)
+            {
+                if (string.IsNullOrEmpty(raw))
+                    continue;
+                total++;
+                string id = raw.Trim();
+                if (id.Length < 3 || !AllDigits(id))
+                    continue;
+                Vote(two, id.Substring(0, id.Length - 2));
+                if (id.Length >= 4)
+                    Vote(three, id.Substring(0, id.Length - 3));
+            }
+
+            bool preferThree = total > 99;
+            int best = -1, bestVotes = 0, bestPreferred = 0;
+            HashSet<int> numbers = new HashSet<int>(two.Keys);
+            numbers.UnionWith(three.Keys);
+            List<int> sorted = new List<int>(numbers);
+            sorted.Sort();
+            foreach (int number in sorted)
+            {
+                int a, b;
+                two.TryGetValue(number, out a);
+                three.TryGetValue(number, out b);
+                int votes = a + b;
+                int preferred = preferThree ? b : a;
+                if (votes > bestVotes || (votes == bestVotes && preferred > bestPreferred))
+                {
+                    best = number;
+                    bestVotes = votes;
+                    bestPreferred = preferred;
+                }
+            }
+
+            return best > 0 && bestVotes * 2 > total ? best : -1;
+        }
+
+        private static bool AllDigits(string text)
+        {
+            foreach (char ch in text)
+            {
+                if (ch < '0' || ch > '9')
+                    return false;
+            }
+
+            return true;
+        }
+
+        private static void Vote(Dictionary<int, int> votes, string prefix)
+        {
+            int number;
+            if (prefix.Length == 0 || prefix.Length > 3 || prefix[0] == '0'
+                || !int.TryParse(prefix, NumberStyles.None, CultureInfo.InvariantCulture, out number) || number < 1)
+                return;
+            int n;
+            votes.TryGetValue(number, out n);
+            votes[number] = n + 1;
         }
 
         private sealed class Group
@@ -672,6 +795,9 @@ namespace HvacAiCadAddin.Review
             internal double MinX = double.MaxValue, MinY = double.MaxValue, MaxX = double.MinValue, MaxY = double.MinValue;
             internal int Number;
             internal bool Framed;
+            internal bool FromIds;
+            internal readonly List<string> Ids = new List<string>();        // of the committed rooms (context)
+            internal readonly List<string> ItemIds = new List<string>();    // of the outlines laid out (reopened rooms, HVACLOADUNITS rows)
         }
 
         /// <summary>
@@ -683,11 +809,47 @@ namespace HvacAiCadAddin.Review
         /// </summary>
         public static FloorLayout Layout(IList<double[][]> polygons, IList<double[]> points, IList<FloorFrame> frames, double gapMm)
         {
-            int n = polygons.Count;
+            return Layout(polygons, points, frames, gapMm, null, null);
+        }
+
+        /// <summary>
+        /// As above with context (O5). <paramref name="committed"/>: the committed rooms that stay in the drawing; their outlines join the
+        /// frame assignment, the gap chaining and the floor order, but they are not in <see cref="FloorLayout.Order"/>. A floor without a
+        /// frame number whose ids show a floor number (<see cref="FloorFromIds"/>: the committed rooms' ids and <paramref name="itemIds"/>,
+        /// the ids of the outlines themselves when they are committed rooms too, or null) keeps that number; frame numbers win. The other
+        /// floors get the free numbers 1, 2, ... in floor order.
+        /// </summary>
+        public static FloorLayout Layout(IList<double[][]> itemPolygons, IList<double[]> itemPoints, IList<FloorFrame> frames, double gapMm,
+            IList<CommittedRoom> committed, IList<string> itemIds)
+        {
+            int n = itemPolygons.Count;
+            List<double[][]> polygons = new List<double[][]>(itemPolygons);
+            List<double[]> points = new List<double[]>();
+            List<string> voteIds = new List<string>();
+            for (int i = 0; i < n; i++)
+            {
+                points.Add(itemPoints != null && i < itemPoints.Count ? itemPoints[i] : null);
+                voteIds.Add(itemIds != null && i < itemIds.Count ? itemIds[i] : null);
+            }
+
+            int[] committedAt = new int[committed == null ? 0 : committed.Count];
+            for (int c = 0; c < committedAt.Length; c++)
+            {
+                CommittedRoom room = committed[c];
+                committedAt[c] = -1;
+                if (room == null || room.Polygon == null || room.Polygon.Length < 3)
+                    continue;
+                committedAt[c] = polygons.Count;
+                polygons.Add(room.Polygon);
+                points.Add(room.Point);
+                voteIds.Add(room.Id);
+            }
+
+            int m = polygons.Count;
             double gap = gapMm >= MinGapMm && gapMm <= MaxGapMm ? gapMm : DefaultGapMm;
             FloorLayout result = new FloorLayout { Order = new int[n], Floor = new int[n], FloorIndex = new int[n] };
-            double[][] box = new double[n][];
-            for (int i = 0; i < n; i++)
+            double[][] box = new double[m][];
+            for (int i = 0; i < m; i++)
             {
                 double[][] polygon = polygons[i];
                 if (polygon == null || polygon.Length < 3)
@@ -721,8 +883,8 @@ namespace HvacAiCadAddin.Review
                 });
             }
 
-            int[] frameOf = new int[n];
-            for (int i = 0; i < n; i++)
+            int[] frameOf = new int[m];
+            for (int i = 0; i < m; i++)
             {
                 frameOf[i] = -1;
                 if (box[i] == null || frameOrder.Count == 0)
@@ -741,14 +903,14 @@ namespace HvacAiCadAddin.Review
             }
 
             // Chain the rest by the distance of their boxes.
-            int[] parent = new int[n];
-            for (int i = 0; i < n; i++)
+            int[] parent = new int[m];
+            for (int i = 0; i < m; i++)
                 parent[i] = i;
-            for (int i = 0; i < n; i++)
+            for (int i = 0; i < m; i++)
             {
                 if (box[i] == null || frameOf[i] >= 0)
                     continue;
-                for (int j = i + 1; j < n; j++)
+                for (int j = i + 1; j < m; j++)
                 {
                     if (box[j] == null || frameOf[j] >= 0)
                         continue;
@@ -767,7 +929,7 @@ namespace HvacAiCadAddin.Review
             Dictionary<int, Group> byFrame = new Dictionary<int, Group>();
             Dictionary<int, Group> byRoot = new Dictionary<int, Group>();
             Group invalid = null;
-            for (int i = 0; i < n; i++)
+            for (int i = 0; i < m; i++)
             {
                 Group group;
                 if (box[i] == null)
@@ -799,6 +961,8 @@ namespace HvacAiCadAddin.Review
                 }
 
                 group.Items.Add(i);
+                if (voteIds[i] != null)
+                    (i < n ? group.ItemIds : group.Ids).Add(voteIds[i]);
                 if (box[i] != null)
                 {
                     group.MinX = Math.Min(group.MinX, box[i][0]);
@@ -812,15 +976,21 @@ namespace HvacAiCadAddin.Review
             NumberFloors(floors, frames, result.Warnings);
 
             List<int> order = new List<int>();
+            int[] floorIndexAll = new int[m];
             result.FloorNumbers = new int[floors.Count];
             result.FloorFramed = new bool[floors.Count];
+            result.FloorFromIds = new bool[floors.Count];
             for (int fi = 0; fi < floors.Count; fi++)
             {
                 Group floor = floors[fi];
                 result.FloorNumbers[fi] = floor.Number;
                 result.FloorFramed[fi] = floor.Framed;
+                result.FloorFromIds[fi] = floor.FromIds;
                 foreach (int item in OrderRooms(floor, box))
                 {
+                    floorIndexAll[item] = fi;
+                    if (item >= n)
+                        continue;       // a committed room: context only
                     order.Add(item);
                     result.Floor[item] = floor.Number;
                     result.FloorIndex[item] = fi;
@@ -828,6 +998,9 @@ namespace HvacAiCadAddin.Review
             }
 
             result.Order = order.ToArray();
+            result.CommittedFloorIndex = new int[committedAt.Length];
+            for (int c = 0; c < committedAt.Length; c++)
+                result.CommittedFloorIndex[c] = committedAt[c] < 0 ? -1 : floorIndexAll[committedAt[c]];
             return result;
         }
 
@@ -944,6 +1117,32 @@ namespace HvacAiCadAddin.Review
                 used.Add(number);
                 floor.Number = number;
                 floor.Framed = true;
+            }
+
+            // O5: a floor of committed rooms keeps the number their ids show (101... is floor 1); frame numbers win. First the ids of the
+            // committed rooms that stay (context), then, for the floors still without a number, the ids of the outlines themselves.
+            for (int pass = 0; pass < 2; pass++)
+            {
+                foreach (Group floor in floors)
+                {
+                    List<string> ids = pass == 0 ? floor.Ids : floor.ItemIds;
+                    if (floor.Number > 0 || floor.Invalid || ids.Count == 0)
+                        continue;
+                    int number = FloorFromIds(ids);
+                    if (number < 1 || number > 999)
+                        continue;
+                    if (used.Contains(number))
+                    {
+                        if (pass == 0)
+                            warnings.Add("the committed rooms of a floor have ids of floor " + number.ToString(CultureInfo.InvariantCulture)
+                                + ", which another floor already has: that floor is numbered by its place");
+                        continue;
+                    }
+
+                    used.Add(number);
+                    floor.Number = number;
+                    floor.FromIds = true;
+                }
             }
 
             int next = 1;
@@ -1187,6 +1386,21 @@ namespace HvacAiCadAddin.Review
         /// <summary>What the last floor layout said (duplicate frame numbers, frame text without a number).</summary>
         public readonly List<string> FloorWarnings = new List<string>();
 
+        /// <summary>
+        /// O5: the committed rooms of the drawing that stay at Commit (outside the replace box, not reopened), read by the CAD side. They
+        /// place and number the floors (a floor of committed rooms 101... stays floor 1) and their ids are never given to a row. Set it
+        /// before <see cref="Sync"/>, or with <see cref="UseCommitted"/>.
+        /// </summary>
+        public IList<CommittedRoom> Committed = new List<CommittedRoom>();
+
+        /// <summary>Replaces the committed context and lays the rows out again (floors and order; ids are not changed).</summary>
+        public void UseCommitted(IList<CommittedRoom> committed)
+        {
+            Committed = committed ?? new List<CommittedRoom>();
+            _overlaps = null;
+            Relayout();
+        }
+
         // Floors and order of the rows: sets each row's Floor and puts the list in list order.
         private void Relayout()
         {
@@ -1209,25 +1423,30 @@ namespace HvacAiCadAddin.Review
         {
             List<double[][]> polygons = new List<double[][]>();
             List<double[]> points = new List<double[]>();
+            List<string> ids = new List<string>();
             foreach (DraftRoom room in _rooms)
             {
                 polygons.Add(room.Polygon);
                 points.Add(room.Polygon != null && room.Polygon.Length >= 3 ? LabelPointOf(room) : null);
+                ids.Add(room.Reopened ? room.Id : null);      // a reopened room's committed id names its floor when nothing else does
             }
 
             if (extra != null)
             {
                 polygons.Add(extra);
                 points.Add(null);
+                ids.Add(null);
             }
 
-            return RoomOrder.Layout(polygons, points, Frames, FloorGapMm);
+            return RoomOrder.Layout(polygons, points, Frames, FloorGapMm, Committed, ids);
         }
 
-        // The next free id of a floor; ids that rows had before (and are gone now) are not given again while this model lives.
+        // The next free id of a floor; ids that rows had before (and are gone now) are not given again while this model lives, and the
+        // ids of the committed rooms that stay (O5) are never given.
         private string NextFreeIdOnFloor(int floor, ICollection<string> taken, ICollection<string> extraTaken, int newRooms)
         {
             HashSet<string> all = new HashSet<string>(_assigned.Values, StringComparer.Ordinal);
+            all.UnionWith(RoomOrder.TakenIds(Committed));
             foreach (DraftRoom room in _rooms)
             {
                 if (room.Id != null)
@@ -1261,7 +1480,10 @@ namespace HvacAiCadAddin.Review
 
             if (floor < 0)
             {
-                if (layout.FloorFramed[layout.FloorIndex[last]])
+                // O5: a floor of committed rooms only (no row on it) keeps its number as a framed floor does.
+                int index = layout.FloorIndex[last];
+                bool committedFloor = Array.IndexOf(layout.CommittedFloorIndex, index) >= 0;
+                if (layout.FloorFramed[index] || layout.FloorFromIds[index] || committedFloor)
                 {
                     floor = layout.Floor[last];
                 }
@@ -1270,6 +1492,12 @@ namespace HvacAiCadAddin.Review
                     floor = 0;
                     foreach (DraftRoom room in _rooms)
                         floor = Math.Max(floor, room.Floor);
+                    for (int fi = 0; fi < layout.FloorNumbers.Length; fi++)
+                    {
+                        if (fi != index)
+                            floor = Math.Max(floor, layout.FloorNumbers[fi]);
+                    }
+
                     floor++;
                 }
             }
@@ -1555,7 +1783,7 @@ namespace HvacAiCadAddin.Review
         /// </summary>
         public ReviewCommit BuildCommit()
         {
-            return BuildCommit(null);
+            return BuildCommit(RoomOrder.TakenIds(Committed));
         }
 
         /// <summary>
@@ -1659,6 +1887,44 @@ namespace HvacAiCadAddin.Review
     /// <summary>CAD-free helpers of the reopen of committed rooms (docs/REVIEW_REOPEN_PLAN.md, V1).</summary>
     public static class ReviewReopen
     {
+        /// <summary>How far (mm) outside a reopened room's outline a unit object still belongs to it (<see cref="UnitRoomTarget"/>).</summary>
+        public const double UnitOutlineToleranceMm = 5;
+
+        /// <summary>
+        /// The new room id of a unit object (HVACAI_PLACED / UNITPART / their drafts) at Commit (docs/ROOM_ORDER_PLAN.md, O5), or null when
+        /// it keeps its id. A unit whose id no reopened room had keeps it. When the old id is unique among the committed rooms of the drawing
+        /// (not in <paramref name="duplicated"/>) the id alone decides, as before; when two rooms carry it (old drawings: R1 from two
+        /// HVACROOMS runs) the unit's point (insertion point, first vertex) must lie in, or within <see cref="UnitOutlineToleranceMm"/> of,
+        /// the reopened room's old or new outline. Applied once per object, so swapped ids are safe.
+        /// </summary>
+        public static string UnitRoomTarget(string unitRoomId, double[] point, IList<RoomIdChange> changes, ICollection<string> duplicated)
+        {
+            if (string.IsNullOrEmpty(unitRoomId) || changes == null)
+                return null;
+            bool unique = duplicated == null || !duplicated.Contains(unitRoomId);
+            foreach (RoomIdChange change in changes)
+            {
+                if (change == null || !string.Equals(change.OldId, unitRoomId, StringComparison.Ordinal))
+                    continue;
+                if (unique)
+                    return change.NewId;
+                if (point == null || point.Length < 2)
+                    continue;
+                if (Near(change.OldPolygon, point) || Near(change.NewPolygon, point))
+                    return change.NewId;
+            }
+
+            return null;
+        }
+
+        private static bool Near(double[][] polygon, double[] point)
+        {
+            if (polygon == null || polygon.Length < 3)
+                return false;
+            return ReviewGeometry.Contains(polygon, point[0], point[1])
+                || ReviewGeometry.DistanceToOutline(polygon, point[0], point[1]) <= UnitOutlineToleranceMm;
+        }
+
         /// <summary>
         /// The HVACAI_ROOM xdata values (app name, id, kind, name, area m2 as written by RoomsWriter.CommitDrafts) as a draft: id, kind, name,
         /// source "user", Reopened. Null when the values are too short. The outline is read from the polyline by the caller.

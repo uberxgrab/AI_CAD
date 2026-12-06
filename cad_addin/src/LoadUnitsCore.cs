@@ -686,10 +686,16 @@ namespace HvacAiCadAddin.Load
                 int byId = string.Compare(a.Id, b.Id, StringComparison.OrdinalIgnoreCase);
                 return byId != 0 ? byId : string.Compare(a.Key, b.Key, StringComparison.OrdinalIgnoreCase);
             });
+            // O5: the rows are committed rooms, so a floor keeps the number its ids show (201... is floor 2 even when floor 1 is not selected).
             List<double[][]> polygons = new List<double[][]>();
+            List<string> ids = new List<string>();
             foreach (LoadUnitsRow row in Rows)
+            {
                 polygons.Add(row.Polygon);
-            FloorLayout layout = RoomOrder.Layout(polygons, null, Frames, FloorGapMm);
+                ids.Add(row.Id);
+            }
+
+            FloorLayout layout = RoomOrder.Layout(polygons, null, Frames, FloorGapMm, null, ids);
             List<LoadUnitsRow> ordered = new List<LoadUnitsRow>();
             foreach (int index in layout.Order)
             {

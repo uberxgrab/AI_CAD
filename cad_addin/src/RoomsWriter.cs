@@ -23,6 +23,20 @@ namespace HvacAiCadAddin.Rooms
                 EnsureLayer(transaction, db, RoomsSettings.RoomLayer, RoomsSettings.RoomLayerColor);
                 EnsureLayer(transaction, db, RoomsSettings.TextLayer, RoomsSettings.TextLayerColor);
                 EnsureLayer(transaction, db, RoomsSettings.SplitLayer, RoomsSettings.SplitLayerColor);
+                EnsureLayer(transaction, db, RoomsSettings.FloorLayer, RoomsSettings.FloorLayerColor, false);
+                transaction.Commit();
+            }
+        }
+
+        /// <summary>
+        /// O5: creates layer HVAC-FLOOR (not plotted, colour 30) when missing, so the user only draws the floor frames on it; HVACROOMS
+        /// and HVACREVIEW call it at their start. The add-in never draws a frame.
+        /// </summary>
+        internal static void EnsureFloorLayer(Database db)
+        {
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                EnsureLayer(transaction, db, RoomsSettings.FloorLayer, RoomsSettings.FloorLayerColor, false);
                 transaction.Commit();
             }
         }
@@ -73,6 +87,7 @@ namespace HvacAiCadAddin.Rooms
                 EnsureLayer(transaction, db, RoomsSettings.RoomLayer, RoomsSettings.RoomLayerColor);
                 EnsureLayer(transaction, db, RoomsSettings.TextLayer, RoomsSettings.TextLayerColor);
                 EnsureLayer(transaction, db, RoomsSettings.SplitLayer, RoomsSettings.SplitLayerColor);
+                EnsureLayer(transaction, db, RoomsSettings.FloorLayer, RoomsSettings.FloorLayerColor, false);
                 EnsureRegApp(transaction, db, RoomsSettings.XDataApp);
 
                 if (replaceBox.HasValue)
@@ -231,6 +246,7 @@ namespace HvacAiCadAddin.Rooms
             using (Transaction transaction = db.TransactionManager.StartTransaction())
             {
                 EnsureLayer(transaction, db, RoomsSettings.DraftLayer, RoomsSettings.DraftLayerColor, false);
+                EnsureLayer(transaction, db, RoomsSettings.FloorLayer, RoomsSettings.FloorLayerColor, false);
                 EnsureRegApp(transaction, db, RoomsSettings.DraftXDataApp);
                 if (erase != null)
                 {
@@ -340,6 +356,7 @@ namespace HvacAiCadAddin.Rooms
             using (Transaction transaction = db.TransactionManager.StartTransaction())
             {
                 EnsureLayer(transaction, db, RoomsSettings.DraftLayer, RoomsSettings.DraftLayerColor, false);
+                EnsureLayer(transaction, db, RoomsSettings.FloorLayer, RoomsSettings.FloorLayerColor, false);
                 EnsureRegApp(transaction, db, RoomsSettings.DraftXDataApp);
                 ReviewContext context = ReadContext(transaction, db) ?? new ReviewContext();
                 if (floorGapMm > 0)
@@ -409,6 +426,7 @@ namespace HvacAiCadAddin.Rooms
             using (Transaction transaction = db.TransactionManager.StartTransaction())
             {
                 EnsureLayer(transaction, db, RoomsSettings.DraftLayer, RoomsSettings.DraftLayerColor, false);
+                EnsureLayer(transaction, db, RoomsSettings.FloorLayer, RoomsSettings.FloorLayerColor, false);
                 EnsureRegApp(transaction, db, RoomsSettings.DraftXDataApp);
                 BlockTableRecord space = (BlockTableRecord)transaction.GetObject(spaceId, OpenMode.ForWrite);
                 Polyline polyline = AddOutline(transaction, db, space, polygon, bulges, RoomsSettings.DraftLayer, kind == "shaft");
@@ -451,6 +469,7 @@ namespace HvacAiCadAddin.Rooms
                 EnsureLayer(transaction, db, RoomsSettings.RoomLayer, RoomsSettings.RoomLayerColor);
                 EnsureLayer(transaction, db, RoomsSettings.TextLayer, RoomsSettings.TextLayerColor);
                 EnsureLayer(transaction, db, RoomsSettings.SplitLayer, RoomsSettings.SplitLayerColor);
+                EnsureLayer(transaction, db, RoomsSettings.FloorLayer, RoomsSettings.FloorLayerColor, false);
                 EnsureRegApp(transaction, db, RoomsSettings.XDataApp);
 
                 if (snapshots != null)
@@ -458,8 +477,10 @@ namespace HvacAiCadAddin.Rooms
                 if (replaceBox.HasValue)
                     erased = EraseEarlier(transaction, earlierList, replaceBox.Value);
 
-                // docs/ROOM_ORDER_PLAN.md: a reopened room may get another id; the units of the room carry the old one.
-                Dictionary<string, string> renumbered = new Dictionary<string, string>(StringComparer.Ordinal);
+                // docs/ROOM_ORDER_PLAN.md: a reopened room may get another id; the units of the room carry the old one. O5: an old id that
+                // two committed rooms carry (legacy drawings) is remapped only for the units inside the reopened room.
+                List<RoomIdChange> renumbered = new List<RoomIdChange>();
+                HashSet<string> duplicated = snapshots != null ? DuplicatedRoomIds(transaction, SymbolUtilityServices.GetBlockModelSpaceId(db)) : null;
 
                 for (int i = 0; i < drafts.Count; i++)
                 {
@@ -471,7 +492,7 @@ namespace HvacAiCadAddin.Rooms
                     {
                         string oldId = CommittedId(transaction, drafts[i]);
                         if (!string.IsNullOrEmpty(oldId) && !string.Equals(oldId, room.Id, StringComparison.Ordinal))
-                            renumbered[oldId] = room.Id ?? "";
+                            renumbered.Add(new RoomIdChange { OldId = oldId, NewId = room.Id ?? "", OldPolygon = snapshot.Polygon, NewPolygon = room.Polygon });
                     }
 
                     polyline.Layer = RoomsSettings.RoomLayer;
@@ -499,7 +520,7 @@ namespace HvacAiCadAddin.Rooms
 
                 if (renumbered.Count > 0)
                 {
-                    int parts = RemapUnitRoomIds(transaction, SymbolUtilityServices.GetBlockModelSpaceId(db), renumbered);
+                    int parts = RemapUnitRoomIds(transaction, SymbolUtilityServices.GetBlockModelSpaceId(db), renumbered, duplicated);
                     if (parts > 0 && notes != null)
                         notes.Add(string.Format(System.Globalization.CultureInfo.InvariantCulture,
                             "{0} rooms were renumbered; the room id of {1} unit objects was updated.", renumbered.Count, parts));
@@ -513,12 +534,16 @@ namespace HvacAiCadAddin.Rooms
 
         /// <summary>
         /// docs/ROOM_ORDER_PLAN.md: the room id of every unit object (HVACAI_PLACED, HVACAI_UNITPART, and the drafts of HVACLOADUNITS) that
-        /// carries an old id of <paramref name="map"/> becomes the new id; the map is applied once to each object, so swapped ids are safe.
-        /// Returns the number of objects changed.
+        /// carries an old id of <paramref name="changes"/> becomes the new id; the map is applied once to each object, so swapped ids are safe.
+        /// O5: an old id in <paramref name="duplicated"/> (two committed rooms carry it) is remapped only for a unit whose point lies in that
+        /// reopened room (ReviewReopen.UnitRoomTarget). Returns the number of objects changed.
         /// </summary>
-        private static int RemapUnitRoomIds(Transaction transaction, ObjectId spaceId, IDictionary<string, string> map)
+        private static int RemapUnitRoomIds(Transaction transaction, ObjectId spaceId, IList<RoomIdChange> changes, ICollection<string> duplicated)
         {
             string[] apps = { UnitSettings.PlacedApp, UnitSettings.PartApp, UnitSettings.DraftApp, UnitSettings.PartDraftApp };
+            HashSet<string> oldIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (RoomIdChange change in changes)
+                oldIds.Add(change.OldId);
             int changed = 0;
             BlockTableRecord space = (BlockTableRecord)transaction.GetObject(spaceId, OpenMode.ForRead);
             foreach (ObjectId id in space)
@@ -527,6 +552,8 @@ namespace HvacAiCadAddin.Rooms
                 if (entity == null || entity.IsErased)
                     continue;
                 bool touched = false;
+                double[] point = null;
+                bool pointRead = false;
                 foreach (string app in apps)
                 {
                     TypedValue[] values;
@@ -537,8 +564,16 @@ namespace HvacAiCadAddin.Rooms
                         values = buffer.AsArray();
                     }
 
-                    string target;
-                    if (values.Length < 2 || !(values[1].Value is string) || !map.TryGetValue((string)values[1].Value, out target))
+                    if (values.Length < 2 || !(values[1].Value is string) || !oldIds.Contains((string)values[1].Value))
+                        continue;
+                    if (!pointRead)
+                    {
+                        point = UnitPoint(entity);
+                        pointRead = true;
+                    }
+
+                    string target = ReviewReopen.UnitRoomTarget((string)values[1].Value, point, changes, duplicated);
+                    if (target == null)
                         continue;
                     values[1] = new TypedValue(values[1].TypeCode, target);
                     if (!touched && !entity.IsWriteEnabled)
@@ -557,55 +592,60 @@ namespace HvacAiCadAddin.Rooms
             return changed;
         }
 
-        /// <summary>
-        /// docs/ROOM_ORDER_PLAN.md: the room ids that stay in the drawing after Commit (taken by the review's renumbering): the ids of the
-        /// <paramref name="earlier"/> HVACROOMS entities (polylines and labels) outside the replace box, which is what
-        /// <see cref="EraseEarlier"/> erases (by the centre of the extents).
-        /// </summary>
-        internal static HashSet<string> SurvivingRoomIds(Database db, IEnumerable<ObjectId> earlier, Extents3d? replaceBox)
+        // O5: the room ids that two or more committed room outlines carry (closed polylines with HVACAI_ROOM, the reopened ones on the
+        // draft layer included), read before Commit rewrites them.
+        private static HashSet<string> DuplicatedRoomIds(Transaction transaction, ObjectId spaceId)
         {
-            HashSet<string> ids = new HashSet<string>(StringComparer.Ordinal);
-            using (Transaction transaction = db.TransactionManager.StartOpenCloseTransaction())
+            Dictionary<string, int> count = new Dictionary<string, int>(StringComparer.Ordinal);
+            BlockTableRecord space = (BlockTableRecord)transaction.GetObject(spaceId, OpenMode.ForRead);
+            foreach (ObjectId id in space)
             {
-                foreach (ObjectId id in earlier)
-                {
-                    if (id.IsNull || id.IsErased)
-                        continue;
-                    Entity entity = transaction.GetObject(id, OpenMode.ForRead) as Entity;
-                    if (entity == null || entity.IsErased)
-                        continue;
-                    if (replaceBox.HasValue)
-                    {
-                        try
-                        {
-                            Extents3d extents = entity.GeometricExtents;
-                            double x = (extents.MinPoint.X + extents.MaxPoint.X) / 2;
-                            double y = (extents.MinPoint.Y + extents.MaxPoint.Y) / 2;
-                            Extents3d box = replaceBox.Value;
-                            if (x >= box.MinPoint.X && x <= box.MaxPoint.X && y >= box.MinPoint.Y && y <= box.MaxPoint.Y)
-                                continue;
-                        }
-                        catch (Autodesk.AutoCAD.Runtime.Exception)
-                        {
-                            continue;
-                        }
-                    }
-
-                    using (ResultBuffer buffer = entity.GetXDataForApplication(RoomsSettings.XDataApp))
-                    {
-                        if (buffer == null)
-                            continue;
-                        TypedValue[] values = buffer.AsArray();
-                        string roomId = values.Length > 1 ? values[1].Value as string : null;
-                        if (!string.IsNullOrEmpty(roomId))
-                            ids.Add(roomId);
-                    }
-                }
-
-                transaction.Commit();
+                Polyline polyline = transaction.GetObject(id, OpenMode.ForRead) as Polyline;
+                if (polyline == null || polyline.IsErased || !polyline.Closed)
+                    continue;
+                string roomId = CommittedId(transaction, id);
+                if (string.IsNullOrEmpty(roomId))
+                    continue;
+                int n;
+                count.TryGetValue(roomId, out n);
+                count[roomId] = n + 1;
             }
 
-            return ids;
+            HashSet<string> duplicated = new HashSet<string>(StringComparer.Ordinal);
+            foreach (KeyValuePair<string, int> pair in count)
+            {
+                if (pair.Value > 1)
+                    duplicated.Add(pair.Key);
+            }
+
+            return duplicated;
+        }
+
+        // O5: where a unit object is: a block's insertion point, a curve's start (a polyline's first vertex), a text's position, else the
+        // centre of its extents; null when none can be read.
+        private static double[] UnitPoint(Entity entity)
+        {
+            try
+            {
+                BlockReference block = entity as BlockReference;
+                if (block != null)
+                    return new[] { block.Position.X, block.Position.Y };
+                Curve curve = entity as Curve;
+                if (curve != null)
+                    return new[] { curve.StartPoint.X, curve.StartPoint.Y };
+                DBText text = entity as DBText;
+                if (text != null)
+                    return new[] { text.Position.X, text.Position.Y };
+                MText mtext = entity as MText;
+                if (mtext != null)
+                    return new[] { mtext.Location.X, mtext.Location.Y };
+                Extents3d extents = entity.GeometricExtents;
+                return new[] { (extents.MinPoint.X + extents.MaxPoint.X) / 2, (extents.MinPoint.Y + extents.MaxPoint.Y) / 2 };
+            }
+            catch (Autodesk.AutoCAD.Runtime.Exception)
+            {
+                return null;
+            }
         }
 
         // V3: the old label of each reopened room is erased, inside the replace box or not.
@@ -885,6 +925,144 @@ namespace HvacAiCadAddin.Rooms
             }
 
             return reader.Frames();
+        }
+    }
+
+    /// <summary>
+    /// O5 of docs/ROOM_ORDER_PLAN.md: the committed rooms that stay in the drawing, the context of the floor layout and the ids no new
+    /// room may take. Feed it entities (<see cref="Offer"/>), then ask for <see cref="Rooms"/> with the box a run / Commit replaces and the
+    /// handles of the reopened rooms. Every entity with HVACAI_ROOM data gives its id; a closed polyline on HVAC-ROOM also gives its
+    /// outline. An entity whose extents centre lies in the replace box is left out (it is erased then, its id freed), as are the reopened
+    /// polylines and the old labels of reopened rooms (their id is the reopened room's own). Read only. Never throws on a bad entity.
+    /// </summary>
+    internal sealed class CommittedRoomReader
+    {
+        private sealed class Item
+        {
+            internal string Handle;
+            internal string Id;
+            internal double[][] Polygon;
+            internal double[] Centre;
+        }
+
+        private readonly List<Item> _items = new List<Item>();
+        private readonly HashSet<string> _reopenedIds = new HashSet<string>(StringComparer.Ordinal);
+        private readonly HashSet<string> _reopenedHandles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        internal void Offer(Entity entity)
+        {
+            try
+            {
+                if (entity == null || entity.IsErased)
+                    return;
+                string id;
+                using (ResultBuffer buffer = entity.GetXDataForApplication(RoomsSettings.XDataApp))
+                {
+                    if (buffer == null)
+                        return;
+                    TypedValue[] values = buffer.AsArray();
+                    id = values.Length > 1 ? values[1].Value as string : null;
+                }
+
+                if (string.IsNullOrEmpty(id))
+                    return;
+                Polyline polyline = entity as Polyline;
+                string handle = entity.Handle.ToString();
+                if (polyline != null && string.Equals(polyline.Layer, RoomsSettings.DraftLayer, StringComparison.OrdinalIgnoreCase))
+                {
+                    // A reopened room (it keeps HVACAI_ROOM on the draft layer): a row of the review, not context.
+                    _reopenedIds.Add(id);
+                    _reopenedHandles.Add(handle);
+                    return;
+                }
+
+                Item item = new Item { Handle = handle, Id = id };
+                if (polyline != null && polyline.Closed && polyline.NumberOfVertices >= 3
+                    && string.Equals(polyline.Layer, RoomsSettings.RoomLayer, StringComparison.OrdinalIgnoreCase))
+                {
+                    item.Polygon = new double[polyline.NumberOfVertices][];
+                    for (int i = 0; i < item.Polygon.Length; i++)
+                    {
+                        Point2d p = polyline.GetPoint2dAt(i);
+                        item.Polygon[i] = new[] { p.X, p.Y };
+                    }
+                }
+
+                try
+                {
+                    Extents3d extents = entity.GeometricExtents;
+                    item.Centre = new[] { (extents.MinPoint.X + extents.MaxPoint.X) / 2, (extents.MinPoint.Y + extents.MaxPoint.Y) / 2 };
+                }
+                catch (Autodesk.AutoCAD.Runtime.Exception)
+                {
+                }
+
+                _items.Add(item);
+            }
+            catch (Autodesk.AutoCAD.Runtime.Exception)
+            {
+            }
+        }
+
+        /// <summary>
+        /// The committed rooms that stay: not in <paramref name="replaceBox"/> (by the centre of the extents, as RoomsWriter erases; an entity
+        /// without extents is left out when there is a box), not reopened (<paramref name="reopenedHandles"/> and the reopened polylines the
+        /// reader saw), and no label carrying a reopened room's id. Labels give an id without an outline.
+        /// </summary>
+        internal List<CommittedRoom> Rooms(Extents3d? replaceBox, ICollection<string> reopenedHandles)
+        {
+            List<CommittedRoom> rooms = new List<CommittedRoom>();
+            foreach (Item item in _items)
+            {
+                if (_reopenedHandles.Contains(item.Handle) || (reopenedHandles != null && reopenedHandles.Contains(item.Handle)))
+                    continue;
+                if (item.Polygon == null && _reopenedIds.Contains(item.Id))
+                    continue;
+                if (replaceBox.HasValue)
+                {
+                    Extents3d box = replaceBox.Value;
+                    if (item.Centre == null)
+                        continue;
+                    double x = item.Centre[0], y = item.Centre[1];
+                    if (x >= box.MinPoint.X && x <= box.MaxPoint.X && y >= box.MinPoint.Y && y <= box.MaxPoint.Y)
+                        continue;
+                }
+
+                rooms.Add(new CommittedRoom { Id = item.Id, Polygon = item.Polygon });
+            }
+
+            return rooms;
+        }
+
+        /// <summary>
+        /// The committed rooms that stay, read in an own transaction from <paramref name="entities"/> (null: every entity of model space).
+        /// </summary>
+        internal static List<CommittedRoom> Read(Database db, IEnumerable<ObjectId> entities, Extents3d? replaceBox, ICollection<string> reopenedHandles)
+        {
+            CommittedRoomReader reader = new CommittedRoomReader();
+            using (Transaction transaction = db.TransactionManager.StartOpenCloseTransaction())
+            {
+                IEnumerable<ObjectId> ids = entities;
+                if (ids == null)
+                {
+                    List<ObjectId> all = new List<ObjectId>();
+                    BlockTableRecord model = (BlockTableRecord)transaction.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(db), OpenMode.ForRead);
+                    foreach (ObjectId id in model)
+                        all.Add(id);
+                    ids = all;
+                }
+
+                foreach (ObjectId id in ids)
+                {
+                    if (id.IsNull || id.IsErased)
+                        continue;
+                    reader.Offer(transaction.GetObject(id, OpenMode.ForRead) as Entity);
+                }
+
+                transaction.Commit();
+            }
+
+            return reader.Rooms(replaceBox, reopenedHandles);
         }
     }
 }

@@ -285,6 +285,12 @@ namespace LoadCoreTests
             model.Frames = new List<HvacAiCadAddin.Review.FloorFrame> { new HvacAiCadAddin.Review.FloorFrame { Polygon = Box(-1000, -1000, 60000, 10000), Text = "T4" } };
             model.Sync(new List<LoadUnitsRow> { Placed("c", "201", 40000, 0), Placed("b", "101", 0, 0) }, new List<LoadUnitsUnit>());
             Check.Equal("a frame makes them one floor, numbered by its text", "4 4", string.Join(" ", model.Rows.Select(r => r.Floor.ToString()).ToArray()));
+            // O5: only floor 2 selected: its ids name it (it used to show floor 1, its place in the selection).
+            model.Frames = new List<HvacAiCadAddin.Review.FloorFrame>();
+            model.Sync(new List<LoadUnitsRow> { Placed("c", "201", 40000, 0), Placed("d", "202", 44000, 0) }, new List<LoadUnitsUnit>());
+            Check.Equal("floor 2 alone is still floor 2", "2 2", string.Join(" ", model.Rows.Select(r => r.Floor.ToString()).ToArray()));
+            model.Sync(new List<LoadUnitsRow> { Placed("c", "R7", 40000, 0), Placed("b", "R3", 0, 0) }, new List<LoadUnitsUnit>());
+            Check.Equal("legacy R ids: floors by place", "1 2", string.Join(" ", model.Rows.Select(r => r.Floor.ToString()).ToArray()));
         }
 
         private static void ModelRows()

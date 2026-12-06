@@ -43,6 +43,8 @@ namespace HvacAiCadAddin.Commands
                 if (implied.Status == PromptStatus.OK && implied.Value != null)
                     reopen = CommittedRooms(document.Database, implied.Value.GetObjectIds());
 
+                // O5 of docs/ROOM_ORDER_PLAN.md: the layer of the floor frames exists, so the user only draws on it.
+                RoomsWriter.EnsureFloorLayer(document.Database);
                 ReviewApp app = ReviewApp.Instance;
                 app.Attach(document);
                 app.Session.Reload();
