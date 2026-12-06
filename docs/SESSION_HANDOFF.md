@@ -370,6 +370,8 @@ chúng hỏng theo. `known-failures.json` có 4 mục so sánh AutoCAD / ZWCAD m
 **Thử tay:** T84–T105 (T99–T101 mở lại phòng; T102 đã qua; T103–T105 hướng quay hàng máy) trong `docs/MANUAL_TESTS.md`, người dùng
 làm một đợt; không hỏi sau từng bước.
 
+**Người dùng chưa quyết (06/12):** cửa gió / ống phía hồi của cụm máy giấu trần, mục 4.1 ý 15.
+
 **Đã xong 05/12 – 06/12 (máy `PC`):**
 1. **`HVACREVIEW` mở lại phòng đã Commit** (`docs/REVIEW_REOPEN_PLAN.md`):
    - Chọn polyline `HVAC-ROOM` có `HVACAI_ROOM` (pickfirst, hoặc lệnh hỏi chọn khi chưa có nháp) → chuyển sang `HVAC-ROOM-DRAFT`
@@ -582,6 +584,24 @@ Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_P
 12. ~~Trục đứng ống gió / ống nước~~ **Xong 02/12** (mục 4.0; `docs/MEP_RISER_PLAN.md`).
 13. ~~U6 của `docs/UNIT_FAMILIES_PLAN.md`~~ **Xong 03/12** (mục 4.0).
 14. **Phím tắt:** có sửa hai dòng thiếu dấu phẩy `CC *CIRCLE`, `DS *DIMSTYLE` trong `acad.pgp` không (mục 4.0, ý 3).
+15. **Cửa gió và ống của cụm máy giấu trần (05/12–06/12, máy `PC`; người dùng CHƯA quyết, không tự làm).** Bối cảnh: `049a530` cửa gió
+    ở đầu ống mềm chỉ dời dọc trục gió (trước đó dời theo dây cung xiên nên lệch ngang); `4fe34e0` cửa gió cấp cách đều máy, cửa gió hồi
+    cách đều máy (một hàng mỗi phía; ống mềm xiên nhất = chiều dài profile, các ống khác ngắn hơn; ống < 300 mm thì cả hàng lùi ra kèm
+    cảnh báo; `AssemblyPlacer.RoleRows`, `ChordShortenedBy` tìm bằng chia đôi). Ba điểm còn chờ:
+    - **a. Ống cứng phía hồi không được rút / kéo.** Người dùng thấy "Phòng nông: rút ngắn ống gió cứng phía cấp" mà không bao giờ có phía
+      hồi. Điều tra (agent, chỉ đọc): (1) đặt áp tường thì phía hồi quay vào tường, cách `offset_mm` tính tới cửa gió hồi
+      (`DuctedPlacement.Place`, `UnitAssemblyCore.cs` ~1301–1325), nên phòng chữ nhật chỉ phía cấp vượt: đúng; (2) phía hồi hầu hết mẫu
+      không có ống cứng (biến thể 0: chỉ hộp gió; 1 / 2 / 2b / 2c: hộp + ống mềm + cửa gió, ghi chú là "rút ngắn ống mềm phía hồi"; IDU
+      4 / 6 / 8: không có phía hồi); (3) **lỗi thật ở FCU 22,4 / 28 kW biến thể 4**: `IsStraightRec` (~1054–1060) chỉ nhận `REC_` khi
+      `sin(rel) * s >= 0.99` (chiều phía cấp); `REC_` phía hồi xoay 90 nên bị loại, `ExtendRigid` (~1068–1078) cùng lỗi. Sửa: nhận cả hai
+      chiều; vì điểm chèn các `REC_` này ở đầu xa máy, giảm `LengthMm` co về phía máy nên phải dời block; kiểm trên template thật và trong
+      CAD. Lựa chọn đã đưa: **(a)** sửa lỗi này, **(b)** giữ nguyên, chỉ đổi ghi chú phía hồi cho rõ. Thêm: fixture
+      `tests/UnitCoreTests/template_entities.json` không có `length_mm` của `REC_` nên test lõi không bao giờ chạy tới bước rút ống cứng
+      (cả phía cấp); thử nháp: biến thể 1 phòng phía hồi sâu 1500 mm rút ống mềm tới 300 mm vẫn thừa 450–510 mm. Nháp điều tra (không
+      trong repo): `%TEMP%\claude\...\scratchpad\p\`.
+    - **b. IDU lớn (biến thể 4 / 6 / 8):** cửa gió cấp nối tiếp dọc ống cứng dài (y 3,1–19,3 m), nên `4fe34e0` tách hàng khi hai cửa gió
+      cách nhau quá `RowGapMm` = 1000 mm theo trục (mỗi hàng cách đều máy). Giữ như vậy, hay ép một hàng (ống mềm 10–16 m, vượt giới hạn)?
+    - **c. Xác nhận** quy tắc "ống mềm dài nhất = chiều dài profile" (thay vì ngắn nhất / trung bình), và khi thử T91 xem cửa gió có đúng ý.
 
 ### 4.2 Việc kỹ thuật
 1. **Không còn việc đã duyệt mà chưa làm.** Phase 2, `docs/SIZING_REVIEW_PLAN.md` (P0–E), `docs/MEP_RISER_PLAN.md` (R1–R4),
