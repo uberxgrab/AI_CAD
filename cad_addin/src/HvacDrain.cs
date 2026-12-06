@@ -16,7 +16,7 @@ namespace HvacAiCadAddin.Commands
     // HVACREFRIG cleaner (no root, so no refnets and none of the refnet rules), builds the tree toward the
     // drain point, cuts every 90 degree bend and every right-angle T with 45 degree pieces (a 300 mm slant,
     // the branch landing downstream of the T point), and sizes each pipe from the indoor-unit capacities
-    // (5 L/h per HP = 1.894 L/h per kW by default, Daikin Si39 pipe flows, D27 for one unit, D34 to D110 by the total kW and the slope, never
+    // (6 L/h per HP = 2.273 L/h per kW by default, Daikin Si39 pipe flows, D27 for one unit, D34 to D110 by the total kW and the slope, never
     // smaller toward the drain). The capacity of each unit is read from the drawing (HVACAI_UNIT xdata, a
     // block name with "x kW", or an HVAC-NAME OF EQUIPMENTS label) and edited in SizingForm, the shared
     // sizing dialog; on Apply each pipe goes on its EIA_1 Pipe condensated layer with a D<size>-<slope>%

@@ -36,8 +36,8 @@ namespace HvacAiCadAddin.Pipes
         /// <summary>True: size the pipes from the indoor-unit capacities. False: only straighten and draw the joints.</summary>
         public bool SizePipes = true;
 
-        /// <summary>The default condensate factor (user decision 06/12): 5 L/h per HP, 1 HP = 2.64 kW, about 1.894 L/h per kW.</summary>
-        public const double DefaultCondensateFactor = 5.0 / 2.64;
+        /// <summary>The default condensate factor (user decision 06/12): 6 L/h per HP, 1 HP = 2.64 kW, about 2.273 L/h per kW.</summary>
+        public const double DefaultCondensateFactor = 6.0 / 2.64;
 
         /// <summary>The default before 06/12 (Daikin Si39: 2 L/h per HP, 1 HP = 2.8 kW); a remembered 0.71 is read as the new default.</summary>
         public const double OldDefaultCondensateFactor = 0.71;

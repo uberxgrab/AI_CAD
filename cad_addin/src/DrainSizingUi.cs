@@ -244,7 +244,7 @@ namespace HvacAiCadAddin.Commands
             header.Append(" · slope ").Append(_settings.SlopeText);
             state.HeaderText = header.ToString();
             state.InfoText = "Condensate " + Number(_settings.CondensateFactor, "0.###")
-                + " L/h per kW (default 5 L/h per HP, 1 HP = 2.64 kW); pipe flow limits from Daikin Si39."
+                + " L/h per kW (default 6 L/h per HP, 1 HP = 2.64 kW); pipe flow limits from Daikin Si39."
                 + " A pipe never gets smaller toward the drain point.";
 
             for (int i = 0; i < result.Segments.Count; i++)

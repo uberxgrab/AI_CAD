@@ -206,10 +206,10 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
   a selected unit (its branch to a port picked elsewhere since: before the fix it stayed, so a re-picked port looked ignored) or
   belongs to a run whose units are all selected again (its trunk pieces too: before, they were never erased and piled up);
   pieces of a run that also serves unselected units stay (`DraftReplace.ShouldErase`, `RouteCoreTests` "draft tags").
-- `HVACDRAIN` / `HVACMEPRISER` drain condensate factor (user decision 06/12): default 5 L/h per HP, 1 HP = 2.64 kW =
-  1.894 L/h per kW (`DrainSettings.DefaultCondensateFactor`; was Daikin Si39's 0.71). The band table stays written for 0.71
-  (`DrainSizing.ReferenceFactor`) and is scaled by 0.71 / factor = 0.375: D34 up to 45 kW, D48 92, D60 174, D90 337 kW at 1/100
-  (66, 130, 248, 480 kW at 1/50). A remembered factor of exactly 0.71 is read as the new default. Open item: `HVACWATERSIZE`
+- `HVACDRAIN` / `HVACMEPRISER` drain condensate factor (user decision 06/12): default 6 L/h per HP, 1 HP = 2.64 kW =
+  2.273 L/h per kW (`DrainSettings.DefaultCondensateFactor`; was Daikin Si39's 0.71). The band table stays written for 0.71
+  (`DrainSizing.ReferenceFactor`) and is scaled by 0.71 / factor = 0.312: D34 up to 37 kW, D48 76, D60 145, D90 281 kW at 1/100
+  (55, 108, 207, 400 kW at 1/50). A remembered factor of exactly 0.71 is read as the new default. Open item: `HVACWATERSIZE`
   condenser water multiplies a unit's LPM / m3/h reading (converted to kW) by 1 + 1/COP again; the user will have it fixed later.
 - `HVACAIBRIDGE`: U5 (02/12) added `move_unit`, `propose_risers`, per-room family options and the unit profile tools. Headless on
   both CADs; the Idle path needs manual tests.
