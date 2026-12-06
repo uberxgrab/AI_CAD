@@ -1121,7 +1121,16 @@ namespace PipeCoreTests
                 Check.Near("weld", 50, d.WeldTolerance);
                 Check.Near("slant", 300, d.SlantLength);
                 Check.True("size pipes", d.SizePipes);
-                Check.Near("factor", 0.71, d.CondensateFactor);
+                Check.Near("factor: 5 L/h per HP, 1 HP = 2.64 kW", 5.0 / 2.64, d.CondensateFactor);
+                Check.Near("a remembered old default 0.71 reads as the new default", 5.0 / 2.64,
+                    DrainSettings.Deserialize("factor=0.71\n").CondensateFactor);
+                Check.Near("another remembered factor is kept", 0.72, DrainSettings.Deserialize("factor=0.72\n").CondensateFactor);
+                bool extra;
+                // 120 kW x 0.71 / 1.894 = 44.99 kW for D34 at 1/100.
+                Check.Equal("default factor: 44.9 kW fits D34 at 1/100", 34,
+                    DrainSizing.TableSize(2, 44.9, DrainSlope.OneIn100, d.CondensateFactor, out extra));
+                Check.Equal("default factor: 45.1 kW needs D48 at 1/100", 48,
+                    DrainSizing.TableSize(2, 45.1, DrainSlope.OneIn100, d.CondensateFactor, out extra));
                 Check.Equal("slope", DrainSlope.OneIn100, d.Slope);
                 Check.True("labels", d.WriteLabels);
                 Check.Near("label height", 150, d.LabelHeight);
@@ -1174,7 +1183,7 @@ namespace PipeCoreTests
                 Check.Near("a bad number keeps the default", 300, junk.SlantLength);
                 Check.Near("a good line is read", 0.9, junk.CondensateFactor);
                 DrainSettings invalid = DrainSettings.Deserialize("slant=-5\nfactor=0.9\n");
-                Check.Near("an invalid set falls back to the defaults", 0.71, invalid.CondensateFactor);
+                Check.Near("an invalid set falls back to the defaults", 5.0 / 2.64, invalid.CondensateFactor);
             });
         }
 

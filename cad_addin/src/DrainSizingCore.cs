@@ -4,8 +4,10 @@ using System.Globalization;
 
 namespace HvacAiCadAddin.Pipes
 {
-    // AutoCAD-free sizing of a condensate drain tree. Daikin Si39 basis: an indoor unit drains 2 L/h per HP
-    // and 1 HP class is 2.8 kW, so 0.71 L/h per kW. The allowable flow of a horizontal drain at a slope of
+    // AutoCAD-free sizing of a condensate drain tree. The kW limits below are written for Daikin Si39's 2 L/h
+    // per HP and 1 HP class = 2.8 kW (0.71 L/h per kW, ReferenceFactor); the settings' factor scales them. Since
+    // 06/12 the default factor is 5 L/h per HP, 1 HP = 2.64 kW (DrainSettings.DefaultCondensateFactor, about
+    // 1.894 L/h per kW), so the default limits are 0.375 times the table. The allowable flow of a horizontal drain at a slope of
     // 1/100 is 88 L/h for VP30, 175 for VP40 and 334 for VP50; at 1/50 it is 125, 247 and 473. A pipe that
     // drains one unit is the smallest size (D27); otherwise the size comes from the total kW below. A pipe
     // never gets smaller toward the root. See AGENTS.md, "HVACDRAIN: draw and size a condensate network".

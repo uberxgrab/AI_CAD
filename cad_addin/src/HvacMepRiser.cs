@@ -290,7 +290,7 @@ namespace HvacAiCadAddin.Commands
         public readonly Dictionary<string, string> SizeOverrides = new Dictionary<string, string>();
         public WaterSizingSettings Water;
         public DrainSlope Slope = DrainSlope.OneIn100;
-        public double DrainFactor = 0.71;
+        public double DrainFactor = DrainSettings.DefaultCondensateFactor;
 
         public static string OverrideKey(int owner, int floor)
         {

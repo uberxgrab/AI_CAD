@@ -36,8 +36,14 @@ namespace HvacAiCadAddin.Pipes
         /// <summary>True: size the pipes from the indoor-unit capacities. False: only straighten and draw the joints.</summary>
         public bool SizePipes = true;
 
-        /// <summary>Condensate per kW of cooling capacity (L/h per kW). Daikin: 2 L/h per HP, 1 HP = 2.8 kW.</summary>
-        public double CondensateFactor = 0.71;
+        /// <summary>The default condensate factor (user decision 06/12): 5 L/h per HP, 1 HP = 2.64 kW, about 1.894 L/h per kW.</summary>
+        public const double DefaultCondensateFactor = 5.0 / 2.64;
+
+        /// <summary>The default before 06/12 (Daikin Si39: 2 L/h per HP, 1 HP = 2.8 kW); a remembered 0.71 is read as the new default.</summary>
+        public const double OldDefaultCondensateFactor = 0.71;
+
+        /// <summary>Condensate per kW of cooling capacity (L/h per kW).</summary>
+        public double CondensateFactor = DefaultCondensateFactor;
 
         public DrainSlope Slope = DrainSlope.OneIn100;
 
@@ -181,7 +187,11 @@ namespace HvacAiCadAddin.Pipes
                     case "baseAngle": if (isNumber) settings.BaseAngleDegrees = number; break;
                     case "slant": if (isNumber) settings.SlantLength = number; break;
                     case "size": settings.SizePipes = value != "0"; break;
-                    case "factor": if (isNumber) settings.CondensateFactor = number; break;
+                    case "factor":
+                        if (isNumber)
+                            settings.CondensateFactor = Math.Abs(number - OldDefaultCondensateFactor) < 1e-9
+                                ? DefaultCondensateFactor : number;
+                        break;
                     case "slope": settings.Slope = value == "50" ? DrainSlope.OneIn50 : DrainSlope.OneIn100; break;
                     case "labels": settings.WriteLabels = value != "0"; break;
                     case "labelHeight": if (isNumber) settings.LabelHeight = number; break;
