@@ -452,6 +452,9 @@ namespace HvacAiCadAddin.Units
         /// <summary>Facing of the rows (docs/UNIT_FACING_PLAN.md F1): "same" (default, as before), "face" or "back"; ducted units and cassettes only.</summary>
         public string RowFacing = UnitSpacing.FacingSame;
 
+        /// <summary>B1 (docs/UNIT_BACKGAP_PLAN.md): clear distance between two rows whose backs face each other (mm); 0 = not set (file line gapback=).</summary>
+        public double GapBackMm;
+
         /// <summary>True when WallMm came only from the old clearance setting (key clearance=, untouched dialog value, bridge clearance):
         /// it then applies to NON-ducted units only (user rule 05/12: ducted units get a wall distance only from an explicit wall / wall_mm).</summary>
         public bool WallIsLegacyClearance;
@@ -494,6 +497,8 @@ namespace HvacAiCadAddin.Units
                 error = "The number of rows must be between 0 (auto) and 10.";
             else if (UnitSpacing.NormalizeFacing(RowFacing) == null)
                 error = "The row facing must be same, face or back.";
+            else if (!UnitGrid.ValidGap(GapBackMm, out gapWarning))
+                error = "The back gap must be 0 (not set) or 300 to 10000 mm.";
             else if (double.IsNaN(Tolerance) || Tolerance < 0 || Tolerance > 0.5)
                 error = "The tolerance must be between 0 and 50 percent.";
             else if (MaxUnitsPerRoom < 1 || MaxUnitsPerRoom > 50)
@@ -554,6 +559,8 @@ namespace HvacAiCadAddin.Units
             text.Append("gapacross=").Append(GapAcrossMm.ToString("R", CultureInfo.InvariantCulture)).Append('\n');
             text.Append("rows=").Append(Rows.ToString(CultureInfo.InvariantCulture)).Append('\n');
             text.Append("row_facing=").Append(UnitSpacing.NormalizeFacing(RowFacing) ?? UnitSpacing.FacingSame).Append('\n');
+            if (GapBackMm > 0)      // B1: written only when set, so a file without a back gap stays as before
+                text.Append("gapback=").Append(GapBackMm.ToString("R", CultureInfo.InvariantCulture)).Append('\n');
             text.Append("maxindex=").Append(MaxIndex.ToString(CultureInfo.InvariantCulture)).Append('\n');
             text.Append("tolerance=").Append(Tolerance.ToString("R", CultureInfo.InvariantCulture)).Append('\n');
             text.Append("maxunits=").Append(MaxUnitsPerRoom.ToString(CultureInfo.InvariantCulture)).Append('\n');
@@ -596,6 +603,10 @@ namespace HvacAiCadAddin.Units
                     case "gapacross":
                         if (TryNumber(value, out number) && UnitGrid.ValidGap(number, out ignored))
                             settings.GapAcrossMm = number;
+                        break;
+                    case "gapback":
+                        if (TryNumber(value, out number) && UnitGrid.ValidGap(number, out ignored))
+                            settings.GapBackMm = number;
                         break;
                     case "rows":
                         if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out whole) && UnitGrid.ValidRows(whole))
@@ -1160,9 +1171,11 @@ namespace HvacAiCadAddin.Units
         /// (pipe side -X = tail, +X = head) runs across the rows, alternating per row from the low side: face = row 0 head toward row 1, row 1 head
         /// toward row 0, ...; back = row 0 tail toward row 1, row 1 tail toward row 0, ... Positions are as for "same" except that a gap across
         /// of 0 becomes <see cref="UnitSpacing.FacingGapMm"/> body to body. "same", null or one row: unchanged.
+        /// B1 (docs/UNIT_BACKGAP_PLAN.md 3.1): <paramref name="gapBack"/> above 0 is the body-to-body gap of every rear-to-rear pair of rows
+        /// (pipe sides toward each other); the other pairs keep the gap across. Without such a pair: a note, nothing else changes.
         /// </remarks>
         public static List<PlacedUnitPose> Place(double[][] polygon, int count, double width, double height,
-            double wall, double gapAlong, double gapAcross, int rows, string rowFacing = UnitSpacing.FacingSame)
+            double wall, double gapAlong, double gapAcross, int rows, string rowFacing = UnitSpacing.FacingSame, double gapBack = 0)
         {
             List<PlacedUnitPose> result = new List<PlacedUnitPose>();
             if (polygon == null || polygon.Length < 3 || count < 1)
@@ -1207,6 +1220,19 @@ namespace HvacAiCadAddin.Units
             // F1: face / back turn the units across the rows (block X along V); the body extents in the local frame follow the turn
             string facing = UnitSpacing.NormalizeFacing(rowFacing);
             bool turned = nrows >= 2 && UnitSpacing.Alternates(facing);
+            // B1: gap_back_mm at the rear-to-rear pairs only (pair p = rows p and p + 1)
+            bool useBack = gapBack > 0 && turned && UnitSpacing.HasRearPair(facing, nrows);
+            bool frontPair = false;
+            for (int p = 0; p + 1 < nrows; p++)
+                frontPair |= !UnitSpacing.IsRearPair(facing, p);
+            if (gapBack > 0 && !useBack)
+                notes.Add(UnitSpacing.GapBackIgnoredNote.TrimEnd('.'));
+            if (useBack && gapBack < UnitGap)
+            {
+                notes.Add("khe quay lung nho hon " + UnitGap.ToString("0", CultureInfo.InvariantCulture) + " mm, dung " + UnitGap.ToString("0", CultureInfo.InvariantCulture) + " mm");
+                gapBack = UnitGap;
+            }
+
             if (turned)
             {
                 if (alongX)
@@ -1221,7 +1247,8 @@ namespace HvacAiCadAddin.Units
                 if (!(gapAcross > 0))
                 {
                     gapAcross = UnitSpacing.FacingGapMm;
-                    notes.Add("khe giua hang " + gapAcross.ToString("0", CultureInfo.InvariantCulture) + " mm (mac dinh khi hang doi mat / quay lung)");
+                    if (!useBack || frontPair)
+                        notes.Add("khe giua hang " + gapAcross.ToString("0", CultureInfo.InvariantCulture) + " mm (mac dinh khi hang doi mat / quay lung)");
                 }
             }
 
@@ -1232,13 +1259,36 @@ namespace HvacAiCadAddin.Units
             {
                 double needU = gapAlong > 0 ? cols * sizeU + (cols - 1) * gapAlong : cols * sizeU;
                 double needV = gapAcross > 0 ? nrows * sizeV + (nrows - 1) * gapAcross : nrows * sizeV;
+                double[] pairGaps = null;
+                if (useBack)
+                {
+                    // B1: the gap of each pair (gapAcross is above 0 here: turned rows default to 3000)
+                    pairGaps = new double[nrows - 1];
+                    needV = nrows * sizeV;
+                    for (int p = 0; p + 1 < nrows; p++)
+                    {
+                        pairGaps[p] = UnitSpacing.IsRearPair(facing, p) ? gapBack : gapAcross;
+                        needV += pairGaps[p];
+                    }
+                }
                 double usedWall = Math.Min(wall, Math.Max(0, Math.Min((length - needU) / 2, (shortSide - needV) / 2)));
                 if (usedWall < wall - 1e-6)
                     notes.Add("khoang cach tuong giam con " + usedWall.ToString("0", CultureInfo.InvariantCulture) + " mm");
                 bool fitsU, fitsV;
                 double gapU, gapV;
                 double[] cu = UnitGrid.Pitch(sizeU, gapAlong, length - 2 * usedWall, cols, out fitsU, out gapU);
-                double[] cv = UnitGrid.Pitch(sizeV, gapAcross, shortSide - 2 * usedWall, nrows, out fitsV, out gapV);
+                double[] cv;
+                if (pairGaps == null)
+                    cv = UnitGrid.Pitch(sizeV, gapAcross, shortSide - 2 * usedWall, nrows, out fitsV, out gapV);
+                else
+                {
+                    double scale;
+                    cv = UnitGrid.PitchGaps(sizeV, pairGaps, shortSide - 2 * usedWall, out fitsV, out scale);
+                    gapV = gapAcross;      // the note below replaces the plain "khe giua hang giam con" one
+                    if (fitsV && scale < 1 - 1e-9)
+                        notes.Add((frontPair ? "khe giua hang giam con " + (gapAcross * scale).ToString("0", CultureInfo.InvariantCulture) + " mm, " : "")
+                            + "khe quay lung giam con " + (gapBack * scale).ToString("0", CultureInfo.InvariantCulture) + " mm");
+                }
                 if (gapAlong > 0 && fitsU && cols > 1 && gapU < gapAlong - 1e-6)
                     notes.Add("khe giua may giam con " + gapU.ToString("0", CultureInfo.InvariantCulture) + " mm");
                 if (gapAcross > 0 && fitsV && nrows > 1 && gapV < gapAcross - 1e-6)
@@ -1639,6 +1689,42 @@ namespace HvacAiCadAddin.Units
             for (int k = 0; k < n; k++) c[k] = (k + 0.5) / n * span;
             gapUsed = span / n - size;
             fits = gap > 0 ? false : n * size + (n - 1) * GapMin <= span + 1e-6;
+            return c;
+        }
+
+        /// <summary>
+        /// B1 (docs/UNIT_BACKGAP_PLAN.md 3.1): centres of gaps.Length + 1 items of <paramref name="size"/> along <paramref name="span"/> with
+        /// a gap of its own between each pair; group centred. Too long: every gap scaled by the same factor (<paramref name="scale"/>) as long as
+        /// the smallest stays at least GapMin, else equal spread with fits = false (as <see cref="Pitch"/>).
+        /// </summary>
+        public static double[] PitchGaps(double size, double[] gaps, double span, out bool fits, out double scale)
+        {
+            fits = true;
+            scale = 1;
+            int n = gaps.Length + 1;
+            var c = new double[n];
+            double sum = 0, smallest = double.PositiveInfinity;
+            foreach (double g in gaps)
+            {
+                sum += g;
+                smallest = Math.Min(smallest, g);
+            }
+
+            if (n * size + sum > span + 1e-6)
+                scale = sum > 0 ? Math.Max(0, (span - n * size) / sum) : 0;
+            if (n == 1 ? size <= span + 1e-6 : smallest * scale >= GapMin - 1e-6)
+            {
+                double start = (span - (n * size + sum * scale)) / 2, at = start + size / 2;
+                for (int k = 0; k < n; k++)
+                {
+                    c[k] = at;
+                    if (k < gaps.Length)
+                        at += size + gaps[k] * scale;
+                }
+                return c;
+            }
+            for (int k = 0; k < n; k++) c[k] = (k + 0.5) / n * span;
+            fits = false;
             return c;
         }
 

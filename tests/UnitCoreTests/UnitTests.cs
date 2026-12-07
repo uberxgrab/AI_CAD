@@ -71,6 +71,9 @@ namespace UnitCoreTests
             Check.Case("row facing: settings text, profile keys, precedence (F1 of UNIT_FACING_PLAN)", RowFacingSettingsCase);
             Check.Case("ducted rows face / back: rotations, gaps at diffuser edges, wall, centring (F1)", DuctedFacingCase);
             Check.Case("cassette rows face / back: rotations across the rows, 3000 mm default (F1)", CassetteFacingCase);
+            Check.Case("gap_back_mm: settings text, profile keys, precedence (B1 of UNIT_BACKGAP_PLAN)", GapBackSettingsCase);
+            Check.Case("ducted rows: gap_back_mm at rear pairs, nearest solid part (B1)", DuctedGapBackCase);
+            Check.Case("cassette rows: gap_back_mm at rear pairs, notes (B1)", CassetteGapBackCase);
         }
 
         // ---- S1 of docs/UNIT_SPACING_PLAN.md
@@ -2810,6 +2813,242 @@ namespace UnitCoreTests
             List<PlacedUnitPose> oneSame = UnitPlacer.Place(Rect(0, 0, 10000, 4000), 2, W, H, 600, 0, 0, 1);
             List<PlacedUnitPose> oneFace = UnitPlacer.Place(Rect(0, 0, 10000, 4000), 2, W, H, 600, 0, 0, 1, "face");
             Check.True("one row: unchanged", oneSame.Zip(oneFace, (a, b) => a.X == b.X && a.Y == b.Y && a.Rotation == b.Rotation && a.Warning == b.Warning).All(x => x));
+        }
+
+        // ---- B1 of docs/UNIT_BACKGAP_PLAN.md: gap_back_mm
+
+        private static void GapBackSettingsCase()
+        {
+            UnitSettings d = new UnitSettings();
+            Check.Near("default not set", 0, d.GapBackMm);
+            Check.False("not written when not set (file as before)", d.Serialize().Contains("gapback="), d.Serialize());
+            Check.Near("round trip", 1800, UnitSettings.Deserialize(new UnitSettings { GapBackMm = 1800 }.Serialize()).GapBackMm);
+            Check.True("written as gapback=", new UnitSettings { GapBackMm = 1800 }.Serialize().Contains("gapback=1800\n"));
+            Check.Near("out of range ignored", 0, UnitSettings.Deserialize("gapback=20000").GapBackMm);
+            Check.Near("bad text ignored", 0, UnitSettings.Deserialize("gapback=abc").GapBackMm);
+            string error;
+            Check.False("negative refused", new UnitSettings { GapBackMm = -5 }.IsValid(out error));
+            Check.False("above 10000 refused", new UnitSettings { GapBackMm = 12000 }.IsValid(out error));
+            Check.True("1500 valid", new UnitSettings { GapBackMm = 1500 }.IsValid(out error), error);
+
+            AssemblyLibrary library = Library();
+            Check.True("repository profiles set no gap_back_mm", library.SpacingFor("office", true).GapBackMm == null && library.SpacingFor("office", false).GapBackMm == null);
+            AssemblyLibrary spaced = AssemblyLibrary.Create(library.Assemblies,
+                "{\"version\":1,\"max_flex_mm\":3000,\"profiles\":{\"other\":{\"family\":\"FCU-DUCT\",\"variant\":\"1\",\"flex_mm\":1500,\"offset_mm\":500},"
+                + "\"office\":{\"family\":\"FCU-DUCT\",\"variant\":\"1\",\"flex_mm\":1500,\"offset_mm\":500,\"gap_back_mm\":1200}},"
+                + "\"layout\":{\"office\":{\"gap_back_mm\":900}}}");
+            Check.Near("profile key read", 1200, spaced.SpacingFor("office", true).GapBackMm.Value);
+            Check.Near("layout key read", 900, spaced.SpacingFor("office", false).GapBackMm.Value);
+
+            RoomSpacing type = new RoomSpacing { GapBackMm = 1200 };
+            Check.Near("default 0 (not set)", 0, UnitSpacing.Resolve(null, new UnitSettings(), null, true, false).GapBackMm);
+            Check.Near("room type beats default", 1200, UnitSpacing.Resolve(null, new UnitSettings(), type, true, false).GapBackMm);
+            Check.Near("project beats room type", 1500, UnitSpacing.Resolve(null, new UnitSettings { GapBackMm = 1500 }, type, true, false).GapBackMm);
+            Check.Near("row beats project", 2000,
+                UnitSpacing.Resolve(new RoomSpacing { GapBackMm = 2000 }, new UnitSettings { GapBackMm = 1500 }, type, true, false).GapBackMm);
+            Check.Near("row 0 beats project (explicit not set)", 0,
+                UnitSpacing.Resolve(new RoomSpacing { GapBackMm = 0 }, new UnitSettings { GapBackMm = 1500 }, type, true, false).GapBackMm);
+            Check.Near("gap across unaffected", 450, UnitSpacing.Resolve(new RoomSpacing { GapAcrossMm = 450, GapBackMm = 2000 }, null, null, true, false).GapAcrossMm);
+
+            Check.True("rear pairs of back: 0-1, 2-3", UnitSpacing.IsRearPair("back", 0) && !UnitSpacing.IsRearPair("back", 1) && UnitSpacing.IsRearPair("back", 2));
+            Check.True("rear pairs of face: 1-2, 3-4", !UnitSpacing.IsRearPair("face", 0) && UnitSpacing.IsRearPair("face", 1) && UnitSpacing.IsRearPair("Face ", 3));
+            Check.True("same has none", !UnitSpacing.HasRearPair("same", 5) && !UnitSpacing.HasRearPair(null, 5));
+            Check.True("face needs three rows", !UnitSpacing.HasRearPair("face", 2) && UnitSpacing.HasRearPair("face", 3));
+            Check.True("back needs two rows", !UnitSpacing.HasRearPair("back", 1) && UnitSpacing.HasRearPair("back", 2));
+        }
+
+        /// <summary>B1: the rear of a ducted unit as a distance from a wall at y = wallY, at the nearest solid part (body rear edge or rear diffuser edge).</summary>
+        private static double SolidRear(DuctedPlacement unit, double wallY, bool intoRoom, out bool bodyWins)
+        {
+            double body = wallY - unit.Assembly.UnitCorners.Average(c => c[1]);
+            double sign = intoRoom ? 1 : -1;
+            Func<double[], double> s = c => sign * (wallY - c[1] - body);
+            double bodyRear = unit.Assembly.UnitCorners.Min(s);
+            double rear = bodyRear;
+            foreach (PlacedPart p in Diffusers(unit.Assembly))
+            {
+                double lo = p.Corners.Min(s), hi = p.Corners.Max(s);
+                if ((lo + hi) / 2 < 0)
+                    rear = Math.Min(rear, lo);
+            }
+
+            bodyWins = rear == bodyRear;
+            return body + sign * rear;
+        }
+
+        private static void DuctedGapBackCase()
+        {
+            AssemblyLibrary library = Library();
+            const double wallY = 40000;
+            double[][] room = Rect(0, 0, 8000, wallY);
+            WallChoice north = new WallChoice { A = new[] { 8000.0, wallY }, B = new[] { 0.0, wallY }, Length = 8000, Tangent = new[] { -1.0, 0 }, Normal = new[] { 0.0, -1 } };
+
+            // the same two kinds of sample as F1: with a diffuser behind the body (return grille) and without one (the body rear edge is the measure)
+            AssemblySample withBehind = null, noBehind = null;
+            UnitFamily famB = null, famN = null;
+            UnitModel modB = null, modN = null;
+            foreach (UnitFamily fam in new[] { UnitCatalog.VrvDucted, UnitCatalog.LocalDucted, UnitCatalog.Packaged })
+                foreach (UnitModel m in fam.Models)
+                    foreach (string v in new[] { "1", "2", "2c", "3", "4", "5", "6", "7", "8" })
+                    {
+                        AssemblyPick pick = library.Pick(fam, m, v);
+                        if (pick == null || pick.Sample == null)
+                            continue;
+                        PlacedAssembly fl = AssemblyPlacer.Place(pick.Sample, 0, 0, 0, false, 1500, 3000);
+                        double by = fl.UnitCorners.Average(c => c[1]);
+                        Func<PlacedPart, double> centre = p => (p.Corners.Min(c => c[1]) + p.Corners.Max(c => c[1])) / 2;
+                        if (!Diffusers(fl).Any(p => centre(p) >= by))
+                            continue;
+                        bool behind = Diffusers(fl).Any(p => centre(p) < by);
+                        if (behind && withBehind == null) { withBehind = pick.Sample; famB = fam; modB = m; }
+                        else if (!behind && noBehind == null) { noBehind = pick.Sample; famN = fam; modN = m; }
+                    }
+
+            Check.True("B1: a sample with a diffuser behind the body exists", withBehind != null);
+            Check.True("B1: a sample without a diffuser behind the body exists", noBehind != null);
+            foreach (int which in new[] { 0, 1 })
+            {
+                AssemblySample smp = which == 0 ? withBehind : noBehind;
+                UnitFamily fam = which == 0 ? famB : famN;
+                UnitModel model = which == 0 ? modB : modN;
+                if (smp == null)
+                    continue;
+                string tag = which == 0 ? " (diffuser behind)" : " (no diffuser behind)";
+                Func<string, double, double, double, int, int, List<DuctedPlacement>> place = (facing, wallMm, across, gapBack, count, rows) =>
+                    DuctedPlacement.Place(north, fam, model, smp, count, 400, 1500, 3000, room, 0, wallMm, 0, across, rows, facing, gapBack);
+                Func<List<DuctedPlacement>, List<DuctedPlacement>, bool> samePositions = (a, b) => a.Count == b.Count
+                    && a.Zip(b, (x, y) => x.Origin[0] == y.Origin[0] && x.Origin[1] == y.Origin[1] && x.Pose.Rotation == y.Pose.Rotation).All(x => x);
+                double f0, r0, f1, r1, f2, r2;
+                bool bw0, bw1;
+
+                // not set: exactly the F1 placement (the optional argument omitted)
+                List<DuctedPlacement> old = DuctedPlacement.Place(north, fam, model, smp, 4, 400, 1500, 3000, room, 0, 1500, 0, 2500, 2, "back");
+                Check.True("not set = F1" + tag, samePositions(old, place("back", 1500, 2500, 0, 4, 2)));
+                Check.True("not set: same warnings" + tag, old[0].Warnings.SequenceEqual(place("back", 1500, 2500, 0, 4, 2)[0].Warnings));
+
+                // back, two rows: rows 0-1 rear to rear at gap_back_mm, measured at the nearest solid part; row 0 front at wall_mm as F1
+                List<DuctedPlacement> back = place("back", 1500, 2500, 1800, 4, 2);
+                double s0 = SolidRear(back[0], wallY, false, out bw0), s1 = SolidRear(back[2], wallY, true, out bw1);
+                Check.Near("back 2 rows: solid rear to solid rear = gap_back_mm" + tag, 1800, s1 - s0, 1);
+                Check.Near("back 2 rows: row 0 as F1" + tag, old[0].Origin[1], back[0].Origin[1], 1e-6);
+                Check.True("back 2 rows: rotations as F1" + tag, SameAngle(back[0].Pose.Rotation, old[0].Pose.Rotation) && SameAngle(back[2].Pose.Rotation, old[2].Pose.Rotation));
+                if (which == 1)
+                    Check.True("no diffuser behind: the body rear edge is the measure" + tag, bw0 && bw1);
+                Console.WriteLine("    B1" + tag + ": rear measure at the " + (bw0 ? "body rear edge" : "rear diffuser / grille edge"));
+
+                // back, three rows: pair 0-1 rear (gap_back_mm), pair 1-2 front (gap_across_mm at the supply diffuser edges)
+                List<DuctedPlacement> back3 = place("back", 1500, 2500, 1800, 6, 3);
+                s0 = SolidRear(back3[0], wallY, false, out bw0);
+                s1 = SolidRear(back3[2], wallY, true, out bw1);
+                FacingEdges(back3[2], wallY, true, out f1, out r1);
+                FacingEdges(back3[4], wallY, false, out f2, out r2);
+                Check.Near("back 3 rows: pair 0-1 at gap_back_mm" + tag, 1800, s1 - s0, 1);
+                Check.Near("back 3 rows: pair 1-2 front to front at gap_across_mm" + tag, 2500, f2 - f1, 1);
+
+                // face, three rows: pair 0-1 front (gap_across_mm), pair 1-2 rear (gap_back_mm)
+                List<DuctedPlacement> face3 = place("face", -1, 2500, 1800, 6, 3);
+                FacingEdges(face3[0], wallY, true, out f0, out r0);
+                FacingEdges(face3[2], wallY, false, out f1, out r1);
+                Check.Near("face 3 rows: pair 0-1 front to front at gap_across_mm" + tag, 2500, f1 - f0, 1);
+                s1 = SolidRear(face3[2], wallY, false, out bw1);
+                double s2 = SolidRear(face3[4], wallY, true, out bw0);
+                Check.Near("face 3 rows: pair 1-2 at gap_back_mm" + tag, 1800, s2 - s1, 1);
+                Check.Near("face 3 rows: row 0 as F1" + tag, place("face", -1, 2500, 0, 6, 3)[0].Origin[1], face3[0].Origin[1], 1e-6);
+
+                // gap_back_mm with no gap across: rear pair at gap_back_mm, front pair at the 3000 default (with its note only when used)
+                List<DuctedPlacement> backOnly = place("back", 1500, 0, 1800, 4, 2);
+                s0 = SolidRear(backOnly[0], wallY, false, out bw0);
+                s1 = SolidRear(backOnly[2], wallY, true, out bw1);
+                Check.Near("gap across unset, back 2 rows: gap_back_mm" + tag, 1800, s1 - s0, 1);
+                Check.False("gap across unset, back 2 rows: no 3000 default note" + tag, backOnly[0].Warnings.Any(w => w.Contains("khe giua hang 3000")), string.Join(" | ", backOnly[0].Warnings));
+                List<DuctedPlacement> backOnly3 = place("back", 1500, 0, 1800, 6, 3);
+                FacingEdges(backOnly3[2], wallY, true, out f1, out r1);
+                FacingEdges(backOnly3[4], wallY, false, out f2, out r2);
+                Check.Near("gap across unset, back 3 rows: front pair 3000" + tag, 3000, f2 - f1, 1);
+                Check.True("gap across unset, back 3 rows: 3000 default note" + tag, backOnly3[0].Warnings.Any(w => w.Contains("khe giua hang 3000")), string.Join(" | ", backOnly3[0].Warnings));
+
+                // no rear pair (face with two rows, same, one row): placement unchanged, a note
+                List<DuctedPlacement> face2 = place("face", -1, 2500, 1800, 4, 2);
+                Check.True("face 2 rows: unchanged" + tag, samePositions(face2, place("face", -1, 2500, 0, 4, 2)));
+                Check.True("face 2 rows: ignored note" + tag, face2[0].Warnings.Contains(UnitSpacing.GapBackIgnoredNote), string.Join(" | ", face2[0].Warnings));
+                List<DuctedPlacement> same2 = place("same", -1, 2500, 1800, 4, 2);
+                Check.True("same: unchanged" + tag, samePositions(same2, place("same", -1, 2500, 0, 4, 2)));
+                Check.True("same: ignored note" + tag, same2[0].Warnings.Contains(UnitSpacing.GapBackIgnoredNote));
+                List<DuctedPlacement> one = place("back", -1, 0, 1800, 2, 1);
+                Check.True("one row (old overload path): unchanged" + tag, samePositions(one, place("back", -1, 0, 0, 2, 1)));
+                Check.True("one row: ignored note" + tag, one[0].Warnings.Contains(UnitSpacing.GapBackIgnoredNote));
+            }
+
+            // the nearest-part measure itself on one placed assembly: solidBack = min(body rear, rear diffuser edges), never behind lo
+            if (withBehind != null)
+            {
+                PlacedAssembly flat = AssemblyPlacer.Place(withBehind, 0, 0, 0, false, 1500, 3000);
+                double fr, bk, sb, lo, hi;
+                DuctedPlacement.RowSides(flat, 0, 0, 0, 1, out fr, out bk, out sb, out lo, out hi);
+                double bodyRear = flat.UnitCorners.Min(c => c[1]);
+                Check.Near("RowSides: solid back = min(body rear, rear diffusers)", Math.Min(bodyRear, bk), sb, 1e-9);
+                Check.True("RowSides: solid back not behind the solid parts", sb >= lo - 1e-9);
+            }
+        }
+
+        private static void CassetteGapBackCase()
+        {
+            double[][] room = Rect(0, 0, 10000, 8000);
+            // not set: identical to F1, warnings included
+            List<PlacedUnitPose> back = UnitPlacer.Place(room, 6, W, H, 500, 1000, 1000, 2, "back");
+            List<PlacedUnitPose> back0 = UnitPlacer.Place(room, 6, W, H, 500, 1000, 1000, 2, "back", 0);
+            Check.True("not set = F1", back.Zip(back0, (a, b) => a.X == b.X && a.Y == b.Y && a.Rotation == b.Rotation && a.Warning == b.Warning).All(x => x));
+
+            // back, two rows: body to body gap_back_mm (pipe sides toward each other)
+            List<PlacedUnitPose> back2 = UnitPlacer.Place(room, 6, W, H, 500, 1000, 1000, 2, "back", 1500);
+            Check.Near("back 2 rows: gap_back_mm body to body", H + 1500, back2[3].Y - back2[0].Y, 1e-6);
+            Check.True("back 2 rows: rotations as F1", back2.Zip(back, (a, b) => a.Rotation == b.Rotation).All(x => x));
+            Check.True("back 2 rows: all fit", back2.All(p => p.Fits));
+
+            // three rows in a deeper room: back = pair 0-1 rear, 1-2 front; face = pair 0-1 front, 1-2 rear
+            double[][] deep = Rect(0, 0, 12000, 11000);
+            List<PlacedUnitPose> back3 = UnitPlacer.Place(deep, 6, W, H, 500, 1000, 1000, 3, "back", 1500);
+            Check.Near("back 3 rows: pair 0-1 at gap_back_mm", H + 1500, back3[2].Y - back3[0].Y, 1e-6);
+            Check.Near("back 3 rows: pair 1-2 at gap_across_mm", H + 1000, back3[4].Y - back3[2].Y, 1e-6);
+            List<PlacedUnitPose> face3 = UnitPlacer.Place(deep, 6, W, H, 500, 1000, 1000, 3, "face", 1500);
+            Check.Near("face 3 rows: pair 0-1 at gap_across_mm", H + 1000, face3[2].Y - face3[0].Y, 1e-6);
+            Check.Near("face 3 rows: pair 1-2 at gap_back_mm", H + 1500, face3[4].Y - face3[2].Y, 1e-6);
+            Check.True("face 3 rows: group centred", Math.Abs((face3[0].Y + face3[4].Y) / 2 - 5500) < 1e-6);
+
+            // gap across unset: rear pair at gap_back_mm, no 3000 note when every pair is a rear pair
+            List<PlacedUnitPose> backOnly = UnitPlacer.Place(room, 6, W, H, 500, 1000, 0, 2, "back", 1500);
+            Check.Near("gap across unset: gap_back_mm", H + 1500, backOnly[3].Y - backOnly[0].Y, 1e-6);
+            Check.False("gap across unset: no 3000 note", backOnly[0].Warning.Contains("khe giua hang 3000"), backOnly[0].Warning);
+            List<PlacedUnitPose> faceOnly3 = UnitPlacer.Place(deep, 6, W, H, 500, 1000, 0, 3, "face", 1500);
+            Check.Near("gap across unset, face 3 rows: front pair 3000", H + 3000, faceOnly3[2].Y - faceOnly3[0].Y, 1e-6);
+            Check.True("gap across unset, face 3 rows: 3000 note", faceOnly3[0].Warning.Contains("khe giua hang 3000"), faceOnly3[0].Warning);
+
+            // too deep for the gaps: both scaled, still at least 300
+            List<PlacedUnitPose> tight = UnitPlacer.Place(Rect(0, 0, 12000, 6000), 6, W, H, 500, 1000, 2000, 3, "back", 3000);
+            double g01 = tight[2].Y - tight[0].Y - H, g12 = tight[4].Y - tight[2].Y - H;
+            Check.Near("tight: the gaps keep their ratio", 1.5, g01 / g12, 1e-6);
+            Check.True("tight: scaled note", tight[0].Warning.Contains("khe quay lung giam con"), tight[0].Warning);
+
+            // no rear pair: unchanged positions, a note
+            List<PlacedUnitPose> face2 = UnitPlacer.Place(room, 6, W, H, 500, 1000, 1000, 2, "face", 1500);
+            List<PlacedUnitPose> face2Old = UnitPlacer.Place(room, 6, W, H, 500, 1000, 1000, 2, "face");
+            Check.True("face 2 rows: unchanged", face2.Zip(face2Old, (a, b) => a.X == b.X && a.Y == b.Y && a.Rotation == b.Rotation).All(x => x));
+            Check.True("face 2 rows: ignored note", face2[0].Warning.Contains("gap_back_mm bo qua"), face2[0].Warning);
+            List<PlacedUnitPose> same = UnitPlacer.Place(room, 6, W, H, 500, 1000, 1000, 2, "same", 1500);
+            Check.True("same: ignored note", same[0].Warning.Contains("gap_back_mm bo qua"), same[0].Warning);
+
+            // the pitch with a gap per pair
+            bool fits;
+            double scale;
+            double[] c = UnitGrid.PitchGaps(1000, new[] { 500.0, 1500.0 }, 10000, out fits, out scale);
+            Check.True("PitchGaps: fits, no scale", fits && scale == 1);
+            Check.Near("PitchGaps: first gap", 1500, c[1] - c[0], 1e-9);
+            Check.Near("PitchGaps: second gap", 2500, c[2] - c[1], 1e-9);
+            Check.Near("PitchGaps: centred", c[0] - 500, 10000 - (c[2] + 500), 1e-9);
+            c = UnitGrid.PitchGaps(1000, new[] { 400.0, 800.0 }, 3900, out fits, out scale);
+            Check.True("PitchGaps: scaled to fit", fits && Math.Abs(scale - 0.75) < 1e-9);
+            c = UnitGrid.PitchGaps(1000, new[] { 400.0, 800.0 }, 3300, out fits, out scale);
+            Check.False("PitchGaps: below 300 -> equal spread, not fitting", fits);
         }
     }
 }

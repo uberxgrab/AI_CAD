@@ -173,6 +173,13 @@ reviewed in the main thread. Rerun only the failing suite after a fix.
 
 - 07/12: plan written, user answers recorded (section 5). Reverses answer 2 of 06/12 of `docs/UNIT_FACING_PLAN.md`.
 - 07/12: user approved the plan and answered the open questions (section 11).
+- 07/12 B1 done: `RoomSpacing` / `RoomAssemblyProfile` / `SpacingValues.GapBackMm`, `UnitSettings.GapBackMm` (line `gapback=` written only when
+  set), `UnitSpacing.Resolve`, `IsRearPair` / `HasRearPair` / `GapBackIgnoredNote`; ducted `PlaceFacing` per-pair gap and measure with
+  `RowSides` out `solidBack` = min(body rear edge, rear diffuser edges); cassette grid per-pair gaps (`UnitGrid.PitchGaps`, scaled together
+  when too shallow, at least 300). Trivial pass-through of `spacing.GapBackMm` at the two placement calls of `HvacPlaceUnits.PlaceRoom` (so
+  the settings file / profile key already act). UnitCoreTests 36036 passed (3 cultures), Load 1800, Bridge 3066; AutoCAD add-in builds.
+  The repository samples exercise the body edge (unit without a rear diffuser) and the grille edge; no sample has a grille in front of the
+  body rear edge (the `RowSides` formula is checked directly).
 
 ## 11. Decisions on the former open questions (user 07/12)
 

@@ -278,7 +278,7 @@ namespace HvacAiCadAddin.Commands
             {
                 List<PlacedUnitPose> poses = UnitPlacer.Place(
                     plan.Room.Polygon, count, family.WidthOf(model), family.HeightOf(model),
-                    spacing.WallMm, spacing.GapAlongMm, spacing.GapAcrossMm, spacing.Rows, spacing.RowFacing);
+                    spacing.WallMm, spacing.GapAlongMm, spacing.GapAcrossMm, spacing.Rows, spacing.RowFacing, spacing.GapBackMm);
                 for (int i = 0; i < poses.Count; i++)
                     units.Add(NewUnit(plan, family, model, i, poses.Count, poses[i]));
                 return units;
@@ -318,7 +318,7 @@ namespace HvacAiCadAddin.Commands
             double maxFlex = library == null ? AssemblyLibrary.MaxFlexMm : library.MaxFlex;
             List<DuctedPlacement> ducted = DuctedPlacement.Place(
                 wall, family, model, pick == null ? null : pick.Sample, count, offset, flex, maxFlex, plan.Room.Polygon, reach,
-                spacing.WallMm, spacing.GapAlongMm, spacing.GapAcrossMm, spacing.Rows, spacing.RowFacing);
+                spacing.WallMm, spacing.GapAlongMm, spacing.GapAcrossMm, spacing.Rows, spacing.RowFacing, spacing.GapBackMm);
             for (int i = 0; i < ducted.Count; i++)
             {
                 PlannedUnit unit = NewUnit(plan, family, model, i, ducted.Count, ducted[i].Pose);

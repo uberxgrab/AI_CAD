@@ -169,9 +169,12 @@ namespace HvacAiCadAddin.Units
         /// <summary>Plan F1 of docs/UNIT_FACING_PLAN.md: "same" | "face" | "back"; absent = not set.</summary>
         [DataMember(Name = "row_facing", EmitDefaultValue = false)] public string RowFacing;
 
+        /// <summary>Plan B1 of docs/UNIT_BACKGAP_PLAN.md: clear distance between two rows whose backs face each other; absent = not set.</summary>
+        [DataMember(Name = "gap_back_mm", EmitDefaultValue = false)] public double? GapBackMm;
+
         public RoomSpacing Spacing()
         {
-            return new RoomSpacing { WallMm = WallMm, GapAlongMm = GapAlongMm, GapAcrossMm = GapAcrossMm, Rows = Rows, RowFacing = RowFacing };
+            return new RoomSpacing { WallMm = WallMm, GapAlongMm = GapAlongMm, GapAcrossMm = GapAcrossMm, Rows = Rows, RowFacing = RowFacing, GapBackMm = GapBackMm };
         }
     }
 
@@ -189,6 +192,9 @@ namespace HvacAiCadAddin.Units
 
         /// <summary>Plan F1 of docs/UNIT_FACING_PLAN.md: "same" | "face" | "back"; null (or unknown text) = not set at this level.</summary>
         [DataMember(Name = "row_facing", EmitDefaultValue = false)] public string RowFacing;
+
+        /// <summary>Plan B1 of docs/UNIT_BACKGAP_PLAN.md: the gap between two rows whose backs face each other (mm); null = not set at this level.</summary>
+        [DataMember(Name = "gap_back_mm", EmitDefaultValue = false)] public double? GapBackMm;
     }
 
     /// <summary>The spacing a room is placed with after <see cref="UnitSpacing.Resolve"/> (WallMm -1 = the ducted unit's offset_mm behaviour).</summary>
@@ -201,6 +207,9 @@ namespace HvacAiCadAddin.Units
 
         /// <summary>F1: <see cref="UnitSpacing.FacingSame"/> (default), <see cref="UnitSpacing.FacingFace"/> or <see cref="UnitSpacing.FacingBack"/>.</summary>
         public string RowFacing = UnitSpacing.FacingSame;
+
+        /// <summary>B1 (docs/UNIT_BACKGAP_PLAN.md 3.1): the clear distance at every rear-to-rear pair of rows; 0 = not set (GapAcrossMm, else 3000).</summary>
+        public double GapBackMm;
     }
 
     public static class UnitSpacing
@@ -237,6 +246,30 @@ namespace HvacAiCadAddin.Units
         /// <summary>F1: the note of a family that row_facing does not apply to (wall, ceiling-suspended, floor-standing units).</summary>
         public const string FacingIgnoredNote = "row_facing chi ap dung cho may giau tran va cassette: bo qua.";
 
+        /// <summary>B1: the note when gap_back_mm is set but no two rows have their backs to each other (same, one row, face with two rows).</summary>
+        public const string GapBackIgnoredNote = "gap_back_mm bo qua: khong co hai hang quay lung vao nhau.";
+
+        /// <summary>
+        /// B1 (docs/UNIT_BACKGAP_PLAN.md 3.1): true when the pair of rows <paramref name="pair"/> and <paramref name="pair"/> + 1 (0-based) has
+        /// the backs toward each other: back = pairs 0-1, 2-3, ...; face = pairs 1-2, 3-4, ...; same: never.
+        /// </summary>
+        public static bool IsRearPair(string facing, int pair)
+        {
+            string t = NormalizeFacing(facing);
+            if (t == FacingBack) return pair % 2 == 0;
+            if (t == FacingFace) return pair % 2 == 1;
+            return false;
+        }
+
+        /// <summary>B1: true when <paramref name="rows"/> rows of <paramref name="facing"/> have at least one rear-to-rear pair.</summary>
+        public static bool HasRearPair(string facing, int rows)
+        {
+            for (int p = 0; p + 1 < rows; p++)
+                if (IsRearPair(facing, p))
+                    return true;
+            return false;
+        }
+
         /// <summary>F1: true for "face" and "back" (rows alternate).</summary>
         public static bool Alternates(string facing)
         {
@@ -247,7 +280,7 @@ namespace HvacAiCadAddin.Units
         /// <summary>
         /// Precedence per value: review row / room item > project settings (only when the user set it: wall >= 0, a legacy clearance only for non-ducted units, gaps and rows above 0)
         /// > room type (profile of a ducted family, "layout" block of the others) > default (non-ducted: UnitGrid.DefaultWallMm; ducted:
-        /// <see cref="DuctedDefaultWallMm"/>; gaps 0; rows 0 = auto; row_facing "same", project settings only when not "same").
+        /// <see cref="DuctedDefaultWallMm"/>; gaps 0; rows 0 = auto; row_facing "same", project settings only when not "same"; gap_back_mm 0 = not set).
         /// </summary>
         public static SpacingValues Resolve(RoomSpacing row, UnitSettings settings, RoomSpacing type, bool ducted, bool wallMounted)
         {
@@ -275,6 +308,10 @@ namespace HvacAiCadAddin.Units
             if (facing == null)
                 facing = NormalizeFacing(type.RowFacing);
             v.RowFacing = facing ?? FacingSame;
+            // B1: gap_back_mm, same precedence as the gaps (project value only when above 0); 0 = not set (the consumer falls back to the gap across)
+            if (row.GapBackMm.HasValue) v.GapBackMm = row.GapBackMm.Value;
+            else if (settings.GapBackMm > 0) v.GapBackMm = settings.GapBackMm;
+            else v.GapBackMm = type.GapBackMm ?? 0;
             return v;
         }
     }
@@ -1756,13 +1793,20 @@ namespace HvacAiCadAddin.Units
         /// <paramref name="gapAcrossMm"/> (0 = assembly depth + UnitGap). Warnings are in <see cref="Warnings"/>.
         /// F1 (docs/UNIT_FACING_PLAN.md 3.1, 3.2): <paramref name="rowFacing"/> "face" / "back" with two or more rows alternates the rows
         /// (see <see cref="PlaceFacing"/>); "same", null or one row: as before.
+        /// B1 (docs/UNIT_BACKGAP_PLAN.md 3.1): <paramref name="gapBackMm"/> above 0 is the clear distance at every rear-to-rear pair of rows
+        /// (measured at the nearest solid part: body rear edge or rear diffuser edge); 0 = not set (as before). Without such a pair: a note.
         /// </summary>
         public static List<DuctedPlacement> Place(WallChoice wall, UnitFamily family, UnitModel model, AssemblySample sample, int count,
             double offsetMm, double flexMm, double maxFlexMm, double[][] room, double reachMm,
-            double wallMm, double gapAlongMm, double gapAcrossMm, int rows, string rowFacing = UnitSpacing.FacingSame)
+            double wallMm, double gapAlongMm, double gapAcrossMm, int rows, string rowFacing = UnitSpacing.FacingSame, double gapBackMm = 0)
         {
             if (wall == null || count < 1 || sample == null || (wallMm < 0 && gapAlongMm <= 0 && gapAcrossMm <= 0 && rows <= 1))
-                return Place(wall, family, model, sample, count, offsetMm, flexMm, maxFlexMm, room, reachMm);
+            {
+                List<DuctedPlacement> plain = Place(wall, family, model, sample, count, offsetMm, flexMm, maxFlexMm, room, reachMm);
+                if (gapBackMm > 0 && plain.Count > 0)
+                    plain[0].Warnings.Add(UnitSpacing.GapBackIgnoredNote);
+                return plain;
+            }
 
             List<DuctedPlacement> result = new List<DuctedPlacement>();
             List<string> notes = new List<string>();
@@ -1819,6 +1863,12 @@ namespace HvacAiCadAddin.Units
                 notes.Add("khe ngang " + Mm(gapAcrossMm) + " mm nho hon " + Mm(UnitGrid.GapMin) + " mm.");
 
             int nrows = Math.Min(Math.Max(rows, 1), count);
+            // B1: gap_back_mm only where two rows have their backs to each other
+            bool useBack = gapBackMm > 0 && UnitSpacing.HasRearPair(rowFacing, nrows);
+            if (gapBackMm > 0 && !useBack)
+                notes.Add(UnitSpacing.GapBackIgnoredNote);
+            if (useBack && gapBackMm < UnitGrid.GapMin)
+                notes.Add("khe quay lung " + Mm(gapBackMm) + " mm nho hon " + Mm(UnitGrid.GapMin) + " mm.");
             int cols = (count + nrows - 1) / nrows;
             int[] rowCounts = UnitGrid.RowCounts(count, nrows, cols);
             bool fits = true;
@@ -1860,7 +1910,7 @@ namespace HvacAiCadAddin.Units
                 bool fitsRow = gapAlongMm > 0 ? fits : cols * width + (cols - 1) * UnitPlacer.UnitGap <= wall.Length + 1e-6;
                 return PlaceFacing(wall, family, model, sample, flexMm, maxFlexMm, room, reachMm, wallMm, gapAlongMm, gapAcrossMm,
                     UnitSpacing.NormalizeFacing(rowFacing) == UnitSpacing.FacingBack, nrows, rowCounts, cols, cu, fitsRow,
-                    offsetMm, offset, rear, flat, cx, cy, notes);
+                    offsetMm, offset, rear, flat, cx, cy, notes, useBack ? gapBackMm : 0);
             }
 
             double rowOffset = offset;
@@ -1921,11 +1971,14 @@ namespace HvacAiCadAddin.Units
         /// the solid parts. Row 0: rear to the wall as today (<paramref name="offset"/>); front to the wall (back): <paramref name="wallMm"/> to the
         /// supply diffuser edges, else the group of rows centred across the room depth along the wall normal, else (no room polygon)
         /// <paramref name="offsetMm"/> from the wall to the nearest solid part of row 0 (ASSUMPTION F1).
+        /// B1 (docs/UNIT_BACKGAP_PLAN.md 3.1, user answer 07/12): <paramref name="gapBackMm"/> above 0 replaces the gap at every rear-to-rear
+        /// pair, measured at the nearest solid part of each row toward the other (the body rear edge or the rear diffuser / grille edge,
+        /// whichever is nearer); front-to-front pairs keep the gap above. 0: as F1.
         /// </summary>
         private static List<DuctedPlacement> PlaceFacing(WallChoice wall, UnitFamily family, UnitModel model, AssemblySample sample,
             double flexMm, double maxFlexMm, double[][] room, double reachMm, double wallMm, double gapAlongMm, double gapAcrossMm,
             bool back, int nrows, int[] rowCounts, int cols, double[] cu, bool fits, double offsetMm, double offset, double rear,
-            PlacedAssembly flat, double cx, double cy, List<string> notes)
+            PlacedAssembly flat, double cx, double cy, List<string> notes, double gapBackMm)
         {
             List<DuctedPlacement> result = new List<DuctedPlacement>();
             double mcx = family.CentreXOf(model), mcy = family.CentreYOf(model);
@@ -1934,16 +1987,24 @@ namespace HvacAiCadAddin.Units
             double gapRows = gapAcrossMm > 0 ? gapAcrossMm : UnitSpacing.FacingGapMm;
             if (back)
                 notes.RemoveAll(x => x.StartsWith("wall_mm ", StringComparison.Ordinal));   // the rear clamp of row 0 does not apply: its front faces the wall
-            if (!(gapAcrossMm > 0))
-                notes.Add("khe giua hang " + Mm(gapRows) + " mm (mac dinh khi hang doi mat / quay lung).");
-
-            // the sides of one row in the local frame (+y = supply), with the reach applied
-            PlacedAssembly local = reachMm > 0 ? AssemblyFit.Place(sample, 0, 0, 0, false, flexMm, maxFlexMm, null, reachMm) : flat;
-            double fEdge, bEdge, lo, hi;
-            RowSides(local, 0, 0, 0, 1, out fEdge, out bEdge, out lo, out hi);
             bool[] reversed = new bool[nrows];
             for (int r = 0; r < nrows; r++)
                 reversed[r] = (r % 2 == 0) == back;
+            // B1: per pair (r - 1, r): the rear pairs are the ones after a turned row (its back faces the next row)
+            bool useBack = gapBackMm > 0, frontPair = false;
+            for (int r = 1; r < nrows; r++)
+                frontPair |= !reversed[r - 1];
+            if (!(gapAcrossMm > 0) && (!useBack || frontPair))
+                notes.Add("khe giua hang " + Mm(gapRows) + " mm (mac dinh khi hang doi mat / quay lung).");
+
+            // the sides of one row in the local frame (+y = supply), with the reach applied; sEdge = the nearest solid part at the rear (B1)
+            PlacedAssembly local = reachMm > 0 ? AssemblyFit.Place(sample, 0, 0, 0, false, flexMm, maxFlexMm, null, reachMm) : flat;
+            double fEdge, bEdge, sEdge, lo, hi;
+            RowSides(local, 0, 0, 0, 1, out fEdge, out bEdge, out sEdge, out lo, out hi);
+            // the gap and the rear measure of the pair (r - 1, r): gap_back_mm at the solid rear for a rear pair when set, else F1
+            Func<int, bool> backPair = r => useBack && reversed[r - 1];
+            Func<int, double> gapOf = r => backPair(r) ? gapBackMm : gapRows;
+            Func<int, double> rearOf = r => backPair(r) ? sEdge : bEdge;
 
             // provisional distances of each row's origin from the wall (along n), from the local sides
             double[] o = new double[nrows];
@@ -1962,8 +2023,8 @@ namespace HvacAiCadAddin.Units
 
             for (int r = 1; r < nrows; r++)
             {
-                double far = reversed[r - 1] ? o[r - 1] - bEdge : o[r - 1] + fEdge;
-                o[r] = reversed[r] ? far + gapRows + fEdge : far + gapRows - bEdge;
+                double far = reversed[r - 1] ? o[r - 1] - rearOf(r) : o[r - 1] + fEdge;
+                o[r] = reversed[r] ? far + gapOf(r) + fEdge : far + gapOf(r) - rearOf(r);
             }
 
             if (centred)
@@ -1999,9 +2060,9 @@ namespace HvacAiCadAddin.Units
                 {
                     double[] p0 = wall.PointAt(gapAlongMm > 0 ? cu[0] + shift : 0.5 / m * wall.Length);
                     double px = p0[0] + n[0] * rowO - t[0] * along, py = p0[1] + n[1] * rowO - t[1] * along;
-                    double pf, pb, pl, ph;
-                    RowSides(AssemblyFit.Place(sample, px, py, th, false, flexMm, maxFlexMm, room, reachMm), px, py, ux, uy, out pf, out pb, out pl, out ph);
-                    double near = rev ? rowO - pf : rowO + pb;
+                    double pf, pb, ps, pl, ph;
+                    RowSides(AssemblyFit.Place(sample, px, py, th, false, flexMm, maxFlexMm, room, reachMm), px, py, ux, uy, out pf, out pb, out ps, out pl, out ph);
+                    double near = rev ? rowO - pf : rowO + (r > 0 && backPair(r) ? ps : pb);
                     if (Math.Abs(near - target) < 0.01)
                         break;
                     rowO += target - near;
@@ -2026,15 +2087,19 @@ namespace HvacAiCadAddin.Units
                             item.Warnings.Add("cum ong gio cua may " + (result.Count + 1) + " de len cum cua may " + (i + 1) + ".");
                     }
 
-                    double fe, be, l2, h2;
-                    RowSides(item.Assembly, ox, oy, ux, uy, out fe, out be, out l2, out h2);
-                    far = Math.Max(far, rev ? rowO - be : rowO + fe);
+                    double fe, be, se, l2, h2;
+                    RowSides(item.Assembly, ox, oy, ux, uy, out fe, out be, out se, out l2, out h2);
+                    // the far side toward the next row: the rear of a turned row (the solid rear at a gap_back_mm pair), else the front
+                    bool nextBack = r + 1 < nrows && backPair(r + 1);
+                    far = Math.Max(far, rev ? rowO - (nextBack ? se : be) : rowO + fe);
                     result.Add(item);
                 }
 
-                nextTarget = far + gapRows;
                 if (r + 1 < nrows)
-                    rowO = reversed[r + 1] ? far + gapRows + fEdge : far + gapRows - bEdge;
+                {
+                    nextTarget = far + gapOf(r + 1);
+                    rowO = reversed[r + 1] ? far + gapOf(r + 1) + fEdge : far + gapOf(r + 1) - rearOf(r + 1);
+                }
             }
 
             return result;
@@ -2048,10 +2113,23 @@ namespace HvacAiCadAddin.Units
         internal static void RowSides(PlacedAssembly placed, double ox, double oy, double ux, double uy,
             out double front, out double back, out double lo, out double hi)
         {
+            double solidBack;
+            RowSides(placed, ox, oy, ux, uy, out front, out back, out solidBack, out lo, out hi);
+        }
+
+        /// <summary>
+        /// B1 (docs/UNIT_BACKGAP_PLAN.md 3.1): as above, plus <paramref name="solidBack"/> = the rear measure of gap_back_mm: the nearest solid
+        /// part toward the rear, i.e. the smaller of the unit body's rear edge and the rearmost edge of the diffusers behind the body (the body
+        /// rear edge alone when there are none).
+        /// </summary>
+        internal static void RowSides(PlacedAssembly placed, double ox, double oy, double ux, double uy,
+            out double front, out double back, out double solidBack, out double lo, out double hi)
+        {
             Func<double[], double> s = p => (p[0] - ox) * ux + (p[1] - oy) * uy;
             lo = placed.UnitCorners.Min(s);
             hi = placed.UnitCorners.Max(s);
             double body = placed.UnitCorners.Average(s);
+            solidBack = lo;
             front = double.NaN;
             back = double.NaN;
             double nearestCentre = double.PositiveInfinity, nearestEdge = double.NaN;
@@ -2078,6 +2156,8 @@ namespace HvacAiCadAddin.Units
                 }
             }
 
+            if (!double.IsNaN(back))
+                solidBack = Math.Min(solidBack, back);
             if (double.IsNaN(back))
                 back = double.IsNaN(nearestEdge) ? lo : nearestEdge;
             if (double.IsNaN(front))
