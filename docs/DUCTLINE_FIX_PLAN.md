@@ -38,6 +38,8 @@ Draft 07/12/2026, approved by the user the same day (decisions in section 3). St
 3. A diffuser within 400 mm of a segment's interior splits it.
 4. Airflow read by the existing `TerminalReader`; none found = an empty terminal row in the sizing table, like a leaf.
 5. Clearance between the tap / diffuser and the reducer start = 50 mm.
+6. No filter by system: a return / exhaust grille under a supply run also becomes an inline terminal (risk accepted 07/12; the
+   user clears or edits its row in the sizing table). Do not add a layer / name filter without asking.
 
 ## 4. Steps
 
