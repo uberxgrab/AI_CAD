@@ -50,6 +50,8 @@ namespace HvacAiCadAddin.Commands
         public string Name;
         public string Source;
         public double? Cmh;
+        /// <summary>An inline diffuser (no flexible duct).</summary>
+        public bool Inline;
     }
 
     // The table of the "calculate from airflow" mode of HVACDUCTLINE, built on the pattern of the shared SizingForm
@@ -61,11 +63,15 @@ namespace HvacAiCadAddin.Commands
         private const string ManualMark = "✎";
 
         private readonly IList<DuctTerminalRow> terminals;
-        private readonly Func<double?[], Dictionary<int, DuctSize>, DuctNetworkSizing> compute;
+        private readonly Func<double?[], Dictionary<int, DuctSize>, Dictionary<int, double>, DuctNetworkSizing> compute;
         private readonly Func<DuctSizingChoice> editSettings;
         private readonly Action<IList<int>, IList<int>> viewChanged;
         private readonly string headerPrefix;
         private readonly Dictionary<int, DuctSize> manual = new Dictionary<int, DuctSize>();
+        /// <summary>Flexible duct diameters typed in the "Flex D" column, by terminal row.</summary>
+        private readonly Dictionary<int, double> flexManual = new Dictionary<int, double>();
+        /// <summary>The dialog's flexible duct diameter (terminals without airflow); null = no flexible ducts, no "Flex D" column.</summary>
+        private readonly double? flexFallback;
         private readonly double?[] flows;
         private bool roundShape;
         private bool busy;
@@ -91,10 +97,12 @@ namespace HvacAiCadAddin.Commands
             IList<DuctTerminalRow> terminals,
             int segmentCount,
             bool roundShape,
-            Func<double?[], Dictionary<int, DuctSize>, DuctNetworkSizing> compute,
+            Func<double?[], Dictionary<int, DuctSize>, Dictionary<int, double>, DuctNetworkSizing> compute,
             Func<DuctSizingChoice> editSettings,
-            Action<IList<int>, IList<int>> viewChanged)
+            Action<IList<int>, IList<int>> viewChanged,
+            double? flexFallback = null)
         {
+            this.flexFallback = flexFallback;
             this.headerPrefix = headerPrefix;
             this.terminals = terminals;
             this.compute = compute;
@@ -179,11 +187,18 @@ namespace HvacAiCadAddin.Commands
             source.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
             terminalGrid.Columns.Add(source);
             terminalGrid.Columns.Add(Column("Flow (CMH)", 100, false));
+            if (flexFallback.HasValue)
+                terminalGrid.Columns.Add(Column("Flex D", 70, false));
             foreach (DuctTerminalRow row in terminals)
             {
                 int at = terminalGrid.Rows.Add();
                 terminalGrid.Rows[at].Cells[0].Value = row.Name;
                 terminalGrid.Rows[at].Cells[1].Value = string.IsNullOrEmpty(row.Source) ? "-" : row.Source;
+                if (flexFallback.HasValue && row.Inline)
+                {
+                    terminalGrid.Rows[at].Cells[3].Value = "-";
+                    terminalGrid.Rows[at].Cells[3].ReadOnly = true; // an inline diffuser gets no flexible duct
+                }
             }
 
             leftTable.Controls.Add(terminalGrid, 0, 0);
@@ -260,6 +275,12 @@ namespace HvacAiCadAddin.Commands
 
         private void OnTerminalEdited(object sender, DataGridViewCellEventArgs e)
         {
+            if (!busy && e.RowIndex >= 0 && e.ColumnIndex == 3 && flexFallback.HasValue)
+            {
+                OnFlexEdited(e.RowIndex);
+                return;
+            }
+
             if (busy || e.RowIndex < 0 || e.ColumnIndex != 2)
                 return;
             string text = Convert.ToString(terminalGrid.Rows[e.RowIndex].Cells[2].Value, CultureInfo.InvariantCulture) ?? "";
@@ -275,6 +296,19 @@ namespace HvacAiCadAddin.Commands
                     terminalGrid.Rows[e.RowIndex].Cells[1].Value = "typed";
             }
 
+            Recalculate();
+        }
+
+        // "Flex D": a diameter typed by hand (250, D250, Ø250), empty to go back to the calculated one; other text is ignored.
+        private void OnFlexEdited(int row)
+        {
+            string text = (Convert.ToString(terminalGrid.Rows[row].Cells[3].Value, CultureInfo.InvariantCulture) ?? "").Trim();
+            DuctSize size;
+            if (text.Length == 0)
+                flexManual.Remove(row);
+            else if (DuctSize.TryParseAny(text, true, out size) && size.IsValid && size.IsRound
+                && size.Width >= DuctLineOptions.MinFlexDiameter && size.Width <= DuctLineOptions.MaxFlexDiameter)
+                flexManual[row] = size.Width;
             Recalculate();
         }
 
@@ -328,7 +362,7 @@ namespace HvacAiCadAddin.Commands
 
         internal void Recalculate()
         {
-            DuctNetworkSizing sizing = compute(flows, manual);
+            DuctNetworkSizing sizing = compute(flows, manual, flexManual);
             FinalSizing = sizing;
             busy = true;
             try
@@ -338,6 +372,17 @@ namespace HvacAiCadAddin.Commands
                     terminalGrid.Rows[i].Cells[2].Value = flows[i].HasValue
                         ? flows[i].Value.ToString("0.#", CultureInfo.InvariantCulture)
                         : "";
+                }
+
+                if (flexFallback.HasValue)
+                {
+                    foreach (DuctFlexSizing flex in sizing.Flexes)
+                    {
+                        if (flex.Terminal >= terminalGrid.Rows.Count)
+                            continue;
+                        terminalGrid.Rows[flex.Terminal].Cells[3].Value = (flex.Diameter ?? flexFallback.Value)
+                            .ToString("0", CultureInfo.InvariantCulture) + (flex.Manual.HasValue ? " " + ManualMark : "");
+                    }
                 }
 
                 foreach (DuctSegmentSizing row in sizing.Segments)
@@ -394,7 +439,7 @@ namespace HvacAiCadAddin.Commands
         /// codes of the selected lines; they pick the preset (else the last one used).
         /// </summary>
         internal static DuctSizingOutcome Run(Editor editor, Database db, DuctLineNetwork network, IEnumerable<string> systems,
-            Action<string> log, DuctSizingAi ai = null)
+            Action<string> log, DuctSizingAi ai = null, double? flexFallback = null)
         {
             DuctSizingOptions last = DuctSizingStore.Load();
             DuctPreset? fromTags = DuctSizingSettings.PresetForSystems(systems);
@@ -452,7 +497,8 @@ namespace HvacAiCadAddin.Commands
                     Name = "T" + (i + 1).ToString(CultureInfo.InvariantCulture),
                     Source = !network.Terminals[i].Inline ? reading.Source
                         : reading.Source.Length > 0 ? reading.Source + " (inline)" : "inline diffuser",
-                    Cmh = reading.Cmh
+                    Cmh = reading.Cmh,
+                    Inline = network.Terminals[i].Inline
                 };
                 int named = Array.IndexOf(given, i);
                 if (named >= 0)
@@ -494,8 +540,8 @@ namespace HvacAiCadAddin.Commands
                     rows,
                     network.Segments.Count,
                     choice.Settings.Round,
-                    (flows, manual) =>
-                        DuctNetworkSizing.Compute(network, flows, choice.Settings, manual, fan.Cmh, choice.Options.ScaleToFan),
+                    (flows, manual, flexManual) =>
+                        DuctNetworkSizing.Compute(network, flows, choice.Settings, manual, fan.Cmh, choice.Options.ScaleToFan, flexManual),
                     () =>
                     {
                         DuctSizingChoice again = AskSettings(choice.Options, choice.Options.Preset, "");
@@ -508,7 +554,8 @@ namespace HvacAiCadAddin.Commands
                         return again;
                     },
                     (selectedTerminals, selectedSegments) =>
-                        Draw(editor, preview, network, rows, selectedTerminals, selectedSegments)))
+                        Draw(editor, preview, network, rows, selectedTerminals, selectedSegments),
+                    flexFallback))
                 {
                     if (DialogHost.ShowModal(form) != DialogResult.OK)
                         return null;

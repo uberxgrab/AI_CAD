@@ -1,6 +1,7 @@
-# HVACDUCTLINE: inline diffusers and reducers clear of taps
+# HVACDUCTLINE: inline diffusers, reducers clear of taps, flexible ducts to the diffusers
 
-Draft 07/12/2026, approved by the user the same day (decisions in section 3). Steps L1-L4; progress in section 7.
+Draft 07/12/2026, approved by the user the same day (decisions in section 3). Steps L1-L4, then L5-L8 (flexible ducts at the leaf
+ends, approved 07/12); progress in section 7.
 
 ## 1. Problem
 
@@ -29,6 +30,12 @@ Draft 07/12/2026, approved by the user the same day (decisions in section 3). St
   inline diffuser: half its footprint along the duct (300 mm when unknown) + 50 mm; the larger wins. When the run does not solve with
   the shift, the shift is dropped and a warning names the point. Each square tap is checked with `TapFits` against the straight duct
   upstream of it (fittings before it); a tap that does not fit gives a warning (geometry unchanged). RouteSolver and HVACDUCT unchanged.
+- L5-L6 (flexible ducts, decisions 7-10): with the dialog option on, `Layout` ends every run that reaches a leaf (not the root, not an
+  inline diffuser) with a straight flexible duct: after the run is solved, the last straight (after the last elbow takeup, reducer or tap
+  lead) is cut L before the leaf end (or wholly replaced when it is shorter than L; kept rigid with a warning when it is under 300 mm) and
+  the run gets `DuctLineFlex` (start = the rigid end's centre, end = the leaf point, diameter, terminal). The add-in draws it with
+  `FlexDuctCore.Build` (the HVACFLEXDUCT zigzag) on the run's layer, tagged `HVACAI_UNITPART` [""][0][flex][x<n>] like a flexible duct
+  HVACFLEXDUCT draws outside a unit, so HVACQTO counts its chord unchanged. The calculate mode sizes its diameter in a "Flex D" column.
 
 ## 3. User decisions 07/12
 
@@ -40,6 +47,16 @@ Draft 07/12/2026, approved by the user the same day (decisions in section 3). St
 5. Clearance between the tap / diffuser and the reducer start = 50 mm.
 6. No filter by system: a return / exhaust grille under a supply run also becomes an inline terminal (risk accepted 07/12; the
    user clears or edits its row in the sizing table). Do not add a layer / name filter without asking.
+7. Option in the HVACDUCTLINE dialog "Flexible duct to diffusers" (off by default) with its length L (default 1500 mm, 300-3000). It
+   applies to ALL leaf ends of the network (not to the inline diffusers of L1, not to the root).
+8. The rigid duct stops L before the leaf end; a STRAIGHT flexible duct (the template zigzag of `FlexDuctCore`, as HVACFLEXDUCT) runs from
+   there to the leaf point. When the straight duct after the last fitting of the run (elbow takeup, reducer, tap lead) is shorter than L,
+   all of it is flexible; when that is under 300 mm (the flexible duct minimum) the duct stays rigid and a warning names the point.
+9. No fitting at the joint: the flexible duct starts at the centre of the rigid duct's end, on the run's layer.
+10. Diameter: in the calculate-from-airflow mode a round size from the terminal's airflow with the sizing rules of the round ducts
+    (`DuctSizer.SizeRound`, role end), in a new editable column "Flex D" of the sizing table (the user decides; the AI never decides
+    sizes); in the tags / fixed modes one diameter from the dialog (default 250 = `FlexDuctCore.DefaultDiameter`), also the fallback for a
+    terminal without airflow. HVACQTO counts them with no change (the HVACFLEXDUCT tag).
 
 ## 4. Steps
 
@@ -48,6 +65,13 @@ Draft 07/12/2026, approved by the user the same day (decisions in section 3). St
 - L3 core tests in `tests/DuctCoreTests` (Sonnet).
 - L4 docs (`docs/COMMANDS.md`, this plan's progress); manual tests T115-T116; scripted expectations `ductline` / `ductline_sized`
   regenerated and run on machine Admin in the two-CAD run.
+- L5 flexible ducts, core (Opus): `DuctLineSettings` `FlexToTerminals` / `FlexMm` / `FlexDiameter`; the cut in `Layout`, `DuctLineRun.Flex`;
+  the diameter per terminal from `DuctNetworkSizing` (auto + hand value) or the dialog. Unchanged when the option is off.
+- L6 flexible ducts, CAD side (Opus): dialog checkbox + L + diameter (remembered; test-mode keys `flex_to_terminals`, `flex_mm`,
+  `flex_diameter`), the "Flex D" column of the sizing table, the writer (shared with HVACFLEXDUCT) and the preview.
+- L7 AI host (Sonnet): `propose_ductline` arguments `flex_to_terminals`, `flex_mm`, `flex_diameter` (defaults off / 1500 / 250), Python tests.
+- L8 (Sonnet): core tests in `tests/DuctCoreTests`, docs (`docs/COMMANDS.md`, this plan), manual test T117, scripted scenario
+  `ductline_flex` written then and run on machine Admin.
 
 ## 5. AutoCAD and ZWCAD
 
@@ -56,7 +80,8 @@ Same sources (no `#if ZWCAD`). AutoCAD build here; ZWCAD build and suites on mac
 ## 6. AI host
 
 `propose_ductline` gets the behaviour with no new argument; inline diffusers appear as rows of the sizing table the user edits in CAD;
-the AI never decides sizes. Out of scope: HVACWATERSIZE.
+the AI never decides sizes. Out of scope: HVACWATERSIZE. Flexible ducts (L7): `propose_ductline` gets `flex_to_terminals`, `flex_mm`,
+`flex_diameter`; in the calculate mode their diameters are in the "Flex D" column the user edits in CAD.
 
 ## 7. Progress
 
@@ -69,3 +94,15 @@ the AI never decides sizes. Out of scope: HVACWATERSIZE.
   (no label in `DuctLineWriter`). Four existing DuctCoreTests checks updated to the new geometry (dl size change, a2 drawn sizes).
 - L3 done 07/12: `tests/DuctCoreTests/DuctLineInlineTests.cs` (10 cases, about 80 checks; Duct suite 5271 passed, 0 failed under en-US / vi-VN / tr-TR).
 - L4 done 07/12: `docs/COMMANDS.md` bullet, manual tests T115-T116. Scripted expectations `ductline` / `ductline_sized` and the two-CAD run: machine Admin.
+- L5 done 07/12: `DuctLineSettings.FlexToTerminals` / `FlexMm` / `FlexDiameter` / `FlexMinMm`; `Layout` -> `AddFlex` after the run is solved
+  and its taps checked (runs ending at a leaf terminal): the last straight (`RouteStraight` of the last segment, after the last fitting) is
+  shortened to `max(0, length - L)` (a rest under 1 mm is dropped: all flexible), the run's last point moves to the rigid end (labels on the
+  rigid duct), `DuctLineRun.Flex` = start / end / diameter / terminal; under 300 mm a report names the point and the end stays rigid.
+  Diameter: `DuctNetworkSizing.Flexes` (`DuctFlexSizing`: `DuctSizer.SizeRound` of the terminal's flow, role end, + a hand value) ->
+  `ApplyTo` -> `DuctLineNetwork.SetFlexDiameter`; else `FlexDiameter`. `DuctLineOptions` keys `flex_to_terminals`, `flex_mm` (300-3000),
+  `flex_diameter` (50-1250). The core does not call `FlexDuctCore` (DuctCoreTests does not compile it): the add-in builds the symbol.
+- L6 done 07/12: dialog checkbox + L + diameter (remembered; ignored when off); sizing table column "Flex D" (leaf rows, editable, ✎ when
+  typed; shown only with the option on); `DuctLineWriter` draws `FlexDuctCore.Build` through `HvacFlexDuctCommand.AppendFlex` /
+  `FlexPartIds` (extracted from HVACFLEXDUCT's writer) on the run's layer and elevation, tag `HVACAI_UNITPART` ["", 0, flex, x<n>] (ids after
+  the existing room "" / unit 0 ones), same transaction; preview in magenta, counts in the Yes/No prompt and the log. `propose_ductline`
+  unchanged (new options default off). Add-in build clean; DuctCoreTests 5271 / HvacQtoCoreTests 19533 pass.

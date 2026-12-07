@@ -305,47 +305,64 @@ namespace HvacAiCadAddin.Commands
             int unit = owner == null ? 0 : owner.Unit;
             using (Transaction transaction = db.TransactionManager.StartTransaction())
             {
-                UnitPlacementWriter.EnsureRegApp(transaction, db, app);
                 BlockTableRecord space = (BlockTableRecord)transaction.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(db), OpenMode.ForWrite);
-
-                // the ids of the flexible ducts already added to that unit (or to no unit)
-                List<string> ids = new List<string>();
-                foreach (ObjectId id in space)
-                {
-                    if (id.IsErased || id.ObjectClass.DxfName != "LWPOLYLINE")
-                        continue;
-                    TypedValue[] values = Tag((Entity)transaction.GetObject(id, OpenMode.ForRead), app);
-                    if (values != null && values.Length >= 5 && string.Equals(values[1].Value as string, roomId, StringComparison.OrdinalIgnoreCase)
-                        && Convert.ToInt32(values[2].Value, CultureInfo.InvariantCulture) == unit)
-                        ids.Add(values[4].Value as string);
-                }
-
-                string partId = FlexDuctCore.NextPartId(ids);
-                Polyline polyline = new Polyline();
-                polyline.SetDatabaseDefaults(db);
-                polyline.Layer = layer;
-                for (int i = 0; i < flex.Vertices.Count; i++)
-                    polyline.AddVertexAt(i, new Point2d(flex.Vertices[i][0], flex.Vertices[i][1]), flex.Vertices[i][2], 0, 0);
-                space.AppendEntity(polyline);
-                transaction.AddNewlyCreatedDBObject(polyline, true);
-                List<TypedValue> tag = new List<TypedValue>
-                {
-                    new TypedValue((int)DxfCode.ExtendedDataRegAppName, app),
-                    new TypedValue((int)DxfCode.ExtendedDataAsciiString, roomId),
-                    new TypedValue((int)DxfCode.ExtendedDataInteger16, (short)unit),
-                    new TypedValue((int)DxfCode.ExtendedDataAsciiString, "flex"),
-                    new TypedValue((int)DxfCode.ExtendedDataAsciiString, partId)
-                };
-                if (owner != null && owner.Draft)
-                    tag.Add(new TypedValue((int)DxfCode.ExtendedDataAsciiString, owner.RoomKey ?? ""));
-                using (ResultBuffer buffer = new ResultBuffer(tag.ToArray()))
-                {
-                    polyline.XData = buffer;
-                }
-
+                string partId = FlexDuctCore.NextPartId(FlexPartIds(transaction, space, app, roomId, unit));
+                AppendFlex(db, transaction, space, flex, layer, app, roomId, unit, partId, owner != null && owner.Draft ? owner.RoomKey ?? "" : null, 0);
                 transaction.Commit();
                 return partId;
             }
+        }
+
+        /// <summary>The part ids of the flexible ducts in the space tagged app for that room and unit (room "" unit 0: no unit).</summary>
+        internal static List<string> FlexPartIds(Transaction transaction, BlockTableRecord space, string app, string roomId, int unit)
+        {
+            List<string> ids = new List<string>();
+            foreach (ObjectId id in space)
+            {
+                if (id.IsErased || id.ObjectClass.DxfName != "LWPOLYLINE")
+                    continue;
+                TypedValue[] values = Tag((Entity)transaction.GetObject(id, OpenMode.ForRead), app);
+                if (values != null && values.Length >= 5 && string.Equals(values[1].Value as string, roomId, StringComparison.OrdinalIgnoreCase)
+                    && Convert.ToInt32(values[2].Value, CultureInfo.InvariantCulture) == unit)
+                    ids.Add(values[4].Value as string);
+            }
+
+            return ids;
+        }
+
+        /// <summary>
+        /// The duct as one LWPOLYLINE on the layer (which must exist), tagged app [room id][unit][flex][part id] (+ the room key of a draft
+        /// when roomKey is not null), the tag HVACQTO counts by the chord. Shared by HVACFLEXDUCT and HVACDUCTLINE (L6 of
+        /// docs/DUCTLINE_FIX_PLAN.md). The xdata is set after AppendEntity (ZWCAD side databases).
+        /// </summary>
+        internal static ObjectId AppendFlex(Database db, Transaction transaction, BlockTableRecord space, FlexDuct flex, string layer, string app,
+            string roomId, int unit, string partId, string roomKey, double elevation)
+        {
+            UnitPlacementWriter.EnsureRegApp(transaction, db, app);
+            Polyline polyline = new Polyline();
+            polyline.SetDatabaseDefaults(db);
+            polyline.Layer = layer;
+            for (int i = 0; i < flex.Vertices.Count; i++)
+                polyline.AddVertexAt(i, new Point2d(flex.Vertices[i][0], flex.Vertices[i][1]), flex.Vertices[i][2], 0, 0);
+            polyline.Elevation = elevation;
+            ObjectId added = space.AppendEntity(polyline);
+            transaction.AddNewlyCreatedDBObject(polyline, true);
+            List<TypedValue> tag = new List<TypedValue>
+            {
+                new TypedValue((int)DxfCode.ExtendedDataRegAppName, app),
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, roomId ?? ""),
+                new TypedValue((int)DxfCode.ExtendedDataInteger16, (short)unit),
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, "flex"),
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, partId)
+            };
+            if (roomKey != null)
+                tag.Add(new TypedValue((int)DxfCode.ExtendedDataAsciiString, roomKey));
+            using (ResultBuffer buffer = new ResultBuffer(tag.ToArray()))
+            {
+                polyline.XData = buffer;
+            }
+
+            return added;
         }
 
         // The layer from the template (its colour and linetype), else a plain layer of that name.

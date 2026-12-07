@@ -59,6 +59,28 @@ namespace HvacAiCadAddin.Ducts
         public double InlineDiffuserHalfLength = 300;
         /// <summary>Gap between a tap / inline diffuser and the start of the reducer after it (mm).</summary>
         public double ReducerClearance = 50;
+        /// <summary>L5 of docs/DUCTLINE_FIX_PLAN.md: every leaf end gets a straight flexible duct (off by default).</summary>
+        public bool FlexToTerminals;
+        /// <summary>Length of the flexible duct at a leaf end (mm; the rigid duct stops this far before the end).</summary>
+        public double FlexMm = 1500;
+        /// <summary>Diameter of the flexible ducts when the terminal has no calculated one (mm; FlexDuctCore.DefaultDiameter).</summary>
+        public double FlexDiameter = 250;
+        /// <summary>The shortest flexible duct (mm; AssemblyLibrary.MinFlexMm): a shorter straight end stays rigid.</summary>
+        public double FlexMinMm = 300;
+    }
+
+    /// <summary>The straight flexible duct at the leaf end of a run (L5): from the end of the rigid duct to the leaf point.</summary>
+    public sealed class DuctLineFlex
+    {
+        /// <summary>The centre of the rigid duct's end (no fitting at the joint).</summary>
+        public Vec2 Start;
+        /// <summary>The leaf point (the diffuser end of the line).</summary>
+        public Vec2 End;
+        public double Diameter;
+        /// <summary>Index in DuctLineNetwork.Terminals of the leaf.</summary>
+        public int Terminal;
+
+        public double Length { get { return Start.DistanceTo(End); } }
     }
 
     /// <summary>A diffuser block found in the drawing (read in CAD): its insertion point and plan extents.</summary>
@@ -90,6 +112,8 @@ namespace HvacAiCadAddin.Ducts
         public string Error;
         /// <summary>Pieces inserted so a reducer starts clear of a tap / inline diffuser (indices in Sizes; no label).</summary>
         public readonly HashSet<int> ExtraPieces = new HashSet<int>();
+        /// <summary>The flexible duct at the run's leaf end (FlexToTerminals), else null.</summary>
+        public DuctLineFlex Flex;
 
         public bool Ok
         {
@@ -157,6 +181,7 @@ namespace HvacAiCadAddin.Ducts
         private readonly List<DuctLinePlanner.Edge> segmentEdges = new List<DuctLinePlanner.Edge>();
         private readonly List<DuctLineSegment> segments = new List<DuctLineSegment>();
         private readonly List<DuctLineTerminal> terminals = new List<DuctLineTerminal>();
+        private readonly Dictionary<int, double> flexDiameters = new Dictionary<int, double>();
 
         internal DuctLineNetwork(DuctLinePlan failed)
         {
@@ -226,6 +251,22 @@ namespace HvacAiCadAddin.Ducts
         {
             segmentEdges[segment].Size = size;
             segmentEdges[segment].Flow = flow;
+        }
+
+        /// <summary>Sets the diameter of the flexible duct at a terminal (calculate mode); a value of 0 or less clears it.</summary>
+        public void SetFlexDiameter(int terminal, double diameter)
+        {
+            if (diameter > 0)
+                flexDiameters[terminal] = diameter;
+            else
+                flexDiameters.Remove(terminal);
+        }
+
+        /// <summary>The diameter set for the flexible duct at a terminal, or null (Layout then uses DuctLineSettings.FlexDiameter).</summary>
+        public double? FlexDiameterOf(int terminal)
+        {
+            double value;
+            return flexDiameters.TryGetValue(terminal, out value) ? (double?)value : null;
         }
     }
 
@@ -683,6 +724,12 @@ namespace HvacAiCadAddin.Ducts
             Dictionary<int, Edge> parentEdge = network.ParentEdge;
             Dictionary<int, double> inline = network.InlineNodes;
             int root = network.RootNode;
+            Dictionary<int, int> leafTerminal = new Dictionary<int, int>();
+            for (int i = 0; i < network.Terminals.Count; i++)
+            {
+                if (!network.Terminals[i].Inline)
+                    leafTerminal[network.Terminals[i].Node] = i;
+            }
 
             // Runs.
             double straightCos = Math.Cos(settings.StraightAngleDegrees * Math.PI / 180);
@@ -705,9 +752,11 @@ namespace HvacAiCadAddin.Ducts
                 List<ReducerShift> shifts = new List<ReducerShift>();
                 List<KeyValuePair<Vec2, DuctSize>> taps = new List<KeyValuePair<Vec2, DuctSize>>();
                 bool merge = false;
+                int lastNode = -1;
                 while (edge != null)
                 {
                     int to = edge.Other(from);
+                    lastNode = to;
                     DuctSize size = edge.Size ?? settings.DefaultSize;
                     if (merge)
                     {
@@ -811,6 +860,9 @@ namespace HvacAiCadAddin.Ducts
                 else
                 {
                     CheckTaps(run, taps, settings, plan);
+                    int terminal;
+                    if (settings.FlexToTerminals && leafTerminal.TryGetValue(lastNode, out terminal))
+                        AddFlex(run, terminal, network.FlexDiameterOf(terminal) ?? settings.FlexDiameter, settings, plan);
                 }
             }
 
@@ -988,6 +1040,44 @@ namespace HvacAiCadAddin.Ducts
             }
         }
 
+        /// <summary>
+        /// L5 of docs/DUCTLINE_FIX_PLAN.md: the straight duct after the last fitting of a solved run (its last straight, which ends at the
+        /// leaf) is cut FlexMm before the leaf, or replaced whole when shorter; the rest becomes run.Flex. Under FlexMinMm it stays rigid
+        /// with a report. The last point of the run moves to the rigid end, so the label sits on the rigid duct.
+        /// </summary>
+        private static void AddFlex(DuctLineRun run, int terminal, double diameter, DuctLineSettings settings, DuctLinePlan plan)
+        {
+            int lastSegment = run.Sizes.Count - 1;
+            Vec2 leaf = run.Points[run.Points.Count - 1];
+            RouteStraight last = null;
+            foreach (RouteStraight straight in run.Result.Straights)
+            {
+                if (straight.Segment == lastSegment)
+                    last = straight;
+            }
+
+            double available = last == null ? 0 : last.Length;
+            if (last != null && (last.Start + last.Direction * last.Length).DistanceTo(leaf) > 1)
+                available = 0; // the straight does not reach the leaf (an end lead): no flexible duct
+            if (!(diameter > 0) || available < settings.FlexMinMm - 1e-6)
+            {
+                plan.Reports.Add("The straight duct at the end " + Format(leaf) + " is "
+                    + Math.Max(0, available).ToString("0", CultureInfo.InvariantCulture) + " mm, shorter than the "
+                    + settings.FlexMinMm.ToString("0", CultureInfo.InvariantCulture)
+                    + " mm of a flexible duct: it stays rigid, with no flexible duct.");
+                plan.ReportPoints.Add(leaf);
+                return;
+            }
+
+            double rigid = Math.Max(0, available - settings.FlexMm);
+            if (rigid < 1)
+                rigid = 0; // a sliver of rigid duct is not drawn: all of the straight is flexible
+            Vec2 start = last.Start + last.Direction * rigid;
+            last.Length = rigid;
+            run.Points[run.Points.Count - 1] = start;
+            run.Flex = new DuctLineFlex { Start = start, End = leaf, Diameter = diameter, Terminal = terminal };
+        }
+
         private static string Format(Vec2 point)
         {
             return "(" + point.X.ToString("0", CultureInfo.InvariantCulture) + ", "
@@ -1057,6 +1147,17 @@ namespace HvacAiCadAddin.Ducts
         public bool EraseLines;
         /// <summary>Where the sizes come from: the HVACNORM tags (default), one fixed size, or the airflow.</summary>
         public DuctLineSizeMode SizeMode = DuctLineSizeMode.Tags;
+        /// <summary>A straight flexible duct at every leaf end (L5-L6 of docs/DUCTLINE_FIX_PLAN.md), off by default.</summary>
+        public bool FlexToTerminals;
+        /// <summary>Its length, 300-3000 mm.</summary>
+        public double FlexMm = 1500;
+        /// <summary>Its diameter in the tags / fixed modes, and for a terminal without airflow in the calculate mode (mm).</summary>
+        public double FlexDiameter = 250;
+
+        public const double MinFlexMm = 300;
+        public const double MaxFlexMm = 3000;
+        public const double MinFlexDiameter = 50;
+        public const double MaxFlexDiameter = 1250;
 
         public bool TryGetSize(out DuctSize size)
         {
@@ -1071,6 +1172,10 @@ namespace HvacAiCadAddin.Ducts
                 error = "The default size must look like 600x300 or D250.";
             else if (!(WeldTolerance >= 1 && WeldTolerance <= 1000))
                 error = "The weld tolerance must be between 1 and 1000 mm.";
+            else if (!(FlexMm >= MinFlexMm && FlexMm <= MaxFlexMm))
+                error = "The flexible duct length must be between 300 and 3000 mm.";
+            else if (!(FlexDiameter >= MinFlexDiameter && FlexDiameter <= MaxFlexDiameter))
+                error = "The flexible duct diameter must be between 50 and 1250 mm.";
             return error == null;
         }
 
@@ -1079,7 +1184,10 @@ namespace HvacAiCadAddin.Ducts
             return "size=" + OneLine(SizeText) + "\nlayer=" + OneLine(Layer)
                 + "\nweld=" + WeldTolerance.ToString("R", CultureInfo.InvariantCulture)
                 + "\nerase=" + (EraseLines ? "1" : "0")
-                + "\nmode=" + SizeMode.ToString().ToLowerInvariant() + "\n";
+                + "\nmode=" + SizeMode.ToString().ToLowerInvariant()
+                + "\nflex_to_terminals=" + (FlexToTerminals ? "1" : "0")
+                + "\nflex_mm=" + FlexMm.ToString("R", CultureInfo.InvariantCulture)
+                + "\nflex_diameter=" + FlexDiameter.ToString("R", CultureInfo.InvariantCulture) + "\n";
         }
 
         private static string OneLine(string value)
@@ -1122,6 +1230,19 @@ namespace HvacAiCadAddin.Ducts
                         DuctLineSizeMode mode;
                         if (Enum.TryParse(value, true, out mode) && Enum.IsDefined(typeof(DuctLineSizeMode), mode))
                             options.SizeMode = mode;
+                        break;
+                    case "flex_to_terminals":
+                        options.FlexToTerminals = value == "1" || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
+                        break;
+                    case "flex_mm":
+                        if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out number)
+                            && number >= MinFlexMm && number <= MaxFlexMm)
+                            options.FlexMm = number;
+                        break;
+                    case "flex_diameter":
+                        if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out number)
+                            && number >= MinFlexDiameter && number <= MaxFlexDiameter)
+                            options.FlexDiameter = number;
                         break;
                 }
             }

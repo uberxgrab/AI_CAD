@@ -204,7 +204,10 @@ namespace HvacAiCadAddin.Commands
             {
                 WeldTolerance = options.WeldTolerance,
                 DefaultSize = defaultSize,
-                Fittings = DuctSettingsStore.Load().Fittings
+                Fittings = DuctSettingsStore.Load().Fittings,
+                FlexToTerminals = options.FlexToTerminals,
+                FlexMm = options.FlexMm,
+                FlexDiameter = options.FlexDiameter
             };
         }
 
@@ -271,7 +274,8 @@ namespace HvacAiCadAddin.Commands
             }
 
             DuctSizingOutcome outcome = DuctSizingSession.Run(editor, db, network,
-                curves.Where(c => c.System.Length > 0).Select(c => c.System), log, ai);
+                curves.Where(c => c.System.Length > 0).Select(c => c.System), log, ai,
+                settings.FlexToTerminals ? (double?)settings.FlexDiameter : null);
             if (outcome == null)
             {
                 log("\nNothing was drawn.");
@@ -296,9 +300,11 @@ namespace HvacAiCadAddin.Commands
             int failed = plan.Runs.Count(run => !run.Ok);
             int ducts = plan.Runs.Where(run => run.Ok).Sum(run => run.Result.Straights.Count(s => s.Length > 1e-6));
             int fittings = plan.Runs.Where(run => run.Ok).Sum(run => run.Result.Fittings.Count);
+            int flexes = plan.Runs.Count(run => run.Ok && run.Flex != null);
             string message = string.Format(CultureInfo.InvariantCulture,
-                "\n{0} runs: {1} ducts, {2} elbows/transitions, {3} tees; {4} runs do not fit (red). Draw them? [Yes/No] <Yes>: ",
-                plan.Runs.Count - failed, ducts, fittings, plan.Tees, failed);
+                "\n{0} runs: {1} ducts, {2} elbows/transitions, {3} tees{5}; {4} runs do not fit (red). Draw them? [Yes/No] <Yes>: ",
+                plan.Runs.Count - failed, ducts, fittings, plan.Tees, failed,
+                flexes > 0 ? ", " + flexes.ToString(CultureInfo.InvariantCulture) + " flexible ducts (magenta)" : "");
             return ProposalConfirm.Ask(editor, message, preview =>
             {
                 foreach (DuctLineRun run in plan.Runs)
@@ -324,6 +330,14 @@ namespace HvacAiCadAddin.Commands
                     {
                         preview.AddOutline(FittingShapes.Tap(run.TapWallPoint, run.TapMainAxis, run.TapOutward,
                             run.Sizes[0], fittingSettings), run.Elevation, 4, 0);
+                    }
+
+                    if (run.Flex != null)
+                    {
+                        Outline zigzag = new Outline { Closed = false };
+                        foreach (double[] vertex in DuctLineWriter.BuildFlex(run.Flex).Vertices)
+                            zigzag.Add(new Vec2(vertex[0], vertex[1]), vertex[2]);
+                        preview.AddOutline(zigzag, run.Elevation, 6, 0);
                     }
                 }
 
@@ -354,11 +368,12 @@ namespace HvacAiCadAddin.Commands
                     log("\n  " + note);
                 foreach (string problem in written.Errors.Distinct())
                     log("\n  Not drawn: " + problem);
-                log(string.Format("\nHVACDUCTLINE: {0} runs, {1} ducts, {2} elbows/transitions, {3} taps; single lines {4}.",
+                log(string.Format("\nHVACDUCTLINE: {0} runs, {1} ducts, {2} elbows/transitions, {3} taps{5}; single lines {4}.",
                     written.Runs, written.Ducts, written.Fittings, written.Taps,
                     options.EraseLines
                         ? written.LinesErased + " erased"
-                        : "kept (" + written.TagsCleared + " size tags removed so HVACQTO counts only the blocks)"));
+                        : "kept (" + written.TagsCleared + " size tags removed so HVACQTO counts only the blocks)",
+                    written.Flexes > 0 ? ", " + written.Flexes.ToString(CultureInfo.InvariantCulture) + " flexible ducts" : ""));
                 return written;
             }
             finally

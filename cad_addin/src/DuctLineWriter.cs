@@ -13,6 +13,8 @@ namespace HvacAiCadAddin.Ducts
         public int Ducts;
         public int Fittings;
         public int Taps;
+        /// <summary>Flexible ducts at the leaf ends (L6 of docs/DUCTLINE_FIX_PLAN.md).</summary>
+        public int Flexes;
         public int LinesErased;
         public int TagsCleared;
         public readonly List<string> Notes = new List<string>();
@@ -111,9 +113,17 @@ namespace HvacAiCadAddin.Ducts
     // transaction, each solved run gets its REC_/Round D blocks (Distance3 = straight length), its elbows
     // and transitions and, for a branch, the tap on the main's side wall, all on the run's system layer.
     // The single lines of the drawn runs are erased, or kept with their HVACNORM size tag removed so that
-    // HVACQTO does not count them next to the new blocks. Needs only AcDbMgd and AcCoreMgd.
+    // HVACQTO does not count them next to the new blocks. A run with a flexible duct at its leaf end (L6 of docs/DUCTLINE_FIX_PLAN.md)
+    // gets the HVACFLEXDUCT zigzag on its layer, tagged HVACAI_UNITPART [""][0][flex][x<n>] as HVACFLEXDUCT tags a duct outside any unit,
+    // so HVACQTO counts its chord. Needs only AcDbMgd and AcCoreMgd.
     internal static class DuctLineWriter
     {
+        /// <summary>The flexible duct symbol of a run's leaf end (FlexDuctCore, as HVACFLEXDUCT draws it straight).</summary>
+        internal static Units.FlexDuct BuildFlex(DuctLineFlex flex)
+        {
+            return Units.FlexDuctCore.Build(new[] { flex.Start.X, flex.Start.Y }, new[] { flex.End.X, flex.End.Y }, flex.Diameter);
+        }
+
         internal static DuctLineWriteSummary Write(
             Database db,
             DuctLinePlan plan,
@@ -180,6 +190,8 @@ namespace HvacAiCadAddin.Ducts
                 BlockTableRecord space = (BlockTableRecord)transaction.GetObject(db.CurrentSpaceId, OpenMode.ForWrite);
                 if (extras != null && extras.FlowTag)
                     EnsureApp(transaction, db, DuctLineWriteExtras.FlowApp);
+                List<string> flexIds = layers.Keys.Any(r => r.Flex != null)
+                    ? HvacFlexDuctCommand.FlexPartIds(transaction, space, Units.UnitSettings.PartApp, "", 0) : null;
                 foreach (KeyValuePair<DuctLineRun, string> pair in layers)
                 {
                     DuctLineRun run = pair.Key;
@@ -207,6 +219,17 @@ namespace HvacAiCadAddin.Ducts
 
                     if (labels)
                         AddLabels(transaction, space, run, extras);
+
+                    if (run.Flex != null)
+                    {
+                        Units.FlexDuct flex = BuildFlex(run.Flex);
+                        string partId = Units.FlexDuctCore.NextPartId(flexIds);
+                        flexIds.Add(partId);
+                        HvacFlexDuctCommand.AppendFlex(db, transaction, space, flex, layer, Units.UnitSettings.PartApp, "", 0, partId, null,
+                            run.Elevation);
+                        summary.Flexes++;
+                        summary.Notes.AddRange(flex.Warnings);
+                    }
 
                     foreach (RouteFitting fitting in run.Result.Fittings)
                     {

@@ -649,6 +649,20 @@ namespace HvacAiCadAddin.Ducts
         public string Warning = "";
     }
 
+    /// <summary>The flexible duct at a leaf terminal (L5 of docs/DUCTLINE_FIX_PLAN.md): its round size from the terminal's airflow, or by hand.</summary>
+    public sealed class DuctFlexSizing
+    {
+        /// <summary>Index in DuctLineNetwork.Terminals (leaves only, never an inline diffuser).</summary>
+        public int Terminal;
+        /// <summary>The calculated diameter (mm; DuctSizer.SizeRound, role end); null when the terminal has no airflow.</summary>
+        public double? Auto;
+        /// <summary>The diameter typed in the table (mm), or null.</summary>
+        public double? Manual;
+
+        /// <summary>The diameter in use: the typed one, else the calculated one; null = the dialog's diameter.</summary>
+        public double? Diameter { get { return Manual ?? Auto; } }
+    }
+
     /// <summary>
     /// The calculate-from-airflow mode without AutoCAD: the flows of the terminals of a DuctLineNetwork go through the
     /// FlowTree and DuctSizer, hand sizes are evaluated, and the result is mapped back to the network's segments
@@ -657,6 +671,8 @@ namespace HvacAiCadAddin.Ducts
     public sealed class DuctNetworkSizing
     {
         public readonly List<DuctSegmentSizing> Segments = new List<DuctSegmentSizing>();
+        /// <summary>One per leaf terminal (in terminal order): the diameter of its flexible duct (used only when the option is on).</summary>
+        public readonly List<DuctFlexSizing> Flexes = new List<DuctFlexSizing>();
         public readonly List<string> Warnings = new List<string>();
         /// <summary>The terminals' flows added up (CMH, before scaling).</summary>
         public double TerminalTotalCmh;
@@ -679,10 +695,12 @@ namespace HvacAiCadAddin.Ducts
 
         /// <summary>
         /// Sizes the network. terminalCmh is parallel to network.Terminals (null = no reading yet); manual maps a
-        /// segment index to a size the user typed; fanCmh is the flow read at the root, when there is one.
+        /// segment index to a size the user typed; fanCmh is the flow read at the root, when there is one; flexManual maps
+        /// a terminal index to the flexible duct diameter the user typed (L5).
         /// </summary>
         public static DuctNetworkSizing Compute(DuctLineNetwork network, IList<double?> terminalCmh,
-            DuctSizingSettings settings, IDictionary<int, DuctSize> manual, double? fanCmh, bool scaleToFan)
+            DuctSizingSettings settings, IDictionary<int, DuctSize> manual, double? fanCmh, bool scaleToFan,
+            IDictionary<int, double> flexManual = null)
         {
             DuctNetworkSizing result = new DuctNetworkSizing();
             List<KeyValuePair<int, int>> edges = new List<KeyValuePair<int, int>>();
@@ -754,6 +772,25 @@ namespace HvacAiCadAddin.Ducts
                 result.Segments.Add(row);
             }
 
+            // The flexible duct of each leaf: the round size of the terminal's own flow, as the round ducts are sized.
+            for (int i = 0; i < network.Terminals.Count; i++)
+            {
+                if (network.Terminals[i].Inline)
+                    continue;
+                double? value = i < terminalCmh.Count ? terminalCmh[i] : null;
+                DuctFlexSizing flex = new DuctFlexSizing { Terminal = i };
+                if (value.HasValue && value.Value > 0)
+                {
+                    flex.Auto = DuctSizer.SizeRound(value.Value * result.ScaleFactor * settings.FlowUnitToM3s, FlowRole.End, settings, 0)
+                        .Width;
+                }
+
+                double typed;
+                if (flexManual != null && flexManual.TryGetValue(i, out typed) && typed > 0)
+                    flex.Manual = typed;
+                result.Flexes.Add(flex);
+            }
+
             return result;
         }
 
@@ -769,6 +806,9 @@ namespace HvacAiCadAddin.Ducts
                     Velocity = row.Used.Velocity
                 });
             }
+
+            foreach (DuctFlexSizing flex in Flexes)
+                network.SetFlexDiameter(flex.Terminal, flex.Diameter ?? 0);
         }
 
         private static string WarningText(DuctSizeResult used, DuctSizingSettings settings)

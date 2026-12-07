@@ -77,6 +77,9 @@ namespace HvacAiCadAddin.Commands
         private readonly ComboBox layerBox = new ComboBox { Width = 320, DropDownStyle = ComboBoxStyle.DropDownList };
         private readonly TextBox weldBox = new TextBox { Width = 160 };
         private readonly CheckBox eraseBox = new CheckBox { AutoSize = true, Text = "Erase the single lines after drawing (otherwise kept, without size tag)" };
+        private readonly CheckBox flexBox = new CheckBox { AutoSize = true, Text = "Flexible duct to diffusers (a straight flexible duct at every line end)" };
+        private readonly TextBox flexLengthBox = new TextBox { Width = 160 };
+        private readonly TextBox flexDiameterBox = new TextBox { Width = 160 };
         private readonly Label errorLabel = new Label { AutoSize = true, ForeColor = Color.Firebrick };
 
         internal DuctLineOptions Options { get; private set; }
@@ -105,6 +108,10 @@ namespace HvacAiCadAddin.Commands
             AddRow(table, "Join ends closer than (mm)", weldBox);
             table.Controls.Add(new Label());
             table.Controls.Add(eraseBox);
+            table.Controls.Add(new Label());
+            table.Controls.Add(flexBox);
+            AddRow(table, "Flexible duct length L (mm, 300-3000)", flexLengthBox);
+            AddRow(table, "Flexible duct diameter (mm; calculate mode: terminals without airflow)", flexDiameterBox);
             Label rules = new Label
             {
                 Text = "Sizes come from HVACNORM tags (run HVACNORM first); systems SA, RA, OA, EA... go on their EIA layers. "
@@ -143,6 +150,17 @@ namespace HvacAiCadAddin.Commands
             sizeBox.Text = last.SizeText;
             weldBox.Text = last.WeldTolerance.ToString("0.###", CultureInfo.InvariantCulture);
             eraseBox.Checked = last.EraseLines;
+            flexBox.Checked = last.FlexToTerminals;
+            flexLengthBox.Text = last.FlexMm.ToString("0.###", CultureInfo.InvariantCulture);
+            flexDiameterBox.Text = last.FlexDiameter.ToString("0.###", CultureInfo.InvariantCulture);
+            flexBox.CheckedChanged += (s, e) => EnableFlex();
+            EnableFlex();
+        }
+
+        private void EnableFlex()
+        {
+            flexLengthBox.Enabled = flexBox.Checked;
+            flexDiameterBox.Enabled = flexBox.Checked;
         }
 
         private static void AddRow(TableLayoutPanel table, string label, Control control)
@@ -160,13 +178,32 @@ namespace HvacAiCadAddin.Commands
                 return;
             }
 
+            double flexMm, flexDiameter;
+            bool flexNumbers = double.TryParse(flexLengthBox.Text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out flexMm)
+                & double.TryParse(flexDiameterBox.Text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out flexDiameter);
+            if (!flexBox.Checked && !(flexNumbers && flexMm >= DuctLineOptions.MinFlexMm && flexMm <= DuctLineOptions.MaxFlexMm
+                && flexDiameter >= DuctLineOptions.MinFlexDiameter && flexDiameter <= DuctLineOptions.MaxFlexDiameter))
+            {
+                // The option is off: values it does not use never block the dialog.
+                flexMm = new DuctLineOptions().FlexMm;
+                flexDiameter = new DuctLineOptions().FlexDiameter;
+            }
+            else if (!flexNumbers)
+            {
+                errorLabel.Text = "The flexible duct length and diameter must be numbers.";
+                return;
+            }
+
             DuctLineOptions options = new DuctLineOptions
             {
                 SizeText = sizeBox.Text.Trim(),
                 Layer = layerBox.SelectedItem as string ?? "",
                 WeldTolerance = weld,
                 EraseLines = eraseBox.Checked,
-                SizeMode = (DuctLineSizeMode)Math.Max(0, modeBox.SelectedIndex)
+                SizeMode = (DuctLineSizeMode)Math.Max(0, modeBox.SelectedIndex),
+                FlexToTerminals = flexBox.Checked,
+                FlexMm = flexMm,
+                FlexDiameter = flexDiameter
             };
             string error;
             if (!options.IsValid(out error))
