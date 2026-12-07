@@ -495,6 +495,16 @@ class SizingTests(Base):
         self.assertEqual(out["answer"], "yes")
         self.assertIn("NGƯỜI DÙNG", out["sizing_note"])
 
+    def test_ductline_flex_args_reach_the_bridge(self):
+        cad_tools.propose_ductline(flex_to_terminals=True, flex_mm=1200, flex_diameter=200)
+        self.assertEqual(self.cad.requests[-1][1], {"flex_to_terminals": True, "flex_mm": 1200.0, "flex_diameter": 200.0})
+        cad_tools.propose_ductline(default_size="400x300")
+        self.assertNotIn("flex_to_terminals", self.cad.requests[-1][1])
+        for kwargs in ({"flex_mm": 299}, {"flex_mm": 3001}, {"flex_diameter": 49}, {"flex_diameter": 1251},
+                       {"flex_to_terminals": "yes"}):
+            with self.assertRaises(cad_tools.CadToolError, msg=str(kwargs)):
+                cad_tools.propose_ductline(**kwargs)
+
     def test_ductline_refusals(self):
         for kwargs in ({"size_mode": "auto"}, {"preset": "supply"}, {"fill_cmh": 500}, {"terminals": []},
                        {"size_mode": "calculate", "preset": "gas"}, {"size_mode": "calculate", "fill_cmh": -1},

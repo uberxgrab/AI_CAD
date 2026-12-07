@@ -356,6 +356,7 @@ namespace HvacAiCadAddin.Commands
                 .Prop("ducts", (long)written.Ducts)
                 .Prop("fittings", (long)written.Fittings)
                 .Prop("taps", (long)written.Taps)
+                .Prop("flexes", (long)written.Flexes)
                 .Prop("lines_erased", (long)written.LinesErased)
                 .Prop("tags_cleared", (long)written.TagsCleared)
                 .EndObject();
@@ -393,6 +394,12 @@ namespace HvacAiCadAddin.Commands
                 options.WeldTolerance = args.WeldTolerance.Value;
             if (args.EraseLines.HasValue)
                 options.EraseLines = args.EraseLines.Value;
+            // L7: the flex option is not remembered either: absent means off, 1500 mm, D250.
+            options.FlexToTerminals = args.FlexToTerminals ?? false;
+            if (args.FlexMm.HasValue)
+                options.FlexMm = args.FlexMm.Value;
+            if (args.FlexDiameter.HasValue)
+                options.FlexDiameter = args.FlexDiameter.Value;
             // The remembered mode is not used: without size_mode the tool is what it was (the HVACNORM tags).
             options.SizeMode = args.SizeMode == "calculate" ? DuctLineSizeMode.Calculate
                 : args.SizeMode == "fixed" ? DuctLineSizeMode.Fixed : DuctLineSizeMode.Tags;
@@ -429,6 +436,8 @@ namespace HvacAiCadAddin.Commands
             // The reply of the default mode is what it was before phase E: size_mode is named only when it is not the HVACNORM tags.
             if (options.SizeMode != DuctLineSizeMode.Tags)
                 json.Prop("size_mode", options.SizeMode.ToString().ToLowerInvariant());
+            if (options.FlexToTerminals)
+                json.Prop("flex_to_terminals", true).Prop("flex_mm", options.FlexMm).Prop("flex_diameter", options.FlexDiameter);
             json.EndObject()
                 .Name("planned").BeginObject()
                 .Prop("runs", (long)(plan.Runs.Count - failed.Count))
@@ -436,6 +445,7 @@ namespace HvacAiCadAddin.Commands
                 .Prop("ducts", (long)plan.Runs.Where(r => r.Ok).Sum(r => r.Result.Straights.Count(s => s.Length > 1e-6)))
                 .Prop("fittings", (long)plan.Runs.Where(r => r.Ok).Sum(r => r.Result.Fittings.Count))
                 .Prop("tees", (long)plan.Tees)
+                .Prop("flexes", (long)plan.Runs.Count(r => r.Ok && r.Flex != null))
                 .Prop("untagged_lines", (long)plan.UntaggedCurves)
                 .EndObject()
                 .Name("failed_runs").BeginArray();

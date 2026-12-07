@@ -2308,6 +2308,15 @@ namespace HvacAiCadAddin.Bridge
 
         /// <summary>calculate only: the airflow of some terminals, each named by its position (nearest terminal within 500 mm).</summary>
         [DataMember(Name = "terminals", EmitDefaultValue = false)] public BridgeTerminalArgs[] Terminals;
+
+        /// <summary>L7: a straight flexible duct at every diffuser (leaf) end; absent = off.</summary>
+        [DataMember(Name = "flex_to_terminals", EmitDefaultValue = false)] public bool? FlexToTerminals;
+
+        /// <summary>Length of that flexible duct, 300-3000 mm (default 1500).</summary>
+        [DataMember(Name = "flex_mm", EmitDefaultValue = false)] public double? FlexMm;
+
+        /// <summary>Diameter of the flexible duct when it has no sized one, 50-1250 mm (default 250).</summary>
+        [DataMember(Name = "flex_diameter", EmitDefaultValue = false)] public double? FlexDiameter;
     }
 
     /// <summary>One terminal of a sizing proposal: its position (mm) and its airflow (CMH) or load (kW).</summary>
@@ -2746,6 +2755,11 @@ namespace HvacAiCadAddin.Bridge
                 return "preset, fill_cmh and terminals are only for size_mode = calculate.";
             if (args.FillCmh.HasValue && !(Finite(args.FillCmh.Value) && args.FillCmh.Value >= 0 && args.FillCmh.Value <= 1e7))
                 return "fill_cmh must be between 0 and 10000000 CMH.";
+            if (args.FlexMm.HasValue && !(Finite(args.FlexMm.Value) && args.FlexMm.Value >= 300 && args.FlexMm.Value <= 3000))
+                return "flex_mm must be between 300 and 3000 mm.";
+            if (args.FlexDiameter.HasValue && !(Finite(args.FlexDiameter.Value) && args.FlexDiameter.Value >= 50
+                && args.FlexDiameter.Value <= 1250))
+                return "flex_diameter must be between 50 and 1250 mm.";
             return CheckTerminals(args.Terminals, "cmh");
         }
 

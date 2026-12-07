@@ -63,11 +63,21 @@ namespace BridgeCoreTests
             Check.Equal("terminal without cmh", "bad_args", duct("{\"size_mode\":\"calculate\",\"terminals\":[{\"point\":[1,2]}]}"));
             Check.Equal("terminal with negative cmh", "bad_args", duct("{\"size_mode\":\"calculate\",\"terminals\":[{\"point\":[1,2],\"cmh\":-5}]}"));
             Check.Equal("terminal with kw for a duct", "bad_args", duct("{\"size_mode\":\"calculate\",\"terminals\":[{\"point\":[1,2],\"cmh\":5,\"kw\":2}]}"));
+            Check.Equal("flex args", "ack", duct("{\"flex_to_terminals\":true,\"flex_mm\":1234,\"flex_diameter\":200}"));
+            Check.Equal("flex_mm 300 and 3000", "ack", duct("{\"flex_mm\":300}") == "ack" && duct("{\"flex_mm\":3000}") == "ack" ? "ack" : "no");
+            Check.Equal("flex_mm 299", "bad_args", duct("{\"flex_mm\":299}"));
+            Check.Equal("flex_mm 3001", "bad_args", duct("{\"flex_mm\":3001}"));
+            Check.Equal("flex_diameter 49", "bad_args", duct("{\"flex_diameter\":49}"));
+            Check.Equal("flex_diameter 1251", "bad_args", duct("{\"flex_diameter\":1251}"));
+            Check.Equal("flex_to_terminals not a bool", "bad_args", duct("{\"flex_to_terminals\":\"yes\"}"));
             BridgeWork work;
             BridgeDuctLineArgs last = null;
+            BridgeDuctLineArgs flex = null;
             while ((work = hub.TakeNext()) != null)
             {
                 BridgeDuctLineArgs got = work.ArgsAs<BridgeDuctLineArgs>();
+                if (got.FlexMm == 1234)
+                    flex = got;
                 if (got.Terminals != null && got.Terminals.Length == 2)
                     last = got;
                 hub.Succeed(work, "{}");
@@ -75,6 +85,9 @@ namespace BridgeCoreTests
 
             Check.True("duct inputs kept", last != null && last.SizeMode == "calculate" && last.Preset == "return" && last.FillCmh == 800
                 && last.Terminals[0].Point[1] == -3000 && last.Terminals[0].Cmh == 1800 && last.Terminals[1].Cmh == 0);
+
+            Check.True("flex args kept", flex != null && flex.FlexToTerminals == true && flex.FlexDiameter == 200);
+            Check.True("flex args absent by default", last != null && !last.FlexToTerminals.HasValue && !last.FlexMm.HasValue && !last.FlexDiameter.HasValue);
 
             Func<string, string> water = args => Code(hub, "propose_water_sizes", args);
             Check.Equal("water, no args (pick, remembered settings)", "ack", water(null));

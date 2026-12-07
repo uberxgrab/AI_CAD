@@ -106,4 +106,5 @@ the AI never decides sizes. Out of scope: HVACWATERSIZE. Flexible ducts (L7): `p
   `FlexPartIds` (extracted from HVACFLEXDUCT's writer) on the run's layer and elevation, tag `HVACAI_UNITPART` ["", 0, flex, x<n>] (ids after
   the existing room "" / unit 0 ones), same transaction; preview in magenta, counts in the Yes/No prompt and the log. `propose_ductline`
   unchanged (new options default off). Add-in build clean; DuctCoreTests 5271 / HvacQtoCoreTests 19533 pass.
+- L7 done 07/12: `propose_ductline` args `flex_to_terminals` / `flex_mm` (300-3000) / `flex_diameter` (50-1250), absent = off / 1500 / 250 (dialog values not used); `bad_args` out of range; reply `settings` echo when on, `planned.flexes` / `written.flexes`; tests in `Step6ArgsTests.cs` (Bridge 3066 passed) and `test_bridge.py` (`test_ductline_flex_args_reach_the_bridge`; aitools / bridge / ai_hosts 99 OK).
 - L8 done 07/12: `tests/DuctCoreTests/DuctLineFlexTests.cs` (10 cases, 113 checks per culture; Duct suite 5610 passed, 0 failed under en-US / vi-VN / tr-TR), COMMANDS.md bullet, manual test T117. Scenario `ductline_flex` and the two-CAD run: machine Admin.

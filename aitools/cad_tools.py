@@ -459,11 +459,14 @@ def _terminals(terminals, value: str, high: float) -> list[dict] | None:
 def propose_ductline(default_size: str | None = None, default_layer: str | None = None,
                      weld_tolerance: float | None = None, erase_lines: bool | None = None, session: int | None = None,
                      mode: str | None = None, progress=None, size_mode: str | None = None, preset: str | None = None,
-                     fill_cmh: float | None = None, terminals: list[dict] | None = None) -> dict:
+                     fill_cmh: float | None = None, terminals: list[dict] | None = None,
+                     flex_to_terminals: bool | None = None, flex_mm: float | None = None,
+                     flex_diameter: float | None = None) -> dict:
     """HVACDUCTLINE on the selected single-line ducts. size_mode: tags (default: the HVACNORM tags, default_size for the
     rest), fixed (default_size everywhere) or calculate (phase E: the CAD sizing table opens for the USER, who checks the
     airflows and the sizes and presses Apply; preset supply | return | emergency | process, fill_cmh for terminals with no
-    reading and terminals = [{point: [x, y], cmh}] are only inputs to that table)."""
+    reading and terminals = [{point: [x, y], cmh}] are only inputs to that table). flex_to_terminals: a straight
+    flexible duct of flex_mm (300-3000, default 1500) at every diffuser end; flex_diameter (50-1250, default 250)."""
     mode = privacy.effective_mode(mode)
     sess = _session(session)
     args = {}
@@ -489,6 +492,14 @@ def propose_ductline(default_size: str | None = None, default_layer: str | None 
     rows = _terminals(terminals, "cmh", 1e7)
     if rows is not None:
         args["terminals"] = rows
+    if flex_to_terminals is not None:
+        if not isinstance(flex_to_terminals, bool):
+            raise CadToolError("flex_to_terminals must be true or false.")
+        args["flex_to_terminals"] = flex_to_terminals
+    for key, value, low, high in (("flex_mm", flex_mm, 300, 3000), ("flex_diameter", flex_diameter, 50, 1250)):
+        value = _range(key, value, low, high)
+        if value is not None:
+            args[key] = value
     out = _done(sess, mode, _call(sess, "propose_ductline", args, mode, progress), "propose_ductline")
     if size_mode == "calculate" and out.get("status") == "done":
         out["sizing_note"] = SIZING_NOTE
