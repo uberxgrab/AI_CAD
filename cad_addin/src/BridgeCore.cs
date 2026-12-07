@@ -2225,8 +2225,7 @@ namespace HvacAiCadAddin.Bridge
         public static readonly string[] LoadUnitsOps =
         {
             "set_type", "set_wm2", "set_safety", "set_model", "auto_model", "skip", "reset_units", "move_unit", "set_family", "set_variant", "set_flex",
-            "set_offset", "move_part", "reconnect_flex", "set_reach", "set_wall", "set_gap_along", "set_gap_across", "set_rows", "set_facing"
-            // B2: set_gap_back joins this list in B4 together with aitools LOAD_UNITS_REVIEW_OPS (test_bridge checks that the two lists agree)
+            "set_offset", "move_part", "reconnect_flex", "set_reach", "set_wall", "set_gap_along", "set_gap_across", "set_rows", "set_facing", "set_gap_back"
         };
 
         [DataMember(Name = "op", EmitDefaultValue = false)] public string Op;

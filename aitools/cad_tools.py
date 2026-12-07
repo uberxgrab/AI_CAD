@@ -918,10 +918,10 @@ def _unit_warnings(out: dict) -> dict:
     return out
 
 
-def _spacing_args(args: dict, wall_mm, gap_along_mm, gap_across_mm, rows, clearance, row_facing=None) -> None:
+def _spacing_args(args: dict, wall_mm, gap_along_mm, gap_across_mm, rows, clearance, row_facing=None, gap_back_mm=None) -> None:
     """Plan S6: the project defaults wall_mm (clearance = its old name), gap_along_mm, gap_across_mm, rows, validated; plan F3: row_facing."""
     try:
-        args.update(units.project_spacing(wall_mm, gap_along_mm, gap_across_mm, rows, clearance, row_facing))
+        args.update(units.project_spacing(wall_mm, gap_along_mm, gap_across_mm, rows, clearance, row_facing, gap_back_mm))
     except units.UnitsError as exc:
         raise CadToolError(str(exc)) from None
 
@@ -930,17 +930,17 @@ def propose_units(max_kw: float | None = None, max_units: int | None = None, cle
                   tolerance_pct: float | None = None, session: int | None = None, mode: str | None = None,
                   progress=None, family: str | None = None, rooms: list[dict] | None = None,
                   wall_mm: float | None = None, gap_along_mm: float | None = None, gap_across_mm: float | None = None,
-                  rows: int | None = None, row_facing: str | None = None) -> dict:
+                  rows: int | None = None, row_facing: str | None = None, gap_back_mm: float | None = None) -> dict:
     """HVACPLACEUNITS on the room outlines the user selected (rooms with an HVACAI_LOAD load): units chosen and
     placed in the add-in (family = the project default, rooms = [{room, family, model, units, variant, flex_mm, offset_mm, reach_mm, wall_mm, gap_along_mm,
-    gap_across_mm, rows, row_facing}] per room; project defaults wall_mm (clearance = old name), gap_along_mm, gap_across_mm, rows, row_facing; type / w_per_m2 are refused: the rooms already carry their load), preview + Yes/No in CAD (one undo group)."""
+    gap_across_mm, gap_back_mm, rows, row_facing}] per room; project defaults wall_mm (clearance = old name), gap_along_mm, gap_across_mm, gap_back_mm, rows, row_facing; type / w_per_m2 are refused: the rooms already carry their load), preview + Yes/No in CAD (one undo group)."""
     mode = privacy.effective_mode(mode)
     sess = _session(session)
     args: dict = {}
     for key, value in (("max_kw", max_kw), ("tolerance_pct", tolerance_pct)):
         if value is not None:
             args[key] = float(value)
-    _spacing_args(args, wall_mm, gap_along_mm, gap_across_mm, rows, clearance, row_facing)
+    _spacing_args(args, wall_mm, gap_along_mm, gap_across_mm, rows, clearance, row_facing, gap_back_mm)
     if max_units is not None:
         args["max_units"] = int(max_units)
     _family_args(args, family, rooms)
@@ -952,7 +952,7 @@ def propose_load_units(safety_factor: float | None = None, max_kw: float | None 
                        session: int | None = None, mode: str | None = None, progress=None,
                        family: str | None = None, rooms: list[dict] | None = None,
                        wall_mm: float | None = None, gap_along_mm: float | None = None, gap_across_mm: float | None = None,
-                       rows: int | None = None, row_facing: str | None = None) -> dict:
+                       rows: int | None = None, row_facing: str | None = None, gap_back_mm: float | None = None) -> dict:
     """HVACLOADUNITS on the room outlines the user selected (HVAC-ROOM from propose_rooms / HVACROOMS): heat_load runs in the
     add-in (room type from the name, area x W/m2 x safety factor; the W/m2 table is a PLACEHOLDER), the cassettes are chosen
     and placed as DRAFTS, ONE review window opens in CAD (type, W/m2, kW, model, units per room; the user edits, moves units,
@@ -974,7 +974,7 @@ def propose_load_units(safety_factor: float | None = None, max_kw: float | None 
     for key, value in (("max_kw", max_kw), ("tolerance_pct", tolerance_pct)):
         if value is not None:
             args[key] = float(value)
-    _spacing_args(args, wall_mm, gap_along_mm, gap_across_mm, rows, clearance, row_facing)
+    _spacing_args(args, wall_mm, gap_along_mm, gap_across_mm, rows, clearance, row_facing, gap_back_mm)
     if max_units is not None:
         args["max_units"] = int(max_units)
     _family_args(args, family, rooms, loads=True)
@@ -1049,7 +1049,7 @@ def move_unit(room: str | None = None, unit: int | None = None, target="pick", o
 ROOM_REVIEW_OPS = ("rename", "shaft", "set_type", "delete", "move_vertex")
 LOAD_UNITS_REVIEW_OPS = ("set_type", "set_wm2", "set_safety", "set_model", "auto_model", "skip", "reset_units", "move_unit",
                          "set_family", "set_variant", "set_flex", "set_offset", "move_part", "reconnect_flex", "set_reach",
-                         "set_wall", "set_gap_along", "set_gap_across", "set_rows", "set_facing")
+                         "set_wall", "set_gap_along", "set_gap_across", "set_rows", "set_facing", "set_gap_back")
 def boolean(value) -> bool:
     """A review op flag (keep_diffusers): true / false, also as text; anything else is refused."""
     if isinstance(value, bool):
@@ -1255,12 +1255,12 @@ def get_unit_profiles() -> dict:
 def set_unit_profile(room_type: str, family: str | None = None, variant: str | None = None, flex_mm: float | None = None,
                      offset_mm: float | None = None, reach_mm: float | None = None, wall_mm: float | None = None,
                      gap_along_mm: float | None = None, gap_across_mm: float | None = None, rows: int | None = None,
-                     row_facing: str | None = None) -> dict:
+                     row_facing: str | None = None, gap_back_mm: float | None = None) -> dict:
     """Edits one room type of unit_profiles.json (the given fields only; refused values change nothing). The add-in uses
     the new values from its next placement; units already placed or drafted are not redone."""
     try:
         return units.set_profile(room_type, family, variant, flex_mm, offset_mm, reach_mm, wall_mm, gap_along_mm,
-                                  gap_across_mm, rows, row_facing)
+                                  gap_across_mm, rows, row_facing, gap_back_mm)
     except units.UnitsError as exc:
         raise CadToolError(str(exc)) from None
 

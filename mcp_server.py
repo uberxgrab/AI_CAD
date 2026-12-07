@@ -493,7 +493,7 @@ def propose_units(max_kw: float | None = None, max_units: int | None = None, cle
                   ctx: Context | None = None, family: str | None = None,
                   rooms: list[dict] | None = None, wall_mm: float | None = None, gap_along_mm: float | None = None,
                   gap_across_mm: float | None = None, rows: int | None = None,
-                  row_facing: str | None = None) -> CadToolResult:
+                  row_facing: str | None = None, gap_back_mm: float | None = None) -> CadToolResult:
     """HVACPLACEUNITS on the room outlines the user selected in CAD (rooms with a load from propose_loads; others are
     listed in rooms_without_load): per room the smallest Daikin cassette (FCU-CAS-n kW of the template) covering the
     load within tolerance_pct (default 3), split into equal units above max_kw (default 16 kW, index 140) up to
@@ -503,7 +503,7 @@ def propose_units(max_kw: float | None = None, max_units: int | None = None, cle
     IU-DUCT, IU-AP-TRAN, IU-TU-DUNG, IDU; default the dialog's, the cassette); rooms = [{room: id, family, variant,
     flex_mm}] gives a room its own family, and for a ducted / packaged unit the assembly variant (1, 2, ...; default the
     room type's profile) and the flexible duct length (300-3000 mm); also model (unit kW of the room's family, e.g. 7.1; smaller
-    than the load = placed with a warning), units (count), offset_mm (ducted unit to wall), wall_mm / gap_along_mm / gap_across_mm / rows / row_facing (this room's spacing, see below) and reach_mm (300-30000: distance
+    than the load = placed with a warning), units (count), offset_mm (ducted unit to wall), wall_mm / gap_along_mm / gap_across_mm / gap_back_mm / rows / row_facing (this room's spacing, see below) and reach_mm (300-30000: distance
     from the unit body to its farthest supply diffuser; the straight rigid REC_ duct is lengthened first, then the flexible
     ducts, only as far as the room allows; shorter than the sample = the rigid duct is cut, never below 200 mm; default the
     profile's, else as the sample). type / w_per_m2 are refused (use propose_loads rooms). Ids not found are listed in
@@ -515,12 +515,15 @@ def propose_units(max_kw: float | None = None, max_units: int | None = None, cle
     rows (each 0 = automatic equal spread, else 300-10000; 1-299 is refused); rows = number of rows (0 = automatic: wall /
     ceiling / floor units and ducted units use one row; 1-10). row_facing = same | face | back (ducted units and cassettes
     only; same = all rows one way; face / back = rows alternate head to head / back to back, gap_across_mm default 3000).
+    gap_back_mm (0 = not set, else 300-10000) = the clear distance between two rows that stand back to back (rear to rear):
+    gap_across_mm then applies to the face-to-face pairs only; measured between the nearest solid parts (unit body rear edge
+    or diffuser / grille edge). Without back-to-back rows (row_facing same, one row) it has no effect (a note is returned).
     Precedence: the room's own item or
     review row > the project values of this call > the room type (get_unit_profiles) > the defaults. Gaps win over the wall
     distance, with a warning. clearance = old name of wall_mm for non-ducted units; ducted units use wall_mm only (both given and different is refused).
     An unknown variant is refused with the list of valid ones."""
     return cad_tools.propose_units(max_kw, max_units, clearance, tolerance_pct, session, privacy_mode, _progress(ctx),
-                                   family, rooms, wall_mm, gap_along_mm, gap_across_mm, rows, row_facing)
+                                   family, rooms, wall_mm, gap_along_mm, gap_across_mm, rows, row_facing, gap_back_mm)
 
 
 @cad_tool(read_only=False)
@@ -530,7 +533,7 @@ def propose_load_units(safety_factor: float | None = None, max_kw: float | None 
                        ctx: Context | None = None, family: str | None = None,
                        rooms: list[dict] | None = None, wall_mm: float | None = None, gap_along_mm: float | None = None,
                        gap_across_mm: float | None = None, rows: int | None = None,
-                       row_facing: str | None = None) -> CadToolResult:
+                       row_facing: str | None = None, gap_back_mm: float | None = None) -> CadToolResult:
     """HVACLOADUNITS on the room outlines (HVAC-ROOM, from propose_rooms / HVACROOMS) the user selected in CAD: ONE
     review window for the loads AND the indoor units. heat_load runs in the add-in (room type from the name, load = area
     x W/m2 x safety factor; the W/m2 table holds PLACEHOLDER values: always say so), the Daikin cassettes are chosen and
@@ -545,21 +548,21 @@ def propose_load_units(safety_factor: float | None = None, max_kw: float | None 
     A second review is refused while one is open in the drawing. safety_factor 0.5-3, max_kw, max_units, clearance (= wall_mm of non-ducted units only),
     tolerance_pct as in propose_loads / propose_units (not passed = the dialogs' remembered values; nothing is saved).
     family and rooms = [{room: id, type, w_per_m2, family, model, units, variant, flex_mm, offset_mm, reach_mm, wall_mm, gap_along_mm,
-    gap_across_mm, rows, row_facing}] as in propose_units
+    gap_across_mm, gap_back_mm, rows, row_facing}] as in propose_units
     plus the room type and W/m2 per room; they are applied as the window's own edits, the user changes them there;
     room_options_refused / rooms_not_found list what could not be applied.
     Spacing (plan S6, all optional): wall_mm = minimum distance to EVERY wall (0-5000; for ducted units measured to the supply
     diffuser EDGES; default 0 for wall units, 2000 for the other non-ducted families; ducted: when wall_mm is not set at any level
     the old offset_mm is used); gap_along_mm = clear distance between neighbours in a row, gap_across_mm = between
     rows (each 0 = automatic equal spread, else 300-10000; 1-299 is refused); rows = number of rows (0 = automatic: wall /
-    ceiling / floor units and ducted units use one row; 1-10). row_facing = same | face | back as in propose_units.
+    ceiling / floor units and ducted units use one row; 1-10). row_facing = same | face | back and gap_back_mm (0 or 300-10000, back-to-back rows) as in propose_units.
     Precedence: the room's own item or
     review row > the project values of this call > the room type (get_unit_profiles) > the defaults. Gaps win over the wall
     distance, with a warning. clearance = old name of wall_mm for non-ducted units; ducted units use wall_mm only (both given and different is refused).
     review=false is refused: propose_loads then propose_units stay as the Yes/No flow."""
     return cad_tools.propose_load_units(safety_factor, max_kw, max_units, clearance, tolerance_pct, review, session,
                                         privacy_mode, _progress(ctx), family, rooms, wall_mm, gap_along_mm,
-                                        gap_across_mm, rows, row_facing)
+                                        gap_across_mm, rows, row_facing, gap_back_mm)
 
 
 @cad_tool(read_only=False)
@@ -594,7 +597,7 @@ def review_read(review_id: str | None = None, kind: str | None = None, session: 
     Rows come in the window's order (floor left to right then top to bottom, rows top to bottom, left to right) and each
     has `floor` (the number in the id: room 203 is on floor 2); rooms may carry floor_warnings (duplicate / unreadable
     HVAC-FLOOR frame numbers). Ids are floor ids ("101"); an id given in an open review stays until Commit renumbers.
-    load_units rows also carry wall_mm / gap_along_mm / gap_across_mm / rows / row_facing (the row's own values) and `variants` (the
+    load_units rows also carry wall_mm / gap_along_mm / gap_across_mm / gap_back_mm / rows / row_facing (the row's own values; gap_back_mm only when set), `unit_kw_total` (model kW x units of the row, null without a choice) and `variants` (the
     assembly ids valid for the row's family: set_variant and rooms[].variant refuse any other id and list the valid ones)."""
     return cad_tools.review_read(review_id, session, privacy_mode, _progress(ctx), kind)
 
@@ -609,7 +612,7 @@ def review_edit(review_id: str | None, ops: list[dict], kind: str | None = None,
     auto_model, skip, reset_units, move_unit(index, x, y, keep_diffusers: true = the supply diffusers stay, the rigid duct
     between takes the move, then the flexes), set_family(family), set_variant(variant), set_flex(value mm),
     set_offset(value mm), set_wall(value mm 0-5000), set_gap_along(value mm), set_gap_across(value mm) (0 = automatic, else
-    300-10000; 1-299 is accepted with a warning), set_rows(value 0-10, 0 = automatic), set_facing(value same | face | back, none = not set)
+    300-10000; 1-299 is accepted with a warning), set_rows(value 0-10, 0 = automatic), set_facing(value same | face | back, none = not set), set_gap_back(value mm, 0 or 300-10000, none / empty = not set: back-to-back row gap)
     (spacing of the row's units, see propose_units), set_reach(value mm 300-30000, 0 = the profile's: unit to supply diffusers, the assemblies are
     redrawn where the units stand, rigid duct first then flexible ducts, within the room), move_part(index, part e.g. "p4",
     x, y: one box / VCD / diffuser of the unit's assembly), reconnect_flex (redraw the row's flexible ducts between their
@@ -649,7 +652,7 @@ def get_unit_profiles() -> UnitProfilesResult:
     family, the assembly variant (id = number of supply diffusers, 1, 2, ...), the flexible duct length flex_mm
     (300-3000), the unit offset from the wall offset_mm and the unit to supply diffuser distance reach_mm (0 = as the
     sample assembly) that ducted / packaged units use when placed by propose_units / propose_load_units. Also wall_mm /
-    gap_along_mm / gap_across_mm / rows / row_facing per room type when the file sets them (null = not set; see propose_units for their
+    gap_along_mm / gap_across_mm / gap_back_mm / rows / row_facing per room type when the file sets them (null = not set; see propose_units for their
     meaning). Also lists the catalog family names."""
     return cad_tools.get_unit_profiles()
 
@@ -659,19 +662,19 @@ def set_unit_profile(room_type: str, family: str | None = None, variant: str | N
                      flex_mm: float | None = None, offset_mm: float | None = None,
                      reach_mm: float | None = None, wall_mm: float | None = None, gap_along_mm: float | None = None,
                      gap_across_mm: float | None = None, rows: int | None = None,
-                     row_facing: str | None = None) -> UnitProfileEditResult:
+                     row_facing: str | None = None, gap_back_mm: float | None = None) -> UnitProfileEditResult:
     """Edits one room type of unit_profiles.json (no CAD needed; this writes the file in the repository, say so):
     room_type bedroom | living | office | meeting | corridor | other; family a catalog name (see get_unit_profiles),
     variant the assembly id (1, 2, 4, 1b), flex_mm 300-3000, offset_mm 0-5000 (distance of the unit from the wall),
     reach_mm 300-30000 (distance from the unit to its farthest supply diffuser: the rigid duct is lengthened first, then the
     flexible ducts, within the room) or 0 (as the sample assembly).
-    wall_mm 0-5000, gap_along_mm / gap_across_mm 0 or 300-10000, rows 0-10, row_facing same | face | back: the room type's
+    wall_mm 0-5000, gap_along_mm / gap_across_mm / gap_back_mm 0 or 300-10000, rows 0-10, row_facing same | face | back: the room type's
     spacing (meanings in propose_units);
     written on the profile (ducted families) and in the file's "layout" block (other families).
     Only the fields passed change; a refused value changes nothing. The new values apply to the NEXT placement (units
     already placed or drafted are not redone). Returns before / after and the changed fields."""
     return cad_tools.set_unit_profile(room_type, family, variant, flex_mm, offset_mm, reach_mm, wall_mm, gap_along_mm,
-                                      gap_across_mm, rows, row_facing)
+                                      gap_across_mm, rows, row_facing, gap_back_mm)
 
 
 @cad_tool(read_only=False)
@@ -786,13 +789,13 @@ Làm việc trên bản vẽ ĐANG MỞ trong CAD (cầu nối AI):
       phòng (máy giấu trần: variant = số miệng gió cấp, flex_mm = ống mềm 300-3000 mm; không nêu thì lấy hồ sơ của loại
       phòng). Người dùng vẫn quyết định trong CAD (Yes/No hoặc cửa sổ duyệt). get_unit_profiles xem hồ sơ từng loại phòng
       (bedroom, living, office, meeting, corridor, other); set_unit_profile(room_type, family, variant, flex_mm, offset_mm,
-      reach_mm + 4 giá trị bố trí)
+      reach_mm + bố trí)
       sửa file unit_profiles.json trong kho (nói rõ với người dùng; áp dụng cho lần đặt kế tiếp, không làm lại dàn đã đặt).
       Theo từng phòng (chỉ lần gọi này): propose_loads rooms=[room, type, w_per_m2]; propose_units rooms thêm model (kW của
       họ dàn), units, offset_mm, reach_mm (khoảng cách máy tới miệng gió cấp xa nhất, 300-30000 mm: kéo dài ống gió cứng
       trước, rồi ống mềm, trong giới hạn phòng; trong cửa sổ duyệt là op set_reach, cột Reach mm); propose_load_units nhận
       cả type, w_per_m2. Dàn nhỏ hơn tải vẫn đặt, có cảnh báo: nói lại.
-      Bố trí: wall_mm, gap_along_mm, gap_across_mm (0 hoặc 300-10000), rows (0 = tự động), row_facing (same | face | back), xem mô tả tool; variant sai bị từ chối.
+      Bố trí: wall_mm, gap_along_mm, gap_across_mm, gap_back_mm (0 hoặc 300-10000), rows (0 = tự động), row_facing (same | face | back), xem mô tả tool; variant sai bị từ chối.
       Khi cửa sổ duyệt đang mở: review_read(review_id) đọc các dòng, review_edit(review_id, ops) sửa theo yêu cầu của người
       dùng; Commit / Cancel luôn do NGƯỜI DÙNG bấm. Nếu người dùng tự mở cửa sổ bằng lệnh gõ (HVACROOMS / HVACREVIEW /
       HVACLOADUNITS) thì gọi KHÔNG có review_id, kèm kind="rooms" | "load_units" (cad_drawing_info cho biết review_windows);

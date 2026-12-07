@@ -150,9 +150,9 @@ class UnitProfileTests(Base):
     def test_set_profile_spacing_s6(self):
         before = self.file.read_text(encoding="utf-8")
         rows = {r["room_type"]: r for r in cad_tools.get_unit_profiles()["room_types"]}
-        self.assertEqual([rows["office"][k] for k in units.SPACING_FIELDS], [None] * 4)
+        self.assertEqual([rows["office"][k] for k in units.SPACING_FIELDS], [None] * len(units.SPACING_FIELDS))
         out = cad_tools.set_unit_profile("office", wall_mm=1000, gap_along_mm=600, gap_across_mm=0, rows=2)
-        self.assertEqual(out["changed"], list(units.SPACING_FIELDS))
+        self.assertEqual(out["changed"], [k for k in units.SPACING_FIELDS if k != "gap_back_mm"])
         data = json.loads(self.file.read_text(encoding="utf-8"))
         want = {"wall_mm": 1000, "gap_along_mm": 600, "gap_across_mm": 0, "rows": 2}
         self.assertEqual({k: data["profiles"]["office"][k] for k in want}, want)   # ducted families read the profile
@@ -191,6 +191,30 @@ class UnitProfileTests(Base):
         with self.assertRaisesRegex(units.UnitsError, "row_facing"):
             units.room_options([{"room": "R1"}])
 
+    def test_set_profile_gap_back_b4(self):
+        out = cad_tools.set_unit_profile("meeting", gap_back_mm=1500)
+        self.assertEqual(out["changed"], ["gap_back_mm"])
+        data = json.loads(self.file.read_text(encoding="utf-8"))
+        self.assertEqual(data["profiles"]["meeting"]["gap_back_mm"], 1500)
+        self.assertEqual(data["layout"]["meeting"]["gap_back_mm"], 1500)
+        self.assertEqual(units.serialize(data), self.file.read_text(encoding="utf-8"))
+        rows = {r["room_type"]: r for r in cad_tools.get_unit_profiles()["room_types"]}
+        self.assertEqual(rows["meeting"]["gap_back_mm"], 1500)
+        self.assertIsNone(rows["bedroom"]["gap_back_mm"])
+        before = self.file.read_text(encoding="utf-8")
+        for bad in (299, 10001, -5, "wide"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(cad_tools.CadToolError):
+                    cad_tools.set_unit_profile("bedroom", gap_back_mm=bad)
+        self.assertEqual(self.file.read_text(encoding="utf-8"), before)
+
+    def test_room_options_gap_back_b4(self):
+        self.assertEqual(units.room_options([{"room": "R1", "gap_back_mm": 800}]), [{"room": "R1", "gap_back_mm": 800.0}])
+        self.assertEqual(units.room_options([{"room": "R1", "gap_back_mm": 0}]), [{"room": "R1", "gap_back_mm": 0.0}])
+        for bad in (100, 10001):
+            with self.assertRaisesRegex(units.UnitsError, r"rooms\[0\]\.gap_back_mm"):
+                units.room_options([{"room": "R1", "gap_back_mm": bad}])
+        self.assertEqual(units.project_spacing(gap_back_mm=600), {"gap_back_mm": 600.0})
     def test_room_options_spacing_s6(self):
         rows = units.room_options([{"room": "R1", "wall_mm": 0, "gap_along_mm": 300, "gap_across_mm": 0, "rows": 4}])
         self.assertEqual(rows, [{"room": "R1", "wall_mm": 0.0, "gap_along_mm": 300.0, "gap_across_mm": 0.0, "rows": 4}])

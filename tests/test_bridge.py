@@ -1047,6 +1047,34 @@ class Step6Tests(Base):
                     cad_tools.review_edit(review_id, [{"op": "set_facing", "id": "R2", "value": value}])
         self.assertEqual(len(seen), sent)
 
+    def test_units_gap_back_args_b4(self):
+        self.cad.handlers["propose_units"] = lambda a: (["waiting_yes_no"], {"data": {"answer": "no", "rooms": 1, "units": 1}})
+        cad_tools.propose_units(gap_back_mm=1200, rooms=[{"room": "R2", "gap_back_mm": 600}], mode="redact")
+        self.assertEqual(self.cad.requests[-1][1], {"gap_back_mm": 1200.0, "rooms": [{"room": "R2", "gap_back_mm": 600.0}]})
+        seen = []
+        self.cad.handlers["propose_load_units"] = self.load_units_handler(seen)
+        cad_tools.propose_load_units(gap_back_mm=0, rooms=[{"room": "R3", "gap_back_mm": 900}], mode="redact")
+        self.assertEqual(seen, [{"gap_back_mm": 0.0, "rooms": [{"room": "R3", "gap_back_mm": 900.0}]}])
+        count = len(self.cad.requests)
+        for bad in ({"gap_back_mm": 299}, {"gap_back_mm": 10001}, {"rooms": [{"room": "R2", "gap_back_mm": 100}]}):
+            for call in (cad_tools.propose_units, cad_tools.propose_load_units):
+                with self.subTest(bad=bad, tool=call.__name__):
+                    with self.assertRaises(cad_tools.CadToolError):
+                        call(mode="redact", **bad)
+        self.assertEqual(len(self.cad.requests), count)
+
+    def test_review_edit_set_gap_back_b4(self):
+        seen = []
+        self.cad.handlers["propose_load_units"] = self.load_units_handler()
+        review_id = cad_tools.propose_load_units()["review_id"]
+        self.cad.handlers["review_edit"] = lambda a: (seen.append(a) or [], {"data": {
+            "answer": "edited", "applied": 1, "refused": 0, "results": [], "review_id": a["review_id"], "kind": "load_units",
+            "rows": [{"id": "R2", "gap_back_mm": 1500, "unit_kw_total": 14.2}], "undo": "U once"}})
+        out = cad_tools.review_edit(review_id, [{"op": "set_gap_back", "id": "R2", "value": 1500}])
+        self.assertEqual(seen[-1]["ops"][0]["op"], "set_gap_back")
+        self.assertEqual(seen[-1]["ops"][0]["id"], "R2")
+        self.assertEqual(out["rows"][0]["gap_back_mm"], 1500)
+        self.assertEqual(out["rows"][0]["unit_kw_total"], 14.2)
     def test_units_and_routes_args(self):
         self.cad.handlers["propose_units"] = lambda a: (["waiting_yes_no"], {"data": {
             "answer": "no", "rooms": 2, "units": 3, "items": [{"room": "R2", "name": "CÔNG TY ACME"}]}})
