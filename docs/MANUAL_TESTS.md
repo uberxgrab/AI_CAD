@@ -1506,3 +1506,15 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 - Ghi chú:
 
 - Các bước và mong đợi: mở `HVACLOADUNITS` với ít nhất bốn phòng, trong đó có một phòng không làm lạnh (WC, các ô Wall / Huong chỉ đọc). Chọn nhiều dòng bằng Shift và bằng Ctrl (có cả dòng WC). (1) Bấm chuột trái (không giữ Shift / Ctrl) vào ô Wall của một dòng đang được chọn: vùng chọn giữ nguyên, ô vào chế độ sửa; gõ 500, Enter: mọi dòng được chọn có Wall 500 (in đậm), dòng WC bỏ qua, dòng trạng thái báo "Edited X rows, skipped Y."; vùng chọn vẫn giữ sau khi bảng nạp lại. (2) Bấm vào ô Family rồi ô Huong (danh sách) của một dòng đang chọn: danh sách mở ngay, chọn một giá trị: mọi dòng được chọn đổi theo. (3) Làm lại bằng F2 trên ô hiện hành (không dùng chuột). (4) Esc khi đang sửa: không dòng nào đổi. (5) Một lần `U` hoàn tác cả lô (mọi dòng về giá trị cũ, dàn về chỗ cũ). (6) Bấm vào một dòng chưa được chọn, hoặc vào cột Room / m2 / kW: chỉ chọn một dòng như trước. Tự động: ReviewSpike "D1 multi" (AutoCAD 2024 headless, đạt; phần ô chỉ đọc và vùng chọn chạy trong bộ ZWCAD `palette`).
+
+### T115. `HVACDUCTLINE` tính theo lưu lượng: cửa gió nằm dưới đường ống thẳng (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: vẽ một đường pline thẳng dài (khoảng 10 m) đi qua 2-3 block cửa gió (tên block chứa diffuser / linear / grill), mỗi cửa gió cách đường ống không quá 400 mm, không tách nhánh. Chạy `HVACDUCTLINE`, chọn tính theo lưu lượng, chọn đầu quạt. (1) Bảng sizing có thêm các dòng cửa gió "inline" (ngoài dòng đầu cuối), mỗi dòng đọc được lưu lượng từ block; (2) sau khi Apply, ống giảm cỡ sau mỗi cửa gió theo lưu lượng còn lại; (3) côn thu bắt đầu cách mép hạ lưu của cửa gió 50 mm (không nằm dưới cửa gió); (4) cửa gió cách ống quá 400 mm hoặc gần đầu cuối ống không tạo dòng inline.
+
+### T116. `HVACDUCTLINE`: nhánh rẽ vuông trên ống chính có giảm cỡ (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: ống chính giảm cỡ ngay sau nhánh rẽ vuông (ví dụ 600 xuống 400, nhánh 300). (1) Côn thu bắt đầu sau mép hạ lưu của chân rẽ cộng 50 mm, không chồng lên chân rẽ; (2) nếu đoạn ống sau nút quá ngắn thì côn giữ tại nút và dòng lệnh / báo cáo có cảnh báo "stays at the node"; (3) nếu chân rẽ quá gần cút phía trước (không đủ đoạn thẳng thượng lưu) thì có cảnh báo "does not fit on the main before it" tại điểm rẽ, hình học không đổi.

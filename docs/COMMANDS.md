@@ -346,6 +346,7 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
     `test_bridge`). Scenarios `loadunits_reach`, `loadunits_keep_diffusers` (not yet run). Manual T84-T87.
 - `HVACDUCTLINE`: headless-verified on both CADs; dialogs / pick need in-CAD tests (T57-T58). `HVACWATERSIZE`: T59-T60.
   `HVACDUCTCHECK`: core and scenario `ductcheck` verified on AutoCAD; colours and the Enter wait need T63.
+- `HVACDUCTLINE` inline diffusers and reducer shift (L1-L4, 07/12, `docs/DUCTLINE_FIX_PLAN.md`): a diffuser block (true name passes `AssemblyExtractor.IsDiffuserName`) within 400 mm of a segment's interior becomes an inline terminal (a node of the tree, split or welded to an inner node; its airflow is read like a leaf's and appears in the sizing table as "inline diffuser"). A reducer after a square tap or inline diffuser starts d = downstream half of the tap (rect Wb/2, round (D + RoundTapBaseExtra)/2) or half the diffuser footprint along the duct (300 mm unknown), + 50 mm (`ReducerClearance`) from the node; too short = it stays at the node with a report; a tap that does not fit on the straight duct upstream (`TapFits`) gives a report. Tests `DuctLineInlineTests` (core); manual T115-T116.
 - `HVACSTRETCH`: works in AutoCAD and (by hand) ZWCAD.
 
 ## `HVACSTRETCH` design decisions

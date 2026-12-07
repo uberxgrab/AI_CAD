@@ -144,6 +144,7 @@ manually. Counts and history: `docs/TESTING.md` ("Latest counts").
    - `docs/REVIEW_REOPEN_PLAN.md` (`HVACREVIEW` reopen): V1-V5 done; left: scenarios `review_reopen`, `review_reopen_cancel`, `bridge_rooms_reopen`, `bridge_rooms_reopen_cancel`, `bridge_rooms_reopen_refused` not run; manual T99-T101.
    - `docs/ROOM_ORDER_PLAN.md` (room order, floor ids): O0-O5 done; left: regenerate scripted expectations with `R<n>` / `U<n>` ids on machine Admin; manual T107-T112.
    - `docs/UNIT_FACING_PLAN.md` (unit row facing): F0-F4 done; left: run scenarios `units_ducted_rows_face`, `units_ducted_rows_back`, `units_cassette_rows_back`, `loadunits_set_facing` and regenerate `routedraft` / `bridge_routes` expectations on machine Admin; manual T103-T105.
+   - `docs/DUCTLINE_FIX_PLAN.md` (`HVACDUCTLINE` inline diffusers, reducer clear of the tap): L1-L4 done; left: regenerate and run `ductline` / `ductline_sized` / `bridge_ductline` expectations on machine Admin; manual T115-T116.
 4. Define a common MEP object/quantity schema before expanding takeoff. Replace the placeholder W/m² values when the user sends
    their table. Establish labelled drawing-error examples before adding AI prediction.
 

@@ -65,5 +65,5 @@ the AI never decides sizes. Out of scope: HVACWATERSIZE.
 - L2 done 07/12: `Layout` records reducer shifts (`ReducerShift`, `ApplyShifts`: trial solve, dropped with a report when the run
   no longer fits) and `CheckTaps` (`TapFits` on the straight duct upstream, report only); inserted pieces in `DuctLineRun.ExtraPieces`
   (no label in `DuctLineWriter`). Four existing DuctCoreTests checks updated to the new geometry (dl size change, a2 drawn sizes).
-- L3: pending.
-- L4: pending.
+- L3 done 07/12: `tests/DuctCoreTests/DuctLineInlineTests.cs` (10 cases, about 80 checks; Duct suite 5271 passed, 0 failed under en-US / vi-VN / tr-TR).
+- L4 done 07/12: `docs/COMMANDS.md` bullet, manual tests T115-T116. Scripted expectations `ductline` / `ductline_sized` and the two-CAD run: machine Admin.
