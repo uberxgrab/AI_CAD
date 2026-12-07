@@ -334,6 +334,8 @@ namespace HvacAiCadAddin.Review
         private void Fill()
         {
             string keep = SelectedId();
+            int firstRow = _grid.FirstDisplayedScrollingRowIndex;
+            int hOffset = _grid.HorizontalScrollingOffset;
             _filling = true;
             try
             {
@@ -349,12 +351,15 @@ namespace HvacAiCadAddin.Review
                 }
 
                 _grid.ClearSelection();
+                int keptIndex = -1;
                 if (keep != null)
                 {
-                    int index = IndexOf(keep);
-                    if (index >= 0)
-                        _grid.Rows[index].Selected = true;
+                    keptIndex = IndexOf(keep);
+                    if (keptIndex >= 0)
+                        _grid.Rows[keptIndex].Selected = true;
                 }
+
+                GridScroll.Restore(_grid, firstRow, hOffset, keptIndex);
             }
             finally
             {
@@ -1042,6 +1047,8 @@ namespace HvacAiCadAddin.Review
         private void Fill()
         {
             string keep = SelectedKey();
+            int firstRow = _grid.FirstDisplayedScrollingRowIndex;
+            int hOffset = _grid.HorizontalScrollingOffset;
             _filling = true;
             try
             {
@@ -1143,12 +1150,15 @@ namespace HvacAiCadAddin.Review
                 }
 
                 _grid.ClearSelection();
+                int keptIndex = -1;
                 if (keep != null)
                 {
-                    int index = IndexOf(keep);
-                    if (index >= 0)
-                        _grid.Rows[index].Selected = true;
+                    keptIndex = IndexOf(keep);
+                    if (keptIndex >= 0)
+                        _grid.Rows[keptIndex].Selected = true;
                 }
+
+                GridScroll.Restore(_grid, firstRow, hOffset, keptIndex);
             }
             finally
             {
@@ -1194,6 +1204,41 @@ namespace HvacAiCadAddin.Review
             if (info == null)
                 throw new InvalidOperationException("Control.OnClick not found");
             info.Invoke(button, new object[] { EventArgs.Empty });
+        }
+    }
+
+    /// <summary>Keeps the scroll position of a grid that is rebuilt (Rows.Clear + Add), so an edit does not jump to the top.</summary>
+    internal static class GridScroll
+    {
+        internal static void Restore(DataGridView grid, int firstRow, int hOffset, int selectedIndex)
+        {
+            if (!grid.IsHandleCreated || grid.Rows.Count == 0)
+                return;
+            try
+            {
+                if (firstRow >= 0)
+                    grid.FirstDisplayedScrollingRowIndex = Math.Min(firstRow, grid.Rows.Count - 1);
+                if (selectedIndex >= 0 && selectedIndex < grid.Rows.Count && !grid.Rows[selectedIndex].Displayed)
+                    grid.FirstDisplayedScrollingRowIndex = selectedIndex;
+            }
+            catch (InvalidOperationException)
+            {
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+            }
+
+            try
+            {
+                if (hOffset > 0)
+                    grid.HorizontalScrollingOffset = hOffset;
+            }
+            catch (InvalidOperationException)
+            {
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+            }
         }
     }
 }

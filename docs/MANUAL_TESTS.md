@@ -1494,3 +1494,9 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 - Ghi chú:
 
 - Các bước và mong đợi: bản vẽ cũ có hai phòng cùng mã R1 (hai lần `HVACROOMS` trước 06/12, hai tầng khác nhau), mỗi phòng có dàn đặt (`HVACPLACEUNITS`, kể cả dàn giấu trần có hộp, cửa gió, ống mềm). `HVACREVIEW`, chọn chỉ một phòng R1, mở lại, Commit: (1) phòng đó đổi sang mã theo tầng (1xx hoặc 2xx), dòng lệnh báo số đối tượng dàn được cập nhật; (2) `LIST` một dàn và một bộ phận của phòng đó: `HVACAI_PLACED` / `HVACAI_UNITPART` mang mã mới; (3) dàn và bộ phận của phòng R1 kia vẫn mang R1; (4) phòng có mã duy nhất (ví dụ R2) mở lại vẫn đổi mã cho mọi dàn của nó như trước. Một lần `U` hoàn tác cả Commit. Tự động: lõi `RoomsCoreTests` "unit ids of a reopened room when two rooms share its old id" (đạt).
+
+### T113. Cuộn danh sách giữ nguyên sau khi sửa một dòng cuối danh sách (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: mở `HVACREVIEW` và `HVACLOADUNITS` với nhiều phòng (đủ để có thanh cuộn). Cuộn xuống cuối danh sách (và sang phải trong `HVACLOADUNITS`), sửa một ô của dòng gần cuối (tên, loại, W/m², số dàn, ...): sau khi sửa, bảng giữ nguyên vị trí cuộn (không nhảy về đầu), dòng vừa sửa vẫn nhìn thấy và vẫn được chọn. Lặp lại khi đổi bộ lọc hoặc khi AI sửa dòng đó bằng `review_edit`: dòng được chọn vẫn nằm trong khung nhìn.
