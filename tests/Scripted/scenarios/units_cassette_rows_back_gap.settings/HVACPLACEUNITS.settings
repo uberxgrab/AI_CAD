@@ -1,0 +1,5 @@
+family=FCU-CAS
+rows=2
+row_facing=back
+maxindex=50
+gapback=4000

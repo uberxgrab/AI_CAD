@@ -1,0 +1,7 @@
+{
+ "scenario": "units_ducted_rows_face_gap",
+ "about": "HVACPLACEUNITS family FCU-DUCT, rows=3, row_facing=face, gapback=4000, maxindex=50 (units_ducted_rows_face_gap.settings; UNIT_BACKGAP_PLAN B5), bedroom of units_ducted. Face facing with 3 rows: Gap B applies only to rear-to-rear pairs, so Gap W stays between the other pairs. [run-derived, TO ADD from the first run on machine Admin]: the unit count (whether the room load gives 3 units), the rotations, the pair gaps; here only that ducted units were placed.",
+ "checks": [
+  {"name": "ducted units on the equipment layer", "where": {"type": "INSERT", "layer": "EIA_1 MECHANICAL EQUIPMENT"}, "min": 2}
+ ]
+}

@@ -1,0 +1,9 @@
+{
+ "scenario": "units_ducted_rows_back_gap",
+ "about": "HVACPLACEUNITS family FCU-DUCT, rows=2, row_facing=back, gapback=4000, maxindex=50 (units_ducted_rows_back_gap.settings; UNIT_BACKGAP_PLAN B5), same room as units_ducted_rows_back: 2 ducted units back to back, rotations as in that scenario (row 1 rotation 0, row 2 rotation 180). The rear pair uses Gap B (4000 mm, measured at the nearer of the body rear edge or the rear grille) instead of the 3000 mm default. [run-derived, TO ADD from the first run on machine Admin]: positions and the measured gap; no coordinate is stated here.",
+ "checks": [
+  {"name": "two ducted units on the equipment layer (one per row)", "where": {"type": "INSERT", "layer": "EIA_1 MECHANICAL EQUIPMENT"}, "count": 2},
+  {"name": "row 1 turned 0", "where": {"type": "INSERT", "layer": "EIA_1 MECHANICAL EQUIPMENT", "rot": 0}, "count": 1},
+  {"name": "row 2 turned 180", "where": {"type": "INSERT", "layer": "EIA_1 MECHANICAL EQUIPMENT", "rot": 180}, "count": 1}
+ ]
+}

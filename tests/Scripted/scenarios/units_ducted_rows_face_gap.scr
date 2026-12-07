@@ -1,0 +1,3 @@
+; HVACPLACEUNITS with family FCU-DUCT, rows=3, row_facing=face, gapback=4000, maxindex=50 (units_ducted_rows_face_gap.settings): Gap B at rear-to-rear pairs (UNIT_BACKGAP_PLAN B5).
+HVACPLACEUNITS
+Yes

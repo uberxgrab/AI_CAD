@@ -1,0 +1,7 @@
+{
+ "scenario": "units_cassette_rows_back_gap",
+ "about": "HVACPLACEUNITS family FCU-CAS, rows=2, row_facing=back, gapback=4000, maxindex=50 (units_cassette_rows_back_gap.settings; UNIT_BACKGAP_PLAN B5) in the bedroom of units_ducted: 2 cassettes, one per row, the cassette grid pitch between the rows uses Gap B. [run-derived, TO ADD from the first run on machine Admin]: positions, rotations, the body gap; no coordinate is stated here.",
+ "checks": [
+  {"name": "two cassettes on the equipment layer (one per row)", "where": {"type": "INSERT", "layer": "EIA_1 MECHANICAL EQUIPMENT"}, "count": 2}
+ ]
+}

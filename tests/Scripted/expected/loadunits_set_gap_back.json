@@ -1,0 +1,9 @@
+{
+ "scenario": "loadunits_set_gap_back",
+ "about": "HVACLOADUNITS with loadunits_set_gap_back.review.json on the rooms of loadunits_ducted (UNIT_BACKGAP_PLAN B5): R1 set_family FCU-DUCT, set_model index 63 count 2, set_rows 2, set_facing back, set_gap_back 4000, commit. Two ducted units, one per row, back to back: row 1 rotation 0, row 2 rotation 180, no draft tag left. [run-derived, TO ADD from the first run on machine Admin]: positions and the 4000 mm gap; no coordinate is stated here.",
+ "checks": [
+  {"name": "two ducted units committed on the equipment layer", "where": {"type": "INSERT", "layer": "EIA_1 MECHANICAL EQUIPMENT"}, "count": 2},
+  {"name": "row 1 turned 0", "where": {"type": "INSERT", "layer": "EIA_1 MECHANICAL EQUIPMENT", "rot": 0}, "count": 1},
+  {"name": "row 2 turned 180", "where": {"type": "INSERT", "layer": "EIA_1 MECHANICAL EQUIPMENT", "rot": 180}, "count": 1}
+ ]
+}

@@ -1524,3 +1524,47 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 - Ghi chú:
 
 - Các bước và mong đợi: chạy `HVACDUCTLINE` trên mạng đường đơn có vài đầu cuối (một đầu có đoạn thẳng cuối dài, một đầu có đoạn thẳng cuối ngắn hơn L, một đầu dưới 300 mm), bật "Ống mềm tới cửa gió", L = 1500, thử ở cả ba chế độ kích thước (theo tag, một cỡ, tính theo lưu lượng). (1) Mỗi đầu cuối có ống mềm zigzag dài L (đoạn thẳng cuối ngắn hơn L thì cả đoạn là ống mềm; dưới 300 mm thì giữ ống cứng và có cảnh báo tại điểm đó); (2) không có phụ kiện ở chỗ nối ống cứng - ống mềm, ống mềm cùng layer với ống; (3) chế độ tính theo lưu lượng: bảng sizing có cột Flex D (chỉ các dòng đầu cuối), sửa được, ô sửa tay có dấu hiệu khác; Apply thì ống mềm có đường kính theo cột; đầu cuối không có lưu lượng dùng đường kính trong hộp thoại; (4) preview hiện ống mềm màu magenta; (5) `HVACQTO` đếm chiều dài ống mềm; (6) một lần `U` hoàn tác cả lệnh (ống cứng và ống mềm). Tắt tuỳ chọn: kết quả giống trước đây. Tự động: lõi `DuctCoreTests` (`DuctLineFlexTests`, đạt).
+
+## Phần 22. Khoảng cách lưng-lưng `gap_back_mm`, ẩn cột và tổng kW (`docs/UNIT_BACKGAP_PLAN.md`, 08/12)
+
+### T118. Ô "Back gap" trong hộp thoại `HVACPLACEUNITS`: 2 hàng lưng-lưng (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: chọn một phòng lớn, chạy `HVACPLACEUNITS`, họ dàn ống gió (FCU-DUCT), 2 hàng, hướng hàng "back". Nhập "Back gap mm" = 4000. Hai hàng quay lưng vào nhau, khoảng cách giữa hai hàng là 4000 mm, đo ở phần cứng gần nhau nhất: mép sau thân dàn hoặc mép cửa gió hồi phía sau (cái nào gần hàng kia hơn). Để 0 (chưa đặt): khoảng cách như trước (Gap W). Lặp lại với họ cassette (FCU-CAS): bước hàng theo Gap B.
+
+### T119. Gap B chỉ thay Gap W ở cặp lưng-lưng; 3-4 hàng hướng "face" (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: dàn ống gió, 3 rồi 4 hàng, hướng "face", Gap W = 3000, Gap B = 4000. Chỉ các cặp hàng có hai lưng đối nhau dùng Gap B; các cặp còn lại (hai mặt thổi đối nhau) vẫn dùng Gap W. Khi không có cặp lưng-lưng nào (hướng "same" hoặc chỉ một hàng): Gap B không tác dụng và dòng báo / ghi chú nói rõ điều đó.
+
+### T120. Cột "Gap B" và thao tác trong `HVACLOADUNITS`, AI `set_gap_back` (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: mở `HVACLOADUNITS`, chọn 2 hàng, Huong = back, sửa ô Gap B = 4000 (hợp lệ 0 hoặc 300-10000; giá trị khác bị từ chối): dàn vẽ lại với khoảng cách 4000, sửa nhiều dòng cùng lúc được. Commit rồi mở lại: Gap B còn nguyên. Nhờ AI sửa bằng `review_edit` op `set_gap_back`: ô đổi, `review_read` có `gap_back_mm`.
+
+### T121. Menu chuột phải ở tiêu đề cột `HVACLOADUNITS` (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: bấm chuột phải lên tiêu đề cột: menu liệt kê các cột có thể ẩn, KHÔNG có key, Room, Warnings. Bỏ dấu một cột: cột ẩn; đặt lại dấu: cột hiện; menu vẫn mở khi đang đánh dấu. "Hien tat ca" hiện lại mọi cột và đóng menu. Sửa ô và Commit vẫn chạy bình thường khi có cột ẩn.
+
+### T122. Cột ẩn được nhớ sau khi khởi động lại CAD (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: ẩn vài cột (ví dụ Wall, Gap B), đóng cửa sổ, thoát hẳn CAD, mở lại và chạy `HVACLOADUNITS`: các cột đó vẫn ẩn (lưu ở `HVACLOADUNITS.settings`). "Hien tat ca" rồi khởi động lại: mọi cột hiện.
+
+### T123. Cột "Tong kW" cập nhật khi sửa model / số dàn / họ (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: cột "Tong kW" (chỉ đọc, sau cột Units) bằng kW một dàn x số dàn, một chữ số thập phân; trống khi chưa chọn model, phòng bị bỏ qua hoặc không làm lạnh. Đổi model, đổi số dàn, đổi họ: Tong kW cập nhật ngay, kể cả sửa nhiều dòng.
+
+### T124. Ẩn cột của ô hiện hành và AI sửa cột ẩn (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) bấm vào một ô (ô hiện hành) rồi ẩn đúng cột chứa ô đó, cả khi đang chọn nhiều dòng: không có lỗi hay ngoại lệ, bảng vẫn dùng được. (2) Ẩn cột Family rồi nhờ AI `review_edit` đổi họ của một phòng: AI vẫn sửa được, dàn đổi theo; hiện lại cột thì thấy giá trị mới.

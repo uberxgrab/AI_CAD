@@ -196,9 +196,10 @@ reviewed in the main thread. Rerun only the failing suite after a fix.
   throws) in `ReviewPalette.cs` with `HVACLOADUNITS.settings`; test mode goes through `TestMode.LoadSettings` and never writes. Applied when
   the palette is built. `ReviewPalette.cs` is linked into no core test project (WinForms), so the settings class is checked in the headless
   runtime test (`ReviewRuntimeTest` D1: parse / serialize / corrupt text), not run now. Core tests Load 1899, Unit 36057, Bridge 3090
-  passed; `tests.test_bridge` 56 OK; AutoCAD add-in builds. Manual: T-numbers in B5 (header menu on AutoCAD and ZWCAD, hidden columns
+  passed; `tests.test_bridge` 56 OK; AutoCAD add-in builds. Manual: T121-T124 (header menu on AutoCAD and ZWCAD, hidden columns
   survive a restart, "Hien tat ca", Tong kW after model / count / family edits, hiding the column of the current cell).
 - 07/12 B4 done (AI host): `gap_back_mm` (0 or 300-10000) in `aitools/units.py` (`SPACING_FIELDS`, `spacing_values`, `project_spacing`, `room_options`, `set_profile` with the `layout` block), `cad_tools.py` (`_spacing_args`, `propose_units`, `propose_load_units`, `set_unit_profile`, op `set_gap_back` in `LOAD_UNITS_REVIEW_OPS` and in `BridgeReviewOpArgs.LoadUnitsOps`), `mcp_server.py` docstrings (also `unit_kw_total` / `gap_back_mm` in `review_read`) and the host-brief line (kept under the 14000-byte test limit). Tests: 4 new in `test_aitools` / `test_bridge`; Python 165 OK; Load 1899, Bridge 3090; add-in builds. The host folder of machine Admin must be regenerated with `hosts/setup-ai-hosts.ps1` to carry the new brief line.
+- 08/12 B5 done: scenarios `units_ducted_rows_back_gap`, `units_ducted_rows_face_gap` (3 rows), `units_cassette_rows_back_gap` (settings `gapback=4000`) and `loadunits_set_gap_back` (review ops set_facing back + set_gap_back 4000) written and registered in `Scenarios.cs`, NOT run (machine Admin, with P5 / S9); expectations hold counts / rotations only, positions and gaps to be filled from the first Admin run. Manual T118-T124 in `docs/MANUAL_TESTS.md`. Host folder of Admin to regenerate with `hosts/setup-ai-hosts.ps1`.
 
 ## 11. Decisions on the former open questions (user 07/12)
 
