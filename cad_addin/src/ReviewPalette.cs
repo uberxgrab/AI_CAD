@@ -468,6 +468,9 @@ namespace HvacAiCadAddin.Review
 
         void SetGapAcross(string key, double? mm);
 
+        /// <summary>B2 (docs/UNIT_BACKGAP_PLAN.md): the room's own gap at the rear-to-rear pairs of rows in mm (null: the room type's / project's value; op set_gap_back).</summary>
+        void SetGapBack(string key, double? mm);
+
         void SetRows(string key, int? rows);
 
         /// <summary>F2 (docs/UNIT_FACING_PLAN.md): the room's own row facing "same" | "face" | "back" (null: the room type's / project's value; op set_facing).</summary>
@@ -513,9 +516,10 @@ namespace HvacAiCadAddin.Review
         internal const int WallColumn = 13;
         internal const int GapAlongColumn = 14;
         internal const int GapAcrossColumn = 15;
-        internal const int RowsColumn = 16;
-        internal const int FacingColumn = 17;
-        internal const int FlagsColumn = 18;
+        internal const int GapBackColumn = 16;
+        internal const int RowsColumn = 17;
+        internal const int FacingColumn = 18;
+        internal const int FlagsColumn = 19;
 
         internal const string Auto = "auto";
 
@@ -618,6 +622,8 @@ namespace HvacAiCadAddin.Review
             _grid.Columns.Add("wall", "Wall");
             _grid.Columns.Add("gapalong", "Gap L");
             _grid.Columns.Add("gapacross", "Gap W");
+            // B2 (docs/UNIT_BACKGAP_PLAN.md): the gap at the rear-to-rear pairs of rows (face / back facing)
+            _grid.Columns.Add("gapback", "Gap B");
             _grid.Columns.Add("rows", "Rows");
             // F2: the row facing, a fixed drop-down (empty: not set for this room)
             _facing = new DataGridViewComboBoxColumn { Name = "facing", HeaderText = "Huong", FlatStyle = FlatStyle.Flat };
@@ -626,7 +632,7 @@ namespace HvacAiCadAddin.Review
             _grid.Columns.Add(_facing);
             _grid.Columns.Add("flags", "Warnings");
             _grid.Columns[KeyColumn].Visible = false;
-            float[] weights = { 1, 34, 30, 14, 14, 14, 22, 9, 22, 22, 9, 12, 13, 10, 10, 10, 8, 12, 50 };
+            float[] weights = { 1, 34, 30, 14, 14, 14, 22, 9, 22, 22, 9, 12, 13, 10, 10, 10, 10, 8, 12, 50 };
             for (int i = 0; i < weights.Length; i++)
                 _grid.Columns[i].FillWeight = weights[i];
             foreach (int index in new[] { KeyColumn, RoomColumn, AreaColumn, KwColumn, UnitsColumn, FlagsColumn })
@@ -650,7 +656,7 @@ namespace HvacAiCadAddin.Review
             edits.Controls.Add(_reconnect);
             edits.Controls.Add(_refresh);
             FlowLayoutPanel ends = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.LeftToRight };
-            ends.Controls.Add(new Label { AutoSize = true, Text = "Edit Type, W/m2, Model, n, Family, Var., Flex, Reach, Wall, Gap L (along), Gap W (across), Rows and Huong (row facing) in the list (bold: set for this room; empty: the room type's / project's value); move or rotate units in the drawing.", Margin = new Padding(3, 8, 12, 3), MaximumSize = new Size(280, 0) });
+            ends.Controls.Add(new Label { AutoSize = true, Text = "Edit Type, W/m2, Model, n, Family, Var., Flex, Reach, Wall, Gap L (along), Gap W (across), Gap B (back to back), Rows and Huong (row facing) in the list (bold: set for this room; empty: the room type's / project's value); move or rotate units in the drawing.", Margin = new Padding(3, 8, 12, 3), MaximumSize = new Size(280, 0) });
             ends.Controls.Add(_commit);
             ends.Controls.Add(_cancel);
             Controls.Add(_grid);
@@ -957,11 +963,12 @@ namespace HvacAiCadAddin.Review
                 case WallColumn:
                 case GapAlongColumn:
                 case GapAcrossColumn:
+                case GapBackColumn:
                 {
                     double value;
                     bool clear = text.Length == 0 || string.Equals(text, Auto, StringComparison.OrdinalIgnoreCase);
                     if (!clear && !(TryNumber(text, out value) && value >= 0))
-                        return Invalid("Wall / Gap L / Gap W: type a distance in mm (empty: the room type's / project's value).");
+                        return Invalid("Wall / Gap L / Gap W / Gap B: type a distance in mm (empty: the room type's / project's value).");
                     else
                     {
                         double? mm = clear ? (double?)null : (TryNumber(text, out value) ? value : (double?)null);
@@ -969,6 +976,8 @@ namespace HvacAiCadAddin.Review
                             _actions.SetWall(key, mm);
                         else if (column == GapAlongColumn)
                             _actions.SetGapAlong(key, mm);
+                        else if (column == GapBackColumn)
+                            _actions.SetGapBack(key, mm);
                         else
                             _actions.SetGapAcross(key, mm);
                     }
@@ -1262,6 +1271,8 @@ namespace HvacAiCadAddin.Review
                         HvacAiCadAddin.Units.UnitSpacing.CellText(row.WallMm, row.EffWallMm, false),
                         HvacAiCadAddin.Units.UnitSpacing.CellText(row.GapAlongMm, row.EffGapAlongMm, true),
                         HvacAiCadAddin.Units.UnitSpacing.CellText(row.GapAcrossMm, row.EffGapAcrossMm, true),
+                        // B2: Gap B empty when no level sets it (the gap across then applies at rear pairs)
+                        HvacAiCadAddin.Units.UnitSpacing.CellText(row.GapBackMm, row.EffGapBackMm > 0 ? row.EffGapBackMm : -1, false),
                         HvacAiCadAddin.Units.UnitSpacing.CellText(row.Rows, row.EffRows, true),
                         row.RowFacing == null ? FacingNone : FacingLabel(row.RowFacing),
                         row.Flags);
@@ -1316,6 +1327,7 @@ namespace HvacAiCadAddin.Review
                     gridRow.Cells[WallColumn].ReadOnly = !unitsEditable;
                     gridRow.Cells[GapAlongColumn].ReadOnly = !unitsEditable;
                     gridRow.Cells[GapAcrossColumn].ReadOnly = !unitsEditable;
+                    gridRow.Cells[GapBackColumn].ReadOnly = !unitsEditable;
                     gridRow.Cells[RowsColumn].ReadOnly = !unitsEditable;
                     gridRow.Cells[FacingColumn].ReadOnly = !unitsEditable;
                     if (row.WallMm.HasValue)
@@ -1324,6 +1336,8 @@ namespace HvacAiCadAddin.Review
                         gridRow.Cells[GapAlongColumn].Style.Font = new Font(_grid.Font, FontStyle.Bold);
                     if (row.GapAcrossMm.HasValue)
                         gridRow.Cells[GapAcrossColumn].Style.Font = new Font(_grid.Font, FontStyle.Bold);
+                    if (row.GapBackMm.HasValue)
+                        gridRow.Cells[GapBackColumn].Style.Font = new Font(_grid.Font, FontStyle.Bold);
                     if (row.Rows.HasValue)
                         gridRow.Cells[RowsColumn].Style.Font = new Font(_grid.Font, FontStyle.Bold);
                     if (row.RowFacing != null)

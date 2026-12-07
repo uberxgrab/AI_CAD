@@ -2226,6 +2226,7 @@ namespace HvacAiCadAddin.Bridge
         {
             "set_type", "set_wm2", "set_safety", "set_model", "auto_model", "skip", "reset_units", "move_unit", "set_family", "set_variant", "set_flex",
             "set_offset", "move_part", "reconnect_flex", "set_reach", "set_wall", "set_gap_along", "set_gap_across", "set_rows", "set_facing"
+            // B2: set_gap_back joins this list in B4 together with aitools LOAD_UNITS_REVIEW_OPS (test_bridge checks that the two lists agree)
         };
 
         [DataMember(Name = "op", EmitDefaultValue = false)] public string Op;
@@ -2579,6 +2580,9 @@ namespace HvacAiCadAddin.Bridge
         /// <summary>Plan F2 (docs/UNIT_FACING_PLAN.md): project row facing same | face | back (ducted units and cassettes).</summary>
         [DataMember(Name = "row_facing", EmitDefaultValue = false)] public string RowFacing;
 
+        /// <summary>B2 (docs/UNIT_BACKGAP_PLAN.md): project gap at the rear-to-rear pairs of rows (0 = not set, or 300-10000 mm).</summary>
+        [DataMember(Name = "gap_back_mm", EmitDefaultValue = false)] public double? GapBackMm;
+
         /// <summary>A unit may be this many percent smaller than its share of the load (0-50).</summary>
         [DataMember(Name = "tolerance_pct", EmitDefaultValue = false)] public double? TolerancePct;
 
@@ -2619,6 +2623,9 @@ namespace HvacAiCadAddin.Bridge
         /// <summary>Plan F2 (docs/UNIT_FACING_PLAN.md): this room's row facing same | face | back.</summary>
         [DataMember(Name = "row_facing", EmitDefaultValue = false)] public string RowFacing;
 
+        /// <summary>B2 (docs/UNIT_BACKGAP_PLAN.md): this room's gap at the rear-to-rear pairs of rows (0 or 300-10000 mm).</summary>
+        [DataMember(Name = "gap_back_mm", EmitDefaultValue = false)] public double? GapBackMm;
+
         /// <summary>Plan P1, propose_load_units only: the room type (a key of the W/m2 table) and the W/m2 of this room.</summary>
         [DataMember(Name = "type", EmitDefaultValue = false)] public string Type;
         [DataMember(Name = "w_per_m2", EmitDefaultValue = false)] public double? WPerM2;
@@ -2646,6 +2653,7 @@ namespace HvacAiCadAddin.Bridge
         [DataMember(Name = "gap_across_mm", EmitDefaultValue = false)] public double? GapAcrossMm;
         [DataMember(Name = "rows", EmitDefaultValue = false)] public int? Rows;
         [DataMember(Name = "row_facing", EmitDefaultValue = false)] public string RowFacing;
+        [DataMember(Name = "gap_back_mm", EmitDefaultValue = false)] public double? GapBackMm;
         [DataMember(Name = "tolerance_pct", EmitDefaultValue = false)] public double? TolerancePct;
 
         /// <summary>U5: as <see cref="BridgeUnitsArgs.Family"/> and <see cref="BridgeUnitsArgs.Rooms"/>.</summary>
@@ -2657,7 +2665,7 @@ namespace HvacAiCadAddin.Bridge
             return new BridgeUnitsArgs
             {
                 MaxKw = MaxKw, MaxUnits = MaxUnits, Clearance = Clearance, WallMm = WallMm, GapAlongMm = GapAlongMm,
-                GapAcrossMm = GapAcrossMm, Rows = Rows, RowFacing = RowFacing, TolerancePct = TolerancePct, Family = Family, Rooms = Rooms
+                GapAcrossMm = GapAcrossMm, Rows = Rows, RowFacing = RowFacing, GapBackMm = GapBackMm, TolerancePct = TolerancePct, Family = Family, Rooms = Rooms
             };
         }
     }
@@ -2910,6 +2918,8 @@ namespace HvacAiCadAddin.Bridge
                 return "rows must be 0 (automatic) to 10.";
             if (args.RowFacing != null && !ValidRowFacing(args.RowFacing))
                 return "row_facing must be one of " + string.Join(", ", RowFacings) + ".";
+            if (args.GapBackMm.HasValue && !ValidRoomGap(args.GapBackMm.Value))
+                return "gap_back_mm must be 0 or between 300 and 10000 mm.";
             if (args.TolerancePct.HasValue && !(Finite(args.TolerancePct.Value) && args.TolerancePct.Value >= 0 && args.TolerancePct.Value <= 50))
                 return "tolerance_pct must be between 0 and 50.";
             if (args.Family != null && args.Family.Trim().Length == 0)
@@ -2962,9 +2972,9 @@ namespace HvacAiCadAddin.Bridge
                         "with propose_loads (rooms) first, or use propose_load_units.";
                 if (item.Family == null && item.Variant == null && !item.FlexMm.HasValue && !item.Model.HasValue && !item.Units.HasValue
                     && !item.OffsetMm.HasValue && !item.ReachMm.HasValue && !item.WallMm.HasValue && !item.GapAlongMm.HasValue
-                    && !item.GapAcrossMm.HasValue && !item.Rows.HasValue && item.RowFacing == null && item.Type == null && !item.WPerM2.HasValue)
-                    return at + (loads ? " needs type, w_per_m2, family, model, units, variant, flex_mm, offset_mm, reach_mm, wall_mm, gap_along_mm, gap_across_mm, rows or row_facing."
-                        : " needs family, model, units, variant, flex_mm, offset_mm, reach_mm, wall_mm, gap_along_mm, gap_across_mm, rows or row_facing.");
+                    && !item.GapAcrossMm.HasValue && !item.Rows.HasValue && item.RowFacing == null && !item.GapBackMm.HasValue && item.Type == null && !item.WPerM2.HasValue)
+                    return at + (loads ? " needs type, w_per_m2, family, model, units, variant, flex_mm, offset_mm, reach_mm, wall_mm, gap_along_mm, gap_across_mm, rows, row_facing or gap_back_mm."
+                        : " needs family, model, units, variant, flex_mm, offset_mm, reach_mm, wall_mm, gap_along_mm, gap_across_mm, rows, row_facing or gap_back_mm.");
                 if (item.Model.HasValue && !(Finite(item.Model.Value) && item.Model.Value > 0 && item.Model.Value <= 100))
                     return at + ": model must be the unit capacity in kW (more than 0, at most 100).";
                 if (item.Units.HasValue && (item.Units.Value < 1 || item.Units.Value > 50))
@@ -2981,6 +2991,8 @@ namespace HvacAiCadAddin.Bridge
                     return at + ": rows must be 0 (automatic) to 10.";
                 if (item.RowFacing != null && !ValidRowFacing(item.RowFacing))
                     return at + ": row_facing must be one of " + string.Join(", ", RowFacings) + ".";
+                if (item.GapBackMm.HasValue && !ValidRoomGap(item.GapBackMm.Value))
+                    return at + ": gap_back_mm must be 0 or between 300 and 10000 mm.";
                 if (item.ReachMm.HasValue && !(Finite(item.ReachMm.Value) && item.ReachMm.Value >= MinRoomReachMm && item.ReachMm.Value <= MaxRoomReachMm))
                     return at + ": reach_mm must be between 300 and 30000 mm.";
                 if (item.Type != null && (item.Type.Trim().Length == 0 || item.Type.Length > 40))

@@ -1112,8 +1112,11 @@ namespace HvacAiCadAddin.Commands
                 .Prop("gap_across_mm", environment.Units.GapAcrossMm)
                 .Prop("rows", (long)environment.Units.Rows)
                 .Prop("row_facing", UnitSpacing.NormalizeFacing(environment.Units.RowFacing) ?? UnitSpacing.FacingSame)
-                .Prop("tolerance_pct", Math.Round(environment.Units.Tolerance * 100.0, 3))
-                .EndObject()
+                .Prop("tolerance_pct", Math.Round(environment.Units.Tolerance * 100.0, 3));
+            // B2 (docs/UNIT_BACKGAP_PLAN.md): the back gap only when set, so the echo without it stays as before
+            if (environment.Units.GapBackMm > 0)
+                json.Prop("gap_back_mm", environment.Units.GapBackMm);
+            json.EndObject()
                 .Name("items").BeginArray();
             if (model != null)
                 WriteLoadUnitsRows(json, model, model.Rows, keepText);
@@ -1139,6 +1142,9 @@ namespace HvacAiCadAddin.Commands
                     .Prop("units", (long)row.Units.Count);
                 if (row.Choice != null)
                     json.Prop("model", row.Choice.Model.BlockName).Prop("unit_kw", Math.Round(row.Choice.Model.Kw, 3));
+                double? kwTotal = row.UnitKwTotal;   // part C of docs/UNIT_BACKGAP_PLAN.md: model kW x number of units
+                if (kwTotal.HasValue)
+                    json.Prop("unit_kw_total", Math.Round(kwTotal.Value, 3));
                 json.Prop("family", model.FamilyOf(row).Name);
                 if (row.WOverride.HasValue)
                     json.Prop("w_by_user", true);
@@ -1181,6 +1187,8 @@ namespace HvacAiCadAddin.Commands
                     json.Prop("rows", (long)row.Rows.Value);
                 if (row.RowFacing != null)
                     json.Prop("row_facing", row.RowFacing);
+                if (row.GapBackMm.HasValue)
+                    json.Prop("gap_back_mm", row.GapBackMm.Value);
                 string flags = model.FlagTextOf(row);
                 if (flags.Length > 0)
                     json.Prop("flags", flags);
@@ -1237,6 +1245,8 @@ namespace HvacAiCadAddin.Commands
                     ops.Add(new LoadUnitsOp { Op = "set_rows", Id = row.Key, Value = own.Rows });
                 if (own.RowFacing != null)
                     ops.Add(new LoadUnitsOp { Op = "set_facing", Id = row.Key, Facing = own.RowFacing });
+                if (own.GapBackMm.HasValue)
+                    ops.Add(new LoadUnitsOp { Op = "set_gap_back", Id = row.Key, Value = own.GapBackMm });
                 foreach (LoadUnitsOp op in ops)
                 {
                     string error = RunLoadUnitsOp(app, op, log);
@@ -1887,6 +1897,8 @@ namespace HvacAiCadAddin.Commands
                 settings.Rows = args.Rows.Value;
             if (args.RowFacing != null)
                 settings.RowFacing = UnitSpacing.NormalizeFacing(args.RowFacing) ?? args.RowFacing;
+            if (args.GapBackMm.HasValue)
+                settings.GapBackMm = args.GapBackMm.Value;
             if (args.TolerancePct.HasValue)
                 settings.Tolerance = args.TolerancePct.Value / 100.0;
             return settings.IsValid(out error) ? settings : null;
@@ -1951,7 +1963,7 @@ namespace HvacAiCadAddin.Commands
                     Family = family == null ? null : family.Name, Variant = item.Variant == null ? null : item.Variant.Trim(), FlexMm = flex,
                     ModelKw = item.Model, Units = item.Units ?? 0, OffsetMm = item.OffsetMm, ReachMm = item.ReachMm ?? 0,
                     WallMm = item.WallMm, GapAlongMm = item.GapAlongMm, GapAcrossMm = item.GapAcrossMm, Rows = item.Rows,
-                    RowFacing = UnitSpacing.NormalizeFacing(item.RowFacing),
+                    RowFacing = UnitSpacing.NormalizeFacing(item.RowFacing), GapBackMm = item.GapBackMm,
                     Type = item.Type == null ? null : item.Type.Trim(), WPerM2 = item.WPerM2
                 };
             }
@@ -2051,8 +2063,11 @@ namespace HvacAiCadAddin.Commands
                 .Prop("gap_across_mm", settings.GapAcrossMm)
                 .Prop("rows", (long)settings.Rows)
                 .Prop("row_facing", UnitSpacing.NormalizeFacing(settings.RowFacing) ?? UnitSpacing.FacingSame)
-                .Prop("tolerance_pct", Math.Round(settings.Tolerance * 100.0, 3))
-                .EndObject()
+                .Prop("tolerance_pct", Math.Round(settings.Tolerance * 100.0, 3));
+            // B2 (docs/UNIT_BACKGAP_PLAN.md): the back gap only when set, so the echo without it stays as before
+            if (settings.GapBackMm > 0)
+                json.Prop("gap_back_mm", settings.GapBackMm);
+            json.EndObject()
                 .Prop("rooms", (long)plans.Count)
                 .Prop("units", (long)units.Count)
                 .Prop("shafts_skipped", (long)shafts)
@@ -2069,6 +2084,8 @@ namespace HvacAiCadAddin.Commands
                     .Prop("unit_kw", plan.Choice.Model.Kw)
                     .Prop("undersized", plan.Choice.Undersized)
                     .Prop("not_fitting", (long)units.Count(u => u.RoomId == plan.Room.Id && !u.Pose.Fits));
+                if (plan.GapBackMm.HasValue)
+                    json.Prop("gap_back_mm", plan.GapBackMm.Value);
                 PlannedUnit first = units.FirstOrDefault(u => u.RoomId == plan.Room.Id && u.Assembly != null);
                 if (first != null)
                 {

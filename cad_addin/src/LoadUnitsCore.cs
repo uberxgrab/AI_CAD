@@ -102,8 +102,11 @@ namespace HvacAiCadAddin.Load
         /// <summary>Plan F2 (docs/UNIT_FACING_PLAN.md): this room's own row facing "same" | "face" | "back"; null = the project's / the room type's (op set_facing).</summary>
         public string RowFacing;
 
-        /// <summary>True when the row sets any of the four spacing values or the row facing.</summary>
-        public bool HasSpacing { get { return WallMm.HasValue || GapAlongMm.HasValue || GapAcrossMm.HasValue || Rows.HasValue || RowFacing != null; } }
+        /// <summary>B2 (docs/UNIT_BACKGAP_PLAN.md): this room's own gap at the rear-to-rear pairs of rows in mm; null = the project's / the room type's (op set_gap_back).</summary>
+        public double? GapBackMm;
+
+        /// <summary>True when the row sets any of the four spacing values, the row facing or the back gap.</summary>
+        public bool HasSpacing { get { return WallMm.HasValue || GapAlongMm.HasValue || GapAcrossMm.HasValue || Rows.HasValue || RowFacing != null || GapBackMm.HasValue; } }
 
         // ---- computed by LoadUnitsModel.Compute
         public bool Cooled;
@@ -118,6 +121,12 @@ namespace HvacAiCadAddin.Load
         public bool IsShaft { get { return string.Equals(Kind, "shaft", StringComparison.Ordinal); } }
 
         public bool Pinned { get { return PinIndex > 0 || PinCount > 0; } }
+
+        /// <summary>Part C of docs/UNIT_BACKGAP_PLAN.md (3.3): the total capacity of the row's units, model kW x number of units; null without a choice.</summary>
+        public double? UnitKwTotal
+        {
+            get { return Choice == null || Choice.Model == null || Choice.Units <= 0 ? (double?)null : Choice.Model.Kw * Choice.Units; }
+        }
 
         public int MovedUnits
         {
@@ -142,7 +151,7 @@ namespace HvacAiCadAddin.Load
                 Key = Key, Id = Id, Name = Name, Kind = Kind, AreaM2 = AreaM2, Polygon = Polygon, Floor = Floor,
                 Type = Type, TypeByUser = TypeByUser, WOverride = WOverride, Skipped = Skipped, PinIndex = PinIndex, PinCount = PinCount,
                 Family = Family, Variant = Variant, FlexMm = FlexMm, OffsetMm = OffsetMm, ReachMm = ReachMm, Units = Units,
-                WallMm = WallMm, GapAlongMm = GapAlongMm, GapAcrossMm = GapAcrossMm, Rows = Rows, RowFacing = RowFacing
+                WallMm = WallMm, GapAlongMm = GapAlongMm, GapAcrossMm = GapAcrossMm, Rows = Rows, RowFacing = RowFacing, GapBackMm = GapBackMm
             };
         }
     }
@@ -317,12 +326,38 @@ namespace HvacAiCadAddin.Load
         /// duct length (0 = the profile's); then, only when the room has one (plan P1 of docs/AI_EDIT_FLEX_PLAN.md), the unit to wall offset in mm
         /// (-1 = the profile's when only a reach follows); then, only when the room has one (plan P3), the unit to supply diffuser distance in mm;
         /// then, only when the room has any (plan S4), wall distance, gap along, gap across (mm) and rows (-1 = not set for each); then, only
-        /// when the room has one (plan F2 of docs/UNIT_FACING_PLAN.md), the row facing as an integer (<see cref="FacingCode"/>: 0 same, 1 face, 2 back).
+        /// when the room has one (plan F2 of docs/UNIT_FACING_PLAN.md), the row facing as an integer (<see cref="FacingCode"/>: 0 same, 1 face, 2 back);
+        /// then, only when the room has one (B2 of docs/UNIT_BACKGAP_PLAN.md), the back gap in mm at index 16, the facing at 15 then always written
+        /// (-1 = not set). Rows without a back gap keep their older tags byte for byte.
         /// </summary>
         public static object[] RoomValues(LoadUnitsRow row, double safety)
         {
             int flags = (row.TypeByUser ? FlagTypeByUser : 0) | (row.Skipped ? FlagSkipped : 0);
             int facing = FacingCode(row.RowFacing);
+            if (row.GapBackMm.HasValue)
+            {
+                return new object[]
+                {
+                    row.Type ?? LoadCore.OtherType,
+                    row.WOverride.HasValue ? row.WOverride.Value : -1.0,
+                    safety,
+                    (short)flags,
+                    row.PinIndex,
+                    (short)row.PinCount,
+                    row.Family ?? "",
+                    row.Variant ?? "",
+                    row.FlexMm,
+                    row.OffsetMm.HasValue ? row.OffsetMm.Value : -1.0,
+                    row.ReachMm,
+                    row.WallMm.HasValue ? row.WallMm.Value : -1.0,
+                    row.GapAlongMm.HasValue ? row.GapAlongMm.Value : -1.0,
+                    row.GapAcrossMm.HasValue ? row.GapAcrossMm.Value : -1.0,
+                    row.Rows.HasValue ? row.Rows.Value : -1,
+                    facing,
+                    row.GapBackMm.Value
+                };
+            }
+
             if (row.HasSpacing && facing >= 0)
             {
                 return new object[]
@@ -457,6 +492,7 @@ namespace HvacAiCadAddin.Load
             row.GapAcrossMm = null;
             row.Rows = null;
             row.RowFacing = null;
+            row.GapBackMm = null;
             if (values.Count >= 10)
             {
                 string family = values[7] as string, variant = values[8] as string;
@@ -484,6 +520,10 @@ namespace HvacAiCadAddin.Load
             // plan F2: the row facing at index 15 (16 with the application name); older tags stop before it (not set)
             if (values.Count >= 17 && AsDouble(values[16], out spacing))
                 row.RowFacing = FacingOfCode((int)Math.Round(spacing));
+
+            // B2: the back gap at index 16 (17 with the application name); older tags stop before it (not set)
+            if (values.Count >= 18 && AsDouble(values[17], out spacing) && spacing >= 0)
+                row.GapBackMm = spacing;
 
             safety = s;
             return true;
@@ -1175,6 +1215,7 @@ namespace HvacAiCadAddin.Load
                 case "set_wall":
                 case "set_gap_along":
                 case "set_gap_across":
+                case "set_gap_back":
                 case "set_rows":
                 {
                     double? parsed;
@@ -1184,6 +1225,7 @@ namespace HvacAiCadAddin.Load
                     if (name == "set_wall") next.WallMm = parsed;
                     else if (name == "set_gap_along") next.GapAlongMm = parsed;
                     else if (name == "set_gap_across") next.GapAcrossMm = parsed;
+                    else if (name == "set_gap_back") next.GapBackMm = parsed;   // B2: rear-to-rear pairs of rows (docs/UNIT_BACKGAP_PLAN.md)
                     else next.Rows = parsed.HasValue ? (int?)(int)Math.Round(parsed.Value) : null;
                     // a gap in (0, 300) is accepted; the placement warns (UnitGrid), so the edit only redraws the room's units
                     edit.Kind = LoadUnitsEditKind.Placement;

@@ -49,10 +49,13 @@ namespace HvacAiCadAddin.Commands
         /// <summary>Plan F2 (docs/UNIT_FACING_PLAN.md): this room's own row facing "same" | "face" | "back" (null = not set).</summary>
         public string RowFacing;
 
+        /// <summary>B2 (docs/UNIT_BACKGAP_PLAN.md): this room's own gap at the rear-to-rear pairs of rows in mm (null = not set).</summary>
+        public double? GapBackMm;
+
         /// <summary>The room's own spacing as one value (for <see cref="UnitSpacing.Resolve"/>).</summary>
         public RoomSpacing Own()
         {
-            return new RoomSpacing { WallMm = WallMm, GapAlongMm = GapAlongMm, GapAcrossMm = GapAcrossMm, Rows = Rows, RowFacing = RowFacing };
+            return new RoomSpacing { WallMm = WallMm, GapAlongMm = GapAlongMm, GapAcrossMm = GapAcrossMm, Rows = Rows, RowFacing = RowFacing, GapBackMm = GapBackMm };
         }
 
         /// <summary>The room-type key of unit_profiles.json (null: from the room name).</summary>
@@ -78,6 +81,7 @@ namespace HvacAiCadAddin.Commands
         public double? GapAcrossMm;
         public int? Rows;
         public string RowFacing;
+        public double? GapBackMm;
         public string Type;
         public double? WPerM2;
     }
@@ -167,6 +171,7 @@ namespace HvacAiCadAddin.Commands
         private readonly TextBox gapAcrossBox = new TextBox { Width = 70 };
         private readonly TextBox rowsBox = new TextBox { Width = 70 };
         private readonly ComboBox facingBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 80 };
+        private readonly TextBox gapBackBox = new TextBox { Width = 70 };
         private readonly Label errorLabel = new Label();
         private readonly Label summaryLabel = new Label { AutoSize = true, ForeColor = Color.DimGray };
         private readonly IList<RoomUnitInput> rooms;
@@ -216,6 +221,8 @@ namespace HvacAiCadAddin.Commands
             facingBox.Items.AddRange(new object[] { "Same", "Face", "Back" });
             string lastFacing = UnitSpacing.NormalizeFacing(last.RowFacing) ?? UnitSpacing.FacingSame;
             facingBox.SelectedIndex = lastFacing == UnitSpacing.FacingFace ? 1 : lastFacing == UnitSpacing.FacingBack ? 2 : 0;
+            // B2 (docs/UNIT_BACKGAP_PLAN.md): the gap at rear-to-rear pairs of rows, saved as gapback= (0 = not set)
+            gapBackBox.Text = last.GapBackMm.ToString("0.##", CultureInfo.InvariantCulture);
             clearanceLegacy = last.WallMm >= 0 && last.WallIsLegacyClearance;
             clearanceExplicit = last.WallMm >= 0 && !clearanceLegacy;
             AddOption(options, "Unit block", familyBox);
@@ -227,6 +234,7 @@ namespace HvacAiCadAddin.Commands
             AddOption(options, "Gap across mm (0 auto)", gapAcrossBox);
             AddOption(options, "Rows (0 auto)", rowsBox);
             AddOption(options, "Row facing", facingBox);
+            AddOption(options, "Back gap mm (0 not set)", gapBackBox);
             familyBox.SelectedIndexChanged += (sender, e) =>
             {
                 FillMaxIndex(SelectedMaxIndex());
@@ -508,6 +516,14 @@ namespace HvacAiCadAddin.Commands
                 errorLabel.Text = spacingError;
                 return;
             }
+            string backWarning;
+            if (!settings.TryApplyGapBackText(gapBackBox.Text, out spacingError, out backWarning))
+            {
+                errorLabel.Text = spacingError;
+                return;
+            }
+            if (spacingWarning == null)
+                spacingWarning = backWarning;
             if (clearanceLegacy && !clearanceExplicit && Math.Abs(clearance - shownClearance) <= 1e-9)
                 settings.Clearance = shownClearance;
             settings.RowFacing = facingBox.SelectedIndex == 1 ? UnitSpacing.FacingFace : facingBox.SelectedIndex == 2 ? UnitSpacing.FacingBack : UnitSpacing.FacingSame;

@@ -180,6 +180,15 @@ reviewed in the main thread. Rerun only the failing suite after a fix.
   the settings file / profile key already act). UnitCoreTests 36036 passed (3 cultures), Load 1800, Bridge 3066; AutoCAD add-in builds.
   The repository samples exercise the body edge (unit without a rear diffuser) and the grille edge; no sample has a grille in front of the
   body rear edge (the `RowSides` formula is checked directly).
+- 07/12 B2 done: `LoadUnitsRow` / `RoomUnitPlan` / `RoomUnitOverride.GapBackMm`; draft tag index 16 (builder `LoadUnitsTags.RoomValues`: 17 values only
+  when set, the facing at 15 then written as -1 when not set, not 0, so a back gap alone does not pin the facing to `same`; CAD writer
+  `WithAssembly`; reader `ReadRoom`; round trip tested with only the back gap, everything and nothing; 15 / 16-value tags unchanged); op
+  `set_gap_back` (`CheckSpacing`, `CloneValues`, palette `SetGapBack`, review script); palette column "Gap B" (index 16; Rows 17, Huong 18,
+  Warnings 19; no test driver or scenario used a raw index); `HVACPLACEUNITS` field "Back gap mm (0 not set)" (`UnitSettings.TryApplyGapBackText`);
+  bridge `gap_back_mm` in the project args and `rooms[]` (0 or 300-10000), echoed in the settings and rows only when set (older echoes
+  unchanged), `review_read` rows `gap_back_mm` and `unit_kw_total` (`LoadUnitsRow.UnitKwTotal`, part C helper). `set_gap_back` is NOT yet in
+  the bridge `review_edit` op list: `test_bridge` checks it equals `aitools` `LOAD_UNITS_REVIEW_OPS`, so both lists change together in B4.
+  Core tests Load 1899, Unit 36057, Bridge 3090 passed; `tests.test_bridge` 56 OK; AutoCAD add-in builds.
 
 ## 11. Decisions on the former open questions (user 07/12)
 

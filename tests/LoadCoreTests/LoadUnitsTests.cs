@@ -816,6 +816,67 @@ namespace LoadCoreTests
                 && oldRead.WallMm == 900 && oldRead.Rows == 2);
             Check.True("F2 a row without facing keeps 15 values", LoadUnitsTags.RoomValues(spaced, 1.1).Length == 15);
 
+            // B2 (docs/UNIT_BACKGAP_PLAN.md 3.4): set_gap_back as the other gaps; tag index 16 (17 with the app name), the facing at 15 then always written
+            edit = PlanOk(model, new LoadUnitsOp { Op = "set_gap_back", Id = "R1", Value = 1200 });
+            Check.Near("B2 gap back set", 1200, edit.Row.GapBackMm.Value);
+            Check.True("B2 a placement edit", edit.Kind == LoadUnitsEditKind.Placement);
+            Check.Near("B2 a copy keeps the back gap", 1200, edit.Row.CloneValues().GapBackMm.Value);
+            Check.Near("B2 gap back 0 is a value", 0, PlanOk(model, new LoadUnitsOp { Op = "set_gap_back", Id = "R1", Value = 0 }).Row.GapBackMm.Value);
+            Check.Near("B2 gap back in (0,300) accepted", 200, PlanOk(model, new LoadUnitsOp { Op = "set_gap_back", Id = "R1", Value = 200 }).Row.GapBackMm.Value);
+            Check.False("B2 gap back none clears", PlanOk(model, new LoadUnitsOp { Op = "set_gap_back", Id = "R1" }).Row.GapBackMm.HasValue);
+            Check.False("B2 gap back negative clears", PlanOk(model, new LoadUnitsOp { Op = "set_gap_back", Id = "R1", Value = -1 }).Row.GapBackMm.HasValue);
+            Check.True("B2 gap back above 10000 refused", model.Plan(new LoadUnitsOp { Op = "set_gap_back", Id = "R1", Value = 10001 }, out error) == null);
+            Check.Contains("B2 the refusal gives the range", error, "300 to 10000 mm");
+            Check.True("B2 gap back NaN refused", model.Plan(new LoadUnitsOp { Op = "set_gap_back", Id = "R1", Value = double.NaN }, out error) == null);
+            Check.True("B2 a script reads set_gap_back", LoadUnitsScript.Parse("{\"ops\":[{\"op\":\"set_gap_back\",\"id\":\"R1\",\"value\":900}]}").Ops[0].Value.Value == 900);
+            Check.True("B2 back gap alone counts as spacing", new LoadUnitsRow { GapBackMm = 900 }.HasSpacing);
+
+            LoadUnitsRow backOnly = new LoadUnitsRow { Type = "office", GapBackMm = 1500 };
+            LoadUnitsRow backAll = new LoadUnitsRow
+            {
+                Type = "office", WOverride = 210, TypeByUser = true, PinIndex = 63, PinCount = 2, Family = "FCU-DUCT", Variant = "2", FlexMm = 1500,
+                OffsetMm = 700, ReachMm = 4000, WallMm = 800, GapAlongMm = 600, GapAcrossMm = 2500, Rows = 3, RowFacing = "back", GapBackMm = 1800
+            };
+            LoadUnitsRow backNone = new LoadUnitsRow { Type = "office" };
+            foreach (LoadUnitsRow source in new[] { backOnly, backAll, backNone })
+            {
+                object[] backTag = LoadUnitsTags.RoomValues(source, 1.2);
+                Check.Equal("B2 tag length", source.GapBackMm.HasValue ? 17 : 6, backTag.Length);
+                if (source.GapBackMm.HasValue)
+                {
+                    Check.True("B2 facing stored as an integer", backTag[15] is int);
+                    Check.True("B2 back gap stored as a double", backTag[16] is double);
+                }
+                object[] backApp = new object[backTag.Length + 1];
+                backApp[0] = LoadUnitsTags.RoomDraftApp;
+                Array.Copy(backTag, 0, backApp, 1, backTag.Length);
+                LoadUnitsRow backRead = new LoadUnitsRow { GapBackMm = 42, RowFacing = "face" };
+                Check.True("B2 tag round trip " + backTag.Length, LoadUnitsTags.ReadRoom(backApp, backRead, out safetyBack)
+                    && Math.Abs(safetyBack - 1.2) < 1e-9 && backRead.GapBackMm == source.GapBackMm && backRead.RowFacing == source.RowFacing
+                    && backRead.WallMm == source.WallMm && backRead.GapAlongMm == source.GapAlongMm && backRead.GapAcrossMm == source.GapAcrossMm
+                    && backRead.Rows == source.Rows && backRead.OffsetMm == source.OffsetMm && backRead.ReachMm == source.ReachMm
+                    && backRead.FlexMm == source.FlexMm && backRead.Family == source.Family && backRead.Variant == source.Variant
+                    && backRead.WOverride == source.WOverride && backRead.PinIndex == source.PinIndex && backRead.PinCount == source.PinCount
+                    && backRead.TypeByUser == source.TypeByUser);
+            }
+
+            Check.Equal("B2 back gap without a facing writes facing -1 (not set)", -1, (int)LoadUnitsTags.RoomValues(backOnly, 1.1)[15]);
+            LoadUnitsRow olderRead = new LoadUnitsRow { GapBackMm = 900 };
+            Check.True("B2 an S4 tag (15 values) still reads, back gap not set", LoadUnitsTags.ReadRoom(withApp, olderRead, out safetyBack) && !olderRead.GapBackMm.HasValue);
+            object[] facedOnly = LoadUnitsTags.RoomValues(faced, 1.1);
+            Check.Equal("B2 a facing row without back gap keeps 16 values", 16, facedOnly.Length);
+            object[] facedOnlyApp = new object[facedOnly.Length + 1];
+            facedOnlyApp[0] = LoadUnitsTags.RoomDraftApp;
+            Array.Copy(facedOnly, 0, facedOnlyApp, 1, facedOnly.Length);
+            olderRead = new LoadUnitsRow { GapBackMm = 900 };
+            Check.True("B2 an F2 tag (16 values) still reads, back gap not set", LoadUnitsTags.ReadRoom(facedOnlyApp, olderRead, out safetyBack)
+                && !olderRead.GapBackMm.HasValue && olderRead.RowFacing == "back");
+
+            // part C (3.3): the row's total unit kW, model kW x number of units; none without a choice
+            Check.True("B2 no choice: no total kW", !new LoadUnitsRow().UnitKwTotal.HasValue);
+            LoadUnitsRow kwRow = new LoadUnitsRow { Choice = new UnitChoice { Units = 3, Model = new UnitModel { Kw = 5.6 } } };
+            Check.Near("B2 total kW 3 x 5.6", 16.8, kwRow.UnitKwTotal.Value);
+
             // plan P3: move_unit with keep_diffusers (ducted / packaged rows only), read from a review script too
             r1.Units.Add(new LoadUnitsUnit { Number = 1, Of = 1 });
             edit = PlanOk(model, new LoadUnitsOp { Op = "move_unit", Id = "R1", Index = 1, X = 100, Y = 200, KeepDiffusers = true });

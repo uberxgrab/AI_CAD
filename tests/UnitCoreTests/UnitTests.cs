@@ -541,6 +541,14 @@ namespace UnitCoreTests
                 && d.Serialize().Contains("gapacross=") && d.Serialize().Contains("rows=2"));
             Check.True("S5 palette cell text", UnitSpacing.CellText(null, -1, false) == "" && UnitSpacing.CellText(null, 2000, false) == "2000"
                 && UnitSpacing.CellText(null, 0, true) == "auto" && UnitSpacing.CellText(0, 0, true) == "0" && UnitSpacing.CellText(350.5, 0, true) == "350.5");
+            // B2 (docs/UNIT_BACKGAP_PLAN.md): the dialog's Back gap field as text (empty or 0 = not set)
+            UnitSettings g = new UnitSettings();
+            Check.True("B2 dialog back gap (comma decimal)", g.TryApplyGapBackText("1200,5", out e5, out w5) && g.GapBackMm == 1200.5 && w5 == null);
+            Check.True("B2 dialog back gap survives Serialize/Deserialize", UnitSettings.Deserialize(g.Serialize()).GapBackMm == 1200.5);
+            Check.True("B2 dialog back gap small warns", g.TryApplyGapBackText("200", out e5, out w5) && g.GapBackMm == 200 && w5 != null);
+            foreach (string bad in new[] { "-5", "11000", "x" })
+                Check.True("B2 dialog refuses back gap " + bad, !g.TryApplyGapBackText(bad, out e5, out w5) && e5 != null && g.GapBackMm == 200);
+            Check.True("B2 dialog empty back gap: not set", g.TryApplyGapBackText(" ", out e5, out w5) && g.GapBackMm == 0 && !g.Serialize().Contains("gapback="));
         }
 
         // The poses, REC_ lengths and polyline vertices (flexible ducts and duct outlines) of a placed assembly, as UnitMover reads them from the drawing.

@@ -289,6 +289,20 @@ namespace BridgeCoreTests
                 "{\"rooms\":[{\"room\":\"R1\",\"model\":7.1,\"units\":2,\"offset_mm\":600,\"type\":\"office\",\"w_per_m2\":150}]}").Rooms[0];
             Check.True("room fields read", room.Model == 7.1 && room.Units == 2 && room.OffsetMm == 600 && room.Type == "office" && room.WPerM2 == 150);
 
+            // B2 (docs/UNIT_BACKGAP_PLAN.md): gap_back_mm 0 or 300-10000, project default and per room (alone a choice of its own)
+            while ((drained = hub.TakeNext()) != null)
+                hub.Succeed(drained, "{}");
+            Check.Equal("units: room back gap", "ack", units("{\"rooms\":[{\"room\":\"R1\",\"gap_back_mm\":1500}]}"));
+            Check.Equal("units: project back gap 0", "ack", units("{\"gap_back_mm\":0}"));
+            Check.Equal("load units: project back gap", "ack", loadUnits("{\"gap_back_mm\":10000}"));
+            Check.Equal("units: room back gap 200", "bad_args", units("{\"rooms\":[{\"room\":\"R1\",\"gap_back_mm\":200}]}"));
+            Check.Equal("load units: project back gap 10001", "bad_args", loadUnits("{\"gap_back_mm\":10001}"));
+            Check.Contains("units: an empty room names gap_back_mm", Answer(hub, "propose_units", "{\"rooms\":[{\"room\":\"R2\"}]}"), "gap_back_mm");
+            while ((drained = hub.TakeNext()) != null)
+                hub.Succeed(drained, "{}");
+            Check.Near("B2 room item read", 1500, BridgeJson.FromJson<BridgeUnitsArgs>("{\"rooms\":[{\"room\":\"R1\",\"gap_back_mm\":1500}]}").Rooms[0].GapBackMm.Value);
+            Check.Near("B2 project read (load units)", 900, BridgeJson.FromJson<BridgeLoadUnitsArgs>("{\"gap_back_mm\":900}").ToUnitsArgs().GapBackMm.Value);
+
             Func<string, string> read = args => Code(hub, "review_read", args);
             Func<string, string> edit = args => Code(hub, "review_edit", args);
             Check.Equal("review_read", "ack", read("{\"review_id\":\"r12345678\"}"));

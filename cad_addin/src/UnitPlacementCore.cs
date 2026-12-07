@@ -546,6 +546,30 @@ namespace HvacAiCadAddin.Units
             return true;
         }
 
+        /// <summary>
+        /// B2 (docs/UNIT_BACKGAP_PLAN.md): the placement dialog's "Back gap" field as text (comma or point as the decimal mark; empty = 0, not
+        /// set): 0 or 300 to 10000 (a value in (0, 300) is accepted with <paramref name="warning"/>). Returns false with <paramref name="error"/>
+        /// and changes nothing when the text is refused.
+        /// </summary>
+        public bool TryApplyGapBackText(string gapBackText, out string error, out string warning)
+        {
+            error = null;
+            warning = null;
+            string text = Fix(gapBackText);
+            double back = 0;
+            string note;
+            if (text.Length > 0 && (!TryNumber(text, out back) || !UnitGrid.ValidGap(back, out note)))
+            {
+                error = "The back gap must be 0 (not set) or 300 to 10000 mm.";
+                return false;
+            }
+
+            if (back > 0 && back < UnitGrid.GapMin)
+                warning = "A gap below " + UnitGrid.GapMin.ToString("0", CultureInfo.InvariantCulture) + " mm is accepted but the units will be tight.";
+            GapBackMm = back;
+            return true;
+        }
+
         private static string Fix(string text)
         {
             return (text ?? "").Trim().Replace(',', '.');

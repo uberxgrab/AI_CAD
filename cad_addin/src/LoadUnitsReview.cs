@@ -62,6 +62,13 @@ namespace HvacAiCadAddin.Review
         internal string RowFacing;
         internal string EffRowFacing = UnitSpacing.FacingSame;
 
+        /// <summary>B2 (docs/UNIT_BACKGAP_PLAN.md): the room's own back gap (null: not set) and the one in force (0: not set, gap across used).</summary>
+        internal double? GapBackMm;
+        internal double EffGapBackMm;
+
+        /// <summary>Part C (3.3): model kW x number of units of the row; null without a choice.</summary>
+        internal double? UnitKwTotal;
+
         /// <summary>The models of the row's family (its own, else the project default): pin key and label, the Model cell's pick list.</summary>
         internal List<KeyValuePair<int, string>> Models = new List<KeyValuePair<int, string>>();
     }
@@ -342,13 +349,14 @@ namespace HvacAiCadAddin.Review
                 AssemblyLibrary library = assembly ? UnitAssets.Library(null) : null;
                 RoomAssemblyProfile profile = library == null ? null : library.ProfileFor(RoomProfiles.OfType(row.Type));
                 bool ducted = rowFamily.Mount == UnitMount.Ducted || rowFamily.Mount == UnitMount.Packaged;
-                SpacingValues spacing = UnitSpacing.Resolve(new RoomSpacing { WallMm = row.WallMm, GapAlongMm = row.GapAlongMm, GapAcrossMm = row.GapAcrossMm, Rows = row.Rows, RowFacing = row.RowFacing },
+                SpacingValues spacing = UnitSpacing.Resolve(new RoomSpacing { WallMm = row.WallMm, GapAlongMm = row.GapAlongMm, GapAcrossMm = row.GapAcrossMm, Rows = row.Rows, RowFacing = row.RowFacing,
+                    GapBackMm = row.GapBackMm },
                     Model.Settings, UnitAssets.Spacing(RoomProfiles.OfType(row.Type), ducted), ducted, rowFamily.Mount == UnitMount.Wall);
                 rows.Add(new LoadUnitsRowView
                 {
                     WallMm = row.WallMm, GapAlongMm = row.GapAlongMm, GapAcrossMm = row.GapAcrossMm, Rows = row.Rows, RowFacing = row.RowFacing,
                     EffWallMm = spacing.WallMm, EffGapAlongMm = spacing.GapAlongMm, EffGapAcrossMm = spacing.GapAcrossMm, EffRows = spacing.Rows,
-                    EffRowFacing = spacing.RowFacing,
+                    EffRowFacing = spacing.RowFacing, GapBackMm = row.GapBackMm, EffGapBackMm = spacing.GapBackMm, UnitKwTotal = row.UnitKwTotal,
                     Family = row.Family, Variant = row.Variant, FlexMm = row.FlexMm, HasAssembly = assembly, Variants = Model.VariantsFor(row), Models = LoadUnitsModel.ModelChoices(rowFamily),
                     ProfileVariant = profile == null ? null : profile.Variant, ProfileFlexMm = profile == null ? 0 : profile.FlexMm,
                     ReachMm = row.ReachMm, ProfileReachMm = profile == null ? 0 : profile.ReachMm,
@@ -731,6 +739,9 @@ namespace HvacAiCadAddin.Review
             // plan F2: the row facing (0 same, 1 face, 2 back) when the room has one; without it an edit of the Huong column was lost at the next reading
             if (values.Length > 15)
                 all.Add(new TypedValue((int)DxfCode.ExtendedDataInteger32, (int)values[15]));
+            // B2 (docs/UNIT_BACKGAP_PLAN.md 3.4): the back gap (mm) at index 16; without it an edit of the Gap B column was lost at the next reading
+            if (values.Length > 16)
+                all.Add(new TypedValue((int)DxfCode.ExtendedDataReal, (double)values[16]));
             return new ResultBuffer(all.ToArray());
         }
 
@@ -1108,6 +1119,7 @@ namespace HvacAiCadAddin.Review
                 Room = new RoomUnitInput { Id = row.Id, Name = row.Name, AreaM2 = row.AreaM2, Polygon = row.Polygon },
                 Choice = row.Choice, Family = row.Family, Variant = row.Variant, FlexMm = row.FlexMm, OffsetMm = row.OffsetMm, ReachMm = row.ReachMm,
                 WallMm = row.WallMm, GapAlongMm = row.GapAlongMm, GapAcrossMm = row.GapAcrossMm, Rows = row.Rows, RowFacing = row.RowFacing,
+                GapBackMm = row.GapBackMm,
                 ProfileKey = RoomProfiles.OfType(row.Type)
             };
             List<RoomUnitInput> neighbours = new List<RoomUnitInput>();
@@ -1557,6 +1569,11 @@ namespace HvacAiCadAddin.Review
             Edit(new LoadUnitsOp { Op = "set_gap_across", Id = key, Value = mm });
         }
 
+        public void SetGapBack(string key, double? mm)
+        {
+            Edit(new LoadUnitsOp { Op = "set_gap_back", Id = key, Value = mm });
+        }
+
         public void SetRows(string key, int? rows)
         {
             Edit(new LoadUnitsOp { Op = "set_rows", Id = key, Value = rows });
@@ -1943,10 +1960,11 @@ namespace HvacAiCadAddin.Review
                     return;
                 }
 
-                if (op.IsOp("set_wall") || op.IsOp("set_gap_along") || op.IsOp("set_gap_across") || op.IsOp("set_rows"))
+                if (op.IsOp("set_wall") || op.IsOp("set_gap_along") || op.IsOp("set_gap_across") || op.IsOp("set_gap_back") || op.IsOp("set_rows"))
                 {
                     int column = op.IsOp("set_wall") ? LoadUnitsPalette.WallColumn : op.IsOp("set_gap_along") ? LoadUnitsPalette.GapAlongColumn
-                        : op.IsOp("set_gap_across") ? LoadUnitsPalette.GapAcrossColumn : LoadUnitsPalette.RowsColumn;
+                        : op.IsOp("set_gap_across") ? LoadUnitsPalette.GapAcrossColumn : op.IsOp("set_gap_back") ? LoadUnitsPalette.GapBackColumn
+                        : LoadUnitsPalette.RowsColumn;
                     palette.SimulateEdit(row, column,
                         op.Value.HasValue && op.Value.Value >= 0 ? op.Value.Value.ToString("R", CultureInfo.InvariantCulture) : "");
                     return;
