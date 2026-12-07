@@ -189,6 +189,15 @@ reviewed in the main thread. Rerun only the failing suite after a fix.
   unchanged), `review_read` rows `gap_back_mm` and `unit_kw_total` (`LoadUnitsRow.UnitKwTotal`, part C helper). `set_gap_back` is NOT yet in
   the bridge `review_edit` op list: `test_bridge` checks it equals `aitools` `LOAD_UNITS_REVIEW_OPS`, so both lists change together in B4.
   Core tests Load 1899, Unit 36057, Bridge 3090 passed; `tests.test_bridge` 56 OK; AutoCAD add-in builds.
+- 07/12 B3 done (`ReviewPalette.cs` only, plus checks in `ReviewRuntimeTest.cs`): column "Tong kW" (`unitkw`, `UnitKwColumn` 9, read-only,
+  `UnitKwTotal` with one decimal, empty without a choice / skipped / not cooled; Family 10 ... Gap B 17, Rows 18, Huong 19, Warnings 20; every
+  use goes through the constants, no test or scenario used a raw index). Header right-click `ContextMenuStrip` (key / Room / Warnings not
+  listed; stays open while ticking, "Hien tat ca" closes it); `LoadUnitsColumnSettings` (Parse / Serialize / Load / Save, no CAD call, never
+  throws) in `ReviewPalette.cs` with `HVACLOADUNITS.settings`; test mode goes through `TestMode.LoadSettings` and never writes. Applied when
+  the palette is built. `ReviewPalette.cs` is linked into no core test project (WinForms), so the settings class is checked in the headless
+  runtime test (`ReviewRuntimeTest` D1: parse / serialize / corrupt text), not run now. Core tests Load 1899, Unit 36057, Bridge 3090
+  passed; `tests.test_bridge` 56 OK; AutoCAD add-in builds. Manual: T-numbers in B5 (header menu on AutoCAD and ZWCAD, hidden columns
+  survive a restart, "Hien tat ca", Tong kW after model / count / family edits, hiding the column of the current cell).
 
 ## 11. Decisions on the former open questions (user 07/12)
 

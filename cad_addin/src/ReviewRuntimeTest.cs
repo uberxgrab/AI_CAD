@@ -581,6 +581,13 @@ namespace HvacAiCadAddin.Review
                 && r1.Units.Count == 1 && r1.Units[0].Index == 63 && !r1.Units[0].Moved, r1 == null ? "none" : r1.Type + " " + r1.LoadKw + " " + r1.Units.Count);
             Check("D1 summary", session.Model.Summary() == summary, session.Model.Summary());
             Check("D1 the table is a placeholder and the window says so", session.Model.Placeholder && session.PlaceholderNote().Contains("PLACEHOLDER"));
+            // B3 (docs/UNIT_BACKGAP_PLAN.md 3.2): hidden columns by name; room / flags / key never hidden, unknown text ignored
+            HashSet<string> parsedHidden = LoadUnitsColumnSettings.Parse("junk\r\nhidden_columns= wall , GapAlong,room,flags,key,,unitkw\r\n");
+            Check("B3 hidden columns parse", parsedHidden.Count == 3 && parsedHidden.Contains("wall") && parsedHidden.Contains("gapalong")
+                && parsedHidden.Contains("unitkw") && !parsedHidden.Contains("room"), string.Join(",", parsedHidden));
+            Check("B3 hidden columns serialize", LoadUnitsColumnSettings.Serialize(new[] { "wall", "room", "wall", "unitkw" }).Trim() == "hidden_columns=wall,unitkw",
+                LoadUnitsColumnSettings.Serialize(new[] { "wall", "room", "wall", "unitkw" }));
+            Check("B3 an empty or corrupt file hides nothing", LoadUnitsColumnSettings.Parse("").Count == 0 && LoadUnitsColumnSettings.Parse("\u0000=,=").Count == 0);
             string r1Key = r1.Key;
 
             if (window)

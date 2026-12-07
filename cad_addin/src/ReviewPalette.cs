@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
+using System.IO;
 using System.Reflection;
 using System.Windows.Forms;
 
@@ -509,17 +510,18 @@ namespace HvacAiCadAddin.Review
         internal const int ModelColumn = 6;
         internal const int CountColumn = 7;
         internal const int UnitsColumn = 8;
-        internal const int FamilyColumn = 9;
-        internal const int VariantColumn = 10;
-        internal const int FlexColumn = 11;
-        internal const int ReachColumn = 12;
-        internal const int WallColumn = 13;
-        internal const int GapAlongColumn = 14;
-        internal const int GapAcrossColumn = 15;
-        internal const int GapBackColumn = 16;
-        internal const int RowsColumn = 17;
-        internal const int FacingColumn = 18;
-        internal const int FlagsColumn = 19;
+        internal const int UnitKwColumn = 9;
+        internal const int FamilyColumn = 10;
+        internal const int VariantColumn = 11;
+        internal const int FlexColumn = 12;
+        internal const int ReachColumn = 13;
+        internal const int WallColumn = 14;
+        internal const int GapAlongColumn = 15;
+        internal const int GapAcrossColumn = 16;
+        internal const int GapBackColumn = 17;
+        internal const int RowsColumn = 18;
+        internal const int FacingColumn = 19;
+        internal const int FlagsColumn = 20;
 
         internal const string Auto = "auto";
 
@@ -543,6 +545,7 @@ namespace HvacAiCadAddin.Review
         private readonly DataGridViewComboBoxColumn _family;
         private readonly DataGridViewComboBoxColumn _variant;
         private readonly DataGridViewComboBoxColumn _facing;
+        private readonly ContextMenuStrip _columnMenu;
         private readonly Label _note;
         private readonly Label _summary;
         private readonly TextBox _safety;
@@ -612,7 +615,9 @@ namespace HvacAiCadAddin.Review
             _grid.Columns.Add(_model);
             _grid.Columns.Add("count", "n");
             _grid.Columns.Add("units", "Units");
-            _family = new DataGridViewComboBoxColumn { Name = "family", HeaderText = "Family", FlatStyle = FlatStyle.Flat };
+            // B3 (docs/UNIT_BACKGAP_PLAN.md 3.3): model kW x number of units, read-only
+            _grid.Columns.Add("unitkw", "Tong kW");
+            _family =new DataGridViewComboBoxColumn { Name = "family", HeaderText = "Family", FlatStyle = FlatStyle.Flat };
             _grid.Columns.Add(_family);
             // S4a: a drop-down per row (Auto + the variants the template library has for the row's family and model), no free typing.
             _variant = new DataGridViewComboBoxColumn { Name = "variant", HeaderText = "Var.", FlatStyle = FlatStyle.Flat };
@@ -632,11 +637,13 @@ namespace HvacAiCadAddin.Review
             _grid.Columns.Add(_facing);
             _grid.Columns.Add("flags", "Warnings");
             _grid.Columns[KeyColumn].Visible = false;
-            float[] weights = { 1, 34, 30, 14, 14, 14, 22, 9, 22, 22, 9, 12, 13, 10, 10, 10, 10, 8, 12, 50 };
+            float[] weights = { 1, 34, 30, 14, 14, 14, 22, 9, 22, 14, 22, 9, 12, 13, 10, 10, 10, 10, 8, 12, 50 };
             for (int i = 0; i < weights.Length; i++)
                 _grid.Columns[i].FillWeight = weights[i];
-            foreach (int index in new[] { KeyColumn, RoomColumn, AreaColumn, KwColumn, UnitsColumn, FlagsColumn })
+            foreach (int index in new[] { KeyColumn, RoomColumn, AreaColumn, KwColumn, UnitsColumn, UnitKwColumn, FlagsColumn })
                 _grid.Columns[index].ReadOnly = true;
+            // B3 (3.2): the columns the user hid last time (by name; unknown names ignored, an unreadable file shows every column)
+            ApplyHiddenColumns(LoadUnitsColumnSettings.Load());
 
             _zoom = new Button { Text = "Zoom", AutoSize = true };
             _autoModel = new Button { Text = "Auto model", AutoSize = true };
@@ -656,7 +663,7 @@ namespace HvacAiCadAddin.Review
             edits.Controls.Add(_reconnect);
             edits.Controls.Add(_refresh);
             FlowLayoutPanel ends = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.LeftToRight };
-            ends.Controls.Add(new Label { AutoSize = true, Text = "Edit Type, W/m2, Model, n, Family, Var., Flex, Reach, Wall, Gap L (along), Gap W (across), Gap B (back to back), Rows and Huong (row facing) in the list (bold: set for this room; empty: the room type's / project's value); move or rotate units in the drawing.", Margin = new Padding(3, 8, 12, 3), MaximumSize = new Size(280, 0) });
+            ends.Controls.Add(new Label { AutoSize = true, Text = "Edit Type, W/m2, Model, n, Family, Var., Flex, Reach, Wall, Gap L (along), Gap W (across), Gap B (back to back), Rows and Huong (row facing) in the list (bold: set for this room; empty: the room type's / project's value); move or rotate units in the drawing. Right-click a column header to hide / show columns.", Margin = new Padding(3, 8, 12, 3), MaximumSize = new Size(280, 0) });
             ends.Controls.Add(_commit);
             ends.Controls.Add(_cancel);
             Controls.Add(_grid);
@@ -701,6 +708,18 @@ namespace HvacAiCadAddin.Review
             };
             _grid.CellValueChanged += (sender, args) => OnCellChanged(args.RowIndex, args.ColumnIndex);
             _grid.DataError += (sender, args) => args.ThrowException = false;
+            // B3 (3.2): right-click on a column header lists the columns that can be hidden; a ticked item stays open for the next one
+            _columnMenu = new ContextMenuStrip();
+            _columnMenu.Closing += (sender, args) =>
+            {
+                if (args.CloseReason == ToolStripDropDownCloseReason.ItemClicked)
+                    args.Cancel = true;
+            };
+            _grid.ColumnHeaderMouseClick += (sender, args) =>
+            {
+                if (args.Button == MouseButtons.Right)
+                    ShowColumnMenu();
+            };
             _safetySet.Click += (sender, args) => ApplySafety();
             _safety.KeyDown += (sender, args) =>
             {
@@ -735,6 +754,96 @@ namespace HvacAiCadAddin.Review
             _family.Items.Add(DefaultFamily);
             foreach (string family in families)
                 _family.Items.Add(family);
+        }
+
+        /// <summary>B3 (3.2): one checked item per column that can be hidden (header text; ticked = visible), then "Hien tat ca".</summary>
+        private void ShowColumnMenu()
+        {
+            _columnMenu.Items.Clear();
+            foreach (DataGridViewColumn column in _grid.Columns)
+            {
+                if (!LoadUnitsColumnSettings.IsHideable(column.Name))
+                    continue;
+                ToolStripMenuItem item = new ToolStripMenuItem(column.HeaderText) { Checked = column.Visible, CheckOnClick = true, Tag = column.Name };
+                item.CheckedChanged += (sender, args) =>
+                {
+                    ToolStripMenuItem changed = (ToolStripMenuItem)sender;
+                    SetColumnVisible((string)changed.Tag, changed.Checked);
+                    SaveHiddenColumns();
+                };
+                _columnMenu.Items.Add(item);
+            }
+
+            _columnMenu.Items.Add(new ToolStripSeparator());
+            ToolStripMenuItem all = new ToolStripMenuItem("Hien tat ca");
+            all.Click += (sender, args) =>
+            {
+                ApplyHiddenColumns(new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+                SaveHiddenColumns();
+                _columnMenu.Close();
+            };
+            _columnMenu.Items.Add(all);
+            _columnMenu.Show(Cursor.Position);
+        }
+
+        /// <summary>B3: shows every column that can be hidden except the named ones (key stays hidden, Room and Warnings visible).</summary>
+        private void ApplyHiddenColumns(ICollection<string> hidden)
+        {
+            foreach (DataGridViewColumn column in _grid.Columns)
+            {
+                if (LoadUnitsColumnSettings.IsHideable(column.Name))
+                    SetColumnVisible(column.Name, !hidden.Contains(column.Name));
+            }
+        }
+
+        private void SetColumnVisible(string name, bool visible)
+        {
+            DataGridViewColumn column = _grid.Columns[name];
+            if (column == null || column.Visible == visible || !LoadUnitsColumnSettings.IsHideable(name))
+                return;
+            bool filling = _filling;
+            _filling = true;   // moving the current cell off a column being hidden is not a user selection
+            try
+            {
+                if (!visible && _grid.CurrentCell != null && _grid.CurrentCell.ColumnIndex == column.Index)
+                {
+                    List<int> selected = new List<int>();
+                    foreach (DataGridViewRow row in _grid.SelectedRows)
+                        selected.Add(row.Index);
+                    _grid.EndEdit();
+                    _grid.CurrentCell = null;
+                    foreach (int index in selected)
+                        _grid.Rows[index].Selected = true;
+                }
+
+                column.Visible = visible;
+            }
+            catch (InvalidOperationException)
+            {
+                // the current cell could not be left (an edit that does not commit): the column stays as it is
+            }
+            finally
+            {
+                _filling = filling;
+            }
+        }
+
+        private void SaveHiddenColumns()
+        {
+            LoadUnitsColumnSettings.Save(HiddenColumnNames());
+        }
+
+        /// <summary>B3: the names of the hidden columns that can be hidden, in grid order (also a test hook).</summary>
+        internal IList<string> HiddenColumnNames()
+        {
+            List<string> hidden = new List<string>();
+            foreach (DataGridViewColumn column in _grid.Columns)
+            {
+                if (!column.Visible && LoadUnitsColumnSettings.IsHideable(column.Name))
+                    hidden.Add(column.Name);
+            }
+
+            return hidden;
         }
 
         private void BeginComboEdit(int row, int column)
@@ -1262,6 +1371,8 @@ namespace HvacAiCadAddin.Review
                         Auto,
                         row.PinCount > 0 ? row.PinCount.ToString(CultureInfo.InvariantCulture) : "",
                         row.UnitsText,
+                        // B3: Tong kW, empty without a choice (skipped and not cooled rooms included)
+                        row.UnitKwTotal.HasValue && row.Cooled && !row.Skipped ? row.UnitKwTotal.Value.ToString("0.0", CultureInfo.InvariantCulture) : "",
                         string.IsNullOrEmpty(row.Family) || !_family.Items.Contains(row.Family) ? DefaultFamily : row.Family,
                         Auto,
                         row.FlexMm > 0 ? row.FlexMm.ToString("0.##", CultureInfo.InvariantCulture)
@@ -1357,7 +1468,7 @@ namespace HvacAiCadAddin.Review
                     // several rows: the kept row's cell is made current first (in FullRowSelect that selects only its row), then every row again
                     if (keptIndex >= 0)
                     {
-                        int column = keepColumn > KeyColumn && keepColumn < _grid.Columns.Count ? keepColumn : RoomColumn;
+                        int column = keepColumn > KeyColumn && keepColumn < _grid.Columns.Count && _grid.Columns[keepColumn].Visible ? keepColumn : RoomColumn;
                         try
                         {
                             _grid.CurrentCell = _grid.Rows[keptIndex].Cells[column];
@@ -1434,6 +1545,105 @@ namespace HvacAiCadAddin.Review
             if (info == null)
                 throw new InvalidOperationException("Control.OnClick not found");
             info.Invoke(button, new object[] { EventArgs.Empty });
+        }
+    }
+
+    /// <summary>
+    /// B3 (docs/UNIT_BACKGAP_PLAN.md 3.2): the hidden columns of the HVACLOADUNITS grid, remembered by column NAME in
+    /// %APPDATA%\HvacAiCadAddin\HVACLOADUNITS.settings as one line "hidden_columns=wall,gapalong". No CAD call; never throws (an
+    /// unreadable file shows every column). Test mode reads HVACAI_TEST_SETTINGS only and never writes, so a scripted run never
+    /// touches the user's file.
+    /// </summary>
+    internal static class LoadUnitsColumnSettings
+    {
+        internal const string FileName = "HVACLOADUNITS.settings";
+        internal const string HiddenKey = "hidden_columns";
+
+        private static string SettingsPath
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "HvacAiCadAddin", FileName); }
+        }
+
+        /// <summary>Every column but key (always hidden), room and flags (Room and Warnings are always visible) can be hidden.</summary>
+        internal static bool IsHideable(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+                return false;
+            string n = name.Trim();
+            return !string.Equals(n, "key", StringComparison.OrdinalIgnoreCase) && !string.Equals(n, "room", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(n, "flags", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>The names of the line hidden_columns= (case ignored; names that can never be hidden are dropped).</summary>
+        internal static HashSet<string> Parse(string text)
+        {
+            HashSet<string> hidden = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (string.IsNullOrEmpty(text))
+                return hidden;
+            foreach (string raw in text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string line = raw.Trim();
+                int eq = line.IndexOf('=');
+                if (eq <= 0 || !string.Equals(line.Substring(0, eq).Trim(), HiddenKey, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                foreach (string part in line.Substring(eq + 1).Split(','))
+                {
+                    if (IsHideable(part))
+                        hidden.Add(part.Trim());
+                }
+            }
+
+            return hidden;
+        }
+
+        internal static string Serialize(IEnumerable<string> hidden)
+        {
+            List<string> names = new List<string>();
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (hidden != null)
+            {
+                foreach (string name in hidden)
+                {
+                    if (IsHideable(name) && seen.Add(name.Trim()))
+                        names.Add(name.Trim());
+                }
+            }
+
+            return HiddenKey + "=" + string.Join(",", names) + Environment.NewLine;
+        }
+
+        internal static HashSet<string> Load()
+        {
+            try
+            {
+                if (TestMode.Enabled)
+                    return TestMode.LoadSettings(FileName, Parse, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+                string path = SettingsPath;
+                if (File.Exists(path))
+                    return Parse(File.ReadAllText(path));
+            }
+            catch (Exception)
+            {
+                // remembering hidden columns is a convenience: an unreadable file shows every column
+            }
+
+            return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        internal static void Save(IEnumerable<string> hidden)
+        {
+            if (TestMode.Enabled)
+                return;
+            try
+            {
+                string path = SettingsPath;
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                File.WriteAllText(path, Serialize(hidden));
+            }
+            catch (Exception)
+            {
+                // the columns stay as they are on screen; only the next session forgets them
+            }
         }
     }
 
