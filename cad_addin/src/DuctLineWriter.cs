@@ -284,8 +284,8 @@ namespace HvacAiCadAddin.Ducts
             for (int k = 0; k < run.Sizes.Count && k < run.Flows.Count; k++)
             {
                 DuctFlowData flow = run.Flows[k];
-                if (flow == null)
-                    continue;
+                if (flow == null || run.ExtraPieces.Contains(k))
+                    continue; // a piece kept in the incoming size before a reducer: the label of the duct before it covers it
                 Vec2 a = run.Points[k];
                 Vec2 b = run.Points[k + 1];
                 Vec2 axis = (b - a).Normalized();

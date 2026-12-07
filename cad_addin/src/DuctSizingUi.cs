@@ -450,7 +450,8 @@ namespace HvacAiCadAddin.Commands
                 DuctTerminalRow row = new DuctTerminalRow
                 {
                     Name = "T" + (i + 1).ToString(CultureInfo.InvariantCulture),
-                    Source = reading.Source,
+                    Source = !network.Terminals[i].Inline ? reading.Source
+                        : reading.Source.Length > 0 ? reading.Source + " (inline)" : "inline diffuser",
                     Cmh = reading.Cmh
                 };
                 int named = Array.IndexOf(given, i);
@@ -475,8 +476,10 @@ namespace HvacAiCadAddin.Commands
                 ai.Terminals = rows.Count;
                 ai.WithFlow = found;
             }
-            log(string.Format(CultureInfo.InvariantCulture, "\n{0} terminals, {1} with an airflow reading{2}.", rows.Count, found,
-                fan.Cmh.HasValue ? "; the fan end reads " + fan.Cmh.Value.ToString("0", CultureInfo.InvariantCulture) + " CMH" : ""));
+            int inline = network.Terminals.Count(t => t.Inline);
+            log(string.Format(CultureInfo.InvariantCulture, "\n{0} terminals{3}, {1} with an airflow reading{2}.", rows.Count, found,
+                fan.Cmh.HasValue ? "; the fan end reads " + fan.Cmh.Value.ToString("0", CultureInfo.InvariantCulture) + " CMH" : "",
+                inline > 0 ? " (" + inline.ToString(CultureInfo.InvariantCulture) + " inline diffusers)" : ""));
 
             string header = "Fan end: " + (fan.Cmh.HasValue
                 ? fan.Cmh.Value.ToString("0", CultureInfo.InvariantCulture) + " CMH (" + fan.Source + ")"

@@ -116,10 +116,11 @@ namespace DuctCoreTests
                     Curve(1, "SA", S400, 5000, 0, 0, 9000, 0, 0, 9000, 5000, 0),
                     Curve(2, "SA", S300, 5000, 0, 0, 5000, -3000, 0));
                 DuctLineRun main = plan.Runs.Single(r => !r.StartsWithTap);
-                Check.Equal("dl main points", "0,0 5000,0 9000,0 9000,5000", Pts(main.Points));
+                // L2 (docs/DUCTLINE_FIX_PLAN.md): the 600 piece goes on 300/2 + 50 mm past the tee so the reducer clears the tap.
+                Check.Equal("dl main points", "0,0 5000,0 5200,0 9000,0 9000,5000", Pts(main.Points));
                 Check.True("dl solved", main.Ok, main.Error);
-                Check.True("dl transition at the tee", main.Result.Fittings.Any(f => f.Kind == RouteFitting.TransitionKind && f.Vertex == 1));
-                Check.True("dl elbow at the corner", main.Result.Fittings.Any(f => f.Kind == RouteFitting.ElbowKind && f.Vertex == 2));
+                Check.True("dl transition at the tee", main.Result.Fittings.Any(f => f.Kind == RouteFitting.TransitionKind && f.Vertex == 2));
+                Check.True("dl elbow at the corner", main.Result.Fittings.Any(f => f.Kind == RouteFitting.ElbowKind && f.Vertex == 3));
                 DuctLineRun branch = plan.Runs.Single(r => r.StartsWithTap);
                 Check.Near("dl tap on the wall of the incoming 600 duct", -300, branch.TapWallPoint.Y);
                 Check.Near("dl branch goes down", -1, branch.TapOutward.Y);

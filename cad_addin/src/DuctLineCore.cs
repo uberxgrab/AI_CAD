@@ -53,6 +53,22 @@ namespace HvacAiCadAddin.Ducts
         public double StraightAngleDegrees = 10;
         /// <summary>The root must be a node this close to the picked point (mm).</summary>
         public double RootTolerance = 2000;
+        /// <summary>A diffuser this close to a segment is an inline terminal (mm; TerminalReader.BlockRadius).</summary>
+        public double InlineDiffuserDistance = 400;
+        /// <summary>Half the footprint along the duct of a diffuser without extents (mm).</summary>
+        public double InlineDiffuserHalfLength = 300;
+        /// <summary>Gap between a tap / inline diffuser and the start of the reducer after it (mm).</summary>
+        public double ReducerClearance = 50;
+    }
+
+    /// <summary>A diffuser block found in the drawing (read in CAD): its insertion point and plan extents.</summary>
+    public sealed class DuctLineDiffuser
+    {
+        public Vec2 Point;
+        public bool HasExtents;
+        public Vec2 Min;
+        public Vec2 Max;
+        public string Name = "";
     }
 
     public sealed class DuctLineRun
@@ -72,6 +88,8 @@ namespace HvacAiCadAddin.Ducts
         public Vec2 TapOutward;
         public RouteResult Result;
         public string Error;
+        /// <summary>Pieces inserted so a reducer starts clear of a tap / inline diffuser (indices in Sizes; no label).</summary>
+        public readonly HashSet<int> ExtraPieces = new HashSet<int>();
 
         public bool Ok
         {
@@ -119,13 +137,15 @@ namespace HvacAiCadAddin.Ducts
         public DuctSize TaggedSize;
     }
 
-    /// <summary>A leaf of the tree: where a diffuser, grille or other terminal is expected.</summary>
+    /// <summary>A leaf of the tree (where a diffuser, grille or other terminal is expected), or an inline diffuser.</summary>
     public sealed class DuctLineTerminal
     {
         public int Node;
         public Vec2 Point;
         /// <summary>Index in DuctLineNetwork.Segments of the segment that ends here.</summary>
         public int Segment;
+        /// <summary>True for a diffuser under a run that goes on (an inner node), false for a leaf.</summary>
+        public bool Inline;
     }
 
     /// <summary>
@@ -141,16 +161,18 @@ namespace HvacAiCadAddin.Ducts
         internal DuctLineNetwork(DuctLinePlan failed)
         {
             Base = failed;
+            InlineNodes = new Dictionary<int, double>();
         }
 
         internal DuctLineNetwork(DuctLinePlan plan, List<Vec2> nodes, Dictionary<int, List<DuctLinePlanner.Edge>> children,
-            Dictionary<int, DuctLinePlanner.Edge> parentEdge, List<int> order, int root)
+            Dictionary<int, DuctLinePlanner.Edge> parentEdge, List<int> order, int root, Dictionary<int, double> inline)
         {
             Base = plan;
             Nodes = nodes;
             Children = children;
             ParentEdge = parentEdge;
             RootNode = root;
+            InlineNodes = inline ?? new Dictionary<int, double>();
             foreach (int node in order)
             {
                 DuctLinePlanner.Edge edge = parentEdge[node];
@@ -172,6 +194,14 @@ namespace HvacAiCadAddin.Ducts
                 if (!children.ContainsKey(node) || children[node].Count == 0)
                     terminals.Add(new DuctLineTerminal { Node = node, Point = nodes[node], Segment = segment.Index });
             }
+
+            // Inline diffusers after the leaves, so the leaves keep their numbers (T1...).
+            for (int i = 0; i < order.Count; i++)
+            {
+                int node = order[i];
+                if (InlineNodes.ContainsKey(node) && children.ContainsKey(node) && children[node].Count > 0)
+                    terminals.Add(new DuctLineTerminal { Node = node, Point = nodes[node], Segment = i, Inline = true });
+            }
         }
 
         /// <summary>The plan that BuildNetwork filled (reports, root, counts) or its error.</summary>
@@ -181,6 +211,8 @@ namespace HvacAiCadAddin.Ducts
         internal List<Vec2> Nodes { get; private set; }
         internal Dictionary<int, List<DuctLinePlanner.Edge>> Children { get; private set; }
         internal Dictionary<int, DuctLinePlanner.Edge> ParentEdge { get; private set; }
+        /// <summary>Nodes with an inline diffuser: half its footprint along the duct (0 = unknown).</summary>
+        internal Dictionary<int, double> InlineNodes { get; private set; }
         public int RootNode { get; private set; }
         public int NodeCount { get { return Nodes == null ? 0 : Nodes.Count; } }
         public Vec2 RootPoint { get { return Nodes[RootNode]; } }
@@ -288,16 +320,19 @@ namespace HvacAiCadAddin.Ducts
 
         // ------------------------------------------------------------------------------ steps 2-5
 
-        public static DuctLinePlan Plan(IList<DuctLineCurve> curves, Vec2 rootPick, DuctLineSettings settings)
+        public static DuctLinePlan Plan(IList<DuctLineCurve> curves, Vec2 rootPick, DuctLineSettings settings,
+            IList<DuctLineDiffuser> diffusers = null)
         {
-            return Layout(BuildNetwork(curves, rootPick, settings), settings);
+            return Layout(BuildNetwork(curves, rootPick, settings, diffusers), settings);
         }
 
         /// <summary>
         /// Steps 1-3: the welded and split network and its tree from the root. The sizes of the segments can then
-        /// be set (SetSize: the calculate-from-airflow mode) before Layout turns the tree into runs.
+        /// be set (SetSize: the calculate-from-airflow mode) before Layout turns the tree into runs. Diffusers under a
+        /// segment (not at a leaf end) become inline terminals; null = none.
         /// </summary>
-        public static DuctLineNetwork BuildNetwork(IList<DuctLineCurve> curves, Vec2 rootPick, DuctLineSettings settings)
+        public static DuctLineNetwork BuildNetwork(IList<DuctLineCurve> curves, Vec2 rootPick, DuctLineSettings settings,
+            IList<DuctLineDiffuser> diffusers = null)
         {
             DuctLinePlan plan = new DuctLinePlan();
             List<Seg> segs = new List<Seg>();
@@ -384,6 +419,15 @@ namespace HvacAiCadAddin.Ducts
                 edges.Add(NewEdge(from, ends[i][1], s));
             }
 
+            Dictionary<int, double> inline = new Dictionary<int, double>();
+            if (diffusers != null && diffusers.Count > 0)
+            {
+                edges = AttachDiffusers(diffusers, nodes, nodeGroup, edges, inline, settings);
+                if (inline.Count > 0)
+                    plan.Reports.Add(inline.Count.ToString(CultureInfo.InvariantCulture)
+                        + " diffusers under the ducts are inline terminals (the duct goes on past them).");
+            }
+
             plan.Segments = edges.Count;
             Dictionary<int, List<Edge>> adjacency = new Dictionary<int, List<Edge>>();
             foreach (Edge e in edges)
@@ -463,7 +507,158 @@ namespace HvacAiCadAddin.Ducts
                     plan.ReportPoints.Add((nodes[e.A] + nodes[e.B]) * 0.5);
             }
 
-            return new DuctLineNetwork(plan, nodes, children, parentEdge, order, root);
+            return new DuctLineNetwork(plan, nodes, children, parentEdge, order, root, inline);
+        }
+
+        /// <summary>
+        /// Inline diffusers (L1 of docs/DUCTLINE_FIX_PLAN.md): each diffuser attaches to the nearest segment within
+        /// InlineDiffuserDistance whose interior its projection falls on. Near an inner node (weld tolerance) that node is
+        /// marked; otherwise the segment is split there. A diffuser near a line end (a leaf, or the root) is left to the
+        /// terminal reading of that end. inline gets node -> half the footprint along the duct (0 = unknown).
+        /// </summary>
+        private static List<Edge> AttachDiffusers(IList<DuctLineDiffuser> diffusers, List<Vec2> nodes, List<string> nodeGroup,
+            List<Edge> edges, Dictionary<int, double> inline, DuctLineSettings settings)
+        {
+            double tol = settings.WeldTolerance;
+            double reach = settings.InlineDiffuserDistance;
+            Dictionary<int, int> degree = new Dictionary<int, int>();
+            foreach (Edge e in edges)
+            {
+                if (e.A == e.B)
+                    continue;
+                int count;
+                degree.TryGetValue(e.A, out count);
+                degree[e.A] = count + 1;
+                degree.TryGetValue(e.B, out count);
+                degree[e.B] = count + 1;
+            }
+
+            List<int> ends = degree.Where(p => p.Value == 1).Select(p => p.Key).ToList();
+            Action<int, double> mark = (node, half) =>
+            {
+                double old;
+                inline[node] = inline.TryGetValue(node, out old) ? Math.Max(old, half) : half;
+            };
+
+            Dictionary<Edge, List<KeyValuePair<double, double>>> cuts = new Dictionary<Edge, List<KeyValuePair<double, double>>>();
+            foreach (DuctLineDiffuser diffuser in diffusers)
+            {
+                if (diffuser == null || ends.Any(k => nodes[k].DistanceTo(diffuser.Point) <= reach))
+                    continue;
+                Edge best = null;
+                double bestAcross = double.MaxValue, bestAlong = 0, bestLength = 0;
+                Vec2 bestDir = new Vec2(1, 0);
+                foreach (Edge e in edges)
+                {
+                    if (e.A == e.B)
+                        continue;
+                    Vec2 a = nodes[e.A];
+                    Vec2 axis = nodes[e.B] - a;
+                    double length = axis.Length;
+                    if (length < 1e-6)
+                        continue;
+                    Vec2 dir = axis / length;
+                    double along = (diffuser.Point - a).Dot(dir);
+                    if (along < 0 || along > length)
+                        continue;
+                    double across = Math.Abs((diffuser.Point - a).Cross(dir));
+                    if (across <= reach && across < bestAcross)
+                    {
+                        best = e;
+                        bestAcross = across;
+                        bestAlong = along;
+                        bestLength = length;
+                        bestDir = dir;
+                    }
+                }
+
+                if (best == null)
+                    continue;
+                double half = HalfAlong(diffuser, bestDir);
+                if (bestAlong <= tol || bestAlong >= bestLength - tol)
+                {
+                    int node = bestAlong <= tol ? best.A : best.B;
+                    int count;
+                    if (degree.TryGetValue(node, out count) && count >= 2)
+                        mark(node, half);
+                    continue;
+                }
+
+                List<KeyValuePair<double, double>> list;
+                if (!cuts.TryGetValue(best, out list))
+                {
+                    list = new List<KeyValuePair<double, double>>();
+                    cuts[best] = list;
+                }
+
+                list.Add(new KeyValuePair<double, double>(bestAlong, half));
+            }
+
+            if (cuts.Count == 0)
+                return edges;
+
+            List<Edge> result = new List<Edge>();
+            foreach (Edge e in edges)
+            {
+                List<KeyValuePair<double, double>> list;
+                if (!cuts.TryGetValue(e, out list))
+                {
+                    result.Add(e);
+                    continue;
+                }
+
+                list.Sort((x, y) => x.Key.CompareTo(y.Key));
+                Vec2 a = nodes[e.A];
+                Vec2 dir = (nodes[e.B] - a).Normalized();
+                int from = e.A;
+                int last = -1;
+                double lastAlong = 0;
+                foreach (KeyValuePair<double, double> cut in list)
+                {
+                    if (last >= 0 && cut.Key - lastAlong <= tol)
+                    {
+                        mark(last, cut.Value); // two diffusers closer than the weld tolerance: one node
+                        continue;
+                    }
+
+                    nodes.Add(a + dir * cut.Key);
+                    nodeGroup.Add(e.Group);
+                    int node = nodes.Count - 1;
+                    result.Add(CopyEdge(e, from, node));
+                    mark(node, cut.Value);
+                    from = node;
+                    last = node;
+                    lastAlong = cut.Key;
+                }
+
+                result.Add(CopyEdge(e, from, e.B));
+            }
+
+            return result;
+        }
+
+        /// <summary>Half the diffuser's plan extents measured along the duct direction; 0 without extents.</summary>
+        private static double HalfAlong(DuctLineDiffuser diffuser, Vec2 dir)
+        {
+            if (!diffuser.HasExtents)
+                return 0;
+            double lo = double.MaxValue, hi = double.MinValue;
+            foreach (Vec2 corner in new[]
+            {
+                diffuser.Min, diffuser.Max, new Vec2(diffuser.Min.X, diffuser.Max.Y), new Vec2(diffuser.Max.X, diffuser.Min.Y)
+            })
+            {
+                double t = corner.Dot(dir);
+                lo = Math.Min(lo, t);
+                hi = Math.Max(hi, t);
+            }
+
+            return Math.Max(0, (hi - lo) / 2);
+        }
+
+        private static Edge CopyEdge(Edge e, int a, int b)
+        {
+            return new Edge { A = a, B = b, Size = e.Size, Curve = e.Curve, Group = e.Group, Elevation = e.Elevation };
         }
 
         /// <summary>
@@ -486,6 +681,7 @@ namespace HvacAiCadAddin.Ducts
             List<Vec2> nodes = network.Nodes;
             Dictionary<int, List<Edge>> children = network.Children;
             Dictionary<int, Edge> parentEdge = network.ParentEdge;
+            Dictionary<int, double> inline = network.InlineNodes;
             int root = network.RootNode;
 
             // Runs.
@@ -506,13 +702,25 @@ namespace HvacAiCadAddin.Ducts
                 DuctLineRun run = pending.Pop();
                 Edge edge = pendingEdge.Pop();
                 int from = parentEdge.ContainsKey(edge.A) && parentEdge[edge.A] == edge ? edge.B : edge.A;
+                List<ReducerShift> shifts = new List<ReducerShift>();
+                List<KeyValuePair<Vec2, DuctSize>> taps = new List<KeyValuePair<Vec2, DuctSize>>();
+                bool merge = false;
                 while (edge != null)
                 {
                     int to = edge.Other(from);
                     DuctSize size = edge.Size ?? settings.DefaultSize;
-                    run.Points.Add(nodes[to]);
-                    run.Sizes.Add(size);
-                    run.Flows.Add(edge.Flow);
+                    if (merge)
+                    {
+                        // The previous node was an inline diffuser with the same size on both sides: one duct.
+                        run.Points[run.Points.Count - 1] = nodes[to];
+                    }
+                    else
+                    {
+                        run.Points.Add(nodes[to]);
+                        run.Sizes.Add(size);
+                        run.Flows.Add(edge.Flow);
+                    }
+
                     run.Curves.Add(edge.Curve);
                     Vec2 dir = (nodes[to] - nodes[from]).Normalized();
 
@@ -534,6 +742,7 @@ namespace HvacAiCadAddin.Ducts
                         plan.ReportPoints.Add(nodes[to]);
                     }
 
+                    double clear = 0; // how far from the node the reducer after it must start (0 = no tap / diffuser)
                     foreach (Edge side in next)
                     {
                         if (side == go)
@@ -548,6 +757,11 @@ namespace HvacAiCadAddin.Ducts
                             branch.TapOutward = outward;
                             branch.TapWallPoint = nodes[to] + outward * (size.Width / 2);
                             branch.Points.Add(branch.TapWallPoint);
+                            DuctSize branchSize = side.Size ?? settings.DefaultSize;
+                            double upstream, downstream;
+                            DuctFittings.TapFits(double.MaxValue, 0, branchSize, settings.Fittings, out upstream, out downstream);
+                            clear = Math.Max(clear, downstream + settings.ReducerClearance);
+                            taps.Add(new KeyValuePair<Vec2, DuctSize>(nodes[to], branchSize));
                         }
                         else
                         {
@@ -563,16 +777,40 @@ namespace HvacAiCadAddin.Ducts
                         pendingEdge.Push(side);
                     }
 
+                    merge = false;
+                    if (go != null && go == straight)
+                    {
+                        DuctSize outSize = go.Size ?? settings.DefaultSize;
+                        double half;
+                        bool isInline = inline.TryGetValue(to, out half);
+                        if (isInline)
+                            clear = Math.Max(clear, (half > 0 ? half : settings.InlineDiffuserHalfLength) + settings.ReducerClearance);
+                        if (!outSize.Equals(size))
+                        {
+                            if (clear > 0)
+                                shifts.Add(new ReducerShift { Segment = run.Sizes.Count, Distance = clear, Node = nodes[to] });
+                        }
+                        else if (isInline && next.Count == 1 && edge.Flow == null && go.Flow == null)
+                        {
+                            merge = true;
+                        }
+                    }
+
                     from = to;
                     edge = go;
                 }
 
+                ApplyShifts(run, shifts, settings, plan);
                 Solve(run, settings);
                 plan.Runs.Add(run);
                 if (!run.Ok)
                 {
                     plan.Reports.Add("A run could not be drawn: " + run.Error);
                     plan.ReportPoints.Add(run.Points[0]);
+                }
+                else
+                {
+                    CheckTaps(run, taps, settings, plan);
                 }
             }
 
@@ -588,20 +826,172 @@ namespace HvacAiCadAddin.Ducts
 
         private static void Solve(DuctLineRun run, DuctLineSettings settings)
         {
-            RouteInput input = new RouteInput { Settings = settings.Fittings };
-            input.Points.AddRange(run.Points);
-            input.Sizes.AddRange(run.Sizes);
-            if (run.StartsWithTap)
-                input.StartLead = DuctFittings.TapLead(run.Sizes[0], settings.Fittings);
-            if (input.Points.Count < 2 || input.Sizes.Count != input.Points.Count - 1)
+            if (run.Points.Count < 2 || run.Sizes.Count != run.Points.Count - 1)
             {
                 run.Error = "the run has no segment.";
                 return;
             }
 
-            run.Result = RouteSolver.Solve(input);
+            run.Result = SolveLists(run, run.Points, run.Sizes, settings);
             if (!run.Result.Ok)
                 run.Error = run.Result.Error;
+        }
+
+        private static RouteResult SolveLists(DuctLineRun run, List<Vec2> points, List<DuctSize> sizes, DuctLineSettings settings)
+        {
+            RouteInput input = new RouteInput { Settings = settings.Fittings };
+            input.Points.AddRange(points);
+            input.Sizes.AddRange(sizes);
+            if (run.StartsWithTap)
+                input.StartLead = DuctFittings.TapLead(sizes[0], settings.Fittings);
+            return RouteSolver.Solve(input);
+        }
+
+        /// <summary>A reducer that should start Distance after the node (a tap or inline diffuser) at Points[Segment].</summary>
+        private sealed class ReducerShift
+        {
+            public int Segment;
+            public double Distance;
+            public Vec2 Node;
+        }
+
+        /// <summary>
+        /// L2 of docs/DUCTLINE_FIX_PLAN.md: a vertex Distance along the piece after the node, the part before it in the incoming
+        /// size, so the RouteSolver's transition starts clear of the tap / diffuser. A shift that makes the run fail is dropped
+        /// (today's reducer at the node) with a report naming the point.
+        /// </summary>
+        private static void ApplyShifts(DuctLineRun run, List<ReducerShift> shifts, DuctLineSettings settings, DuctLinePlan plan)
+        {
+            if (shifts.Count == 0 || run.Points.Count < 2 || run.Sizes.Count != run.Points.Count - 1)
+                return;
+            List<int> extra = new List<int>();
+            foreach (ReducerShift shift in shifts.OrderByDescending(s => s.Segment))
+            {
+                int k = shift.Segment;
+                if (k < 1 || k >= run.Sizes.Count)
+                    continue;
+                Vec2 a = run.Points[k];
+                Vec2 b = run.Points[k + 1];
+                double length = a.DistanceTo(b);
+                bool done = false;
+                if (shift.Distance < length - 1e-6)
+                {
+                    List<Vec2> points = new List<Vec2>(run.Points);
+                    List<DuctSize> sizes = new List<DuctSize>(run.Sizes);
+                    points.Insert(k + 1, a + (b - a) * (shift.Distance / length));
+                    sizes.Insert(k, run.Sizes[k - 1]);
+                    if (SolveLists(run, points, sizes, settings).Ok)
+                    {
+                        DuctFlowData outFlow = run.Flows[k];
+                        run.Points.Clear();
+                        run.Points.AddRange(points);
+                        run.Sizes.Clear();
+                        run.Sizes.AddRange(sizes);
+                        run.Flows.Insert(k, ShiftFlow(outFlow, sizes[k], sizes[k + 1]));
+                        for (int i = 0; i < extra.Count; i++)
+                        {
+                            if (extra[i] >= k)
+                                extra[i]++;
+                        }
+
+                        extra.Add(k);
+                        done = true;
+                    }
+                }
+
+                if (!done && SolveLists(run, run.Points, run.Sizes, settings).Ok)
+                {
+                    plan.Reports.Add("The reducer after the tap / diffuser at " + Format(shift.Node)
+                        + " stays at the node (the duct after it is too short to move it): the tap / diffuser overlaps the reducer.");
+                    plan.ReportPoints.Add(shift.Node);
+                }
+            }
+
+            run.ExtraPieces.UnionWith(extra);
+        }
+
+        /// <summary>The flow data of an inserted piece: the outgoing flow in the incoming (larger) size.</summary>
+        private static DuctFlowData ShiftFlow(DuctFlowData outFlow, DuctSize inSize, DuctSize outSize)
+        {
+            if (outFlow == null)
+                return null;
+            double areaIn = FlowArea(inSize);
+            double areaOut = FlowArea(outSize);
+            double ratio = areaIn > 0 ? areaOut / areaIn : 1; // v_in / v_out
+            double dhIn = HydraulicDiameter(inSize);
+            double dhOut = HydraulicDiameter(outSize);
+            return new DuctFlowData
+            {
+                CmH = outFlow.CmH,
+                Velocity = outFlow.Velocity * ratio,
+                // Darcy-Weisbach with the same friction factor: Pa/m ~ v^2 / Dh (approximate; HVACDUCTCHECK recomputes from CMH).
+                PaPerM = dhIn > 0 ? outFlow.PaPerM * ratio * ratio * dhOut / dhIn : outFlow.PaPerM
+            };
+        }
+
+        private static double FlowArea(DuctSize size)
+        {
+            return size.IsRound ? Math.PI * size.Width * size.Width / 4 : size.Width * size.Height;
+        }
+
+        private static double HydraulicDiameter(DuctSize size)
+        {
+            return size.IsRound ? size.Width : 2 * size.Width * size.Height / Math.Max(1e-9, size.Width + size.Height);
+        }
+
+        /// <summary>
+        /// L2: each square tap against the straight main before it (DuctFittings.TapFits, as HVACDUCT): a tap whose lead-in
+        /// reaches the fittings upstream (or the run's start) is reported; the geometry is not changed.
+        /// </summary>
+        private static void CheckTaps(DuctLineRun run, List<KeyValuePair<Vec2, DuctSize>> taps, DuctLineSettings settings, DuctLinePlan plan)
+        {
+            if (taps.Count == 0 || run.Result == null || !run.Result.Ok)
+                return;
+            List<RouteStraight> straights = run.Result.Straights;
+            HashSet<Vec2> checkedNodes = new HashSet<Vec2>();
+            foreach (KeyValuePair<Vec2, DuctSize> tap in taps)
+            {
+                int k = -1;
+                for (int i = 1; i < run.Points.Count; i++)
+                {
+                    if (run.Points[i].DistanceTo(tap.Key) < 1e-6)
+                    {
+                        k = i;
+                        break;
+                    }
+                }
+
+                if (k < 1 || k - 1 >= straights.Count)
+                    continue;
+
+                // Straight duct before the tap: the piece ending at the node, and the pieces before it as long as no
+                // fitting separates them (a straight that starts exactly at its segment's start point).
+                RouteStraight last = straights[k - 1];
+                double along = (tap.Key - last.Start).Dot(last.Direction);
+                for (int j = k - 1; j >= 1; j--)
+                {
+                    if (straights[j].Start.DistanceTo(run.Points[j]) > 1e-6)
+                        break;
+                    along += straights[j - 1].Length;
+                }
+
+                double upstream, downstream;
+                if (!DuctFittings.TapFits(along + 1e9, along, tap.Value, settings.Fittings, out upstream, out downstream))
+                {
+                    plan.Reports.Add("The tap at " + Format(tap.Key) + " does not fit on the main before it ("
+                        + upstream.ToString("0", CultureInfo.InvariantCulture) + " mm needed, "
+                        + Math.Max(0, along).ToString("0", CultureInfo.InvariantCulture)
+                        + " mm of straight duct): it overlaps the fitting or the start upstream.");
+                    if (checkedNodes.Add(tap.Key))
+                        plan.ReportPoints.Add(tap.Key);
+                }
+            }
+        }
+
+        private static string Format(Vec2 point)
+        {
+            return "(" + point.X.ToString("0", CultureInfo.InvariantCulture) + ", "
+                + point.Y.ToString("0", CultureInfo.InvariantCulture) + ")";
         }
 
         private static double Area(DuctSize size)

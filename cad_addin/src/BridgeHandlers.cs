@@ -323,7 +323,7 @@ namespace HvacAiCadAddin.Commands
             {
                 if (options.SizeMode == DuctLineSizeMode.Fixed)
                     DuctLineOperation.IgnoreTags(curves);
-                plan = DuctLineOperation.Plan(curves, rootAt, settings, log.Add);
+                plan = DuctLineOperation.Plan(db, curves, rootAt, settings, log.Add);
             }
 
             if (!plan.Ok)

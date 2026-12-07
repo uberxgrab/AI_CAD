@@ -222,7 +222,9 @@ namespace DuctCoreTests
                 }
 
                 // The sizes the layout draws are the ones calculated, segment by segment.
-                List<string> drawn = plan.Runs.SelectMany(r => r.Sizes).Select(s => s.Label).OrderBy(s => s).ToList();
+                // Pieces inserted before a reducer (L2, ExtraPieces) repeat the size of the segment before them.
+                List<string> drawn = plan.Runs.SelectMany(r => r.Sizes.Where((s, k) => !r.ExtraPieces.Contains(k))).Select(s => s.Label)
+                    .OrderBy(s => s).ToList();
                 List<string> calculated = sizing.Segments.Select(r => r.Size.Label).OrderBy(s => s).ToList();
                 Check.Equal("a2 layout draws the calculated sizes", string.Join(" ", calculated), string.Join(" ", drawn));
             });

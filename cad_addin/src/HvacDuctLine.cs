@@ -100,7 +100,7 @@ namespace HvacAiCadAddin.Commands
             {
                 if (options2.SizeMode == DuctLineSizeMode.Fixed)
                     DuctLineOperation.IgnoreTags(curves);
-                plan = DuctLineOperation.Plan(curves, new Vec2(rootWcs.X, rootWcs.Y), settings, log);
+                plan = DuctLineOperation.Plan(db, curves, new Vec2(rootWcs.X, rootWcs.Y), settings, log);
             }
 
             if (!plan.Ok)
@@ -208,10 +208,13 @@ namespace HvacAiCadAddin.Commands
             };
         }
 
-        /// <summary>Plans the network from the root point. Reports, and the error when the plan is not Ok, are logged.</summary>
-        internal static DuctLinePlan Plan(List<DuctLineCurve> curves, Vec2 root, DuctLineSettings settings, Action<string> log)
+        /// <summary>
+        /// Plans the network from the root point, with the diffusers of the drawing under the ducts as inline terminals.
+        /// Reports, and the error when the plan is not Ok, are logged.
+        /// </summary>
+        internal static DuctLinePlan Plan(Database db, List<DuctLineCurve> curves, Vec2 root, DuctLineSettings settings, Action<string> log)
         {
-            return Report(DuctLinePlanner.Plan(curves, root, settings), settings, log, true);
+            return Report(DuctLinePlanner.Plan(curves, root, settings, TerminalReader.ReadDiffusers(db)), settings, log, true);
         }
 
         private static DuctLinePlan Report(DuctLinePlan plan, DuctLineSettings settings, Action<string> log, bool sizesFromTags)
@@ -259,7 +262,7 @@ namespace HvacAiCadAddin.Commands
             extras = null;
             cancelled = false;
             error = null;
-            DuctLineNetwork network = DuctLinePlanner.BuildNetwork(curves, root, settings);
+            DuctLineNetwork network = DuctLinePlanner.BuildNetwork(curves, root, settings, TerminalReader.ReadDiffusers(db));
             if (!network.Ok)
             {
                 Report(network.Base, settings, log, false);

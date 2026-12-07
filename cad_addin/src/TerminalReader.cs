@@ -65,6 +65,69 @@ namespace HvacAiCadAddin.Commands
             return Read(db, points, true);
         }
 
+        /// <summary>
+        /// The diffusers of the current space for HVACDUCTLINE's inline terminals (docs/DUCTLINE_FIX_PLAN.md, L1): block references
+        /// whose true name (the dynamic block definition's name) passes AssemblyExtractor.IsDiffuserName, on any layer; xrefs and
+        /// nested blocks are not searched. The drawing is not changed.
+        /// </summary>
+        internal static List<DuctLineDiffuser> ReadDiffusers(Database db)
+        {
+            List<DuctLineDiffuser> diffusers = new List<DuctLineDiffuser>();
+            using (Transaction transaction = db.TransactionManager.StartOpenCloseTransaction())
+            {
+                BlockTableRecord space = (BlockTableRecord)transaction.GetObject(db.CurrentSpaceId, OpenMode.ForRead);
+                foreach (ObjectId id in space)
+                {
+                    BlockReference block = transaction.GetObject(id, OpenMode.ForRead, false) as BlockReference;
+                    if (block == null || block.IsErased)
+                        continue;
+                    BlockTableRecord definition = transaction.GetObject(block.BlockTableRecord, OpenMode.ForRead) as BlockTableRecord;
+                    if (definition == null || definition.IsFromExternalReference || definition.IsLayout)
+                        continue;
+                    string name = TrueName(transaction, block);
+                    if (!HvacAiCadAddin.Units.AssemblyExtractor.IsDiffuserName(name))
+                        continue;
+                    DuctLineDiffuser diffuser = new DuctLineDiffuser
+                    {
+                        Point = new Vec2(block.Position.X, block.Position.Y),
+                        Name = name
+                    };
+                    try
+                    {
+                        Extents3d extents = block.GeometricExtents;
+                        diffuser.HasExtents = true;
+                        diffuser.Min = new Vec2(extents.MinPoint.X, extents.MinPoint.Y);
+                        diffuser.Max = new Vec2(extents.MaxPoint.X, extents.MaxPoint.Y);
+                    }
+                    catch (Autodesk.AutoCAD.Runtime.Exception)
+                    {
+                        // No extents: the default footprint is used.
+                    }
+
+                    diffusers.Add(diffuser);
+                }
+
+                transaction.Commit();
+            }
+
+            return diffusers;
+        }
+
+        private static string TrueName(Transaction transaction, BlockReference block)
+        {
+            try
+            {
+                if (block.IsDynamicBlock)
+                    return ((BlockTableRecord)transaction.GetObject(block.DynamicBlockTableRecord, OpenMode.ForRead)).Name;
+            }
+            catch (Autodesk.AutoCAD.Runtime.Exception)
+            {
+                // Keep the plain name.
+            }
+
+            return block.Name;
+        }
+
         private static TerminalReading[] Read(Database db, IList<Vec2> points, bool water)
         {
             List<BlockItem> blocks = new List<BlockItem>();
