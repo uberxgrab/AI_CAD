@@ -1637,13 +1637,91 @@ namespace HvacAiCadAddin.Review
             });
         }
 
-        /// <summary>Plans an operation and queues it; false (and the reason in the window) when it is refused.</summary>
+        // Multi-row edit (Batch): the planned edits collected instead of queued one by one, the refused count and the first reason.
+        private List<LoadUnitsEdit> _batch;
+        private int _batchRefused;
+        private string _batchReason;
+
+        /// <summary>
+        /// Multi-row edit of the window: every Set* call made inside <paramref name="edits"/> is planned, then all are applied in ONE queued write
+        /// (one HVACREVIEWDO: one undo group). True when that write was queued.
+        /// </summary>
+        public bool Batch(Action edits, out int planned, out int refused, out string reason)
+        {
+            planned = 0;
+            refused = 0;
+            reason = null;
+            if (Session == null || _batch != null)
+                return false;
+            List<LoadUnitsEdit> list;
+            _batch = new List<LoadUnitsEdit>();
+            _batchRefused = 0;
+            _batchReason = null;
+            try
+            {
+                edits();
+            }
+            finally
+            {
+                list = _batch;
+                refused = _batchRefused;
+                reason = _batchReason;
+                _batch = null;
+            }
+
+            planned = list.Count;
+            if (list.Count == 0)
+            {
+                if (refused > 0)
+                    Fill();
+                return false;
+            }
+
+            string label = list.Count == 1 ? list[0].Describe() : list[0].Op + " on " + list.Count.ToString(CultureInfo.InvariantCulture) + " rows";
+            bool queued = Run(label, document =>
+            {
+                foreach (LoadUnitsEdit edit in list)
+                {
+                    string problem = Session == null ? "no review" : Session.Apply(edit, text => document.Editor.WriteMessage(text));
+                    if (problem != null)
+                        document.Editor.WriteMessage("\nHVACLOADUNITS: " + problem);
+                    if (Session == null)
+                        break;
+                }
+
+                if (Session != null)
+                {
+                    Session.Reload();
+                    AfterReload();
+                }
+            });
+            if (!queued)
+                Fill();
+            return queued;
+        }
+
+        /// <summary>Plans an operation and queues it; false (and the reason in the window) when it is refused. Inside Batch: only planned.</summary>
         internal bool Edit(LoadUnitsOp op)
         {
             if (Session == null)
                 return false;
             string error;
             LoadUnitsEdit edit = Session.Model.Plan(op, out error);
+            if (_batch != null)
+            {
+                if (edit == null)
+                {
+                    _batchRefused++;
+                    if (_batchReason == null)
+                        _batchReason = (op.Id ?? "") + ": " + error;
+                    Log.Add("not done: " + op.Op + " " + op.Id + ": " + error);
+                    return false;
+                }
+
+                _batch.Add(edit);
+                return true;
+            }
+
             if (edit == null)
             {
                 SetStatus("Not done: " + error);

@@ -476,6 +476,13 @@ namespace HvacAiCadAddin.Review
         /// <summary>The flexible ducts of the row's ducted units drawn again between their end parts (after a unit, box or diffuser was moved; plan P2).</summary>
         void ReconnectFlex(string key);
 
+        /// <summary>
+        /// Multi-row edit: the Set* calls made inside <paramref name="edits"/> are planned and queued as ONE write (one undo group) instead of one
+        /// each. True when that write was queued; <paramref name="planned"/> edits went into it, <paramref name="refused"/> were refused (the
+        /// first <paramref name="reason"/>).
+        /// </summary>
+        bool Batch(Action edits, out int planned, out int refused, out string reason);
+
         void Refresh();
 
         void Commit();
@@ -555,6 +562,12 @@ namespace HvacAiCadAddin.Review
         private int _changing;
         private bool _pendingFill;
 
+        // Multi-row edit: the rows (keys), the edited row and column that the next Fill selects again (the write runs later, in
+        // HVACREVIEWDO, and Enter may have moved the current row meanwhile).
+        private List<string> _batchKeys;
+        private string _batchCurrent;
+        private int _batchColumn = -1;
+
         internal LoadUnitsPalette(ILoadUnitsPaletteActions actions)
         {
             _actions = actions;
@@ -567,7 +580,8 @@ namespace HvacAiCadAddin.Review
             safetyRow.Controls.Add(_safety);
             safetyRow.Controls.Add(_safetySet);
 
-            _grid = new DataGridView
+            // MultiSelect: an edit of one cell of a selected row goes to that column of every selected row (one undo group).
+            MultiEditGrid grid = new MultiEditGrid
             {
                 Dock = DockStyle.Fill,
                 ReadOnly = false,
@@ -575,12 +589,14 @@ namespace HvacAiCadAddin.Review
                 AllowUserToDeleteRows = false,
                 AllowUserToResizeRows = false,
                 RowHeadersVisible = false,
-                MultiSelect = false,
+                MultiSelect = true,
                 SelectionMode = DataGridViewSelectionMode.FullRowSelect,
                 AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
                 EditMode = DataGridViewEditMode.EditOnKeystrokeOrF2,
                 BackgroundColor = SystemColors.Window
             };
+            grid.BeforeMouseDown = KeepSelectionClick;
+            _grid = grid;
             _type = new DataGridViewComboBoxColumn { Name = "type", HeaderText = "Type", FlatStyle = FlatStyle.Flat };
             _model = new DataGridViewComboBoxColumn { Name = "model", HeaderText = "Model", FlatStyle = FlatStyle.Flat };
             _grid.Columns.Add("key", "key");
@@ -720,6 +736,12 @@ namespace HvacAiCadAddin.Review
             if (row < 0 || (column != TypeColumn && column != ModelColumn && column != FamilyColumn && column != VariantColumn && column != FacingColumn)
                 || _grid.Rows[row].Cells[column].ReadOnly)
                 return;
+            // a Shift / Ctrl click only selects rows (multi-row edit); already editing this cell (a multi-row click started it): setting
+            // the current cell again would collapse the selection
+            if ((Control.ModifierKeys & (Keys.Shift | Keys.Control)) != 0)
+                return;
+            if (_grid.IsCurrentCellInEditMode && _grid.CurrentCell != null && _grid.CurrentCell.RowIndex == row && _grid.CurrentCell.ColumnIndex == column)
+                return;
             _armed = true;
             _grid.CurrentCell = _grid.Rows[row].Cells[column];
             if (_grid.BeginEdit(true))
@@ -727,6 +749,60 @@ namespace HvacAiCadAddin.Review
                 ComboBox box = _grid.EditingControl as ComboBox;
                 if (box != null)
                     box.DroppedDown = true;
+            }
+        }
+
+        /// <summary>
+        /// Excel-like multi-row edit by mouse: a plain left click on an editable cell of a row that is already selected, while two or more
+        /// rows are selected, keeps the selection, makes that cell current and starts editing (a drop-down opens at once). True: the click
+        /// is handled here and the grid's own mouse-down (which would select only the clicked row) is skipped; false: the grid handles it.
+        /// </summary>
+        private bool KeepSelectionClick(MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left || (Control.ModifierKeys & (Keys.Shift | Keys.Control)) != 0 || _grid.SelectedRows.Count < 2)
+                return false;
+            DataGridView.HitTestInfo hit = _grid.HitTest(e.X, e.Y);
+            if (hit.Type != DataGridViewHitTestType.Cell || hit.RowIndex < 0 || hit.ColumnIndex < 0 || !_grid.Rows[hit.RowIndex].Selected
+                || _grid.Rows[hit.RowIndex].Cells[hit.ColumnIndex].ReadOnly)
+                return false;
+            _armed = true;
+            try
+            {
+                // an edit open in another cell is committed first (it may be a multi-row edit itself)
+                if (_grid.IsCurrentCellInEditMode && !_grid.EndEdit())
+                    return false;
+                if (hit.RowIndex >= _grid.Rows.Count || !_grid.Rows[hit.RowIndex].Selected || _grid.SelectedRows.Count < 2)
+                    return false;
+                List<int> keep = new List<int>();
+                foreach (DataGridViewRow selected in _grid.SelectedRows)
+                    keep.Add(selected.Index);
+                _grid.Focus();
+                _filling = true;   // no Select per intermediate selection change
+                try
+                {
+                    // the current cell in FullRowSelect selects only its row: the selection is set again after it
+                    _grid.CurrentCell = _grid.Rows[hit.RowIndex].Cells[hit.ColumnIndex];
+                    foreach (int index in keep)
+                        _grid.Rows[index].Selected = true;
+                }
+                finally
+                {
+                    _filling = false;
+                }
+
+                _actions.Select(SelectedKey());
+                if (_grid.BeginEdit(true))
+                {
+                    ComboBox box = _grid.EditingControl as ComboBox;
+                    if (box != null)
+                        box.DroppedDown = true;
+                }
+
+                return true;
+            }
+            catch (InvalidOperationException)
+            {
+                return false;
             }
         }
 
@@ -757,6 +833,80 @@ namespace HvacAiCadAddin.Review
             if (key == null || row == null)
                 return;
             string text = (Convert.ToString(_grid.Rows[rowIndex].Cells[column].Value, CultureInfo.InvariantCulture) ?? "").Trim();
+            List<int> others = new List<int>();
+            if (_grid.Rows[rowIndex].Selected)
+            {
+                foreach (DataGridViewRow selected in _grid.SelectedRows)
+                {
+                    if (selected.Index != rowIndex)
+                        others.Add(selected.Index);
+                }
+            }
+
+            if (others.Count == 0)
+            {
+                ApplyCell(key, row, column, text);
+                return;
+            }
+
+            // Multi-row edit: the edited row's text is parsed as for one row, then the same value goes to the column of the other selected
+            // rows as their own operations, all in one write (one undo group). A row whose cell is read-only, or whose list lacks the value, is skipped.
+            others.Sort();
+            List<string> keys = SelectedKeys();
+            bool valid = true;
+            int skipped = 0;
+            int planned;
+            int refused;
+            string reason;
+            bool queued = _actions.Batch(() =>
+            {
+                valid = ApplyCell(key, row, column, text);
+                if (!valid)
+                    return;
+                foreach (int index in others)
+                {
+                    string otherKey = KeyOf(index);
+                    LoadUnitsRowView other = ViewOf(otherKey);
+                    if (otherKey == null || other == null || !Accepts(index, column, text))
+                    {
+                        skipped++;
+                        continue;
+                    }
+
+                    ApplyCell(otherKey, other, column, text);
+                }
+            }, out planned, out refused, out reason);
+            if (!valid)
+                return;
+            _batchKeys = keys;
+            _batchCurrent = key;
+            _batchColumn = column;
+            if (planned > 0 && !queued)
+                return;   // the window already said why (a command is active)
+            SetStatus(string.Format(CultureInfo.InvariantCulture, "Edited {0} rows, skipped {1}{2}.", planned, skipped + refused,
+                reason == null ? "" : " (" + reason + ")"));
+            if (planned == 0)
+                _pendingFill = true;
+        }
+
+        /// <summary>Multi-row edit: whether the value can go to this row's cell (not read-only; a per-row list such as Model or Var. has the value).</summary>
+        private bool Accepts(int rowIndex, int column, string text)
+        {
+            DataGridViewCell cell = _grid.Rows[rowIndex].Cells[column];
+            if (cell.ReadOnly)
+                return false;
+            if (column == ModelColumn || column == VariantColumn)
+            {
+                DataGridViewComboBoxCell combo = cell as DataGridViewComboBoxCell;
+                return combo != null && combo.Items.Contains(text);
+            }
+
+            return true;
+        }
+
+        /// <summary>The operation of one row's cell from the typed or picked text; false (and the reason in the status line) when the text is not valid.</summary>
+        private bool ApplyCell(string key, LoadUnitsRowView row, int column, string text)
+        {
             switch (column)
             {
                 case TypeColumn:
@@ -770,7 +920,7 @@ namespace HvacAiCadAddin.Review
                     else if (TryNumber(text, out value))
                         _actions.SetWm2(key, value);
                     else
-                        SetStatus("W/m2: type a number (empty: the table's value).");
+                        return Invalid("W/m2: type a number (empty: the table's value).");
                     break;
                 }
                 case ModelColumn:
@@ -790,7 +940,7 @@ namespace HvacAiCadAddin.Review
                     else if (TryNumber(text, out value) && value >= 0)
                         _actions.SetFlex(key, value);
                     else
-                        SetStatus("Flex mm: type a length in mm (300 to 3000; empty: the room type's profile).");
+                        return Invalid("Flex mm: type a length in mm (300 to 3000; empty: the room type's profile).");
                     break;
                 }
                 case ReachColumn:
@@ -801,7 +951,7 @@ namespace HvacAiCadAddin.Review
                     else if (TryNumber(text, out value) && value >= 0)
                         _actions.SetReach(key, value);
                     else
-                        SetStatus("Reach mm: type the unit to supply diffuser distance in mm (300 to 30000; empty: the room type's profile, else the sample's).");
+                        return Invalid("Reach mm: type the unit to supply diffuser distance in mm (300 to 30000; empty: the room type's profile, else the sample's).");
                     break;
                 }
                 case WallColumn:
@@ -811,7 +961,7 @@ namespace HvacAiCadAddin.Review
                     double value;
                     bool clear = text.Length == 0 || string.Equals(text, Auto, StringComparison.OrdinalIgnoreCase);
                     if (!clear && !(TryNumber(text, out value) && value >= 0))
-                        SetStatus("Wall / Gap L / Gap W: type a distance in mm (empty: the room type's / project's value).");
+                        return Invalid("Wall / Gap L / Gap W: type a distance in mm (empty: the room type's / project's value).");
                     else
                     {
                         double? mm = clear ? (double?)null : (TryNumber(text, out value) ? value : (double?)null);
@@ -833,7 +983,7 @@ namespace HvacAiCadAddin.Review
                     else if (TryNumber(text, out value) && value >= 0 && Math.Abs(value - Math.Round(value)) < 1e-9)
                         _actions.SetRows(key, (int)Math.Round(value));
                     else
-                        SetStatus("Rows: type a whole number (0 = automatic; empty: the room type's / project's value).");
+                        return Invalid("Rows: type a whole number (0 = automatic; empty: the room type's / project's value).");
                     break;
                 }
                 case FacingColumn:
@@ -845,7 +995,7 @@ namespace HvacAiCadAddin.Review
                     else if (facing != null)
                         _actions.SetFacing(key, facing);
                     else
-                        SetStatus("Huong: pick Same, Face or Back (empty: the room type's / project's value).");
+                        return Invalid("Huong: pick Same, Face or Back (empty: the room type's / project's value).");
                     break;
                 }
                 case CountColumn:
@@ -856,10 +1006,18 @@ namespace HvacAiCadAddin.Review
                     else if (TryNumber(text, out value) && value >= 1 && value <= 50 && Math.Abs(value - Math.Round(value)) < 1e-9)
                         _actions.SetModel(key, row.PinIndex, (int)Math.Round(value));
                     else
-                        SetStatus("n: type a whole number from 1 to 50 (empty: chosen by the program).");
+                        return Invalid("n: type a whole number from 1 to 50 (empty: chosen by the program).");
                     break;
                 }
             }
+
+            return true;
+        }
+
+        private bool Invalid(string text)
+        {
+            SetStatus(text);
+            return false;
         }
 
         // The Model list is per row (the row's own family, else the project default): the pin key of a label is looked up in that row.
@@ -983,12 +1141,35 @@ namespace HvacAiCadAddin.Review
             _safetySet.Enabled = enabled;
         }
 
+        /// <summary>The selected row's key; with several rows selected, the current row's (the one being edited or clicked).</summary>
         internal string SelectedKey()
         {
             if (_grid.SelectedRows.Count == 0)
                 return null;
+            if (_grid.SelectedRows.Count > 1 && _grid.CurrentRow != null && _grid.CurrentRow.Selected)
+                return KeyOf(_grid.CurrentRow.Index);
             return KeyOf(_grid.SelectedRows[0].Index);
         }
+
+        /// <summary>The keys of every selected row.</summary>
+        private List<string> SelectedKeys()
+        {
+            List<string> keys = new List<string>();
+            foreach (DataGridViewRow selected in _grid.SelectedRows)
+            {
+                string key = KeyOf(selected.Index);
+                if (key != null)
+                    keys.Add(key);
+            }
+
+            return keys;
+        }
+
+        /// <summary>How many rows are selected (tests).</summary>
+        internal int SelectedCount { get { return _grid.SelectedRows.Count; } }
+
+        /// <summary>The status line (tests).</summary>
+        internal string StatusText { get { return _status.Text; } }
 
         private string KeyOf(int rowIndex)
         {
@@ -1046,7 +1227,13 @@ namespace HvacAiCadAddin.Review
 
         private void Fill()
         {
-            string keep = SelectedKey();
+            // after a multi-row edit: its rows, edited row and column; else the selection as it is
+            List<string> keepKeys = _batchKeys ?? SelectedKeys();
+            string keep = _batchKeys != null ? _batchCurrent : SelectedKey();
+            int keepColumn = _batchKeys != null ? _batchColumn : (_grid.CurrentCell != null ? _grid.CurrentCell.ColumnIndex : -1);
+            _batchKeys = null;
+            _batchCurrent = null;
+            _batchColumn = -1;
             int firstRow = _grid.FirstDisplayedScrollingRowIndex;
             int hOffset = _grid.HorizontalScrollingOffset;
             _filling = true;
@@ -1150,13 +1337,32 @@ namespace HvacAiCadAddin.Review
                 }
 
                 _grid.ClearSelection();
-                int keptIndex = -1;
-                if (keep != null)
+                int keptIndex = keep == null ? -1 : IndexOf(keep);
+                if (keepKeys.Count > 1)
                 {
-                    keptIndex = IndexOf(keep);
+                    // several rows: the kept row's cell is made current first (in FullRowSelect that selects only its row), then every row again
                     if (keptIndex >= 0)
-                        _grid.Rows[keptIndex].Selected = true;
+                    {
+                        int column = keepColumn > KeyColumn && keepColumn < _grid.Columns.Count ? keepColumn : RoomColumn;
+                        try
+                        {
+                            _grid.CurrentCell = _grid.Rows[keptIndex].Cells[column];
+                        }
+                        catch (InvalidOperationException)
+                        {
+                        }
+                    }
+
+                    _grid.ClearSelection();
+                    foreach (string key in keepKeys)
+                    {
+                        int index = IndexOf(key);
+                        if (index >= 0)
+                            _grid.Rows[index].Selected = true;
+                    }
                 }
+                else if (keptIndex >= 0)
+                    _grid.Rows[keptIndex].Selected = true;
 
                 GridScroll.Restore(_grid, firstRow, hOffset, keptIndex);
             }
@@ -1191,6 +1397,16 @@ namespace HvacAiCadAddin.Review
             _grid.Rows[rowIndex].Cells[column].Value = value;
         }
 
+        /// <summary>Multi-row edit: selects these rows (as Shift / Ctrl clicks do), then sets one cell of the edited row as the user's edit does.</summary>
+        internal void SimulateMultiEdit(IList<int> rowIndexes, int editedRow, int column, string value)
+        {
+            _armed = true;
+            _grid.ClearSelection();
+            foreach (int index in rowIndexes)
+                _grid.Rows[index].Selected = true;
+            _grid.Rows[editedRow].Cells[column].Value = value;
+        }
+
         internal void SimulateSafety(string text)
         {
             _safety.Text = text;
@@ -1204,6 +1420,23 @@ namespace HvacAiCadAddin.Review
             if (info == null)
                 throw new InvalidOperationException("Control.OnClick not found");
             info.Invoke(button, new object[] { EventArgs.Empty });
+        }
+    }
+
+    /// <summary>
+    /// The HVACLOADUNITS grid: a mouse-down can be taken over before the grid handles it (a click on an editable cell of a multi-row
+    /// selection keeps the selection instead of selecting only the clicked row; see LoadUnitsPalette.KeepSelectionClick).
+    /// </summary>
+    internal sealed class MultiEditGrid : DataGridView
+    {
+        /// <summary>True: the click was handled and the grid's own mouse-down is skipped.</summary>
+        internal Func<MouseEventArgs, bool> BeforeMouseDown;
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (BeforeMouseDown != null && BeforeMouseDown(e))
+                return;
+            base.OnMouseDown(e);
         }
     }
 

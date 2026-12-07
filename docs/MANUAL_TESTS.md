@@ -1500,3 +1500,9 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 - Ghi chú:
 
 - Các bước và mong đợi: mở `HVACREVIEW` và `HVACLOADUNITS` với nhiều phòng (đủ để có thanh cuộn). Cuộn xuống cuối danh sách (và sang phải trong `HVACLOADUNITS`), sửa một ô của dòng gần cuối (tên, loại, W/m², số dàn, ...): sau khi sửa, bảng giữ nguyên vị trí cuộn (không nhảy về đầu), dòng vừa sửa vẫn nhìn thấy và vẫn được chọn. Lặp lại khi đổi bộ lọc hoặc khi AI sửa dòng đó bằng `review_edit`: dòng được chọn vẫn nằm trong khung nhìn.
+
+### T114. Sửa nhiều dòng cùng lúc trong `HVACLOADUNITS` (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: mở `HVACLOADUNITS` với ít nhất bốn phòng, trong đó có một phòng không làm lạnh (WC, các ô Wall / Huong chỉ đọc). Chọn nhiều dòng bằng Shift và bằng Ctrl (có cả dòng WC). (1) Bấm chuột trái (không giữ Shift / Ctrl) vào ô Wall của một dòng đang được chọn: vùng chọn giữ nguyên, ô vào chế độ sửa; gõ 500, Enter: mọi dòng được chọn có Wall 500 (in đậm), dòng WC bỏ qua, dòng trạng thái báo "Edited X rows, skipped Y."; vùng chọn vẫn giữ sau khi bảng nạp lại. (2) Bấm vào ô Family rồi ô Huong (danh sách) của một dòng đang chọn: danh sách mở ngay, chọn một giá trị: mọi dòng được chọn đổi theo. (3) Làm lại bằng F2 trên ô hiện hành (không dùng chuột). (4) Esc khi đang sửa: không dòng nào đổi. (5) Một lần `U` hoàn tác cả lô (mọi dòng về giá trị cũ, dàn về chỗ cũ). (6) Bấm vào một dòng chưa được chọn, hoặc vào cột Room / m2 / kW: chỉ chọn một dòng như trước. Tự động: ReviewSpike "D1 multi" (AutoCAD 2024 headless, đạt; phần ô chỉ đọc và vùng chọn chạy trong bộ ZWCAD `palette`).

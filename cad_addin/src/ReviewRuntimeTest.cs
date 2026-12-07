@@ -672,6 +672,11 @@ namespace HvacAiCadAddin.Review
             Check("D1 one U undid the whole edit (tag and unit): 180 W/m2 and the 7.1 kW cassette again",
                 r1 != null && r1.WOverride == null && r1.Units.Count == 1 && r1.Units[0].Index == 63, r1 == null ? "no row" : r1.WOverride + " " + r1.Units.Count);
 
+            // Multi-row edit (T114): two more offices (R3, R4); Wall 500 typed in R1 with R1-R4 selected goes to the three office rows in ONE
+            // write (one HVACREVIEWDO), the WC row (read-only cell) is skipped and counted; one U undoes all three.
+            foreach (bool step in D1MultiEditSteps(doc, app, environment, window))
+                yield return step;
+
             // Cancel erases the draft units and the draft tags and writes nothing
             int ran1 = ReviewActions.Ran;
             int ended0 = app.Ended;
@@ -684,6 +689,111 @@ namespace HvacAiCadAddin.Review
                 CountTagged(doc, LoadUnitsTags.UnitDraftApp) + " units, " + CountTagged(doc, LoadUnitsTags.RoomDraftApp) + " rooms, " + CountTagged(doc, LoadSettings.XDataApp) + " loads");
             Check("D1 Cancel ended the review (session dropped, window hidden)", app.Session == null && app.Ended > ended0 && (!window || !app.WindowVisible),
                 "ended " + (app.Ended - ended0));
+        }
+
+        private static readonly string[] D1MultiIds = { "R1", "R3", "R4" };
+
+        private static IEnumerable<bool> D1MultiEditSteps(Document doc, LoadUnitsApp app, LoadUnitsEnvironment environment, bool window)
+        {
+            Database db = doc.Database;
+            double[][] office3 = { new[] { 51000.0, 0 }, new[] { 57000.0, 0 }, new[] { 57000.0, 5000 }, new[] { 51000.0, 5000 } };
+            double[][] office4 = { new[] { 58000.0, 0 }, new[] { 64000.0, 0 }, new[] { 64000.0, 5000 }, new[] { 58000.0, 5000 } };
+            using (doc.LockDocument())
+            {
+                int written, erased;
+                RoomsWriter.Write(db, SymbolUtilityServices.GetBlockModelSpaceId(db),
+                    new List<RoomItem> { Room("R3", "room", "Office 3", office3, null), Room("R4", "room", "Office 4", office4, null) },
+                    new RoomsSettings { TextHeight = 250 }, null, null, out written, out erased);
+            }
+
+            List<ObjectId> ids = new List<ObjectId>();
+            using (doc.LockDocument())
+            using (Transaction transaction = doc.TransactionManager.StartOpenCloseTransaction())
+            {
+                BlockTable table = (BlockTable)transaction.GetObject(db.BlockTableId, OpenMode.ForRead);
+                BlockTableRecord model = (BlockTableRecord)transaction.GetObject(table[BlockTableRecord.ModelSpace], OpenMode.ForRead);
+                foreach (ObjectId id in model)
+                {
+                    Polyline polyline = transaction.GetObject(id, OpenMode.ForRead) as Polyline;
+                    if (polyline != null && !polyline.IsErased && polyline.Layer == RoomsSettings.RoomLayer && polyline.GetPoint2dAt(0).X > 50500)
+                        ids.Add(id);
+                }
+
+                transaction.Commit();
+            }
+
+            List<LoadRoomRef> rooms = LoadOperation.ReadRooms(db, ids);
+            rooms.Sort((a, b) => string.Compare(a.Id, b.Id, StringComparison.Ordinal));
+            using (doc.LockDocument())
+                LoadUnitsOperation.WriteDrafts(doc, rooms, new[] { "office", "office" }, environment, text => Info("D1 multi writer :: " + text.Replace("\n", " ")));
+            app.Refresh();
+            LoadUnitsSession session = app.Session;
+            Check("D1 multi fixture: four rows (R1-R4), no Wall set", session != null && session.Model.Rows.Count == 4 && D1WallsAre(app, null),
+                session == null ? "no session" : session.Model.Rows.Count + " rows");
+            if (session == null)
+                yield break;
+
+            int ran = ReviewActions.Ran;
+            if (window)
+            {
+                List<int> selected = new List<int> { app.Palette.IndexOf("R1"), app.Palette.IndexOf("R2"), app.Palette.IndexOf("R3"), app.Palette.IndexOf("R4") };
+                Check("D1 multi: the list shows the four rows", app.Palette.RowCount == 4 && !selected.Contains(-1), app.Palette.RowCount.ToString());
+                if (selected.Contains(-1))
+                    yield break;
+                app.Palette.SimulateMultiEdit(selected, selected[0], LoadUnitsPalette.WallColumn, "500");
+                Check("D1 multi: the status says 3 rows edited and the read-only WC row skipped", app.Palette.StatusText.StartsWith("Edited 3 rows, skipped 1",
+                    StringComparison.Ordinal), app.Palette.StatusText);
+            }
+            else
+            {
+                // no window here: the batch of the window code, with the three office rows (the read-only skip is the window's, checked on ZWCAD)
+                int planned, refused;
+                string reason;
+                bool queued = app.Batch(() =>
+                {
+                    foreach (string id in D1MultiIds)
+                        app.SetWall(session.Model.Find(id).Key, 500);
+                }, out planned, out refused, out reason);
+                Check("D1 multi: three edits planned into one queued write", queued && planned == 3 && refused == 0,
+                    queued + " " + planned + " " + refused + " " + reason);
+            }
+
+            for (int i = 0; i < 24 && ReviewActions.Ran == ran; i++)
+                yield return true;
+            Check("D1 multi: the batch ran as ONE write of the hidden command HVACREVIEWDO", ReviewActions.Ran == ran + 1, "ran " + (ReviewActions.Ran - ran));
+            for (int i = 0; i < 24 && !D1WallsAre(app, 500); i++)
+                yield return true;
+            LoadUnitsRow wc = app.Session == null ? null : app.Session.Model.Find("R2");
+            Check("D1 multi: R1, R3 and R4 have Wall 500, the WC row is unchanged", D1WallsAre(app, 500) && wc != null && wc.WallMm == null, D1Walls(app));
+            if (window)
+                Check("D1 multi: the four rows stay selected after the list was filled again", app.Palette.SelectedCount == 4, app.Palette.SelectedCount.ToString());
+
+            RequestUndo(doc);
+            for (int i = 0; i < 24 && !D1WallsAre(app, null); i++)
+                yield return true;
+            Check("D1 multi: one U undid the whole multi-row edit (Wall empty on R1, R3 and R4)", D1WallsAre(app, null), D1Walls(app));
+        }
+
+        private static bool D1WallsAre(LoadUnitsApp app, double? mm)
+        {
+            app.RefreshIfDirty(_headless);
+            if (app.Session == null)
+                return false;
+            foreach (string id in D1MultiIds)
+            {
+                LoadUnitsRow row = app.Session.Model.Find(id);
+                if (row == null || row.WallMm != mm)
+                    return false;
+            }
+
+            return true;
+        }
+
+        private static string D1Walls(LoadUnitsApp app)
+        {
+            if (app.Session == null)
+                return "no session";
+            return string.Join(", ", app.Session.Model.Rows.Select(r => r.Id + "=" + (r.WallMm.HasValue ? r.WallMm.Value.ToString(CultureInfo.InvariantCulture) : "-")));
         }
 
         // The list is refreshed from the drawing first (database events only mark it dirty), then R1 has one unit of that Daikin index.

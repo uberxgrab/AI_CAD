@@ -60,8 +60,9 @@ $lines = @('SECURELOAD', '0', 'NETLOAD', "`"$addin`"")
 $lines += 'HVACREVIEWTEST'
 for ($i = 0; $i -lt 5; $i++) { $lines += @('HVACREVIEWDO', 'HVACREVIEWTEST', '_.U', 'HVACREVIEWTEST') }
 $lines += @('HVACREVIEWDO', 'HVACREVIEWTEST', 'HVACREVIEWDO', 'HVACREVIEWTEST', 'HVACREVIEWDO', 'HVACREVIEWTEST', '_.U', 'HVACREVIEWTEST')
-# Phase D1 (HVACLOADUNITS window): the fixture and the lit rows run in the call that ends C3; then the W/m2 edit (HVACREVIEWDO), its U, and Cancel (HVACREVIEWDO).
-$lines += @('HVACREVIEWDO', 'HVACREVIEWTEST', '_.U', 'HVACREVIEWTEST', 'HVACREVIEWDO', 'HVACREVIEWTEST')
+# Phase D1 (HVACLOADUNITS window): the fixture and the lit rows run in the call that ends C3; then the W/m2 edit (HVACREVIEWDO), its U,
+# the multi-row Wall edit (one HVACREVIEWDO for three rows), its U, and Cancel (HVACREVIEWDO).
+$lines += @('HVACREVIEWDO', 'HVACREVIEWTEST', '_.U', 'HVACREVIEWTEST', 'HVACREVIEWDO', 'HVACREVIEWTEST', '_.U', 'HVACREVIEWTEST', 'HVACREVIEWDO', 'HVACREVIEWTEST')
 for ($i = 0; $i -lt 3; $i++) { $lines += 'HVACREVIEWTEST' }
 $lines += @('SECURELOAD', '1', '_.QUIT', '_Y')
 $scr = Join-Path $Work 'run.scr'
