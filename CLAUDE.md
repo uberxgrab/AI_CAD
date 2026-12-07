@@ -74,28 +74,13 @@ parser.load_dxf -> extract_entities      RawEntity
   -> reporting.export_*                  report, overlay DXF, features, feedback template
 ```
 
-- **Input scope:** only `LINE`, `LWPOLYLINE`, and `POLYLINE` count, plus `INSERT`s
-  flattened through `virtual_entities()`. A flattened entity on layer `0` takes the
-  insert's layer. An `INSERT` that raises is skipped silently. `extract_ducts` is a
-  pass-through, so every curve is treated as a duct; there is no HVAC classification
-  in Python yet.
 - **Segments are mutated by `build_graph`.** `Segment.start`/`end` are rewritten to
   the snapped cluster centres, while `original_start`/`original_end` keep the
   pre-snap rounded values. Rules run after that, so they see snapped coordinates, and
   `detect_near_miss_connections` compares against the originals.
-- **Snapping** is union-find over endpoints within `snap_tolerance`, bucketed on a
-  grid. Node ids are `N:<x>:<y>` from the rounded snapped point, and edges carry
-  `segment_id`, `handle`, `layer`, and `length`.
-- **Rules** are the six `detect_*` functions listed in `run_all_rules`
-  (`rules.py`). A new rule is a function returning `ValidationError`s plus
-  one `errors.extend(...)` line there. `error_id` is `<TYPE>:<suffix>`, and the
-  overlay label uses the suffix.
-- **Config:** `DEFAULT_CONFIG` in `main.py` and `config.json` hold the same keys;
-  `--config` overrides by `dict.update`. Units are drawing units (mm for these
-  drawings).
-- `--report` writes CSV when the path ends in `.csv`, otherwise JSON. `--features`
-  and `--feedback-template` default to `features.jsonl` and
-  `feedback_template.jsonl` beside the report.
+- **Rules:** a new rule is a `detect_*` function returning `ValidationError`s plus one
+  `errors.extend(...)` line in `run_all_rules` (`rules.py`). `error_id` is `<TYPE>:<suffix>`.
+- Input scope, snapping, config and report details: `docs/COMMANDS.md` ("Python pipeline details").
 
 ## AutoCAD commands
 
@@ -148,16 +133,17 @@ manually. Counts and history: `docs/TESTING.md` ("Latest counts").
 
 1. `HVACSTRETCH`: harden only from reported findings (typed second point, property limits, parameters not along local X/Y).
 2. Manual tests (`docs/MANUAL_TESTS.md`): the user runs them later in one batch; do not ask for a manual test after each step.
-3. Done plans (history in each plan's progress section): AI Phase 2 steps 1-7 (`docs/PHASE2_PLAN.md`); sizing and review
-   (`docs/SIZING_REVIEW_PLAN.md` P0, C1-C3, D1, D2, A1-A2, B1-B2, E, 01/12; the sizing tables open in CAD and the user, never the
-   AI, decides sizes; the user's steel pipe wall table DN15-DN600 is in `WaterPipeTable`).
-   `HVACMEPRISER` (duct / water / drain risers, `docs/MEP_RISER_PLAN.md`): R1-R4 done 02/12 (core, command, `HVACQTO` count, bridge `propose_risers`).
-   AI edits (`docs/AI_EDIT_FLEX_PLAN.md`): P1-P2 done 04/12; P3 done 04/12 (`reach_mm`: rigid `REC_` duct lengthened first, then flexes; profile / `rooms` / op `set_reach`, column Reach mm; `reconnect_flex` lengthens the duct for moved diffusers; `move_unit` / op `move_unit` option `keep_diffusers`; scenarios `loadunits_reach`, `loadunits_keep_diffusers` not run; T84-T87); P4 (modal tables) dropped by the user; new P4 done 04/12 (AI reads / edits a review window the user opened by hand: `review_read` / `review_edit` without `review_id` + `kind`; scenarios `bridge_review_hand_*` not run; T88-T89); P5 = the one full two-CAD run on machine Admin, pending.
-   Unit families (`docs/UNIT_FAMILIES_PLAN.md`): U1-U6 done 02/12-03/12 (catalog, assemblies read from the template, wall / ducted placement, local outdoor units, AI tools, `HVACQTO` count; milestone run passed; manual T68-T73 owed). 04/12 fix: the extractor followed rigid `REC_` ducts (were leaves), so ducted samples from 9 kW and IDU are complete (variants 2c / 4 / 6 / 8); manual T81.
-   Unit spacing (`docs/UNIT_SPACING_PLAN.md`): S0-S7 done 05/12 (`wall_mm` / `gap_along_mm` / `gap_across_mm` / `rows`, Var. drop-down); S8 scenarios + S9 two-CAD run pending on machine Admin; manual T92-T98.
-   Reopen committed rooms (`docs/REVIEW_REOPEN_PLAN.md`): V1-V4 done 05/12 (core; HVACREVIEW reopens in place; Commit / Cancel of reopened rooms; propose_rooms reopen=true); V5 done 06/12 (scenarios `review_reopen`, `review_reopen_cancel`, `bridge_rooms_reopen`, `bridge_rooms_reopen_cancel`, `bridge_rooms_reopen_refused` not run; manual T99-T101).
-   Room order and floor ids (`docs/ROOM_ORDER_PLAN.md`): O0-O4 done 06/12 (user frames on `HVAC-FLOOR`, else boxes closer than `floor_gap_mm` (4000) chain into floors; lists of HVACREVIEW / HVACLOADUNITS sorted by floor then rows; ids `<floor><2-digit>` (101, 201) assigned in `RoomsOperation.UsableRooms`, a new draft takes the next free number of its floor, Commit renumbers per floor and updates unit tags of reopened rooms; `review_read` `floor`, `propose_rooms(floor_gap_mm)`; scripted expectations with `R<n>` / `U<n>` ids to regenerate on machine Admin; manual T107-T110). O5 fix 06/12: committed rooms are context of the floor layout (a floor keeps the number its ids show, so floor-by-floor runs give 101..., 201...), their ids are skipped on every path, a shared legacy id is remapped only for units inside the reopened room, `HVAC-FLOOR` is created automatically; manual T111-T112.
-   Unit row facing (`docs/UNIT_FACING_PLAN.md`): F0-F4 done 06/12 (F0: cassette footprint read from the drawing, new template blocks with the base point at the pipe side, route ports at the insertion point; `row_facing` same / face / back for ducted units and cassettes); scenarios `units_ducted_rows_face`, `units_ducted_rows_back`, `units_cassette_rows_back`, `loadunits_set_facing` + `routedraft` / `bridge_routes` expectations to regenerate, run on machine Admin; manual T103-T105.
+3. Done plans (history in each plan's progress section and `docs/SESSION_HANDOFF.md`); standing rules: the sizing tables open in CAD and the user,
+   never the AI, decides sizes; the user's steel pipe wall table DN15-DN600 is in `WaterPipeTable`.
+   - `docs/PHASE2_PLAN.md` (AI bridge): steps 1-7 done.
+   - `docs/SIZING_REVIEW_PLAN.md` (sizing and review windows): complete.
+   - `docs/MEP_RISER_PLAN.md` (`HVACMEPRISER`): R1-R4 done.
+   - `docs/AI_EDIT_FLEX_PLAN.md` (AI edits, flex ducts): P1-P4 done (old P4 dropped by the user); left: P5 = the one full two-CAD run on machine Admin; scenarios `loadunits_reach`, `loadunits_keep_diffusers`, `bridge_review_hand_*` not run; manual T84-T89.
+   - `docs/UNIT_FAMILIES_PLAN.md` (9 unit families): U1-U6 done, milestone run passed; left: manual T68-T73, T81.
+   - `docs/UNIT_SPACING_PLAN.md` (unit spacing): S0-S7 done; left: S8 scenarios + S9 two-CAD run on machine Admin; manual T92-T98.
+   - `docs/REVIEW_REOPEN_PLAN.md` (`HVACREVIEW` reopen): V1-V5 done; left: scenarios `review_reopen`, `review_reopen_cancel`, `bridge_rooms_reopen`, `bridge_rooms_reopen_cancel`, `bridge_rooms_reopen_refused` not run; manual T99-T101.
+   - `docs/ROOM_ORDER_PLAN.md` (room order, floor ids): O0-O5 done; left: regenerate scripted expectations with `R<n>` / `U<n>` ids on machine Admin; manual T107-T112.
+   - `docs/UNIT_FACING_PLAN.md` (unit row facing): F0-F4 done; left: run scenarios `units_ducted_rows_face`, `units_ducted_rows_back`, `units_cassette_rows_back`, `loadunits_set_facing` and regenerate `routedraft` / `bridge_routes` expectations on machine Admin; manual T103-T105.
 4. Define a common MEP object/quantity schema before expanding takeoff. Replace the placeholder W/m² values when the user sends
    their table. Establish labelled drawing-error examples before adding AI prediction.
 
@@ -320,7 +306,7 @@ rules (`HVACAI_TEST=1` test mode, `.scr` script rules, expectations, `known-fail
 - Add focused `unittest` methods named `test_<behavior>` under `tests/`.
 - Cover both rule behavior and end-to-end CLI output when changing pipeline logic.
 - Tests create temporary data in `.tmp_test_runs/`. Do not commit it.
-- Run the full discovery command before submitting changes.
+- Run the suites related to the change; full runs only at the milestones a plan names (see Usage and test policy).
 - C# changes: build the add-in, then give the user manual AutoCAD test steps.
   A successful build does not prove a command works.
 
