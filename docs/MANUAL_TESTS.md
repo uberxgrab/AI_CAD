@@ -1518,3 +1518,9 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 - Ghi chú:
 
 - Các bước và mong đợi: ống chính giảm cỡ ngay sau nhánh rẽ vuông (ví dụ 600 xuống 400, nhánh 300). (1) Côn thu bắt đầu sau mép hạ lưu của chân rẽ cộng 50 mm, không chồng lên chân rẽ; (2) nếu đoạn ống sau nút quá ngắn thì côn giữ tại nút và dòng lệnh / báo cáo có cảnh báo "stays at the node"; (3) nếu chân rẽ quá gần cút phía trước (không đủ đoạn thẳng thượng lưu) thì có cảnh báo "does not fit on the main before it" tại điểm rẽ, hình học không đổi.
+
+### T117. `HVACDUCTLINE` với tuỳ chọn "Ống mềm tới cửa gió" (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: chạy `HVACDUCTLINE` trên mạng đường đơn có vài đầu cuối (một đầu có đoạn thẳng cuối dài, một đầu có đoạn thẳng cuối ngắn hơn L, một đầu dưới 300 mm), bật "Ống mềm tới cửa gió", L = 1500, thử ở cả ba chế độ kích thước (theo tag, một cỡ, tính theo lưu lượng). (1) Mỗi đầu cuối có ống mềm zigzag dài L (đoạn thẳng cuối ngắn hơn L thì cả đoạn là ống mềm; dưới 300 mm thì giữ ống cứng và có cảnh báo tại điểm đó); (2) không có phụ kiện ở chỗ nối ống cứng - ống mềm, ống mềm cùng layer với ống; (3) chế độ tính theo lưu lượng: bảng sizing có cột Flex D (chỉ các dòng đầu cuối), sửa được, ô sửa tay có dấu hiệu khác; Apply thì ống mềm có đường kính theo cột; đầu cuối không có lưu lượng dùng đường kính trong hộp thoại; (4) preview hiện ống mềm màu magenta; (5) `HVACQTO` đếm chiều dài ống mềm; (6) một lần `U` hoàn tác cả lệnh (ống cứng và ống mềm). Tắt tuỳ chọn: kết quả giống trước đây. Tự động: lõi `DuctCoreTests` (`DuctLineFlexTests`, đạt).

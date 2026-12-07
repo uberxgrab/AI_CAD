@@ -1,0 +1,353 @@
+using System.Collections.Generic;
+using System.Linq;
+using HvacAiCadAddin.Ducts;
+
+namespace DuctCoreTests
+{
+    /// <summary>HVACDUCTLINE L5-L6 (docs/DUCTLINE_FIX_PLAN.md): the flexible duct at every leaf end.</summary>
+    internal static class DuctLineFlexTests
+    {
+        private static readonly DuctSize S600 = DuctSize.Rect(600, 300);
+        private static readonly DuctSize S400 = DuctSize.Rect(400, 300);
+        private static readonly DuctSize S300 = DuctSize.Rect(300, 300);
+
+        public static void Run()
+        {
+            OptionOff();
+            TeeBranch();
+            TooShort();
+            ExactLength();
+            Boundaries();
+            CalculateMode();
+            InlineDiffuser();
+            ReducerShift();
+            Bullhead();
+            Options();
+        }
+
+        private static DuctLineCurve Curve(int id, DuctSize size, params double[] xy)
+        {
+            DuctLineCurve curve = new DuctLineCurve { Id = id, System = "SA", Size = size, Layer = "M-DUCT" };
+            for (int i = 0; i + 1 < xy.Length; i += 2)
+                curve.Vertices.Add(new OutlineVertex(xy[i], xy[i + 1], 0));
+            return curve;
+        }
+
+        private static DuctLineSettings Flex(double flexMm = 1500, double diameter = 250)
+        {
+            return new DuctLineSettings { FlexToTerminals = true, FlexMm = flexMm, FlexDiameter = diameter };
+        }
+
+        private static string Pts(IEnumerable<Vec2> points)
+        {
+            return string.Join(" ", points.Select(p => p.X.ToString("0.#") + "," + p.Y.ToString("0.#")));
+        }
+
+        private static string P(Vec2 p)
+        {
+            return p.X.ToString("0.#") + "," + p.Y.ToString("0.#");
+        }
+
+        private static bool Reported(DuctLinePlan plan, string fragment)
+        {
+            return plan.Reports.Any(r => r.Contains(fragment));
+        }
+
+        private static double LastStraight(DuctLineRun run)
+        {
+            return run.Result.Straights.Last(s => s.Segment == run.Sizes.Count - 1).Length;
+        }
+
+        private static DuctLinePlan Plan(DuctLineSettings settings, params DuctLineCurve[] curves)
+        {
+            return DuctLinePlanner.Plan(curves, new Vec2(0, 0), settings);
+        }
+
+        // Main 0,0 -> 10000,0 -> 10000,1200 with a tee branch 5000,0 -> 5000,3000.
+        private static DuctLineCurve[] TeeCurves()
+        {
+            return new[]
+            {
+                Curve(0, S400, 0, 0, 5000, 0),
+                Curve(1, S400, 5000, 0, 10000, 0, 10000, 1200),
+                Curve(2, S300, 5000, 0, 5000, 3000)
+            };
+        }
+
+        private static void OptionOff()
+        {
+            Check.Case("dlf option off", () =>
+            {
+                DuctLinePlan off = DuctLinePlanner.Plan(TeeCurves(), new Vec2(0, 0), new DuctLineSettings { FlexMm = 800, FlexDiameter = 200 });
+                DuctLinePlan plain = DuctLinePlanner.Plan(TeeCurves(), new Vec2(0, 0), new DuctLineSettings());
+                Check.True("dlf off ok", off.Ok, off.Error);
+                Check.Equal("dlf off same run count", plain.Runs.Count, off.Runs.Count);
+                for (int i = 0; i < plain.Runs.Count; i++)
+                {
+                    Check.Equal("dlf off points " + i, Pts(plain.Runs[i].Points), Pts(off.Runs[i].Points));
+                    Check.Equal("dlf off sizes " + i, string.Join(" ", plain.Runs[i].Sizes.Select(s => s.Label)),
+                        string.Join(" ", off.Runs[i].Sizes.Select(s => s.Label)));
+                    Check.True("dlf off no flex " + i, off.Runs[i].Flex == null);
+                }
+
+                Check.Equal("dlf off same reports", plain.Reports.Count, off.Reports.Count);
+            });
+        }
+
+        private static void TeeBranch()
+        {
+            Check.Case("dlf tee branch and elbow end", () =>
+            {
+                DuctLinePlan plain = Plan(new DuctLineSettings(), TeeCurves());
+                DuctLinePlan plan = Plan(Flex(), TeeCurves());
+                Check.True("dlf tee ok", plan.Ok, plan.Error);
+                Check.Equal("dlf tee two runs", 2, plan.Runs.Count);
+                DuctLineRun branch = plan.Runs.Single(r => r.StartsWithTap);
+                DuctLineRun plainBranch = plain.Runs.Single(r => r.StartsWithTap);
+                Check.True("dlf branch has a flex", branch.Flex != null);
+                Check.Equal("dlf branch flex start", "5000,1500", P(branch.Flex.Start));
+                Check.Equal("dlf branch flex end", "5000,3000", P(branch.Flex.End));
+                Check.Near("dlf branch flex diameter", 250, branch.Flex.Diameter);
+                Check.Near("dlf branch flex length", 1500, branch.Flex.Length);
+                Check.Near("dlf branch rigid straight shortened by L", LastStraight(plainBranch) - 1500, LastStraight(branch));
+                Check.Equal("dlf branch run ends at the rigid end", "5000,1500", P(branch.Points[branch.Points.Count - 1]));
+
+                DuctLineRun main = plan.Runs.Single(r => !r.StartsWithTap);
+                Check.True("dlf main has a flex", main.Flex != null);
+                Check.Equal("dlf main flex start (all of the 900 mm straight)", "10000,300", P(main.Flex.Start));
+                Check.Equal("dlf main flex end", "10000,1200", P(main.Flex.End));
+                Check.Near("dlf main flex length 900", 900, main.Flex.Length);
+                Check.Near("dlf main last straight rigid length 0", 0, LastStraight(main));
+                Check.True("dlf two terminals differ", branch.Flex.Terminal != main.Flex.Terminal);
+                Check.True("dlf no report for the long ends", !Reported(plan, "shorter than the"), string.Join("|", plan.Reports));
+            });
+        }
+
+        private static void TooShort()
+        {
+            Check.Case("dlf end under 300 mm", () =>
+            {
+                DuctLinePlan plan = Plan(Flex(), Curve(0, S400, 0, 0, 5000, 0, 5000, 500));
+                Check.True("dlf short ok", plan.Ok, plan.Error);
+                DuctLineRun run = plan.Runs.Single();
+                Check.True("dlf short no flex", run.Flex == null);
+                Check.Equal("dlf short points unchanged", "0,0 5000,0 5000,500", Pts(run.Points));
+                Check.True("dlf short report", Reported(plan, "shorter than the 300 mm"), string.Join("|", plan.Reports));
+                Check.True("dlf short report names 200 mm", Reported(plan, "is 200 mm"), string.Join("|", plan.Reports));
+                Check.True("dlf short report point", plan.ReportPoints.Any(p => p.DistanceTo(new Vec2(5000, 500)) < 1e-6));
+            });
+        }
+
+        private static void ExactLength()
+        {
+            Check.Case("dlf end straight equal to L", () =>
+            {
+                // The elbow takeup of a 400 duct is 300 mm: the end straight is Y - 300.
+                DuctLinePlan exact = Plan(Flex(), Curve(0, S400, 0, 0, 5000, 0, 5000, 1800));
+                DuctLineRun run = exact.Runs.Single();
+                Check.True("dlf exact flex", run.Flex != null, string.Join("|", exact.Reports));
+                Check.Near("dlf exact flex length", 1500, run.Flex.Length);
+                Check.Near("dlf exact rigid 0", 0, LastStraight(run));
+                Check.Equal("dlf exact flex start", "5000,300", P(run.Flex.Start));
+
+                DuctLinePlan over = Plan(Flex(), Curve(0, S400, 0, 0, 5000, 0, 5000, 1800.5));
+                DuctLineRun sliver = over.Runs.Single();
+                Check.True("dlf L+0.5 flex", sliver.Flex != null, string.Join("|", over.Reports));
+                Check.Near("dlf L+0.5 no rigid sliver", 0, LastStraight(sliver));
+                Check.Near("dlf L+0.5 all flexible", 1500.5, sliver.Flex.Length);
+
+                DuctLinePlan more = Plan(Flex(), Curve(0, S400, 0, 0, 5000, 0, 5000, 1900));
+                DuctLineRun rigid = more.Runs.Single();
+                Check.Near("dlf L+100 rigid 100", 100, LastStraight(rigid));
+                Check.Near("dlf L+100 flex 1500", 1500, rigid.Flex.Length);
+            });
+        }
+
+        private static void Boundaries()
+        {
+            Check.Case("dlf boundaries of FlexMm", () =>
+            {
+                DuctLineCurve[] none = { Curve(0, S400, 0, 0, 5000, 0, 5000, 5000) };
+                foreach (double l in new[] { 300.0, 1200.0, 3000.0 })
+                {
+                    DuctLinePlan plan = Plan(Flex(l), none);
+                    DuctLineRun run = plan.Runs.Single();
+                    Check.True("dlf L=" + l + " flex", run.Flex != null, string.Join("|", plan.Reports));
+                    Check.Near("dlf L=" + l + " length", l, run.Flex.Length);
+                    Check.Near("dlf L=" + l + " rigid", 4700 - l, LastStraight(run));
+                    Check.Equal("dlf L=" + l + " end", "5000,5000", P(run.Flex.End));
+                }
+
+                // A 300 mm straight with L = 300: flexible all the way (the minimum).
+                DuctLinePlan edge = Plan(Flex(300), Curve(0, S400, 0, 0, 5000, 0, 5000, 600));
+                Check.True("dlf 300 mm straight is flexible", edge.Runs.Single().Flex != null, string.Join("|", edge.Reports));
+                Check.Near("dlf 300 mm straight rigid 0", 0, LastStraight(edge.Runs.Single()));
+                // 299 mm stays rigid.
+                DuctLinePlan under = Plan(Flex(300), Curve(0, S400, 0, 0, 5000, 0, 5000, 599));
+                Check.True("dlf 299 mm straight stays rigid", under.Runs.Single().Flex == null);
+            });
+        }
+
+        private static List<double?> Flows(DuctLineNetwork network, params double?[] flows)
+        {
+            return flows.ToList();
+        }
+
+        private static void CalculateMode()
+        {
+            Check.Case("dlf calculate mode diameters", () =>
+            {
+                DuctLineCurve[] curves =
+                {
+                    Curve(0, null, 0, 0, 5000, 0),
+                    Curve(1, null, 5000, 0, 5000, 3000),
+                    Curve(2, null, 5000, 0, 10000, 0)
+                };
+                DuctLineSettings settings = Flex();
+                DuctLineNetwork network = DuctLinePlanner.BuildNetwork(curves, new Vec2(0, 0), settings);
+                Check.True("dlf calc network ok", network.Ok, network.Error);
+                Check.Equal("dlf calc two terminals", 2, network.Terminals.Count);
+                DuctSizingSettings sizing = DuctSizingSettings.ForPreset(DuctPreset.Supply);
+                DuctNetworkSizing result = DuctNetworkSizing.Compute(network, new double?[] { 600, null }, sizing, null, null, false);
+                Check.Equal("dlf calc two flex rows", 2, result.Flexes.Count);
+                Check.True("dlf calc auto 315", result.Flexes[0].Auto.HasValue && System.Math.Abs(result.Flexes[0].Auto.Value - 315) < 1e-6,
+                    result.Flexes[0].Auto.ToString());
+                Check.True("dlf calc no airflow: no auto", result.Flexes[1].Auto == null);
+                result.ApplyTo(network);
+                Check.Near("dlf calc applied 315", 315, network.FlexDiameterOf(0) ?? -1);
+                Check.True("dlf calc fallback leaves none", network.FlexDiameterOf(1) == null);
+                DuctLinePlan plan = DuctLinePlanner.Layout(network, settings);
+                Check.True("dlf calc layout ok", plan.Ok, plan.Error);
+                double?[] drawn = Enumerable.Range(0, 2)
+                    .Select(t => plan.Runs.Where(r => r.Flex != null && r.Flex.Terminal == t).Select(r => (double?)r.Flex.Diameter).SingleOrDefault())
+                    .ToArray();
+                Check.True("dlf calc drawn D315", drawn[0].HasValue && System.Math.Abs(drawn[0].Value - 315) < 1e-6);
+                Check.True("dlf calc drawn fallback D250", drawn[1].HasValue && System.Math.Abs(drawn[1].Value - 250) < 1e-6);
+
+                DuctNetworkSizing manual = DuctNetworkSizing.Compute(network, new double?[] { 600, null }, sizing, null, null, false,
+                    new Dictionary<int, double> { { 0, 200 } });
+                Check.True("dlf calc manual 200", manual.Flexes[0].Manual == 200);
+                Check.Near("dlf calc auto kept beside the manual", 315, manual.Flexes[0].Auto ?? -1);
+                Check.Near("dlf calc diameter in use 200", 200, manual.Flexes[0].Diameter ?? -1);
+                manual.ApplyTo(network);
+                DuctLinePlan again = DuctLinePlanner.Layout(network, settings);
+                Check.Near("dlf calc drawn D200", 200, again.Runs.Single(r => r.Flex != null && r.Flex.Terminal == 0).Flex.Diameter);
+            });
+        }
+
+        private static void InlineDiffuser()
+        {
+            Check.Case("dlf inline diffuser gets no flex", () =>
+            {
+                DuctLineDiffuser inline = new DuctLineDiffuser { Point = new Vec2(4000, 100), Name = "Diffuser" };
+                DuctLineNetwork network = DuctLinePlanner.BuildNetwork(new[] { Curve(0, S400, 0, 0, 8000, 0) }, new Vec2(0, 0), Flex(),
+                    new List<DuctLineDiffuser> { inline });
+                Check.Equal("dlf inline two terminals", 2, network.Terminals.Count);
+                int leaf = network.Terminals.ToList().FindIndex(t => !t.Inline);
+                DuctNetworkSizing sizing = DuctNetworkSizing.Compute(network, new double?[] { 300, 300 },
+                    DuctSizingSettings.ForPreset(DuctPreset.Supply), null, null, false);
+                Check.Equal("dlf inline one flex row", 1, sizing.Flexes.Count);
+                Check.Equal("dlf flex row is the leaf", leaf, sizing.Flexes[0].Terminal);
+                DuctLinePlan plan = DuctLinePlanner.Layout(network, Flex());
+                Check.True("dlf inline layout ok", plan.Ok, plan.Error);
+                DuctLineRun run = plan.Runs.Single();
+                Check.True("dlf leaf has the flex", run.Flex != null && run.Flex.Terminal == leaf);
+                Check.Equal("dlf flex at the leaf end", "8000,0", P(run.Flex.End));
+                Check.Equal("dlf one flex only", 1, plan.Runs.Count(r => r.Flex != null));
+                Check.True("dlf nothing flexible at the inline point", run.Flex.Start.X > 4000);
+            });
+        }
+
+        private static void ReducerShift()
+        {
+            Check.Case("dlf reducer shift with a flex", () =>
+            {
+                DuctLineCurve[] curves =
+                {
+                    Curve(0, S600, 0, 0, 5000, 0),
+                    Curve(1, S400, 5000, 0, 10000, 0),
+                    Curve(2, S300, 5000, 0, 5000, 4000)
+                };
+                DuctLinePlan plain = Plan(new DuctLineSettings(), curves);
+                DuctLinePlan plan = Plan(Flex(), curves);
+                DuctLineRun plainMain = plain.Runs.Single(r => !r.StartsWithTap);
+                DuctLineRun main = plan.Runs.Single(r => !r.StartsWithTap);
+                Check.True("dlf shift plain has extra pieces", plainMain.ExtraPieces.Count > 0);
+                Check.True("dlf shift kept", main.ExtraPieces.SetEquals(plainMain.ExtraPieces),
+                    string.Join(",", main.ExtraPieces));
+                Check.True("dlf shift report kept (no 'stays at the node')", Reported(plan, "stays at the node") == Reported(plain, "stays at the node"));
+                Check.True("dlf shift run solved", main.Ok, main.Error);
+                Check.True("dlf shift main flex", main.Flex != null);
+                Check.Equal("dlf shift flex on the last straight only", "10000,0", P(main.Flex.End));
+                Check.Near("dlf shift flex length", 1500, main.Flex.Length);
+                string shifted = Pts(plainMain.Points.Take(plainMain.Points.Count - 1));
+                Check.Equal("dlf shift points before the end are the same", shifted, Pts(main.Points.Take(main.Points.Count - 1)));
+                Check.Equal("dlf shift last point is the rigid end", "8500,0", P(main.Points[main.Points.Count - 1]));
+            });
+        }
+
+        private static void Bullhead()
+        {
+            Check.Case("dlf bullhead", () =>
+            {
+                // A tee at the end of the main: two opposite branches, each ends at a leaf.
+                DuctLineCurve[] curves =
+                {
+                    Curve(0, S400, 0, 0, 5000, 0),
+                    Curve(1, S400, 5000, 0, 5000, 3000),
+                    Curve(2, S400, 5000, 0, 5000, -3000)
+                };
+                DuctLinePlan plan = Plan(Flex(), curves);
+                Check.True("dlf bullhead ok", plan.Ok, plan.Error);
+                List<DuctLineRun> flexed = plan.Runs.Where(r => r.Flex != null).ToList();
+                Check.Equal("dlf bullhead two flexes", 2, flexed.Count);
+                Check.True("dlf bullhead distinct terminals", flexed[0].Flex.Terminal != flexed[1].Flex.Terminal);
+                Check.Equal("dlf bullhead flex ends", "5000,-3000 5000,3000",
+                    string.Join(" ", flexed.OrderBy(r => r.Flex.End.Y).Select(r => P(r.Flex.End))));
+                foreach (DuctLineRun run in flexed)
+                    Check.Near("dlf bullhead flex length", 1500, run.Flex.Length);
+            });
+        }
+
+        private static void Options()
+        {
+            Check.Case("dlf options round trip", () =>
+            {
+                DuctLineOptions options = new DuctLineOptions { FlexToTerminals = true, FlexMm = 1200, FlexDiameter = 315.5 };
+                string text = options.Serialize();
+                Check.True("dlf serialize keys", text.Contains("flex_to_terminals=1") && text.Contains("flex_mm=1200")
+                    && text.Contains("flex_diameter=315.5"), text);
+                DuctLineOptions back = DuctLineOptions.Deserialize(text);
+                Check.True("dlf round trip on", back.FlexToTerminals);
+                Check.Near("dlf round trip mm", 1200, back.FlexMm);
+                Check.Near("dlf round trip diameter", 315.5, back.FlexDiameter);
+
+                DuctLineOptions defaults = DuctLineOptions.Deserialize("");
+                Check.False("dlf default off", defaults.FlexToTerminals);
+                Check.Near("dlf default mm", 1500, defaults.FlexMm);
+                Check.Near("dlf default diameter", 250, defaults.FlexDiameter);
+
+                DuctLineOptions bad = DuctLineOptions.Deserialize(
+                    "flex_to_terminals=maybe\nflex_mm=100\nflex_diameter=abc\n");
+                Check.False("dlf bad flag is off", bad.FlexToTerminals);
+                Check.Near("dlf low mm keeps default", 1500, bad.FlexMm);
+                Check.Near("dlf bad diameter keeps default", 250, bad.FlexDiameter);
+                DuctLineOptions high = DuctLineOptions.Deserialize("flex_mm=3001\nflex_diameter=2000\n");
+                Check.Near("dlf high mm keeps default", 1500, high.FlexMm);
+                Check.Near("dlf high diameter keeps default", 250, high.FlexDiameter);
+                DuctLineOptions edge = DuctLineOptions.Deserialize("flex_to_terminals=true\nflex_mm=300\nflex_diameter=50\n");
+                Check.True("dlf true accepted", edge.FlexToTerminals);
+                Check.Near("dlf 300 accepted", 300, edge.FlexMm);
+                Check.Near("dlf 50 accepted", 50, edge.FlexDiameter);
+
+                string error;
+                Check.True("dlf valid default", new DuctLineOptions().IsValid(out error), error);
+                Check.False("dlf 299 invalid", new DuctLineOptions { FlexMm = 299 }.IsValid(out error));
+                Check.False("dlf 3001 invalid", new DuctLineOptions { FlexMm = 3001 }.IsValid(out error));
+                Check.False("dlf diameter 40 invalid", new DuctLineOptions { FlexDiameter = 40 }.IsValid(out error));
+                Check.True("dlf 300 valid", new DuctLineOptions { FlexMm = 300 }.IsValid(out error), error);
+                Check.True("dlf 3000 valid", new DuctLineOptions { FlexMm = 3000 }.IsValid(out error), error);
+            });
+        }
+    }
+}

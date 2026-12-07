@@ -38,6 +38,7 @@ namespace DuctCoreTests
                     SettingsTests.Run();
                     DuctLineTests.Run();
                     DuctLineInlineTests.Run();
+                    DuctLineFlexTests.Run();
                     DuctSizingTests.Run();
                     DuctNetworkSizingTests.Run();
 
