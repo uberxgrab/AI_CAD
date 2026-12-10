@@ -125,7 +125,7 @@ namespace HvacAiCadAddin.Pipes
                             double kw = request.UnitKw[up.Unit];
                             if (kw > 0 && !double.IsInfinity(kw))
                             {
-                                using (ResultBuffer buffer = RefrigSizeWriter.UnitXData(VrvTables.NearestIndex(kw), kw))
+                                using (ResultBuffer buffer = RefrigSizeWriter.UnitXData(VrvTables.CoveringIndex(kw), kw))
                                     polyline.XData = buffer;
                             }
                         }

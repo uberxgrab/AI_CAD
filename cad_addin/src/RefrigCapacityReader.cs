@@ -32,7 +32,7 @@ namespace HvacAiCadAddin.Pipes
             get
             {
                 string kw = Kw.ToString("0.0#", CultureInfo.InvariantCulture) + " kW";
-                string note = Nominal ? "" : ", nearest index";
+                string note = Nominal ? "" : VrvTables.IsAboveUnitList(Kw) ? ", above the largest index" : ", rounded up";
                 switch (Kind)
                 {
                     case "xdata":
@@ -174,7 +174,7 @@ namespace HvacAiCadAddin.Pipes
                 Kind = kind,
                 Name = name,
                 Kw = kw,
-                Index = VrvTables.NearestIndex(kw),
+                Index = VrvTables.CoveringIndex(kw),
                 Nominal = VrvTables.IsNominalKw(kw)
             };
         }

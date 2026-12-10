@@ -376,8 +376,30 @@ namespace OduRiserCoreTests
 
                 OduIndoorUnit odd = new OduIndoorUnit { Index = 50, Kw = 6.2, Nominal = false, BlockName = "FCU-6.2 kW" };
                 plan = OduPlanner.Plan(new[] { odd, U(100) }, 0);
-                Check.Equal("not nominal", "FCU-6.2 kW  (50, 6.2 kW): the kW is not a nominal capacity, the nearest index 50 (nominal 5.6 kW) was used.",
+                Check.Equal("not nominal", "FCU-6.2 kW  (50, 6.2 kW): the kW is not a nominal capacity, rounded up to index 50 (nominal 5.6 kW).",
                     plan.Notes[plan.Notes.Count - 1]);
+
+                // Four units of 5.0 kW read from block names: each rounds up to index 50 (user decision 11/12).
+                List<OduIndoorUnit> four = new List<OduIndoorUnit>();
+                for (int i = 0; i < 4; i++)
+                {
+                    OduIndoorUnit five;
+                    Check.True("name 5.0", IndoorCapacity.TryFromName("FCU-CAS-5.0 kW", out five));
+                    Check.Equal("5.0 kW index 50", 50, five.Index);
+                    four.Add(five);
+                }
+
+                plan = OduPlanner.Plan(four, 0);
+                Check.Equal("four 5.0 kW: total index 200", 200, plan.IndoorTotal);
+                Check.Equal("four 5.0 kW: 8 HP", 8, plan.Hp);
+                Check.Contains("rounded-up note", plan.Notes[plan.Notes.Count - 1], "rounded up to index 50 (nominal 5.6 kW).");
+
+                // A unit above the largest index (28.0 kW + 3 %) is counted as 250 only: a warning.
+                OduIndoorUnit big;
+                Check.True("name 30", IndoorCapacity.TryFromName("FCU-30 kW", out big));
+                Check.Equal("30 kW index 250", 250, big.Index);
+                plan = OduPlanner.Plan(new[] { big }, 0);
+                Check.True("above-the-list warning", plan.Warnings.Exists(w => w.Contains("above the largest indoor index")));
             });
         }
 

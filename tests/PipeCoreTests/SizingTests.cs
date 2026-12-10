@@ -134,15 +134,29 @@ namespace PipeCoreTests
                 {
                     Check.Equal("index list " + indexes[i], indexes[i], VrvTables.UnitIndexes[i]);
                     Check.Near("nominal kW of " + indexes[i], kw[i], VrvTables.NominalKw(indexes[i]), 1e-9);
-                    Check.Equal("kW " + kw[i] + " maps to " + indexes[i], indexes[i], VrvTables.NearestIndex(kw[i]));
+                    Check.Equal("kW " + kw[i] + " maps to " + indexes[i], indexes[i], VrvTables.CoveringIndex(kw[i]));
                 }
 
-                Check.Equal("2.6 kW is nearer 2.8 than 2.2", 25, VrvTables.NearestIndex(2.6));
-                Check.Equal("2.3 kW is nearer 2.2", 20, VrvTables.NearestIndex(2.3));
-                Check.Equal("7.6 kW is nearer 8.0 than 7.1", 71, VrvTables.NearestIndex(7.6));
-                Check.Equal("12 kW is nearer 11.2", 100, VrvTables.NearestIndex(12.0));
-                Check.Equal("above the list: the largest", 250, VrvTables.NearestIndex(40));
-                Check.Equal("below the list: the smallest", 15, VrvTables.NearestIndex(0.4));
+                // Rounded up to the next index, 3 percent over a nominal still counts as that nominal.
+                Check.Equal("5.0 kW rounds up to 50", 50, VrvTables.CoveringIndex(5.0));
+                Check.Equal("6.0 kW rounds up to 63", 63, VrvTables.CoveringIndex(6.0));
+                Check.Equal("6.3 kW rounds up to 63", 63, VrvTables.CoveringIndex(6.3));
+                Check.Equal("10.0 kW rounds up to 100", 100, VrvTables.CoveringIndex(10.0));
+                Check.Equal("12.5 kW rounds up to 125", 125, VrvTables.CoveringIndex(12.5));
+                Check.Equal("18 kW rounds up to 200", 200, VrvTables.CoveringIndex(18));
+                Check.Equal("20 kW rounds up to 200", 200, VrvTables.CoveringIndex(20));
+                Check.Equal("25 kW rounds up to 250", 250, VrvTables.CoveringIndex(25));
+                Check.Equal("2.6 kW rounds up to 25", 25, VrvTables.CoveringIndex(2.6));
+                Check.Equal("2.3 kW rounds up to 25", 25, VrvTables.CoveringIndex(2.3));
+                Check.Equal("7.6 kW rounds up to 71", 71, VrvTables.CoveringIndex(7.6));
+                Check.Equal("12 kW rounds up to 125", 125, VrvTables.CoveringIndex(12.0));
+                Check.Equal("2.85 kW is within 3 percent of 2.8", 25, VrvTables.CoveringIndex(2.85));
+                Check.Equal("8.2 kW is within 3 percent of 8.0", 71, VrvTables.CoveringIndex(8.2));
+                Check.Equal("9.1 kW is within 3 percent of 9.0", 80, VrvTables.CoveringIndex(9.1));
+                Check.Equal("above the list: the largest", 250, VrvTables.CoveringIndex(40));
+                Check.True("40 kW is above the list", VrvTables.IsAboveUnitList(40));
+                Check.False("28.5 kW is within 3 percent of the largest", VrvTables.IsAboveUnitList(28.5));
+                Check.Equal("below the list: the smallest", 15, VrvTables.CoveringIndex(0.4));
                 Check.True("2.85 kW is a nominal value", VrvTables.IsNominalKw(2.85));
                 Check.False("3.0 kW is not", VrvTables.IsNominalKw(3.0));
                 Check.Equal("dialog text", "25 · 2.8 kW", VrvTables.IndexText(25));

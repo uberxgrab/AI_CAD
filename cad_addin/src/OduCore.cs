@@ -72,7 +72,7 @@ namespace HvacAiCadAddin.Vrv
             {
                 BlockName = text,
                 Kw = kw,
-                Index = VrvTables.NearestIndex(kw),
+                Index = VrvTables.CoveringIndex(kw),
                 Nominal = VrvTables.IsNominalKw(kw),
                 Source = source
             };
@@ -513,7 +513,10 @@ namespace HvacAiCadAddin.Vrv
             return kw.ToString("0.0", CultureInfo.InvariantCulture) + " kW";
         }
 
-        /// <summary>Adds the notes about the units' indexes (unconfirmed in the tables, or the nearest one) to a plan.</summary>
+        /// <summary>
+        /// Adds the notes about the units' indexes (unconfirmed in the tables, or rounded up to the next one) to a plan;
+        /// a unit above the largest index is a warning, because the total is too low.
+        /// </summary>
         public static void AddUnitNotes(OduPlan plan, IEnumerable<OduIndoorUnit> units)
         {
             HashSet<int> seen = new HashSet<int>();
@@ -523,10 +526,14 @@ namespace HvacAiCadAddin.Vrv
                     plan.Notes.Add("Indoor index " + unit.Index.ToString(CultureInfo.InvariantCulture) + " ("
                         + VrvTables.NominalKw(unit.Index).ToString("0.0", CultureInfo.InvariantCulture)
                         + " kW) is unconfirmed in the tables.");
-                if (!unit.Nominal)
-                    plan.Notes.Add(unit.Display + ": the kW is not a nominal capacity, the nearest index "
+                if (VrvTables.IsAboveUnitList(unit.Kw))
+                    plan.Warnings.Add(unit.Display + ": " + KwText(unit.Kw) + " is above the largest indoor index and is counted only as index "
+                        + unit.Index.ToString(CultureInfo.InvariantCulture) + " (" + KwText(VrvTables.NominalKw(unit.Index))
+                        + "), so the total is too low.");
+                else if (!unit.Nominal)
+                    plan.Notes.Add(unit.Display + ": the kW is not a nominal capacity, rounded up to index "
                         + unit.Index.ToString(CultureInfo.InvariantCulture) + " (nominal "
-                        + KwText(VrvTables.NominalKw(unit.Index)) + ") was used.");
+                        + KwText(VrvTables.NominalKw(unit.Index)) + ").");
             }
         }
 

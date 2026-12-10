@@ -200,28 +200,35 @@ namespace HvacAiCadAddin.Pipes
             return index == 15 || index == 71 || index == 140;
         }
 
-        /// <summary>The index whose nominal kW is nearest the value; the lower index on a tie.</summary>
-        public static int NearestIndex(double kw)
+        /// <summary>The same 3 percent over a nominal kW that HVACPLACEUNITS allows.</summary>
+        public const double CoverTolerance = 1.03;
+
+        /// <summary>
+        /// The smallest indoor index whose nominal kW covers the value (a value up to 3 percent above a nominal still
+        /// counts as that nominal); above the list the largest index. Rounded up, not to the nearest: rounding down
+        /// made the outdoor unit about 10 percent too small (user decision 11/12).
+        /// </summary>
+        public static int CoveringIndex(double kw)
         {
-            int best = UnitIndexes[0];
-            double bestDistance = double.MaxValue;
             for (int i = 0; i < UnitIndexes.Length; i++)
             {
-                double distance = Math.Abs(UnitKw[i] - kw);
-                if (distance < bestDistance - 1e-12)
-                {
-                    bestDistance = distance;
-                    best = UnitIndexes[i];
-                }
+                if (kw <= UnitKw[i] * CoverTolerance + 1e-9)
+                    return UnitIndexes[i];
             }
 
-            return best;
+            return UnitIndexes[UnitIndexes.Length - 1];
         }
 
-        /// <summary>True when the value is within 6 percent of its nearest nominal kW.</summary>
+        /// <summary>True when the value is above the largest indoor index (more than its kW + 3 percent).</summary>
+        public static bool IsAboveUnitList(double kw)
+        {
+            return kw > UnitKw[UnitKw.Length - 1] * CoverTolerance + 1e-9;
+        }
+
+        /// <summary>True when the value is within 6 percent of the nominal kW of its covering index.</summary>
         public static bool IsNominalKw(double kw)
         {
-            double nominal = NominalKw(NearestIndex(kw));
+            double nominal = NominalKw(CoveringIndex(kw));
             return Math.Abs(nominal - kw) <= 0.06 * nominal;
         }
 
