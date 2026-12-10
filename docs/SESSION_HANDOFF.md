@@ -1,5 +1,7 @@
 # Bàn giao các session Claude Code: hvac_ai (AI_CAD)
 
+**Mới 10/12/2026:** người dùng ghi lại 3 điểm cần sửa của `HVACDUCTLINE` (nhánh lệch nhau, nhãn chỉ ghi cỡ, align với ống cũ): mục 4.2 ý 9.
+
 **Cập nhật mới nhất: 04/12/2026 chiều, máy `Admin`, session `a05b8068`.** Làm xong trong ngày 04/12 (chi tiết ở mục 4.0):
 - **Sửa lỗi `HVACLOADUNITS` / `HVACPLACEUNITS` thiếu cửa gió của máy giấu trần từ 9 kW** (`b6661ad`, `5c4eaf1`, thử tay T81): phần đọc cụm mẫu
   coi ống cứng `REC_` là cửa gió (điểm cuối) nên bỏ mọi thứ sau đoạn ống cứng đầu tiên. Tên cụm mẫu đổi (FCU-9…16 mẫu 1 → `2c`, FCU-22.4 / 28 → `4`, IDU → `4` / `6` / `8`).
@@ -702,6 +704,27 @@ Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_P
      nháp ống ga / nước ngưng của `HVACROUTEDRAFT` vẫn tránh chữ thập. Đây là thay đổi luồng lệnh: cần kế hoạch được duyệt
      (hai CAD, AI host) trước khi sửa.
    - Cũng để sau (06/12): `HVACWATERSIZE` nước giải nhiệt nhân 1 + 1/COP thêm lần nữa vào lưu lượng đọc dạng LPM / m³/h của dàn.
+9. **Người dùng yêu cầu 10/12, ghi lại để làm sau (chưa làm, chưa lập kế hoạch): 3 điểm của `HVACDUCTLINE`.** Phần nguyên nhân dưới
+   đây đọc từ code 10/12, chưa dựng lại lỗi bằng test.
+   - **a) Hai nhánh rẽ hai bên lệch nhau một chút thì hỏng ống chính.** Thông báo người dùng gặp: "A run could not be drawn: Segment 4 is
+     too short for the fittings at its ends: 102 mm between points, 325 mm needed. 15 runs: 15 ducts, 0 elbows/transitions, 15 tees, 15
+     flexible ducts (magenta); 1 runs do not fit (red)".
+     - Nguyên nhân: hai chân nhánh cách nhau 102 mm, hơn sai số hàn `WeldTolerance` (mặc định 100 mm), nên `DuctLinePlanner.BuildNetwork`
+       tạo hai nút. Ống chính giảm cỡ ở nút đầu, côn cần 325 mm mà đoạn giữa hai nút chỉ có 102 mm. `ApplyShifts` không dời được côn
+       ra khỏi đoạn này, `RouteSolver` báo lỗi và **cả tuyến chính** không được vẽ (15 tuyến nhánh vẫn vẽ).
+     - Mong muốn: hai nhánh lệch nhẹ vẫn vẽ được. Hướng gợi ý (chưa duyệt): khi đoạn giữa hai tê ngắn hơn côn, giữ cỡ lớn qua cả hai tê và
+       đặt một côn sau tê cuối; hai tap giữ đúng vị trí đã vẽ. Thông báo lỗi nên kèm toạ độ của đoạn hỏng.
+     - Không nên chỉ tăng `WeldTolerance`: nó gộp cả các đầu nét khác ở gần nhau và kéo lệch một nhánh.
+   - **b) Nhãn chỉ ghi cỡ ống, không kèm lưu lượng: CHƯA CÓ.** Hiện chỉ có ô "Label each segment "500x400 / 3600 CMH"" trong dialog tính cỡ
+     (`DuctSizingSettingsForm.labelBox`, `DuctSizingOptions.WriteLabels`): bật thì luôn ghi cả hai (`DuctLineWriter.AddLabels`). Chế độ cỡ theo
+     tag và một cỡ cố định không ghi nhãn nào. Việc cần làm: thêm lựa chọn nội dung nhãn (cỡ / cỡ + lưu lượng), lưu vào thiết lập; hỏi người
+     dùng có muốn nhãn cỡ ở hai chế độ kia không. Xdata `HVACAI_FLOW` (không hiện trên bản vẽ) giữ nguyên vì `HVACDUCTCHECK` đọc nó.
+   - **c) Khi tạo thêm ống, ống mới nối tiếp ống cũ phải được align** (lời người dùng: "Khi tạo thêm duct, các ống mới nối tiếp ống cũ phải
+     được align"). Hiện `HVACDUCTLINE` không đọc block ống đã có: mạng mới bắt đầu đúng tại đầu nét vẽ gần điểm pick, nên lệch nét là lệch ống, và không
+     có côn khi khác cỡ. `HVACDUCT` đã có phần nối tiếp từ mặt ống cũ (`DuctRouteSession.StartContinue`), nên dùng lại. Cần hỏi trước
+     khi lập kế hoạch: align theo **tâm** hay theo **một mép**; khác cỡ thì có tự thêm côn không; yêu cầu này chỉ cho `HVACDUCTLINE` hay cả
+     `HVACDUCT`.
+   - Đây là thay đổi luồng lệnh: cần kế hoạch được duyệt (cả hai CAD, AI host) trước khi sửa.
 
 ### 4.3 Trục đứng ống gió và ống nước: ĐÃ LÀM XONG 02/12
 
