@@ -46,6 +46,7 @@ namespace HvacAiCadAddin.Commands
             catch (System.Exception ex)
             {
                 document.Editor.WriteMessage("\nHVACFLEXDUCT stopped: " + ex.Message);
+                TestMode.Log("HVACFLEXDUCT stopped: " + ex);
             }
         }
 
@@ -106,6 +107,7 @@ namespace HvacAiCadAddin.Commands
                 return;
             }
 
+            // In the prompts below the CAD prints nothing that stands after the [keywords], so every hint comes before them.
             Matrix3d ucs = editor.CurrentUserCoordinateSystem;
             Size size = new Size();
             while (true)
@@ -113,7 +115,7 @@ namespace HvacAiCadAddin.Commands
                 PromptPointResult first = editor.GetPoint(new PromptPointOptions(string.Format(CultureInfo.InvariantCulture,
                     "\nFlexible duct D{0:0}. Start point (box outlet, VCD or duct end) or [Line/Diameter]: ", size.Value), "Line Diameter")
                 {
-                    AllowNone = true, AppendKeywordsToMessage = false
+                    AllowNone = true
                 });
                 if (first.Status == PromptStatus.Keyword && first.StringResult == "Diameter")
                 {
@@ -141,11 +143,11 @@ namespace HvacAiCadAddin.Commands
                 {
                     double[] last = points[points.Count - 1];
                     PromptPointOptions next = new PromptPointOptions(string.Format(CultureInfo.InvariantCulture,
-                        points.Count > 1 ? "\nNext point or [Undo/Diameter], Enter to finish (D{0:0}): " : "\nNext point or [Undo/Diameter] (D{0:0}): ",
+                        points.Count > 1 ? "\nNext point (D{0:0}), Enter to finish, or [Undo/Diameter]: " : "\nNext point (D{0:0}) or [Undo/Diameter]: ",
                         size.Value), "Undo Diameter")
                     {
                         UseBasePoint = true, BasePoint = new Point3d(last[0], last[1], start.Z).TransformBy(ucs.Inverse()), UseDashedLine = true,
-                        AllowNone = true, AppendKeywordsToMessage = false
+                        AllowNone = true
                     };
                     PromptPointResult picked;
                     preview.Begin(ucs);
@@ -297,9 +299,9 @@ namespace HvacAiCadAddin.Commands
             while (true)
             {
                 PromptEntityOptions options = new PromptEntityOptions(string.Format(CultureInfo.InvariantCulture,
-                    "\nFlexible duct D{0:0}. Select a line to follow (it is erased) or [Diameter], Enter to finish: ", typed.Value), "Diameter")
+                    "\nFlexible duct D{0:0}. Select a line to follow (it is erased), Enter to finish, or [Diameter]: ", typed.Value), "Diameter")
                 {
-                    AllowNone = true, AppendKeywordsToMessage = false
+                    AllowNone = true
                 };
                 options.SetRejectMessage("\nSelect a line, polyline, arc or spline.");
                 options.AddAllowedClass(typeof(Line), true);
@@ -331,6 +333,7 @@ namespace HvacAiCadAddin.Commands
             if (points == null)
             {
                 editor.WriteMessage("\n" + refused);
+                TestMode.Log("HVACFLEXDUCT refused: " + refused);
                 return true;
             }
 
@@ -367,7 +370,10 @@ namespace HvacAiCadAddin.Commands
                 else if (polyline != null && FlexDuctCore.EndsOf(Vertices(polyline)) != null)
                     refused = "This is already a flexible duct.";
                 if (refused != null)
+                {
+                    transaction.Commit();     // as in CurveAt
                     return null;
+                }
 
                 elevation = curve.StartPoint.Z;
                 Arc arc = curve as Arc;
@@ -420,6 +426,7 @@ namespace HvacAiCadAddin.Commands
             catch (ArgumentException ex)
             {
                 editor.WriteMessage("\nHVACFLEXDUCT: " + ex.Message);
+                TestMode.Log("HVACFLEXDUCT not drawn: " + ex.Message);
                 return true;
             }
 
@@ -434,10 +441,11 @@ namespace HvacAiCadAddin.Commands
             {
                 if (role == null && !TestMode.Enabled)
                 {
-                    PromptKeywordOptions which = new PromptKeywordOptions("\nAir side of the flexible duct [Supply/Return] <Supply>: ", "Supply Return")
+                    PromptKeywordOptions which = new PromptKeywordOptions("\nAir side of the flexible duct [Supply/Return]: ", "Supply Return")
                     {
-                        AllowNone = true, AppendKeywordsToMessage = false
+                        AllowNone = true
                     };
+                    which.Keywords.Default = "Supply";
                     PromptResult answer = editor.GetKeywords(which);
                     if (answer.Status != PromptStatus.OK && answer.Status != PromptStatus.None)
                     {
@@ -480,7 +488,7 @@ namespace HvacAiCadAddin.Commands
                 TestMode.Log("HVACFLEXDUCT settings: line");
                 ObjectId id = CurveAt(db, input.Line);
                 if (id.IsNull)
-                    editor.WriteMessage("\nNo line at the point of the settings.");
+                    TestMode.Log("HVACFLEXDUCT: no line at the point of the settings");
                 else
                     Follow(db, editor, id, size, ref role);
                 return;
@@ -504,9 +512,13 @@ namespace HvacAiCadAddin.Commands
                     if (curve == null)
                         continue;
                     Point3d near = curve.GetClosestPointTo(new Point3d(point[0], point[1], curve.StartPoint.Z), false);
-                    if (FlexDuctCore.Distance(new[] { near.X, near.Y }, point) < 1)
-                        return id;
+                    if (FlexDuctCore.Distance(new[] { near.X, near.Y }, point) >= 1)
+                        continue;
+                    transaction.Commit();     // on ZWCAD the duct drawn afterwards was undone without it (docs/TESTING.md)
+                    return id;
                 }
+
+                transaction.Commit();
             }
 
             return ObjectId.Null;

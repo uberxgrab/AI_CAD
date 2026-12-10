@@ -254,6 +254,11 @@ below were checked on 2026-11-28 by `tests\Zw\run-zw-tests.ps1`; "unverified" is
   `tests\Zw\run-zw-tests.ps1` and register it again afterwards.
   `start_zw.scr` NETLOADs `bin\Zw\Debug\net48\HvacAiCadAddin.dll` for the Visual Studio start action.
 
+- **A read transaction left without `Commit` (10/12, `flexduct_line`).** `HvacFlexDuct.CurveAt` returned from inside its
+  `StartOpenCloseTransaction` without `Commit`; the next transaction of the command drew the duct, erased the line and committed, yet on ZWCAD
+  the drawing was back as before when the command ended (AutoCAD kept the result). `Commit` before the return fixed it. Not every such place fails
+  (`HvacRouteDraft.LineVertices` passes `routedraft_line`), but commit read transactions before leaving them.
+
 ## Scripted end-to-end tests
 
 `tests/Scripted` runs the commands themselves (not only their writers) from `.scr` scripts that feed the

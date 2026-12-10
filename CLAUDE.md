@@ -108,7 +108,7 @@ The add-in registers these commands in `cad_addin/src/`:
 | `HVACROOMS` | Rooms from a selected floor plan and ticked wall layers (separate python.exe); default is the review window. |
 | `HVACLOAD` | Area x W/m² x safety factor per room (PLACEHOLDER table); writes `HVACAI_LOAD` xdata and a CSV. |
 | `HVACPLACEUNITS` | Chooses indoor units of 9 families per room from the load and places them (ducted units with template assemblies, `HVACAI_UNITPART`). |
-| `HVACFLEXDUCT` | Flexible ducts as the template's zigzag (`FlexDuctCore`): start + many bend points with a live preview, or `[Line]` follows a drawn line and erases it; `HVACQTO` counts the centre line. Left: scenarios `flexduct_points`, `flexduct_line` on ZWCAD, manual T82, T125. |
+| `HVACFLEXDUCT` | Flexible ducts as the template's zigzag (`FlexDuctCore`): start + many bend points with a live preview, or `[Line]` follows a drawn line and erases it; `HVACQTO` counts the centre line (scenarios pass on both CADs 10/12; manual T82, T125). |
 | `HVACROUTEDRAFT` | Rough orthogonal trees from units to a target or shaft (unit port offsets are ASSUMPTIONS unless picked); every mode leaves a port straight along its direction for 500 mm (dialog) and goes round the unit (10/12; manual T126); mode "line" joins the units to a trunk the user picks (erased on Yes) or draws (10/12; manual T127). |
 | `HVACPLACEODU` | Places the VRV outdoor unit for selected indoor units, or one plan-view outdoor unit per local indoor unit. |
 | `HVACRISER` | Multi-floor refrigerant riser: cumulative index, sizes, refnets, markers and schedule. |

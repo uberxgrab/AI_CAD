@@ -1242,7 +1242,7 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 
 - Điều kiện: bản vẽ có một `VCD D250` và một miệng gió cấp trên lớp `EIA_1 SUPPLY AIR` (chèn từ template), osnap bật như bạn thường dùng.
 - Các bước và mong đợi:
-  1. `HVACFLEXDUCT`, pick đầu ống ở miệng VCD: dòng lệnh báo đường kính 250 lấy từ VCD. Rê chuột: cả ống zíc-zắc màu xanh chạy theo con trỏ.
+  1. `HVACFLEXDUCT`: dòng lệnh hiện `[Line/Diameter]` (các bước sau hiện `[Undo/Diameter]`). Pick đầu ống ở miệng VCD: dòng lệnh báo đường kính 250 lấy từ VCD. Rê chuột: cả ống zíc-zắc màu xanh chạy theo con trỏ.
   2. Pick 2-3 điểm uốn rồi điểm cuối ở miệng gió, nhấn Enter: ống đi qua các điểm, góc bo cung tròn bán kính D, nằm trên `EIA_1 SUPPLY AIR`, giống hình xem trước; hình xem trước biến mất.
   3. Lặp lại, giữa chừng gõ `U`: điểm vừa pick mất, hình xem trước lùi lại. Gõ `D` rồi 200: hình xem trước đổi bề rộng.
   4. Nhấn Esc khi đang pick: không vẽ gì, không còn hình tạm trên màn hình.
