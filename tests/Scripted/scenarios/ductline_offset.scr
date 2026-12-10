@@ -1,0 +1,6 @@
+; HVACDUCTLINE, calculate mode: two opposite branches 102 mm apart; accept the dialogs, the table and the preview.
+HVACDUCTLINE
+ALL
+
+0,0
+Yes

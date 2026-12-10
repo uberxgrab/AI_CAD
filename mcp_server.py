@@ -373,7 +373,8 @@ def propose_ductline(default_size: str | None = None, default_layer: str | None 
                      terminals: list[dict] | None = None, flex_to_terminals: bool | None = None,
                      flex_mm: float | None = None, flex_diameter: float | None = None,
                      session: int | None = None, privacy_mode: str | None = None,
-                     ctx: Context | None = None) -> CadToolResult:
+                     ctx: Context | None = None, labels: str | None = None,
+                     continue_existing: bool | None = None) -> CadToolResult:
     """HVACDUCTLINE on the single-line ducts of ONE system the user selected in CAD: CAD asks the user to PICK THE
     FAN / AHU END of the network, then previews the duct blocks and fittings and asks Yes/No (one undo group).
     Sizes come from HVACNORM tags; untagged lines get default_size (e.g. 300x300, D250); runs of unknown system go
@@ -388,12 +389,15 @@ def propose_ductline(default_size: str | None = None, default_layer: str | None 
     listed). Calculated ducts carry HVACAI_FLOW (check them later with the user's HVACDUCTCHECK).
     flex_to_terminals: a straight flexible duct of flex_mm (300-3000, default 1500) at every diffuser end; diameter
     from the sizing table in calculate mode, else flex_diameter (default 250).
+    labels = none | size ("500x400") | size_flow ("500x400 / 3600 CMH", calculate only); default none, in calculate the
+    user's last choice. continue_existing (default true): when an existing duct ends at the start of the lines, the new
+    ducts are moved onto its centre line and joined to it, with a reducer to another size (named in `reports`).
     Returns runs drawn / failed with reasons and `answer` (yes / no / esc / cancelled = the user closed the table;
     with calculate also `sizing`: preset, terminals read, the sizes the user applied).
     Long waits for the table are normal: if the call returns status pending, ask the user, then cad_result(id)."""
     return cad_tools.propose_ductline(default_size, default_layer, weld_tolerance, erase_lines, session,
                                       privacy_mode, _progress(ctx), size_mode, preset, fill_cmh, terminals,
-                                      flex_to_terminals, flex_mm, flex_diameter)
+                                      flex_to_terminals, flex_mm, flex_diameter, labels, continue_existing)
 
 
 @cad_tool(read_only=False)

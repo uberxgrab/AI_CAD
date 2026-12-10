@@ -43,3 +43,8 @@ Same sources, no `#if ZWCAD`. Core tests per step; the `ductline*` scenarios on 
 - N2 done 10/12 (5 853). The size-only label is written once per straight stretch of one size (`DuctLinePlanner.Labels`), not per segment.
 - N3 done 10/12 (5 931): `DuctBlockLibrary.ReadOpenEnds` -> `DuctLinePlanner.OpenEnds` -> `BuildNetwork(..., openEnds)`. When the first duct is too short
   for the reducer, the old size goes on past the first branch (N1), else the run is drawn without a reducer and reported.
+- N4 done 10/12: `propose_ductline` `labels` (none / size / size_flow) and `continue_existing`; Bridge 3 114, Python `test_bridge` + `test_ai_hosts` 64.
+  New scenarios `ductline_offset`, `ductline_continue`, `bridge_ductline_labels` and the owed `ductline_flex`; `ductline_sized`,
+  `bridge_ductline_sized`, `ductcheck` expectations brought up to the 07/12 reducer shift (two more duct pieces). AutoCAD 2023: the ten duct
+  scenarios 86 checks, 0 failed. ZWCAD: builds without errors; `bin\Zw` not rebuilt and the scenarios not run (the user's ZWCAD was open).
+- Left: ZWCAD build + the same scenarios there; manual T128-T130; regenerate the AI host brief (`hosts/setup-ai-hosts.ps1`).

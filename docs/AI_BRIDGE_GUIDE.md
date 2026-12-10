@@ -73,6 +73,9 @@ CAD hỏi `Pick the start of the network (the fan / AHU end)`: **bấm vào đ�
 block ống gió, cút, côn, tap; bấm Yes. Copilot báo số tuyến vẽ được, số tuyến lỗi và lý do (tuyến quá ngắn cho
 phụ kiện thì giữ nét đơn, báo đỏ).
 
+Có thể nói thêm (10/12): "ghi nhãn cỡ ống, không ghi lưu lượng" (`labels="size"`; `"size_flow"` = cỡ và lưu lượng, chỉ khi tính cỡ); nét mới
+bắt đầu ở đầu một ống đã có thì ống mới tự dời về trùng tâm ống cũ, muốn tắt thì nói "không nối với ống cũ" (`continue_existing=false`).
+
 **Tính cỡ ống gió từ lưu lượng (giai đoạn E, 01/12).** Nói "tính cỡ ống từ lưu lượng" thì Copilot gọi `propose_ductline` với
 `size_mode="calculate"` (mặc định vẫn là tag `HVACNORM`; `"fixed"` = một cỡ cho mọi đường). Sau khi bạn bấm đầu quạt/AHU, **bảng
 lưu lượng và cỡ ống của `HVACDUCTLINE` mở trong CAD cho bạn** (không phải Copilot quyết cỡ): kiểm tra lưu lượng từng miệng gió,

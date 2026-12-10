@@ -30,6 +30,8 @@ namespace HvacAiCadAddin.Commands
     {
         public DuctPreset? Preset;
         public double? FillCmh;
+        /// <summary>none, size or size_flow; null = the remembered choice.</summary>
+        public string Labels;
         /// <summary>Terminal positions (x, y) and their airflow in CMH.</summary>
         public List<double[]> TerminalPoints = new List<double[]>();
         public List<double> TerminalCmh = new List<double>();
@@ -459,6 +461,12 @@ namespace HvacAiCadAddin.Commands
                 DuctPreset preset = ai.Preset ?? fromTags ?? last.Preset;
                 if (ai.FillCmh.HasValue)
                     last.FillCmh = ai.FillCmh;
+                if (ai.Labels != null)
+                {
+                    last.WriteLabels = ai.Labels != "none";
+                    last.LabelFlow = ai.Labels != "size";
+                }
+
                 string error;
                 if (!last.IsValid(out error))
                 {

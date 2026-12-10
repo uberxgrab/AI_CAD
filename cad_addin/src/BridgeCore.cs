@@ -2317,6 +2317,12 @@ namespace HvacAiCadAddin.Bridge
 
         /// <summary>Diameter of the flexible duct when it has no sized one, 50-1250 mm (default 250).</summary>
         [DataMember(Name = "flex_diameter", EmitDefaultValue = false)] public double? FlexDiameter;
+
+        /// <summary>none, size ("500x400") or size_flow ("500x400 / 3600 CMH", calculate only); absent = none, in calculate the remembered choice.</summary>
+        [DataMember(Name = "labels", EmitDefaultValue = false)] public string Labels;
+
+        /// <summary>Join the network to an existing duct that ends near its start, on its centre line; absent = true.</summary>
+        [DataMember(Name = "continue_existing", EmitDefaultValue = false)] public bool? ContinueExisting;
     }
 
     /// <summary>One terminal of a sizing proposal: its position (mm) and its airflow (CMH) or load (kW).</summary>
@@ -2767,10 +2773,15 @@ namespace HvacAiCadAddin.Bridge
             if (args.FlexDiameter.HasValue && !(Finite(args.FlexDiameter.Value) && args.FlexDiameter.Value >= 50
                 && args.FlexDiameter.Value <= 1250))
                 return "flex_diameter must be between 50 and 1250 mm.";
+            if (args.Labels != null && Array.IndexOf(DuctLabels, args.Labels) < 0)
+                return "labels must be none, size or size_flow.";
+            if (args.Labels == "size_flow" && !calculate)
+                return "labels = size_flow is only for size_mode = calculate (the other modes have no airflow).";
             return CheckTerminals(args.Terminals, "cmh");
         }
 
         public static readonly string[] DuctSizeModes = { "tags", "fixed", "calculate" };
+        public static readonly string[] DuctLabels = { "none", "size", "size_flow" };
         public static readonly string[] DuctPresets = { "supply", "return", "emergency", "process" };
         public static readonly string[] WaterPipeTypes = { "CHWS", "CHWR", "CWS", "CWR", "HWS", "HWR" };
 

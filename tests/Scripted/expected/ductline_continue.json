@@ -1,0 +1,14 @@
+{
+ "scenario": "ductline_continue",
+ "about": "HVACDUCTLINE twice (docs/DUCTLINE_OFFSET_PLAN.md N3, N2): the first run draws 0,0 -> 3000,0; the line of the second starts 100 mm after that duct and 60 mm beside it. The second network is moved onto the centre line y = 0 and starts at the face 3000,0; its branch keeps x = 5000. Size labels on (tags mode, 300x300).",
+ "checks": [
+  {"name": "11 entities: 4 ducts, 1 tap, 3 labels, 3 single lines", "where": {}, "count": 11},
+  {"name": "the single lines are kept", "where": {"type": "LINE", "layer": "ROUGH"}, "count": 3},
+  {"name": "the first duct is not changed", "where": {"block": "REC_300x300", "layer": "EIA_1 SUPPLY AIR", "pos": [0, 0, 0], "rot": 0, "dyn": {"Distance3": 3000}}, "count": 1},
+  {"name": "the second run starts at its face, on its centre line", "where": {"block": "REC_300x300", "layer": "EIA_1 SUPPLY AIR", "pos": [3000, 0, 0], "rot": 0, "dyn": {"Distance3": 2000}}, "count": 1},
+  {"name": "after the branch up to the line's end", "where": {"block": "REC_300x300", "layer": "EIA_1 SUPPLY AIR", "pos": [5000, 0, 0], "rot": 0, "dyn": {"Distance3": 3000}}, "count": 1},
+  {"name": "the branch keeps its line", "where": {"block": "REC_300x300", "layer": "EIA_1 SUPPLY AIR", "pos": [5000, -300, 0], "rot": 270, "dyn": {"Distance3": 2700}}, "count": 1},
+  {"name": "one tap, no reducer", "where": {"type": "LWPOLYLINE", "layer": "EIA_1 SUPPLY AIR", "xdata": {"HVACAI_FITTING": ["TAP", "300x300"]}}, "count": 1},
+  {"name": "3 labels with the size only", "where": {"type": "MTEXT", "layer": "EIA_1 Airflow+velocity", "text": "300x300"}, "count": 3}
+ ]
+}

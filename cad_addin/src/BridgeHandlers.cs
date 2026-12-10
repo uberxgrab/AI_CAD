@@ -324,6 +324,7 @@ namespace HvacAiCadAddin.Commands
                 if (options.SizeMode == DuctLineSizeMode.Fixed)
                     DuctLineOperation.IgnoreTags(curves);
                 plan = DuctLineOperation.Plan(db, curves, rootAt, settings, log.Add);
+                extras = DuctLineOperation.SizeLabelExtras(options);
             }
 
             if (!plan.Ok)
@@ -400,6 +401,9 @@ namespace HvacAiCadAddin.Commands
                 options.FlexMm = args.FlexMm.Value;
             if (args.FlexDiameter.HasValue)
                 options.FlexDiameter = args.FlexDiameter.Value;
+            // Nor are the size labels (absent = none) and the joint with an existing duct (absent = on).
+            options.SizeLabels = args.Labels == "size";
+            options.ContinueExisting = args.ContinueExisting ?? true;
             // The remembered mode is not used: without size_mode the tool is what it was (the HVACNORM tags).
             options.SizeMode = args.SizeMode == "calculate" ? DuctLineSizeMode.Calculate
                 : args.SizeMode == "fixed" ? DuctLineSizeMode.Fixed : DuctLineSizeMode.Tags;
@@ -438,6 +442,10 @@ namespace HvacAiCadAddin.Commands
                 json.Prop("size_mode", options.SizeMode.ToString().ToLowerInvariant());
             if (options.FlexToTerminals)
                 json.Prop("flex_to_terminals", true).Prop("flex_mm", options.FlexMm).Prop("flex_diameter", options.FlexDiameter);
+            if (options.SizeLabels && options.SizeMode != DuctLineSizeMode.Calculate)
+                json.Prop("labels", "size");
+            if (!options.ContinueExisting)
+                json.Prop("continue_existing", false);
             json.EndObject()
                 .Name("planned").BeginObject()
                 .Prop("runs", (long)(plan.Runs.Count - failed.Count))
@@ -465,7 +473,7 @@ namespace HvacAiCadAddin.Commands
         /// <summary>The AI's part of the calculate mode: the preset, the bulk airflow and the named terminals (validated by CheckDuctLine).</summary>
         private static DuctSizingAi DuctSizingAiFor(BridgeDuctLineArgs args)
         {
-            DuctSizingAi ai = new DuctSizingAi { FillCmh = args.FillCmh };
+            DuctSizingAi ai = new DuctSizingAi { FillCmh = args.FillCmh, Labels = args.Labels };
             if (args.Preset != null)
             {
                 DuctPreset preset;

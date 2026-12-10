@@ -1,0 +1,6 @@
+; HVACDUCTLINE as in ductline, with the flexible duct option on (ductline_flex.settings).
+HVACDUCTLINE
+ALL
+
+0,0
+Yes

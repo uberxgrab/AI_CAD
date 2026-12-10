@@ -1,0 +1,9 @@
+; propose_ductline (HVACAIBRIDGE _Replay) on the drawing of ductline with labels = size and continue_existing = false.
+(setvar "PICKFIRST" 1)
+(sssetfirst nil (ssget "_X" '((410 . "Model"))))
+HVACAIBRIDGE
+_Replay
+%SCENARIOS%\bridge_ductline_labels.requests.jsonl
+bridge_ductline_labels.responses.jsonl
+0,0
+Yes

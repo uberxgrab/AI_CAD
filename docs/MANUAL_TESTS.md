@@ -1599,3 +1599,25 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 
 - Điều kiện: vài dàn lạnh ở hai bên hành lang, có hai dàn đối diện nhau và một dàn quay lưng vào hành lang; một LINE và một polyline chữ L vẽ dọc hành lang.
 - Các bước và mong đợi: (1) `HVACROUTEDRAFT`, "Tree mode" = "Along a trunk line I pick or draw": ô "Trunk direction" và các ô chi phí hành lang mờ đi. OK, bấm polyline chữ L gần đầu ống đứng: bản xem trước có trục đúng theo đường, dàn nối vuông góc vào trục, đuôi trục sau dàn cuối bị cắt, câu hỏi có "erase the picked trunk line". (2) Trả lời No: đường gốc còn nguyên. Chạy lại, Yes: đường gốc mất, `U` một lần trả lại đường gốc và xóa bản nháp. (3) Gõ `D` (Draw): vẽ 3-4 điểm, đường màu vàng chạy theo chuột và luôn ngang / dọc, bắt điểm (osnap) dùng được, `U` lùi một điểm, Enter kết thúc; vẽ quay ngược lại đường vừa vẽ thì bị từ chối và vẽ tiếp được. (4) Bấm đường có cung tròn, đường xiên quá 10 độ, đường khép kín: có thông báo và hỏi lại. (5) Tích "Pick or draw a separate trunk for the drain": lệnh hỏi thêm trục nước ngưng. (6) UCS xoay: bấm gần đầu nào thì đầu đó là gốc. (7) Đường gốc trên layer khóa: bản nháp vẫn vẽ, đường gốc giữ lại và có thông báo. (8) Chạy `HVACREFRIG` trên bản nháp: có bộ chia ga tại các điểm nối.
+
+## Phần 24. `HVACDUCTLINE`: nhánh lệch nhau, nhãn cỡ, nối tiếp ống cũ (`docs/DUCTLINE_OFFSET_PLAN.md`, 10/12)
+
+### T128. Hai nhánh hai bên lệch nhau (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: mạng nét đơn từng báo lỗi "Segment 4 is too short ... 102 mm between points, 325 mm needed"; nếu không còn thì vẽ ống chính dài có các cặp nhánh hai bên lệch nhau khoảng 60, 100, 200 và 500 mm.
+- Các bước và mong đợi: `HVACDUCTLINE`, tính theo lưu lượng. Không còn tuyến đỏ ở chỗ nhánh lệch; ống chính giữ cỡ lớn qua cả cặp nhánh rồi mới có côn, côn không đè lên tap; mỗi nhánh thẳng đúng nét đã vẽ, không bị xiên. Dòng lệnh có câu "keeps ... instead of ..." ở các chỗ đó.
+
+### T129. Nhãn chỉ ghi cỡ ống (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) Chế độ tính theo lưu lượng, hộp thoại thứ hai: tích "Label the ducts...", "Label text" = "Size only": nhãn là `500x400`, mỗi đoạn thẳng cùng cỡ một nhãn. (2) Chọn "Size and airflow": nhãn `500x400 / 3600 CMH` như trước. (3) Chế độ tag hoặc một cỡ: tích "Label the duct sizes" ở hộp thoại đầu thì có nhãn cỡ; bỏ tích thì không có nhãn. Chọn chế độ tính theo lưu lượng thì ô này mờ đi. Lần chạy sau vẫn nhớ lựa chọn.
+
+### T130. Vẽ tiếp từ ống đã có (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: một ống đã vẽ, đầu cuối còn trống; các nét mới bắt đầu gần đầu ống đó, lệch ngang khoảng 50-100 mm, có nhánh và có chỗ rẽ.
+- Các bước và mong đợi: (1) `HVACDUCTLINE` với các nét mới, bấm gần đầu nét: preview có ống mới trùng tâm ống cũ và sát mặt ống; các nhánh giữ nguyên đường. (2) Cỡ khác ống cũ: có côn đều hai bên ngay mặt nối. (3) `U` một lần: ống mới mất, ống cũ không đổi. (4) Bỏ tích "Continue an existing duct at the start": ống mới nằm đúng nét vẽ. (5) Thử khi UCS đang xoay.

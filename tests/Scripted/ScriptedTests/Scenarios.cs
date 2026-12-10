@@ -404,6 +404,14 @@ namespace ScriptedTests
             // (a template block, a text, nothing = the bulk fill of ductline_sized.settings); test mode accepts the dialogs and the table.
             new Scenario { Name = "ductline_sized", Build = BuildDuctLineSized },
 
+            // L5-L8 of docs/DUCTLINE_FIX_PLAN.md: the drawing of "ductline" with a flexible duct at each line end.
+            new Scenario { Name = "ductline_flex", Build = BuildDuctLine },
+
+            // docs/DUCTLINE_OFFSET_PLAN.md. N1 + N2: two opposite branches 102 mm apart on a main that reduces, labels with the size only.
+            new Scenario { Name = "ductline_offset", Build = BuildDuctLineOffset },
+            // N3 + N2: a first run, then a second one whose line starts 100 mm after and 60 mm beside the end of the first duct.
+            new Scenario { Name = "ductline_continue", Build = BuildDuctLineContinue },
+
             // HVACWATERSIZE (phase B2 of docs/SIZING_REVIEW_PLAN.md): a rough chilled water network (trunk, two taps, a fork, one
             // branch with a corner) with terminals read from a Water-FCU block (2.2 kW in its name), an AHU block (15 kw in its text),
             // a text "80 kW" and nothing (bulk fill 30 kW). The pipes go on EIA_1 CHWS DN<n> layers; then HVACQTO counts the steel rows.
@@ -412,6 +420,8 @@ namespace ScriptedTests
             // The AI bridge (HVACAIBRIDGE _Replay, docs/PHASE2_PLAN.md step 4) on the drawings of the commands it stands
             // for, with the same settings (the dialogs' defaults): the dumps must be identical to those of the commands.
             new Scenario { Name = "bridge_ductline", Build = BuildDuctLine },
+            // The same with labels = size and continue_existing = false (docs/DUCTLINE_OFFSET_PLAN.md N4).
+            new Scenario { Name = "bridge_ductline_labels", Build = BuildDuctLine },
 
             // Phase E of docs/SIZING_REVIEW_PLAN.md: the same bridge for the sizing commands. propose_ductline size_mode=calculate opens the A2
             // table in CAD for the user and propose_water_sizes the B2 table; the AI passes inputs only (the numbers the drawings already hold),
@@ -723,6 +733,24 @@ namespace ScriptedTests
             b.Line(ScenarioBuilder.RoughLayer, 0, 0, 6000, 0);
             b.Line(ScenarioBuilder.RoughLayer, 6000, 0, 6000, 4000);
             b.Line(ScenarioBuilder.RoughLayer, 3000, 0, 3000, -3000);
+        }
+
+        // A main 0,0 -> 12000,0 with a branch up at 5000 and one down at 5102; every end gets the settings' bulk airflow.
+        private static void BuildDuctLineOffset(ScenarioBuilder b)
+        {
+            b.PlainLayer(ScenarioBuilder.RoughLayer);
+            b.Line(ScenarioBuilder.RoughLayer, 0, 0, 12000, 0);
+            b.Line(ScenarioBuilder.RoughLayer, 5000, 0, 5000, 3000);
+            b.Line(ScenarioBuilder.RoughLayer, 5102, 0, 5102, -3000);
+        }
+
+        // The first run (selected by a window) is 0,0 -> 3000,0; the second starts at 3100,60 and has a branch down at 5000.
+        private static void BuildDuctLineContinue(ScenarioBuilder b)
+        {
+            b.PlainLayer(ScenarioBuilder.RoughLayer);
+            b.Line(ScenarioBuilder.RoughLayer, 0, 0, 3000, 0);
+            b.Line(ScenarioBuilder.RoughLayer, 3100, 60, 8000, 60);
+            b.Line(ScenarioBuilder.RoughLayer, 5000, 60, 5000, -3000);
         }
 
         // A trunk 0,0 -> 6000,0 -> 6000,4000 with a branch down from 3000,0 and a branch east from 6000,2000. The branch end at

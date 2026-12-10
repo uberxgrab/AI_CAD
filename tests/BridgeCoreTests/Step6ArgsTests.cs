@@ -70,6 +70,11 @@ namespace BridgeCoreTests
             Check.Equal("flex_diameter 49", "bad_args", duct("{\"flex_diameter\":49}"));
             Check.Equal("flex_diameter 1251", "bad_args", duct("{\"flex_diameter\":1251}"));
             Check.Equal("flex_to_terminals not a bool", "bad_args", duct("{\"flex_to_terminals\":\"yes\"}"));
+            Check.Equal("labels size", "ack", duct("{\"labels\":\"size\",\"continue_existing\":false}"));
+            Check.Equal("labels size_flow with calculate", "ack", duct("{\"size_mode\":\"calculate\",\"labels\":\"size_flow\"}"));
+            Check.Equal("labels size_flow without calculate", "bad_args", duct("{\"labels\":\"size_flow\"}"));
+            Check.Equal("labels unknown", "bad_args", duct("{\"labels\":\"flow\"}"));
+            Check.Equal("continue_existing not a bool", "bad_args", duct("{\"continue_existing\":\"no\"}"));
             BridgeWork work;
             BridgeDuctLineArgs last = null;
             BridgeDuctLineArgs flex = null;
