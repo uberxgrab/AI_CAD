@@ -1583,3 +1583,12 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 - Ghi chú:
 
 - Các bước và mong đợi: (1) bấm vào một ô (ô hiện hành) rồi ẩn đúng cột chứa ô đó, cả khi đang chọn nhiều dòng: không có lỗi hay ngoại lệ, bảng vẫn dùng được. (2) Ẩn cột Family rồi nhờ AI `review_edit` đổi họ của một phòng: AI vẫn sửa được, dàn đổi theo; hiện lại cột thì thấy giá trị mới.
+
+## Phần 23. Ống ra khỏi cổng đúng hướng (`HVACROUTEDRAFT`, 10/12)
+
+### T126. Đoạn ra thẳng 500 mm và đi vòng qua dàn (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: vài dàn `FCU-16 kW` và `FCU-7.1 kW` đã chọn cổng ga và nước ngưng (ống ra theo -X của block), có dàn xoay 90 độ và dàn lật; tích cả Refrigerant và Drain.
+- Các bước và mong đợi: (1) bấm đích ở phía SAU dàn (ngược hướng ra), bản vẽ có phòng `HVAC-ROOM`, kiểu "Along corridors": ống ga và nước ngưng ra thẳng ít nhất 500 mm theo hướng đã chọn rồi vòng qua bên cạnh dàn, không chạy xuyên thân dàn, không có khấc nhỏ ngay sau cổng. (2) Lặp lại với ba kiểu còn lại và trên bản vẽ không có phòng: hướng ra vẫn đúng. (3) Đích ở phía trước và bên cạnh: không có đoạn vòng thừa. (4) Đổi ô "Straight pipe out of a port (mm)" thành 800: đoạn ra dài hơn, lần chạy sau vẫn nhớ 800; chọn "Insertion point" thì ô này mờ đi. (5) Hai dàn quay mặt vào nhau cách khoảng 600 mm: đoạn ra ngắn lại nhưng đúng hướng, command line có cảnh báo "less than 500 mm of straight pipe", bản xem trước có vòng tròn đỏ ở cổng. (6) Chạy `HVACREFRIG` và `HVACDRAIN` trên bản nháp: đoạn ra còn giữ hướng.

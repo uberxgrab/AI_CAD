@@ -209,6 +209,19 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
 - `HVACRISER`: option (R3, default off) draws gas + liquid as touching `c-sec` pairs that `HVACQTO` counts.
 - `HVACROUTEDRAFT`: unit port offsets are ASSUMPTIONS; a dialog button picks one model's connection ports (03/12, T76); AI
   `propose_routes` `pick_ports` (T77).
+- `HVACROUTEDRAFT` port directions (10/12, T126). Before, only the corridor mode used a port's direction, for a 400 mm lead, and
+  its search could turn straight back through the unit; the other modes (also the fallback without rooms) ignored it. Now
+  `PortScene` (`RouteDraftCore.cs`) serves every mode when some port has a direction: the pipe runs straight along it for
+  `RouteDraftSettings.PortLead` (dialog "Straight pipe out of a port (mm)", default 500, 0 = ignore directions, key `portlead`),
+  then on or aside, never back; a target behind the unit is reached beside the body (box of the block's visible geometry, cut off
+  in front of the port; 200 mm clear, and at least 300 mm from the lead so that `HVACREFRIG` does not merge the two). Corridor
+  mode: the anchor is the first cell at least the lead away (500-700 mm on a 200 mm grid), bodies and leads cost 40 more per cell,
+  the search may not arrive in the port's own direction, and the kink where a lead meets the grid is taken out of the finished
+  tree. Trunk / mst: units are joined one by one by the best of straight-on, left or right paths (fewest four-way joints, then
+  bodies crossed, then full lead, then length). Candidates rank wrong directions first. Where another unit stands in front the
+  lead is shortened (half the gap for facing units). `WrongPorts` / `ShortPorts` / `BodiesCrossed` give warnings and red preview
+  circles. The power wire, ports without a direction and the insertion-point mode are unchanged. `propose_routes` reports
+  `settings.port_lead` and the warnings. A forced single trunk through a dense grid of units still crosses bodies (warned).
 - `HVACROUTEDRAFT` replacing earlier drafts (fix 06/12, T102): `HVACAI_DRAFT` is now [kind]["units"][handle of each unit of the
   run]...["ends"][handles of the units at the piece's ends] (`DraftTag`; a run over 1000 units stores no unit list). A new run
   erases an earlier piece of a written kind that touches a unit point (the old rule, still the only one for older drafts), ends at

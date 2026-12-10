@@ -159,6 +159,9 @@ namespace HvacAiCadAddin.Commands
             public double ScaleX = 1;
             public double ScaleY = 1;
 
+            /// <summary>World box around what the block shows (invisible geometry left out), or null: the pipes pass beside it.</summary>
+            public RouteBox Body;
+
             /// <summary>The block reference (the AI bridge highlights one unit of a model while its ports are picked).</summary>
             public ObjectId Id;
         }
@@ -232,6 +235,7 @@ namespace HvacAiCadAddin.Commands
                         Rotation = block.Rotation,
                         ScaleX = block.ScaleFactors.X,
                         ScaleY = block.ScaleFactors.Y,
+                        Body = BodyOf(block),
                         Id = id
                     });
                 }
@@ -242,6 +246,15 @@ namespace HvacAiCadAddin.Commands
             if (others > 0)
                 log(string.Format(CultureInfo.CurrentCulture, "\n{0} selected object(s) were not blocks and are left out.", others));
             return units;
+        }
+
+        private static RouteBox BodyOf(BlockReference block)
+        {
+            double minX, maxX, minY, maxY;
+            return DynamicBlockHelpers.TryGetDisplayedProjectionRange(block, Vector3d.XAxis, out minX, out maxX)
+                && DynamicBlockHelpers.TryGetDisplayedProjectionRange(block, Vector3d.YAxis, out minY, out maxY)
+                ? new RouteBox(minX, minY, maxX, maxY)
+                : null;
         }
 
         /// <summary>
@@ -309,7 +322,10 @@ namespace HvacAiCadAddin.Commands
             return farthest;
         }
 
-        /// <summary>The preview (each tree in its layer colour, the root and the unit points circled) and Yes/No.</summary>
+        /// <summary>
+        /// The preview (each tree in its layer colour, the root and the unit points circled; a larger red circle where a
+        /// pipe does not keep the chosen direction or its full straight length) and Yes/No.
+        /// </summary>
         internal static ConfirmAnswer Confirm(Editor editor, List<RouteDraftSet> sets, int units)
         {
             string message = string.Format(
@@ -329,6 +345,10 @@ namespace HvacAiCadAddin.Commands
                 {
                     foreach (Vec2 u in set.Points)
                         preview.AddCircle(u, marker / 2, 0, 7);
+                    foreach (Vec2 u in set.Result.WrongPorts)
+                        preview.AddCircle(u, marker * 1.5, 0, 1);
+                    foreach (Vec2 u in set.Result.ShortPorts)
+                        preview.AddCircle(u, marker * 1.5, 0, 1);
                 }
             });
         }
@@ -423,6 +443,7 @@ namespace HvacAiCadAddin.Commands
             RouteDraftOptions options = RouteDraftOptions.From(settings);
             options.Rooms = rooms;
             options.UnitOut = outs;
+            options.UnitBodies = units.ConvertAll(u => u.Body);
             options.AllowUnitCross = kind == "power"; // HVACPOWERWIRE hooks both units of such a cross (06/12)
             return new RouteDraftSet { Kind = kind, Points = points, Result = RouteDraftCore.Build(target, points, options) };
         }

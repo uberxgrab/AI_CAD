@@ -17,7 +17,11 @@ namespace HvacAiCadAddin.Routes
     //          joined to it by a perpendicular stub and every unit by a perpendicular branch.
     //   mst    A rectilinear Prim tree: starting at the target, the unit nearest to the tree is joined
     //          to the nearest tree point by an L bend that stops at the first contact with the tree.
-    // Walls and obstacles are ignored by those two; the user edits the draft.
+    // Walls are ignored by those two; the user edits the draft.
+    //
+    // A unit port with a direction (RouteDraftOptions.UnitOut) is left straight along it for PortLead in every
+    // mode; the pipe then goes on or turns aside, never back, and passes beside the unit body when the target
+    // lies behind it (PortScene).
     //
     // The corridor mode (the default when HVAC-ROOM polygons are given) routes over a cost grid instead:
     // corridor and lobby rooms are cheap, other rooms and the open area cost more, and every room wall
@@ -74,6 +78,9 @@ namespace HvacAiCadAddin.Routes
         /// <summary>"port": end the pipes at the unit's connection port; "insertion": at the block insertion point.</summary>
         public string PortMode = PortsBlock;
 
+        /// <summary>The straight pipe out of a port that has a direction, before the first bend or junction (mm); 0 = ignore the directions.</summary>
+        public double PortLead = 500;
+
         /// <summary>Connection ports in block coordinates per block-name pattern (the longest matching pattern wins).</summary>
         public List<PortRule> PortRules = RoutePorts.DefaultRules();
 
@@ -116,6 +123,8 @@ namespace HvacAiCadAddin.Routes
                 error = "Unknown trunk axis.";
             else if (double.IsNaN(MinStub) || double.IsInfinity(MinStub) || MinStub < 0 || MinStub > 100000)
                 error = "The shortest stub must be between 0 and 100000 mm.";
+            else if (!InRange(PortLead, 0, 5000))
+                error = "The straight pipe out of a port must be between 0 and 5000 mm.";
             if (error == null)
             {
                 foreach (PortRule rule in PortRules)
@@ -142,6 +151,7 @@ namespace HvacAiCadAddin.Routes
             Add(text, "mode", Mode);
             Add(text, "axis", TrunkAxis);
             Add(text, "minstub", MinStub.ToString("R", CultureInfo.InvariantCulture));
+            Add(text, "portlead", PortLead.ToString("R", CultureInfo.InvariantCulture));
             Add(text, "draintarget", SeparateDrainTarget ? "1" : "0");
             Add(text, "powertarget", SeparatePowerTarget ? "1" : "0");
             Add(text, "portmode", PortMode);
@@ -198,6 +208,11 @@ namespace HvacAiCadAddin.Routes
                         if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out number)
                             && !double.IsNaN(number) && !double.IsInfinity(number) && number >= 0 && number <= 100000)
                             settings.MinStub = number;
+                        break;
+                    case "portlead":
+                        if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out number)
+                            && InRange(number, 0, 5000))
+                            settings.PortLead = number;
                         break;
                     case "portmode":
                         if (value == PortsBlock || value == PortsInsertion)
@@ -268,9 +283,15 @@ namespace HvacAiCadAddin.Routes
 
         /// <summary>
         /// Direction (unit vector, zero = none) in which each input unit's pipe leaves its port, parallel to
-        /// the unit list; only the corridor mode uses it. Null: no directions.
+        /// the unit list. Null: no directions.
         /// </summary>
         public IList<Vec2> UnitOut;
+
+        /// <summary>
+        /// The body of each input unit (world box, null = unknown), parallel to the unit list: routes pass beside
+        /// it. Only used when some unit has a direction.
+        /// </summary>
+        public IList<RouteBox> UnitBodies;
 
         public double CellSize = 200;
         public double RoomPenalty = 5;
@@ -290,8 +311,23 @@ namespace HvacAiCadAddin.Routes
         /// <summary>Corridor mode: extra cost of starting a branch closer to a junction than <see cref="JunctionSpacing"/>.</summary>
         public double SpacingPenalty = 60;
 
-        /// <summary>Length of the straight lead from a unit port along its direction (mm).</summary>
-        public double PortLead = 400;
+        /// <summary>
+        /// Length of the straight lead from a unit port along its direction (mm); the corridor mode rounds it up to
+        /// the grid. Shorter only where another unit stands too close in front (warned about).
+        /// </summary>
+        public double PortLead = 500;
+
+        /// <summary>
+        /// The least distance between a lead and a pipe that turns back beside it (mm): above the 200 mm align and
+        /// jog tolerances of HVACREFRIG, which would merge the two.
+        /// </summary>
+        public double LeadClearance = 300;
+
+        /// <summary>The distance kept beside a unit body by a pipe that goes round it (mm).</summary>
+        public double BodyClearance = 200;
+
+        /// <summary>Corridor mode: extra cost of a cell inside a unit body or beside another port's lead.</summary>
+        public double BodyPenalty = 40;
 
         /// <summary>
         /// The least distance between two junctions of the corridor tree (mm): the HVACREFRIG cleaner needs the
@@ -314,6 +350,7 @@ namespace HvacAiCadAddin.Routes
                 Mode = settings.Mode,
                 TrunkAxis = settings.TrunkAxis,
                 MinStub = settings.MinStub,
+                PortLead = settings.PortLead,
                 CellSize = settings.CellSize,
                 RoomPenalty = settings.RoomPenalty,
                 OutsidePenalty = settings.OutsidePenalty,
@@ -357,7 +394,43 @@ namespace HvacAiCadAddin.Routes
         /// <summary>Corridor mode: the grid cell size used (mm; larger than asked for when the area is large).</summary>
         public double CellSizeUsed;
 
+        /// <summary>Ports whose pipe does not leave in the chosen direction.</summary>
+        public readonly List<Vec2> WrongPorts = new List<Vec2>();
+
+        /// <summary>Ports left in the chosen direction, but with less straight pipe than asked for.</summary>
+        public readonly List<Vec2> ShortPorts = new List<Vec2>();
+
+        /// <summary>Unit bodies that a pipe runs through.</summary>
+        public int BodiesCrossed;
+
         public readonly List<string> Warnings = new List<string>();
+    }
+
+    /// <summary>An axis-aligned box (mm).</summary>
+    public sealed class RouteBox
+    {
+        public double MinX, MinY, MaxX, MaxY;
+
+        public RouteBox(double minX, double minY, double maxX, double maxY)
+        {
+            MinX = minX;
+            MinY = minY;
+            MaxX = maxX;
+            MaxY = maxY;
+        }
+
+        /// <summary>True when the point lies inside, not on the edge.</summary>
+        public bool Inside(Vec2 p)
+        {
+            return p.X > MinX + 1e-6 && p.X < MaxX - 1e-6 && p.Y > MinY + 1e-6 && p.Y < MaxY - 1e-6;
+        }
+
+        /// <summary>True when an axis-aligned segment runs through the inside (touching the edge does not count).</summary>
+        public bool Crosses(Vec2 a, Vec2 b)
+        {
+            return Math.Max(a.X, b.X) > MinX + 1e-6 && Math.Min(a.X, b.X) < MaxX - 1e-6
+                && Math.Max(a.Y, b.Y) > MinY + 1e-6 && Math.Min(a.Y, b.Y) < MaxY - 1e-6;
+        }
     }
 
     public static class RouteDraftCore
@@ -366,6 +439,7 @@ namespace HvacAiCadAddin.Routes
 
         /// <summary>Largest unit count for which the slower search variants are tried.</summary>
         private const int RichSearchLimit = 60;
+        private const int RichSceneLimit = 40;
         private const int MstLimit = 150;
 
         // ------------------------------------------------------------------ public API
@@ -383,6 +457,7 @@ namespace HvacAiCadAddin.Routes
             // Unique unit points; a unit on the target needs no pipe.
             List<Vec2> unique = new List<Vec2>();
             List<Vec2> uniqueOut = new List<Vec2>();
+            List<RouteBox> uniqueBody = new List<RouteBox>();
             int[] map = new int[units.Count];
             int atTarget = 0;
             for (int i = 0; i < units.Count; i++)
@@ -410,6 +485,7 @@ namespace HvacAiCadAddin.Routes
                     found = unique.Count;
                     unique.Add(u);
                     uniqueOut.Add(options.UnitOut != null && i < options.UnitOut.Count ? options.UnitOut[i] : new Vec2(0, 0));
+                    uniqueBody.Add(options.UnitBodies != null && i < options.UnitBodies.Count ? options.UnitBodies[i] : null);
                 }
 
                 map[i] = found;
@@ -424,11 +500,12 @@ namespace HvacAiCadAddin.Routes
             }
 
             double stub = Math.Max(0, options.MinStub);
+            PortScene scene = PortScene.Create(unique, uniqueOut, uniqueBody, options); // null: no port has a direction
             List<Candidate> candidates = new List<Candidate>();
             bool haveRooms = options.Rooms != null && options.Rooms.Count > 0;
             if (options.Mode == RouteDraftSettings.ModeCorridor && haveRooms)
             {
-                Candidate corridor = CorridorRouter.Run(target, unique, uniqueOut, options);
+                Candidate corridor = CorridorRouter.Run(target, unique, scene, options);
                 if (corridor != null)
                     candidates.Add(corridor);
             }
@@ -444,19 +521,21 @@ namespace HvacAiCadAddin.Routes
             if (wantTrunk)
             {
                 if (options.TrunkAxis != RouteDraftSettings.AxisVertical)
-                    AddTrunkCandidates(candidates, target, unique, true, stub);
+                    AddTrunkCandidates(candidates, target, unique, scene, true, stub);
                 if (options.TrunkAxis != RouteDraftSettings.AxisHorizontal)
-                    AddTrunkCandidates(candidates, target, unique, false, stub);
+                    AddTrunkCandidates(candidates, target, unique, scene, false, stub);
             }
 
             if (wantMst || candidates.Count == 0)
-                AddMstCandidates(candidates, target, unique, stub);
+                AddMstCandidates(candidates, target, unique, scene, stub);
 
             Candidate best = null;
             foreach (Candidate candidate in candidates)
             {
                 if (options.AllowUnitCross)
                     candidate.CrossJunctions -= candidate.Graph.CountUnitCrosses(unique);
+                if (scene != null)
+                    scene.Judge(candidate);
                 if (candidate.IsBetterThan(best))
                     best = candidate;
             }
@@ -483,6 +562,21 @@ namespace HvacAiCadAddin.Routes
                 result.Warnings.Add(result.CrossJunctions + " crossing(s) of four pipes; the cleaners accept T junctions only, so move a unit or the trunk.");
             if (result.NonLeafUnits > 0)
                 result.Warnings.Add(result.NonLeafUnits + " unit(s) lie on the route instead of at a pipe end; move them or the trunk.");
+            if (scene != null)
+            {
+                result.WrongPorts.AddRange(best.WrongPorts);
+                result.ShortPorts.AddRange(best.ShortPorts);
+                result.BodiesCrossed = best.BodiesCrossed;
+                if (best.WrongPorts.Count > 0)
+                    result.Warnings.Add(best.WrongPorts.Count + " pipe(s) do not leave the unit in the chosen direction; move the unit or the target.");
+                if (best.ShortPorts.Count > 0)
+                    result.Warnings.Add(string.Format(CultureInfo.InvariantCulture,
+                        "{0} pipe(s) leave the unit in the chosen direction with less than {1:0} mm of straight pipe (no room in front of the port).",
+                        best.ShortPorts.Count, options.PortLead));
+                if (best.BodiesCrossed > 0)
+                    result.Warnings.Add(best.BodiesCrossed + " unit(s) have a pipe running through the body; edit the draft there.");
+            }
+
             if (haveRooms)
             {
                 RouteCostModel model = new RouteCostModel(options.Rooms, options.CellSize, options.RoomPenalty,
@@ -572,6 +666,12 @@ namespace HvacAiCadAddin.Routes
             public double CellSize;
             public readonly List<string> Notes = new List<string>();
 
+            // Filled by PortScene.Judge when some port has a direction.
+            public readonly List<Vec2> WrongPorts = new List<Vec2>();
+            public readonly List<Vec2> ShortPorts = new List<Vec2>();
+            public int BodiesCrossed;
+            public int LeadsCrossed;
+
             private int RootPenalty
             {
                 get { return RootDegree == 1 ? 0 : 1; }
@@ -581,12 +681,18 @@ namespace HvacAiCadAddin.Routes
             {
                 if (other == null)
                     return true;
+                if (WrongPorts.Count != other.WrongPorts.Count)
+                    return WrongPorts.Count < other.WrongPorts.Count;
                 if (RootPenalty != other.RootPenalty)
                     return RootPenalty < other.RootPenalty;
                 if (CrossJunctions != other.CrossJunctions)
                     return CrossJunctions < other.CrossJunctions;
                 if (NonLeafUnits != other.NonLeafUnits)
                     return NonLeafUnits < other.NonLeafUnits;
+                if (BodiesCrossed + LeadsCrossed != other.BodiesCrossed + other.LeadsCrossed)
+                    return BodiesCrossed + LeadsCrossed < other.BodiesCrossed + other.LeadsCrossed;
+                if (ShortPorts.Count != other.ShortPorts.Count)
+                    return ShortPorts.Count < other.ShortPorts.Count;
                 return Graph.TotalLength < other.Graph.TotalLength - 1e-6;
             }
         }
@@ -617,19 +723,20 @@ namespace HvacAiCadAddin.Routes
 
         // ---- trunk
 
-        private static void AddTrunkCandidates(List<Candidate> candidates, Vec2 target, IList<Vec2> units, bool horizontal, double stub)
+        private static void AddTrunkCandidates(List<Candidate> candidates, Vec2 target, IList<Vec2> units, PortScene scene,
+            bool horizontal, double stub)
         {
             double tc = Across(target, horizontal);
             List<double> offsets = new List<double> { tc, tc + stub, tc - stub };
 
             List<double> across = new List<double>();
-            foreach (Vec2 u in units)
-                across.Add(Across(u, horizontal));
+            for (int i = 0; i < units.Count; i++)
+                across.Add(Across(scene == null ? units[i] : scene.Ports[i].Q, horizontal));
             across.Sort();
             offsets.Add(across[(across.Count - 1) / 2]);
             offsets.Add(across[across.Count / 2]);
 
-            if (units.Count <= RichSearchLimit)
+            if (units.Count <= (scene == null ? RichSearchLimit : RichSceneLimit))
             {
                 foreach (double c in across)
                 {
@@ -646,7 +753,8 @@ namespace HvacAiCadAddin.Routes
                     continue;
                 done.Add(c);
                 Consider(candidates, horizontal ? "trunk horizontal" : "trunk vertical",
-                    TrunkSegments(target, units, horizontal, c), target, units);
+                    scene == null ? TrunkSegments(target, units, horizontal, c) : scene.Trunk(target, units, horizontal, c),
+                    target, units);
             }
         }
 
@@ -685,11 +793,11 @@ namespace HvacAiCadAddin.Routes
 
         // ---- rectilinear Prim
 
-        private static void AddMstCandidates(List<Candidate> candidates, Vec2 target, IList<Vec2> units, double stub)
+        private static void AddMstCandidates(List<Candidate> candidates, Vec2 target, IList<Vec2> units, PortScene scene, double stub)
         {
             // The target must end up at a pipe end: either it is a leaf of the Prim tree itself, or it is
             // joined by a stub to a root one stub away.
-            Consider(candidates, "mst", Prim(target, units), target, units);
+            Consider(candidates, "mst", scene == null ? Prim(target, units) : scene.Tree(target, new List<Seg>()), target, units);
             if (stub <= 0)
                 return;
 
@@ -697,8 +805,17 @@ namespace HvacAiCadAddin.Routes
             foreach (Vec2 d in directions)
             {
                 Vec2 root = target + d * stub;
-                List<Seg> segments = Prim(root, units);
-                segments.Add(new Seg(target, root));
+                List<Seg> segments;
+                if (scene == null)
+                {
+                    segments = Prim(root, units);
+                    segments.Add(new Seg(target, root));
+                }
+                else
+                {
+                    segments = scene.Tree(root, new List<Seg> { new Seg(target, root) });
+                }
+
                 Consider(candidates, "mst", segments, target, units);
             }
         }
@@ -858,16 +975,489 @@ namespace HvacAiCadAddin.Routes
             return Math.Abs(a.X - b.X) <= SamePoint && Math.Abs(a.Y - b.Y) <= SamePoint;
         }
 
+        // ------------------------------------------------------------------ ports with a direction
+
+        /// <summary>One unit point: where the pipe ends (P), the way it leaves (D, zero = any) and the end of its straight lead (Q).</summary>
+        private sealed class PortExit
+        {
+            public Vec2 P;
+            public Vec2 D;
+            public Vec2 Q;
+            public bool Directed;
+
+            /// <summary>The lead asked for, or less when another unit stands too close in front.</summary>
+            public double Lead;
+
+            /// <summary>The unit body, cut off in front of the port (null = unknown or wholly in front).</summary>
+            public RouteBox Body;
+
+            /// <summary>The strip beside the lead that other pipes keep out of (null without a direction).</summary>
+            public RouteBox LeadBox;
+
+            /// <summary>How far aside (left and right of D) a pipe goes before it may turn back.</summary>
+            public double LeftAside, RightAside;
+        }
+
+        /// <summary>
+        /// The ports of a run in which some unit has a direction. Every pipe leaves its port straight along the direction
+        /// for the lead, then runs on or turns aside; when the rest of the tree lies behind the unit it goes round
+        /// the body. Null from <see cref="Create"/> when no port has a direction (the plain trees are used then).
+        /// </summary>
+        private sealed class PortScene
+        {
+            public readonly List<PortExit> Ports = new List<PortExit>();
+            private const int GoalLimit = 12;
+            private double _wanted;
+
+            public static PortScene Create(IList<Vec2> units, IList<Vec2> outs, IList<RouteBox> bodies, RouteDraftOptions options)
+            {
+                PortScene scene = new PortScene { _wanted = options.PortLead };
+                bool any = false;
+                for (int i = 0; i < units.Count; i++)
+                {
+                    PortExit port = new PortExit { P = units[i], Q = units[i], D = RoutePorts.SnapAxis(outs[i]), Body = bodies[i] };
+                    port.Directed = options.PortLead > 0 && (port.D.X != 0 || port.D.Y != 0);
+                    if (port.Directed)
+                    {
+                        any = true;
+                        port.Body = CutInFront(port.Body, port.P, port.D);
+                    }
+                    else
+                    {
+                        port.D = new Vec2(0, 0);
+                    }
+
+                    scene.Ports.Add(port);
+                }
+
+                if (!any)
+                    return null;
+                foreach (PortExit port in scene.Ports)
+                {
+                    if (port.Directed)
+                        scene.Measure(port, options);
+                }
+
+                return scene;
+            }
+
+            // The part of the body behind the port: the port may lie on a stub inside the block's outline.
+            private static RouteBox CutInFront(RouteBox body, Vec2 p, Vec2 d)
+            {
+                if (body == null)
+                    return null;
+                RouteBox cut = new RouteBox(body.MinX, body.MinY, body.MaxX, body.MaxY);
+                if (d.X > 0)
+                    cut.MaxX = Math.Min(cut.MaxX, p.X);
+                else if (d.X < 0)
+                    cut.MinX = Math.Max(cut.MinX, p.X);
+                else if (d.Y > 0)
+                    cut.MaxY = Math.Min(cut.MaxY, p.Y);
+                else
+                    cut.MinY = Math.Max(cut.MinY, p.Y);
+                return cut.MaxX - cut.MinX > 1e-6 && cut.MaxY - cut.MinY > 1e-6 ? cut : null;
+            }
+
+            private void Measure(PortExit port, RouteDraftOptions options)
+            {
+                // The room in front: up to the nearest other body, shared when that unit's pipe comes the other way.
+                double lead = options.PortLead;
+                foreach (PortExit other in Ports)
+                {
+                    if (other == port || other.Body == null)
+                        continue;
+                    double near, far;
+                    Vec2 ahead = port.P + port.D * options.PortLead * 2;
+                    if (!other.Body.Crosses(port.P, ahead) || other.Body.Inside(port.P))
+                        continue;
+                    AlongRange(other.Body, port.P, port.D, out near, out far);
+                    double room = other.Directed && other.D.Dot(port.D) < -0.5 ? near / 2 : near - 100;
+                    lead = Math.Min(lead, Math.Max(50, room));
+                }
+
+                port.Lead = lead;
+                port.Q = Move(port.P, port.D, lead);
+
+                Vec2 left = port.D.Left;
+                port.LeftAside = options.LeadClearance;
+                port.RightAside = options.LeadClearance;
+                if (port.Body != null)
+                {
+                    double lo, hi;
+                    AlongRange(port.Body, port.P, left, out lo, out hi);
+                    port.LeftAside = Math.Max(port.LeftAside, hi + options.BodyClearance);
+                    port.RightAside = Math.Max(port.RightAside, -lo + options.BodyClearance);
+                }
+
+                Vec2 a = port.P + left * options.LeadClearance, b = port.Q - left * options.LeadClearance;
+                port.LeadBox = new RouteBox(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Max(a.X, b.X), Math.Max(a.Y, b.Y));
+            }
+
+            private static void AlongRange(RouteBox box, Vec2 p, Vec2 d, out double lo, out double hi)
+            {
+                double a = (new Vec2(box.MinX, box.MinY) - p).Dot(d), b = (new Vec2(box.MaxX, box.MaxY) - p).Dot(d);
+                lo = Math.Min(a, b);
+                hi = Math.Max(a, b);
+            }
+
+            // A step along an axis that leaves the other coordinate exactly as it is.
+            private static Vec2 Move(Vec2 p, Vec2 d, double distance)
+            {
+                return d.X != 0 ? new Vec2(p.X + d.X * distance, p.Y) : new Vec2(p.X, p.Y + d.Y * distance);
+            }
+
+            public IEnumerable<RouteBox> Boxes()
+            {
+                foreach (PortExit port in Ports)
+                {
+                    if (port.Body != null)
+                        yield return port.Body;
+                    if (port.LeadBox != null)
+                        yield return port.LeadBox;
+                }
+            }
+
+            // ---- trees
+
+            /// <summary>The trunk tree: the target's stub and the trunk, then every unit joined to the trunk, nearest first.</summary>
+            public List<Seg> Trunk(Vec2 target, IList<Vec2> units, bool horizontal, double c)
+            {
+                double ts = Along(target, horizontal);
+                double lo = ts, hi = ts;
+                foreach (PortExit port in Ports)
+                {
+                    lo = Math.Min(lo, Along(port.Q, horizontal));
+                    hi = Math.Max(hi, Along(port.Q, horizontal));
+                }
+
+                List<Seg> tree = new List<Seg>();
+                tree.Add(new Seg(target, Make(ts, c, horizontal)));
+                Seg trunk = new Seg(Make(lo, c, horizontal), Make(hi, c, horizontal));
+                tree.Add(trunk);
+
+                List<int> order = new List<int>();
+                for (int i = 0; i < Ports.Count; i++)
+                    order.Add(i);
+                order.Sort((i, j) =>
+                {
+                    int by = Math.Abs(Across(Ports[i].Q, horizontal) - c).CompareTo(Math.Abs(Across(Ports[j].Q, horizontal) - c));
+                    return by != 0 ? by : i.CompareTo(j);
+                });
+                List<Seg> goal = new List<Seg> { trunk };
+                foreach (int i in order)
+                    Append(tree, BestPath(i, trunk.A, goal, tree));
+
+                // A unit that went round its body may leave an end of the trunk unused.
+                Graph graph = Graph.Build(tree);
+                return graph == null ? tree : graph.WithoutLooseEnds(target, units);
+            }
+
+            /// <summary>The rectilinear Prim tree from the root: the unit whose lead ends nearest to the tree is joined next.</summary>
+            public List<Seg> Tree(Vec2 root, List<Seg> tree)
+            {
+                List<int> remaining = new List<int>();
+                for (int i = 0; i < Ports.Count; i++)
+                    remaining.Add(i);
+                while (remaining.Count > 0)
+                {
+                    int pick = 0;
+                    double pickDistance = double.MaxValue;
+                    for (int k = 0; k < remaining.Count; k++)
+                    {
+                        Vec2 at;
+                        double d = NearestOnTree(Ports[remaining[k]].Q, root, tree, out at);
+                        if (d < pickDistance)
+                        {
+                            pickDistance = d;
+                            pick = k;
+                        }
+                    }
+
+                    int unit = remaining[pick];
+                    remaining.RemoveAt(pick);
+                    Append(tree, BestPath(unit, root, tree, tree));
+                }
+
+                return tree;
+            }
+
+            private static void Append(List<Seg> tree, List<Vec2> path)
+            {
+                for (int i = 0; i + 1 < path.Count; i++)
+                    tree.Add(new Seg(path[i], path[i + 1]));
+            }
+
+            // ---- one unit
+
+            /// <summary>
+            /// The best pipe from a unit to the goal (the point <paramref name="root"/> or any of the goal segments), cut at
+            /// its first contact with the tree: straight on from the lead, or aside first. Fewest four-way joints and other ports run over,
+            /// then fewest bodies and leads crossed, then the full lead, then the shortest (a bend counts 200 mm).
+            /// One point when the port already lies on the tree.
+            /// </summary>
+            public List<Vec2> BestPath(int index, Vec2 root, List<Seg> goal, List<Seg> tree)
+            {
+                PortExit port = Ports[index];
+                Vec2 touch;
+                if (NearestOnTree(port.P, root, tree, out touch) <= 0)
+                    return new List<Vec2> { port.P };
+
+                List<List<Vec2>> starts = new List<List<Vec2>>();
+                if (port.Directed)
+                {
+                    Vec2 left = port.D.Left;
+                    starts.Add(new List<Vec2> { port.P, port.Q });
+                    starts.Add(new List<Vec2> { port.P, port.Q, Move(port.Q, left, port.LeftAside) });
+                    starts.Add(new List<Vec2> { port.P, port.Q, Move(port.Q, -left, port.RightAside) });
+                }
+
+                List<Vec2> best = null;
+                double[] bestScore = null;
+                for (int round = 0; round < 2 && best == null; round++)
+                {
+                    // Without a direction, and as a last resort: straight from the port.
+                    if (round == 1 || !port.Directed)
+                        starts = new List<List<Vec2>> { new List<Vec2> { port.P } };
+                    foreach (List<Vec2> start in starts)
+                    {
+                        Vec2 e = start[start.Count - 1];
+                        foreach (Vec2 at in Goals(e, root, goal))
+                        {
+                            foreach (Vec2 corner in new[] { new Vec2(at.X, e.Y), new Vec2(e.X, at.Y) })
+                            {
+                                List<Vec2> path = Path(start, corner, at);
+                                if (path == null)
+                                    continue;
+                                path = CutAtTree(path, tree);
+                                double[] score = Score(index, path, tree);
+                                if (bestScore == null || Less(score, bestScore))
+                                {
+                                    best = path;
+                                    bestScore = score;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                return best ?? new List<Vec2> { port.P };
+            }
+
+            // The points to aim for: the nearest point of each of the nearest goal segments (the very nearest may only be
+            // reached through a body), or the root while there are none.
+            private static List<Vec2> Goals(Vec2 from, Vec2 root, List<Seg> goal)
+            {
+                if (goal.Count == 0)
+                    return new List<Vec2> { root };
+                List<KeyValuePair<double, Vec2>> found = new List<KeyValuePair<double, Vec2>>();
+                foreach (Seg s in goal)
+                {
+                    Vec2 at = new Vec2(
+                        Math.Min(Math.Max(from.X, Math.Min(s.A.X, s.B.X)), Math.Max(s.A.X, s.B.X)),
+                        Math.Min(Math.Max(from.Y, Math.Min(s.A.Y, s.B.Y)), Math.Max(s.A.Y, s.B.Y)));
+                    if (!found.Exists(f => Same(f.Value, at)))
+                        found.Add(new KeyValuePair<double, Vec2>(Math.Abs(from.X - at.X) + Math.Abs(from.Y - at.Y), at));
+                }
+
+                found.Sort((a, b) => a.Key.CompareTo(b.Key));
+                return found.GetRange(0, Math.Min(GoalLimit, found.Count)).ConvertAll(f => f.Value);
+            }
+
+            // The start pieces, the corner and the end without repeated points; null when the pipe would run back
+            // over itself or cross itself.
+            private static List<Vec2> Path(List<Vec2> start, Vec2 corner, Vec2 end)
+            {
+                List<Vec2> points = new List<Vec2>(start);
+                foreach (Vec2 p in new[] { corner, end })
+                {
+                    if (p.X != points[points.Count - 1].X || p.Y != points[points.Count - 1].Y)
+                        points.Add(p);
+                }
+
+                for (int i = 0; i + 2 < points.Count; i++)
+                {
+                    if ((points[i + 1] - points[i]).Dot(points[i + 2] - points[i + 1]) < 0)
+                        return null;
+                }
+
+                for (int i = 0; i + 1 < points.Count; i++)
+                {
+                    for (int j = i + 2; j + 1 < points.Count; j++)
+                    {
+                        if (FirstContact(points[i], points[i + 1], new Seg(points[j], points[j + 1])) != double.MaxValue
+                            || OnSeg(points[i], new Seg(points[j], points[j + 1])))
+                            return null;
+                    }
+                }
+
+                return points;
+            }
+
+            private static List<Vec2> CutAtTree(List<Vec2> points, List<Seg> tree)
+            {
+                List<Vec2> result = new List<Vec2> { points[0] };
+                for (int i = 0; i + 1 < points.Count; i++)
+                {
+                    Vec2 a = points[i], b = points[i + 1];
+                    double contact = double.MaxValue;
+                    Vec2 hit = b;
+                    foreach (Seg s in tree)
+                    {
+                        double d = FirstContact(a, b, s);
+                        if (d >= contact)
+                            continue;
+                        contact = d;
+
+                        // The exact coordinate of the piece that is hit, so that the joint lies on it.
+                        if (a.Y == b.Y)
+                            hit = new Vec2(s.A.X == s.B.X ? s.A.X : NearestEnd(a.X, b.X, s.A.X, s.B.X), a.Y);
+                        else
+                            hit = new Vec2(a.X, s.A.Y == s.B.Y ? s.A.Y : NearestEnd(a.Y, b.Y, s.A.Y, s.B.Y));
+                    }
+
+                    if (contact != double.MaxValue)
+                    {
+                        result.Add(hit);
+                        return result;
+                    }
+
+                    result.Add(b);
+                }
+
+                return result;
+            }
+
+            // Where a walk from a to b first meets the range s1-s2 on the same line.
+            private static double NearestEnd(double a, double b, double s1, double s2)
+            {
+                double lo = Math.Min(s1, s2), hi = Math.Max(s1, s2);
+                return b >= a ? Math.Max(a, lo) : Math.Min(a, hi);
+            }
+
+            private double[] Score(int index, List<Vec2> path, List<Seg> tree)
+            {
+                PortExit port = Ports[index];
+                int hits = 0;
+                int joints = Directions(path[path.Count - 1], tree) >= 3 ? 1 : 0;
+                for (int k = 0; k < Ports.Count; k++)
+                {
+                    for (int i = 0; k != index && i + 1 < path.Count; i++)
+                    {
+                        if (OnSeg(Ports[k].P, new Seg(path[i], path[i + 1])))
+                            joints++; // that unit would no longer be a pipe end
+                    }
+
+                    if (Crosses(Ports[k].Body, path))
+                        hits++;
+                    if (k != index && Crosses(Ports[k].LeadBox, path))
+                        hits++;
+                }
+
+                double length = PathLength(path);
+                bool isShort = port.Directed && (path.Count < 2 || path[0].DistanceTo(path[1]) < port.Lead - 1e-6);
+                return new[]
+                {
+                    joints, hits, isShort ? 1.0 : 0.0,
+                    length + 200 * Math.Max(0, path.Count - 2)
+                };
+            }
+
+            private static bool Less(double[] a, double[] b)
+            {
+                for (int i = 0; i < a.Length; i++)
+                {
+                    if (Math.Abs(a[i] - b[i]) > 1e-6)
+                        return a[i] < b[i];
+                }
+
+                return false;
+            }
+
+            private static bool Crosses(RouteBox box, List<Vec2> path)
+            {
+                for (int i = 0; box != null && i + 1 < path.Count; i++)
+                {
+                    if (box.Crosses(path[i], path[i + 1]))
+                        return true;
+                }
+
+                return false;
+            }
+
+            private static bool OnSeg(Vec2 p, Seg s)
+            {
+                return p.X >= Math.Min(s.A.X, s.B.X) && p.X <= Math.Max(s.A.X, s.B.X)
+                    && p.Y >= Math.Min(s.A.Y, s.B.Y) && p.Y <= Math.Max(s.A.Y, s.B.Y);
+            }
+
+            // In how many of the four directions pipes of the tree leave the point.
+            private static int Directions(Vec2 p, List<Seg> tree)
+            {
+                int mask = 0;
+                foreach (Seg s in tree)
+                {
+                    if (!OnSeg(p, s))
+                        continue;
+                    if (Math.Max(s.A.X, s.B.X) > p.X)
+                        mask |= 1;
+                    if (Math.Min(s.A.X, s.B.X) < p.X)
+                        mask |= 2;
+                    if (Math.Max(s.A.Y, s.B.Y) > p.Y)
+                        mask |= 4;
+                    if (Math.Min(s.A.Y, s.B.Y) < p.Y)
+                        mask |= 8;
+                }
+
+                return (mask & 1) + ((mask >> 1) & 1) + ((mask >> 2) & 1) + ((mask >> 3) & 1);
+            }
+
+            // ---- the finished tree
+
+            /// <summary>Counts what the ranking and the warnings need: wrong directions, short leads, bodies and leads crossed.</summary>
+            public void Judge(Candidate candidate)
+            {
+                List<Seg> pieces = new List<Seg>(candidate.Graph.Pieces());
+                foreach (PortExit port in Ports)
+                {
+                    if (port.Directed)
+                    {
+                        double straight = candidate.Graph.StraightFrom(port.P, port.D);
+                        if (straight < 0)
+                            candidate.WrongPorts.Add(port.P);
+                        else if (straight < _wanted - 1e-6)
+                            candidate.ShortPorts.Add(port.P);
+                    }
+
+                    bool body = false, lead = false;
+                    foreach (Seg s in pieces)
+                    {
+                        body = body || port.Body != null && port.Body.Crosses(s.A, s.B);
+                        lead = lead || port.LeadBox != null && port.LeadBox.Crosses(s.A, s.B) && !OnLead(port, s);
+                    }
+
+                    if (body)
+                        candidate.BodiesCrossed++;
+                    if (lead)
+                        candidate.LeadsCrossed++;
+                }
+            }
+
+            private static bool OnLead(PortExit port, Seg s)
+            {
+                return port.D.X != 0 ? s.A.Y == port.P.Y && s.B.Y == port.P.Y : s.A.X == port.P.X && s.B.X == port.P.X;
+            }
+        }
+
         // ------------------------------------------------------------------ corridor mode
 
         private static class CorridorRouter
         {
             /// <summary>Builds the corridor tree, or returns null when it could not (the caller falls back).</summary>
-            public static Candidate Run(Vec2 target, List<Vec2> units, List<Vec2> outs, RouteDraftOptions options)
+            public static Candidate Run(Vec2 target, List<Vec2> units, PortScene scene, RouteDraftOptions options)
             {
                 try
                 {
-                    return new Router(target, units, outs, options).Run();
+                    return new Router(target, units, scene, options).Run();
                 }
                 catch (InvalidOperationException)
                 {
@@ -887,6 +1477,7 @@ namespace HvacAiCadAddin.Routes
             private readonly RouteDraftOptions _options;
             private readonly Vec2[] _out;
             private readonly Vec2[] _anchor;
+            private readonly PortScene _scene; // null: no port has a direction
 
             // grid
             private double _ox, _oy, _cs;
@@ -913,19 +1504,66 @@ namespace HvacAiCadAddin.Routes
             private int[] _hv;
             private int _hn;
 
-            public Router(Vec2 target, List<Vec2> units, List<Vec2> outs, RouteDraftOptions options)
+            public Router(Vec2 target, List<Vec2> units, PortScene scene, RouteDraftOptions options)
             {
                 _target = target;
                 _units = units;
                 _options = options;
+                _scene = scene;
                 _out = new Vec2[units.Count];
                 _anchor = new Vec2[units.Count];
                 for (int i = 0; i < units.Count; i++)
                 {
-                    _out[i] = RoutePorts.SnapAxis(outs != null && i < outs.Count ? outs[i] : new Vec2(0, 0));
-                    bool has = _out[i].X != 0 || _out[i].Y != 0;
-                    _anchor[i] = has ? units[i] + _out[i] * options.PortLead : units[i];
+                    _out[i] = scene == null ? new Vec2(0, 0) : scene.Ports[i].D;
+                    _anchor[i] = scene == null ? units[i] : scene.Ports[i].Q;
                 }
+            }
+
+            // The anchor of a port with a direction is the first cell centre at least the lead away from it, so the
+            // straight pipe is never shorter than asked for. A lead already shortened by a unit in front is rounded
+            // to the nearest cell instead.
+            private void SettleAnchors()
+            {
+                if (_scene == null)
+                    return;
+                for (int i = 0; i < _units.Count; i++)
+                {
+                    PortExit port = _scene.Ports[i];
+                    if (!port.Directed)
+                        continue;
+                    double least = port.Lead < _options.PortLead - Eps ? port.Lead - _cs / 2 : port.Lead;
+                    for (int k = 0; k < 2 && (CentreOf(CellAt(_anchor[i])) - port.P).Dot(port.D) < least - Eps; k++)
+                        _anchor[i] = _anchor[i] + port.D * _cs;
+                    _cost[CellAt(port.P)] += _options.BodyPenalty; // no other pipe over the port itself
+                }
+
+                foreach (RouteBox box in _scene.Boxes())
+                {
+                    int ilo = Math.Max(0, (int)Math.Floor((box.MinX - _ox) / _cs) - 1), ihi = Math.Min(_nx - 1, (int)Math.Ceiling((box.MaxX - _ox) / _cs));
+                    int jlo = Math.Max(0, (int)Math.Floor((box.MinY - _oy) / _cs) - 1), jhi = Math.Min(_ny - 1, (int)Math.Ceiling((box.MaxY - _oy) / _cs));
+                    for (int j = jlo; j <= jhi; j++)
+                    {
+                        for (int i = ilo; i <= ihi; i++)
+                        {
+                            if (box.Inside(Centre(i, j)))
+                                _cost[j * _nx + i] += _options.BodyPenalty;
+                        }
+                    }
+                }
+            }
+
+            // The pipe may not run straight back over its lead: the search walks from the tree to the unit,
+            // so it must not arrive at the anchor in the port's own direction.
+            // Returns the first unit of the cell that may be reached this way, or -1.
+            private int FirstEnding(List<int> units, int dir)
+            {
+                foreach (int unit in units)
+                {
+                    if (_out[unit].X * Dx[dir] + _out[unit].Y * Dy[dir] < 0.5)
+                        return unit;
+                }
+
+                return -1;
             }
 
             // Centres are anchored on the target so that the target's own cell centre is exactly the target.
@@ -1072,6 +1710,7 @@ namespace HvacAiCadAddin.Routes
             public Candidate Run()
             {
                 BuildGrid();
+                SettleAnchors();
                 double stub = Math.Max(0, _options.MinStub);
 
                 // The root: a straight stub from the target, then the tree's first cell.
@@ -1110,7 +1749,7 @@ namespace HvacAiCadAddin.Routes
                     foreach (int u in remaining)
                     {
                         int anchorCell = CellAt(_anchor[u]);
-                        if (_isTree[anchorCell] && _deg[anchorCell] < 250)
+                        if (_isTree[anchorCell] && _deg[anchorCell] < (_scene != null && _scene.Ports[u].Directed ? 3 : 250))
                         {
                             direct = u;
                             break;
@@ -1144,6 +1783,8 @@ namespace HvacAiCadAddin.Routes
                 Candidate candidate = MakeCandidate("corridor", segments, _target, _units);
                 if (candidate == null)
                     return null;
+                if (_scene != null)
+                    candidate = StraightenLeads(candidate);
                 candidate.CellSize = _cs;
                 if (_fallbacks > 0)
                     candidate.Notes.Add(_fallbacks + " unit(s) could not be reached over the grid and were joined by a plain L-shaped pipe.");
@@ -1304,7 +1945,7 @@ namespace HvacAiCadAddin.Routes
             {
                 Vec2 p = _units[unit];
                 Vec2 dir = _out[unit];
-                double lead = _options.PortLead;
+                double lead = _scene == null ? 0 : _scene.Ports[unit].Lead;
                 Vec2 c = cells[0];
 
                 List<Vec2> pts = null;
@@ -1322,6 +1963,47 @@ namespace HvacAiCadAddin.Routes
                 }
 
                 AddToTree(Truncate(pts), 0);
+            }
+
+            // Takes out the kinks (at most half a cell) where a pipe that runs straight on from its port steps onto the
+            // grid, by moving the run after the kink onto the port's line. Done on the finished tree, because a run off
+            // the grid takes no branches; a move that would touch another pipe is left out.
+            private Candidate StraightenLeads(Candidate candidate)
+            {
+                foreach (PortExit port in _scene.Ports)
+                {
+                    if (!port.Directed)
+                        continue;
+                    List<List<Vec2>> lines = candidate.Graph.ToPolylines(_target, _units);
+                    foreach (List<Vec2> line in lines)
+                    {
+                        if (line[line.Count - 1].X == port.P.X && line[line.Count - 1].Y == port.P.Y)
+                            line.Reverse();
+                        if (line[0].X != port.P.X || line[0].Y != port.P.Y)
+                            continue;
+                        if (line.Count < 5 || line[1].DistanceTo(line[2]) > 0.55 * _cs || (line[1] - line[0]).Dot(port.D) <= 0
+                            || (line[3] - line[2]).Dot(port.D) <= 0)
+                            break;
+                        line[3] = port.D.X != 0 ? new Vec2(line[3].X, port.P.Y) : new Vec2(port.P.X, line[3].Y);
+                        line.RemoveRange(1, 2);
+
+                        List<Seg> moved = new List<Seg>();
+                        foreach (List<Vec2> l in lines)
+                        {
+                            for (int i = 0; i + 1 < l.Count; i++)
+                                moved.Add(new Seg(l[i], l[i + 1]));
+                        }
+
+                        Candidate straight = MakeCandidate(candidate.Name, moved, _target, _units);
+                        if (straight != null && straight.RootDegree == candidate.RootDegree && straight.NonLeafUnits == candidate.NonLeafUnits
+                            && straight.CrossJunctions == candidate.CrossJunctions
+                            && straight.Graph.ToPolylines(_target, _units).Count == lines.Count)
+                            candidate = straight;
+                        break;
+                    }
+                }
+
+                return candidate;
             }
 
             private void AddToTree(List<Vec2> pts, double skipRadius)
@@ -1668,9 +2350,10 @@ namespace HvacAiCadAddin.Routes
                     int cell = popped >> 2;
                     int dir = popped & 3;
                     List<int> here;
-                    if (!_isTree[cell] && _anchorUnits.TryGetValue(cell, out here) && here.Count > 0)
+                    int found = !_isTree[cell] && _anchorUnits.TryGetValue(cell, out here) ? FirstEnding(here, dir) : -1;
+                    if (found >= 0)
                     {
-                        unit = here[0];
+                        unit = found;
                         cells = new List<Vec2>();
                         int s = popped;
                         int previous = -1;
@@ -1736,6 +2419,12 @@ namespace HvacAiCadAddin.Routes
                 RemoveAnchor(pick);
                 if (pickDistance <= 0)
                     return;
+                if (_scene != null)
+                {
+                    AddToTree(_scene.BestPath(pick, _target, _tree, _tree), 0);
+                    return;
+                }
+
                 List<Vec2> first = TruncatedPath(unit, new Vec2(pickPoint.X, unit.Y), pickPoint, _tree);
                 List<Vec2> second = TruncatedPath(unit, new Vec2(unit.X, pickPoint.Y), pickPoint, _tree);
                 List<Vec2> chosen = PathLength(second) < PathLength(first) - 1e-9 ? second : first;
@@ -1937,6 +2626,86 @@ namespace HvacAiCadAddin.Routes
                 }
 
                 IsTree = reached == used;
+            }
+
+            /// <summary>The pieces without the loose ends: ends that are neither the target nor a unit are cut back.</summary>
+            public List<Seg> WithoutLooseEnds(Vec2 target, IList<Vec2> units)
+            {
+                HashSet<int> keep = new HashSet<int>();
+                int index;
+                if (_index.TryGetValue(Key(target), out index))
+                    keep.Add(index);
+                foreach (Vec2 u in units)
+                {
+                    if (_index.TryGetValue(Key(u), out index))
+                        keep.Add(index);
+                }
+
+                int[] degree = new int[_nodes.Count];
+                Stack<int> loose = new Stack<int>();
+                for (int n = 0; n < _nodes.Count; n++)
+                {
+                    degree[n] = _adjacent[n].Count;
+                    if (degree[n] == 1 && !keep.Contains(n))
+                        loose.Push(n);
+                }
+
+                bool[] gone = new bool[_edges.Count];
+                while (loose.Count > 0)
+                {
+                    int n = loose.Pop();
+                    foreach (int e in _adjacent[n])
+                    {
+                        if (gone[e])
+                            continue;
+                        gone[e] = true;
+                        int other = _edges[e][0] == n ? _edges[e][1] : _edges[e][0];
+                        degree[n]--;
+                        if (--degree[other] == 1 && !keep.Contains(other))
+                            loose.Push(other);
+                    }
+                }
+
+                List<Seg> left = new List<Seg>();
+                for (int e = 0; e < _edges.Count; e++)
+                {
+                    if (!gone[e])
+                        left.Add(new Seg(_nodes[_edges[e][0]], _nodes[_edges[e][1]]));
+                }
+
+                return left;
+            }
+
+            public IEnumerable<Seg> Pieces()
+            {
+                foreach (int[] e in _edges)
+                    yield return new Seg(_nodes[e[0]], _nodes[e[1]]);
+            }
+
+            /// <summary>
+            /// The straight pipe from a node along a direction up to the first bend, junction or end (mm); -1 when
+            /// a pipe leaves the node any other way.
+            /// </summary>
+            public double StraightFrom(Vec2 p, Vec2 direction)
+            {
+                int node;
+                if (!_index.TryGetValue(Key(p), out node) || _adjacent[node].Count != 1)
+                    return -1;
+                double length = 0;
+                int came = -1;
+                while (came < 0 || _adjacent[node].Count == 2)
+                {
+                    int e = _adjacent[node][0] == came ? _adjacent[node][1] : _adjacent[node][0];
+                    int other = _edges[e][0] == node ? _edges[e][1] : _edges[e][0];
+                    Vec2 step = _nodes[other] - _nodes[node];
+                    if (step.Normalized().Dot(direction) < 0.999)
+                        return came < 0 ? -1 : length;
+                    length += step.Length;
+                    came = e;
+                    node = other;
+                }
+
+                return length;
             }
 
             public int CountJunctionsOver(int degree)

@@ -2421,6 +2421,7 @@ namespace HvacAiCadAddin.Commands
                 .Prop("mode", settings.Mode)
                 .Prop("port_mode", settings.PortMode)
                 .Prop("min_stub", settings.MinStub)
+                .Prop("port_lead", settings.PortLead)
                 .EndObject()
                 .Name("drafts").BeginArray();
             foreach (RouteDraftSet set in sets)
