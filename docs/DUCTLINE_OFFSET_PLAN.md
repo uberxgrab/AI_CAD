@@ -48,4 +48,5 @@ Same sources, no `#if ZWCAD`. Core tests per step; the `ductline*` scenarios on 
   `bridge_ductline_sized`, `ductcheck` expectations brought up to the 07/12 reducer shift (two more duct pieces). AutoCAD 2023: the ten duct
   scenarios 86 checks, 0 failed. ZWCAD: builds without errors; `bin\Zw` not rebuilt and the scenarios not run (the user's ZWCAD was open).
 - ZWCAD 2026 run 10/12: `bin\Zw` rebuilt, the ten duct scenarios, four `flexduct*` and `qto_units_ducted`: 109 checks, 0 failed.
-- Left: manual T128-T130; regenerate the AI host brief (`hosts/setup-ai-hosts.ps1`).
+- Host brief regenerated 10/12 (it does not name `labels` / `continue_existing`: the host reads them from the tool description).
+- Left: manual T128-T130.
