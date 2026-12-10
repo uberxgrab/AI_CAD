@@ -23,6 +23,10 @@ namespace DuctCoreTests
             Bullhead();
             UntaggedAndRoot();
             Options();
+            OffsetTees();
+            OffsetTeesWelded();
+            OffsetTeesChain();
+            OffsetTeesError();
         }
 
         private static DuctLineCurve Curve(int id, string system, DuctSize size, params double[] xyb)
@@ -213,6 +217,127 @@ namespace DuctCoreTests
                 DuctLinePlan far = Plan(new Vec2(50000, 50000), Curve(0, "SA", S600, 0, 0, 0, 6000, 0, 0));
                 Check.False("dl root too far", far.Ok);
                 Check.Contains("dl root message", far.Error, "Pick the start point");
+            });
+        }
+
+        // N1 of docs/DUCTLINE_OFFSET_PLAN.md: a main 0-12000 with branches on both sides, offset apart along it.
+        private static DuctLineNetwork TwoSides(double offset, DuctSize after, bool reversed = false, params double[] breaks)
+        {
+            List<DuctLineCurve> curves = new List<DuctLineCurve>
+            {
+                Curve(1, "SA", S300, 5000, 0, 0, 5000, 3000, 0),
+                Curve(2, "SA", S300, 5000 + offset, 0, 0, 5000 + offset, -3000, 0)
+            };
+            double from = 0;
+            foreach (double at in breaks.Concat(new double[] { 12000 }))
+            {
+                curves.Add(Curve(10 + curves.Count, "SA", S600, from, 0, 0, at, 0, 0));
+                from = at;
+            }
+
+            if (reversed)
+                curves.Reverse();
+            DuctLineNetwork network = DuctLinePlanner.BuildNetwork(curves, new Vec2(0, 0), new DuctLineSettings());
+            foreach (DuctLineSegment segment in network.Segments.Where(s => s.Curve >= 10))
+                network.SetSize(segment.Index, segment.Start.X < 1 ? DuctSize.Rect(650, 300) : after, null);
+            return network;
+        }
+
+        private static void OffsetTees()
+        {
+            Check.Case("dl offset tees", () =>
+            {
+                DuctSize after = S400;
+                foreach (double offset in new double[] { 102, 200, 400, 600 })
+                {
+                    string name = "dl offset " + offset.ToString("0") + " ";
+                    DuctLinePlan plan = DuctLinePlanner.Layout(TwoSides(offset, after), new DuctLineSettings());
+                    Check.Equal(name + "tees", 2, plan.Tees);
+                    Check.True(name + "all runs drawn", plan.Runs.All(r => r.Ok), string.Join("|", plan.Reports));
+                    DuctLineRun main = plan.Runs.Single(r => !r.StartsWithTap);
+                    Check.Equal(name + "sizes", "650x300 650x300 650x300 400x300", string.Join(" ", main.Sizes.Select(s => s.Label)));
+                    Check.Near(name + "reducer 200 mm after the second tee", 5200 + offset, main.Points[3].X, 1e-6);
+                    DuctLineRun second = plan.Runs.Single(r => r.StartsWithTap && r.TapOutward.Y < 0);
+                    Check.Equal(name + "second tap on the larger wall", (5000 + offset).ToString("0") + ",-325", Pts(second.Points.Take(1)));
+                    Check.True(name + "reported", plan.Reports.Any(r => r.Contains("keeps 650x300 instead of 400x300")), string.Join("|", plan.Reports));
+                    Check.False(name + "no overlap left", plan.Reports.Any(r => r.Contains("overlap")), string.Join("|", plan.Reports));
+                }
+
+                DuctLinePlan wide = DuctLinePlanner.Layout(TwoSides(900, after), new DuctLineSettings());
+                Check.Equal("dl offset 900 reducer stays between the tees", "650x300 650x300 400x300 400x300",
+                    string.Join(" ", wide.Runs.Single(r => !r.StartsWithTap).Sizes.Select(s => s.Label)));
+                Check.Equal("dl offset 900 nothing to report", 0, wide.Reports.Count);
+            });
+        }
+
+        private static void OffsetTeesWelded()
+        {
+            Check.Case("dl offset tees inside the weld tolerance", () =>
+            {
+                foreach (bool reversed in new[] { false, true })
+                {
+                    foreach (double[] breaks in new[] { new double[0], new double[] { 5000 }, new double[] { 5060 }, new double[] { 5030 } })
+                    {
+                        string name = "dl weld " + (reversed ? "reversed " : "") + string.Join(",", breaks.Select(b => b.ToString("0"))) + " ";
+                        DuctLinePlan plan = DuctLinePlanner.Layout(TwoSides(60, S400, reversed, breaks), new DuctLineSettings());
+                        Check.True(name + "all runs drawn", plan.Runs.Count == 3 && plan.Runs.All(r => r.Ok), string.Join("|", plan.Reports));
+                        Check.Equal(name + "upper branch as drawn", "5000,325 5000,3000",
+                            Pts(plan.Runs.Single(r => r.StartsWithTap && r.TapOutward.Y > 0).Points));
+                        Check.Equal(name + "lower branch as drawn", "5060,-325 5060,-3000",
+                            Pts(plan.Runs.Single(r => r.StartsWithTap && r.TapOutward.Y < 0).Points));
+                        Check.True(name + "main straight", plan.Runs.Single(r => !r.StartsWithTap).Points.All(p => p.Y == 0));
+                    }
+                }
+
+                // One branch beside the break of the main: the break moves to the branch, no extra node.
+                DuctLinePlan one = Plan(new Vec2(0, 0), Curve(0, "SA", S600, 0, 0, 0, 5000, 0, 0), Curve(1, "SA", S600, 5000, 0, 0, 12000, 0, 0),
+                    Curve(2, "SA", S300, 5060, 40, 0, 5060, 3000, 0));
+                Check.Equal("dl weld break moves", "0,0 5060,0 12000,0", Pts(one.Runs.Single(r => !r.StartsWithTap).Points));
+                Check.Equal("dl weld branch as drawn", "5060,300 5060,3000", Pts(one.Runs.Single(r => r.StartsWithTap).Points));
+                // A corner drawn with a small overshoot is still a corner, not a tee.
+                DuctLinePlan corner = Plan(new Vec2(0, 0), Curve(0, "SA", S600, 0, 0, 0, 5000, 0, 0), Curve(1, "SA", S600, 4950, 0, 0, 4950, 4000, 0));
+                Check.Equal("dl weld corner is one run", 1, corner.Runs.Count);
+            });
+        }
+
+        private static void OffsetTeesChain()
+        {
+            Check.Case("dl offset tees in a chain", () =>
+            {
+                // Four branches 150 mm apart, the main reducing at each: one reducer after the last.
+                List<DuctLineCurve> curves = new List<DuctLineCurve> { Curve(0, "SA", S600, 0, 0, 0, 12000, 0, 0) };
+                for (int i = 0; i < 4; i++)
+                    curves.Add(Curve(1 + i, "SA", S300, 5000 + 150 * i, 0, 0, 5000 + 150 * i, i % 2 == 0 ? 3000 : -3000, 0));
+                DuctLineNetwork network = DuctLinePlanner.BuildNetwork(curves, new Vec2(0, 0), new DuctLineSettings());
+                int[] widths = { 700, 600, 500, 400, 300 };
+                int at = 0;
+                foreach (DuctLineSegment segment in network.Segments.Where(s => s.Curve == 0).OrderBy(s => s.Start.X))
+                {
+                    DuctSize size = DuctSize.Rect(widths[at++], 300);
+                    network.SetSize(segment.Index, size, new DuctFlowData { CmH = 1000, Velocity = 5, PaPerM = 1 });
+                }
+
+                DuctLinePlan plan = DuctLinePlanner.Layout(network, new DuctLineSettings());
+                DuctLineRun main = plan.Runs.Single(r => !r.StartsWithTap);
+                Check.True("dl chain drawn", plan.Runs.All(r => r.Ok), string.Join("|", plan.Reports));
+                Check.Equal("dl chain sizes", "700x300 700x300 700x300 700x300 700x300 300x300", string.Join(" ", main.Sizes.Select(s => s.Label)));
+                Check.Equal("dl chain one reducer", 1, main.Result.Fittings.Count(f => f.Kind == RouteFitting.TransitionKind));
+                Check.Equal("dl chain flow follows the sizes", main.Sizes.Count, main.Flows.Count);
+                Check.Near("dl chain velocity in the larger duct", 5 * 600.0 / 700.0, main.Flows[1].Velocity, 1e-6);
+                Check.True("dl chain taps on the 700 wall", plan.Runs.Where(r => r.StartsWithTap).All(r => System.Math.Abs(r.Points[0].Y) == 350));
+            });
+        }
+
+        private static void OffsetTeesError()
+        {
+            Check.Case("dl error names the place", () =>
+            {
+                DuctLinePlan plan = Plan(new Vec2(0, 0),
+                    Curve(0, "SA", S600, 0, 0, 0, 10000, 0, 0),
+                    Curve(1, "SA", S300, 5000, 0, 0, 5000, 200, 0));
+                DuctLinePlan bends = Plan(new Vec2(0, 0), Curve(0, "SA", S600, 0, 0, 0, 5000, 0, 0, 5000, 200, 0, 9000, 200, 0));
+                Check.True("dl segment named", bends.Reports.Any(r => r.Contains("It is the segment from (5000, 0) to (5000, 200).")),
+                    string.Join("|", bends.Reports.Concat(plan.Reports)));
             });
         }
 

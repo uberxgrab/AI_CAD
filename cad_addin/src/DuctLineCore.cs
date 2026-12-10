@@ -406,22 +406,50 @@ namespace HvacAiCadAddin.Ducts
             double tol = settings.WeldTolerance;
             List<Vec2> nodes = new List<Vec2>();
             List<string> nodeGroup = new List<string>();
-            Func<Vec2, string, int> nodeAt = (p, group) =>
+            // A branch end that meets a main running on past it keeps its own line (N1 of docs/DUCTLINE_OFFSET_PLAN.md): welding it to
+            // a node beside it on the main would tilt the branch. The node moves along the main when only the main ends there;
+            // when another branch holds it, the end gets a node of its own (apart), however near.
+            HashSet<int> apart = new HashSet<int>();
+            Dictionary<int, List<Vec2>> nodeDirs = new Dictionary<int, List<Vec2>>();
+            Func<Vec2, Seg, int> endNode = (p, s) =>
             {
-                for (int k = 0; k < nodes.Count; k++)
+                Vec2 along = (s.Q - s.P).Normalized();
+                int own = -1;
+                for (int k = 0; k < nodes.Count && own < 0; k++)
                 {
-                    if (nodeGroup[k] == group && nodes[k].DistanceTo(p) <= tol)
-                        return k;
+                    if (nodeGroup[k] == s.Curve.Group && nodes[k].DistanceTo(p) <= (apart.Contains(k) ? Math.Min(tol, OwnLine) : tol))
+                        own = k;
                 }
 
-                nodes.Add(p);
-                nodeGroup.Add(group);
-                return nodes.Count - 1;
+                Vec2 main;
+                if (own >= 0 && ThroughMain(segs, s, p, tol, out main) && Math.Abs((p - nodes[own]).Dot(main)) > OwnLine)
+                {
+                    if (nodeDirs[own].All(d => Math.Abs(d.Cross(main)) < TeeSine))
+                    {
+                        nodes[own] = nodes[own] + main * (p - nodes[own]).Dot(main);
+                    }
+                    else
+                    {
+                        own = -1;
+                        apart.Add(nodes.Count);
+                    }
+                }
+
+                if (own < 0)
+                {
+                    nodes.Add(p);
+                    nodeGroup.Add(s.Curve.Group);
+                    own = nodes.Count - 1;
+                    nodeDirs[own] = new List<Vec2>();
+                }
+
+                nodeDirs[own].Add(along);
+                return own;
             };
 
             List<int[]> ends = new List<int[]>();
             foreach (Seg s in segs)
-                ends.Add(new[] { nodeAt(s.P, s.Curve.Group), nodeAt(s.Q, s.Curve.Group) });
+                ends.Add(new[] { endNode(s.P, s), endNode(s.Q, s) });
 
             List<Edge> edges = new List<Edge>();
             for (int i = 0; i < segs.Count; i++)
@@ -440,7 +468,8 @@ namespace HvacAiCadAddin.Ducts
                     if (k == ends[i][0] || k == ends[i][1] || nodeGroup[k] != s.Curve.Group)
                         continue;
                     double along = (nodes[k] - a).Dot(dir);
-                    if (along <= tol || along >= length - tol)
+                    double end = apart.Contains(k) ? Math.Min(tol, OwnLine / 2) : tol;
+                    if (along <= end || along >= length - end)
                         continue;
                     double across = Math.Abs((nodes[k] - a).Cross(dir));
                     if (across <= tol)
@@ -549,6 +578,54 @@ namespace HvacAiCadAddin.Ducts
             }
 
             return new DuctLineNetwork(plan, nodes, children, parentEdge, order, root, inline);
+        }
+
+        /// <summary>A branch end this far off its own line by welding (mm) is no longer the line as drawn.</summary>
+        private const double OwnLine = 5;
+        /// <summary>The sine of the angle (30 degrees) from which a line meeting another is a branch of it, not its continuation.</summary>
+        private const double TeeSine = 0.5;
+
+        /// <summary>
+        /// Whether a main (one segment, or collinear ones end to end) passes the end p of s at an angle and runs on more than the
+        /// weld tolerance on both sides; a corner with a small overshoot is not a tee. main = its direction.
+        /// </summary>
+        private static bool ThroughMain(List<Seg> segs, Seg s, Vec2 p, double tol, out Vec2 main)
+        {
+            main = new Vec2(1, 0);
+            Vec2 own = (s.Q - s.P).Normalized();
+            foreach (Seg t in segs)
+            {
+                if (t == s || t.Curve.Group != s.Curve.Group || !Beside(t, p, tol))
+                    continue;
+                Vec2 dir = (t.Q - t.P).Normalized();
+                if (Math.Abs(dir.Cross(own)) < TeeSine)
+                    continue;
+                bool[] runsOn = new bool[2];
+                for (int side = 0; side < 2; side++)
+                {
+                    Vec2 beyond = p + dir * ((side == 0 ? 1 : -1) * (tol + 1));
+                    runsOn[side] = segs.Any(u => u != s && u.Curve.Group == s.Curve.Group
+                        && Math.Abs((u.Q - u.P).Normalized().Cross(dir)) < 0.05 && Beside(u, beyond, tol));
+                }
+
+                if (runsOn[0] && runsOn[1])
+                {
+                    main = dir;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>Whether a point lies within the tolerance beside a segment (not past its ends).</summary>
+        private static bool Beside(Seg s, Vec2 p, double tol)
+        {
+            Vec2 axis = s.Q - s.P;
+            double length = axis.Length;
+            Vec2 dir = axis / length;
+            double along = (p - s.P).Dot(dir);
+            return along >= -1e-6 && along <= length + 1e-6 && Math.Abs((p - s.P).Cross(dir)) <= tol;
         }
 
         /// <summary>
@@ -749,7 +826,7 @@ namespace HvacAiCadAddin.Ducts
                 DuctLineRun run = pending.Pop();
                 Edge edge = pendingEdge.Pop();
                 int from = parentEdge.ContainsKey(edge.A) && parentEdge[edge.A] == edge ? edge.B : edge.A;
-                List<ReducerShift> shifts = new List<ReducerShift>();
+                List<RunNode> passed = new List<RunNode>();
                 List<KeyValuePair<Vec2, DuctSize>> taps = new List<KeyValuePair<Vec2, DuctSize>>();
                 bool merge = false;
                 int lastNode = -1;
@@ -791,7 +868,7 @@ namespace HvacAiCadAddin.Ducts
                         plan.ReportPoints.Add(nodes[to]);
                     }
 
-                    double clear = 0; // how far from the node the reducer after it must start (0 = no tap / diffuser)
+                    RunNode here = new RunNode { Node = nodes[to] };
                     foreach (Edge side in next)
                     {
                         if (side == go)
@@ -809,7 +886,9 @@ namespace HvacAiCadAddin.Ducts
                             DuctSize branchSize = side.Size ?? settings.DefaultSize;
                             double upstream, downstream;
                             DuctFittings.TapFits(double.MaxValue, 0, branchSize, settings.Fittings, out upstream, out downstream);
-                            clear = Math.Max(clear, downstream + settings.ReducerClearance);
+                            here.Clear = Math.Max(here.Clear, downstream + settings.ReducerClearance);
+                            here.Upstream = Math.Max(here.Upstream, upstream);
+                            here.Taps.Add(branch);
                             taps.Add(new KeyValuePair<Vec2, DuctSize>(nodes[to], branchSize));
                         }
                         else
@@ -833,15 +912,21 @@ namespace HvacAiCadAddin.Ducts
                         double half;
                         bool isInline = inline.TryGetValue(to, out half);
                         if (isInline)
-                            clear = Math.Max(clear, (half > 0 ? half : settings.InlineDiffuserHalfLength) + settings.ReducerClearance);
-                        if (!outSize.Equals(size))
                         {
-                            if (clear > 0)
-                                shifts.Add(new ReducerShift { Segment = run.Sizes.Count, Distance = clear, Node = nodes[to] });
+                            if (half <= 0)
+                                half = settings.InlineDiffuserHalfLength;
+                            here.Clear = Math.Max(here.Clear, half + settings.ReducerClearance);
+                            here.Upstream = Math.Max(here.Upstream, half);
                         }
-                        else if (isInline && next.Count == 1 && edge.Flow == null && go.Flow == null)
+
+                        if (outSize.Equals(size) && isInline && next.Count == 1 && edge.Flow == null && go.Flow == null)
                         {
                             merge = true;
+                        }
+                        else
+                        {
+                            here.Segment = run.Sizes.Count;
+                            passed.Add(here);
                         }
                     }
 
@@ -849,13 +934,24 @@ namespace HvacAiCadAddin.Ducts
                     edge = go;
                 }
 
+                CarrySizes(run, passed, settings, plan);
+                List<ReducerShift> shifts = new List<ReducerShift>();
+                foreach (RunNode node in passed)
+                {
+                    if (node.Clear > 0 && !run.Sizes[node.Segment].Equals(run.Sizes[node.Segment - 1]))
+                        shifts.Add(new ReducerShift { Segment = node.Segment, Distance = node.Clear, Node = node.Node });
+                }
+
                 ApplyShifts(run, shifts, settings, plan);
                 Solve(run, settings);
                 plan.Runs.Add(run);
                 if (!run.Ok)
                 {
-                    plan.Reports.Add("A run could not be drawn: " + run.Error);
-                    plan.ReportPoints.Add(run.Points[0]);
+                    int bad = run.Result == null ? -1 : run.Result.FailedSegment;
+                    bool located = bad >= 0 && bad + 1 < run.Points.Count;
+                    plan.Reports.Add("A run could not be drawn: " + run.Error
+                        + (located ? " It is the segment from " + Format(run.Points[bad]) + " to " + Format(run.Points[bad + 1]) + "." : ""));
+                    plan.ReportPoints.Add(run.Points[located ? bad : 0]);
                 }
                 else
                 {
@@ -897,6 +993,79 @@ namespace HvacAiCadAddin.Ducts
             if (run.StartsWithTap)
                 input.StartLead = DuctFittings.TapLead(sizes[0], settings.Fittings);
             return RouteSolver.Solve(input);
+        }
+
+        /// <summary>A node a run goes straight through: what stands there and the taps to move when the main's size changes.</summary>
+        private sealed class RunNode
+        {
+            /// <summary>The piece after the node (index in Sizes).</summary>
+            public int Segment;
+            public Vec2 Node;
+            /// <summary>How far after the node a reducer must start (0 = no tap / diffuser).</summary>
+            public double Clear;
+            /// <summary>How much straight duct the tap / diffuser needs before the node.</summary>
+            public double Upstream;
+            public readonly List<DuctLineRun> Taps = new List<DuctLineRun>();
+        }
+
+        /// <summary>
+        /// N1 of docs/DUCTLINE_OFFSET_PLAN.md: when the piece between two nodes is too short for the reducer of the first (clear of the
+        /// tap / diffuser at both ends), the piece keeps the larger incoming size and the reducer goes after the second node; several
+        /// nodes close together chain. The taps of the second node move to the wall of the larger duct. Taken back, last first,
+        /// when the run then fails but solved before.
+        /// </summary>
+        private static void CarrySizes(DuctLineRun run, List<RunNode> passed, DuctLineSettings settings, DuctLinePlan plan)
+        {
+            if (run.Points.Count < 2 || run.Sizes.Count != run.Points.Count - 1)
+                return;
+            List<DuctSize> wanted = new List<DuctSize>(run.Sizes);
+            List<double> clear = passed.Select(n => n.Clear).ToList();
+            List<int> carried = new List<int>(); // indices in passed of the node before the piece
+            for (int i = 0; i + 1 < passed.Count; i++)
+            {
+                int k = passed[i].Segment;
+                if (passed[i + 1].Segment != k + 1)
+                    continue; // the run turns at the end of this piece
+                DuctSize larger = run.Sizes[k - 1];
+                if (FlowArea(larger) <= FlowArea(run.Sizes[k]) + 1e-6)
+                    continue;
+                double length = run.Points[k].DistanceTo(run.Points[k + 1]);
+                double need = passed[i].Clear + DuctFittings.ConcentricLength(larger, run.Sizes[k], settings.Fittings) + passed[i + 1].Upstream;
+                if (length >= need - 1e-6)
+                    continue;
+                run.Sizes[k] = larger;
+                passed[i + 1].Clear = Math.Max(passed[i + 1].Clear, passed[i].Clear - length);
+                carried.Add(i);
+            }
+
+            if (carried.Count > 0 && !SolveLists(run, run.Points, run.Sizes, settings).Ok && SolveLists(run, run.Points, wanted, settings).Ok)
+            {
+                do
+                {
+                    int i = carried[carried.Count - 1];
+                    carried.RemoveAt(carried.Count - 1);
+                    run.Sizes[passed[i].Segment] = wanted[passed[i].Segment];
+                    passed[i + 1].Clear = clear[i + 1];
+                }
+                while (carried.Count > 0 && !SolveLists(run, run.Points, run.Sizes, settings).Ok);
+            }
+
+            foreach (int i in carried)
+            {
+                int k = passed[i].Segment;
+                run.Flows[k] = ShiftFlow(run.Flows[k], run.Sizes[k], wanted[k]);
+                foreach (DuctLineRun branch in passed[i + 1].Taps)
+                {
+                    branch.TapWallPoint = passed[i + 1].Node + branch.TapOutward * (run.Sizes[k].Width / 2);
+                    branch.Points[0] = branch.TapWallPoint;
+                }
+
+                plan.Reports.Add("The duct from " + Format(run.Points[k]) + " to " + Format(run.Points[k + 1]) + " keeps "
+                    + run.Sizes[k].Label + " instead of " + wanted[k].Label + ": "
+                    + run.Points[k].DistanceTo(run.Points[k + 1]).ToString("0", CultureInfo.InvariantCulture)
+                    + " mm between the branches is too short for the reducer, which goes after them.");
+                plan.ReportPoints.Add(run.Points[k]);
+            }
         }
 
         /// <summary>A reducer that should start Distance after the node (a tap or inline diffuser) at Points[Segment].</summary>
