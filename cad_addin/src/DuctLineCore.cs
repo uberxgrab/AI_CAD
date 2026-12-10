@@ -65,6 +65,10 @@ namespace HvacAiCadAddin.Ducts
         public double FlexMm = 1500;
         /// <summary>Diameter of the flexible ducts when the terminal has no calculated one (mm; FlexDuctCore.DefaultDiameter).</summary>
         public double FlexDiameter = 250;
+        /// <summary>The network continues an existing duct whose open end is near its start (N3 of docs/DUCTLINE_OFFSET_PLAN.md).</summary>
+        public bool ContinueExisting = true;
+        /// <summary>The longest gap (or overlap) along the existing duct that is closed (mm).</summary>
+        public double ContinueGap = 500;
         /// <summary>The shortest flexible duct (mm; AssemblyLibrary.MinFlexMm): a shorter straight end stays rigid.</summary>
         public double FlexMinMm = 300;
     }
@@ -93,6 +97,27 @@ namespace HvacAiCadAddin.Ducts
         public string Name = "";
     }
 
+    /// <summary>A duct block already in the drawing (read in CAD).</summary>
+    public sealed class DuctLineExisting
+    {
+        public DuctSize Size;
+        public DuctGeometry Geometry;
+        public double Elevation;
+    }
+
+    /// <summary>An open end of an existing duct: what a new network can continue (N3 of docs/DUCTLINE_OFFSET_PLAN.md).</summary>
+    public sealed class DuctLineOpenEnd
+    {
+        public DuctSize Size;
+        /// <summary>The centre of the end face.</summary>
+        public Vec2 Face;
+        /// <summary>Unit vector along the duct, out of it.</summary>
+        public Vec2 Outward;
+        /// <summary>The length of the existing duct.</summary>
+        public double Length;
+        public double Elevation;
+    }
+
     public sealed class DuctLineRun
     {
         public readonly List<Vec2> Points = new List<Vec2>();
@@ -113,6 +138,8 @@ namespace HvacAiCadAddin.Ducts
         /// <summary>Pieces in the size of the duct before them, so a reducer starts clear of taps / inline diffusers (indices in Sizes; no
         /// airflow label).</summary>
         public readonly HashSet<int> ExtraPieces = new HashSet<int>();
+        /// <summary>The existing duct this run continues (the reducer to another size is at the first point), else null.</summary>
+        public DuctLineOpenEnd Previous;
         /// <summary>The flexible duct at the run's leaf end (FlexToTerminals), else null.</summary>
         public DuctLineFlex Flex;
 
@@ -240,6 +267,8 @@ namespace HvacAiCadAddin.Ducts
         /// <summary>Nodes with an inline diffuser: half its footprint along the duct (0 = unknown).</summary>
         internal Dictionary<int, double> InlineNodes { get; private set; }
         public int RootNode { get; private set; }
+        /// <summary>The existing duct the network continues from its root, else null.</summary>
+        public DuctLineOpenEnd Continued { get; internal set; }
         public int NodeCount { get { return Nodes == null ? 0 : Nodes.Count; } }
         public Vec2 RootPoint { get { return Nodes[RootNode]; } }
         /// <summary>The tree segments, parents before children.</summary>
@@ -363,18 +392,19 @@ namespace HvacAiCadAddin.Ducts
         // ------------------------------------------------------------------------------ steps 2-5
 
         public static DuctLinePlan Plan(IList<DuctLineCurve> curves, Vec2 rootPick, DuctLineSettings settings,
-            IList<DuctLineDiffuser> diffusers = null)
+            IList<DuctLineDiffuser> diffusers = null, IList<DuctLineOpenEnd> openEnds = null)
         {
-            return Layout(BuildNetwork(curves, rootPick, settings, diffusers), settings);
+            return Layout(BuildNetwork(curves, rootPick, settings, diffusers, openEnds), settings);
         }
 
         /// <summary>
         /// Steps 1-3: the welded and split network and its tree from the root. The sizes of the segments can then
         /// be set (SetSize: the calculate-from-airflow mode) before Layout turns the tree into runs. Diffusers under a
-        /// segment (not at a leaf end) become inline terminals; null = none.
+        /// segment (not at a leaf end) become inline terminals; null = none. openEnds = the open ends of the ducts already drawn near the
+        /// root (OpenEnds); the network is moved onto the one it continues.
         /// </summary>
         public static DuctLineNetwork BuildNetwork(IList<DuctLineCurve> curves, Vec2 rootPick, DuctLineSettings settings,
-            IList<DuctLineDiffuser> diffusers = null)
+            IList<DuctLineDiffuser> diffusers = null, IList<DuctLineOpenEnd> openEnds = null)
         {
             DuctLinePlan plan = new DuctLinePlan();
             List<Seg> segs = new List<Seg>();
@@ -578,7 +608,152 @@ namespace HvacAiCadAddin.Ducts
                     plan.ReportPoints.Add((nodes[e.A] + nodes[e.B]) * 0.5);
             }
 
-            return new DuctLineNetwork(plan, nodes, children, parentEdge, order, root, inline);
+            DuctLineOpenEnd continued = settings.ContinueExisting && openEnds != null && openEnds.Count > 0
+                ? ContinueExisting(openEnds, nodes, children, root, settings, plan) : null;
+            return new DuctLineNetwork(plan, nodes, children, parentEdge, order, root, inline) { Continued = continued };
+        }
+
+        /// <summary>
+        /// The open ends of existing ducts: an end is joined, not open, when the end of another duct lies on it or a fitting outline has
+        /// both corners of its face. fittingVertices = the vertices of the HVACAI_FITTING outlines.
+        /// </summary>
+        public static List<DuctLineOpenEnd> OpenEnds(IList<DuctLineExisting> ducts, IList<Vec2> fittingVertices)
+        {
+            const double Joined = 10;
+            List<DuctLineOpenEnd> ends = new List<DuctLineOpenEnd>();
+            List<int> owner = new List<int>();
+            for (int i = 0; i < ducts.Count; i++)
+            {
+                DuctGeometry g = ducts[i].Geometry;
+                foreach (bool atEnd in new[] { false, true })
+                {
+                    ends.Add(new DuctLineOpenEnd
+                    {
+                        Size = ducts[i].Size,
+                        Face = atEnd ? g.End : g.Start,
+                        Outward = atEnd ? g.Axis : -g.Axis,
+                        Length = g.Length,
+                        Elevation = ducts[i].Elevation
+                    });
+                    owner.Add(i);
+                }
+            }
+
+            List<DuctLineOpenEnd> open = new List<DuctLineOpenEnd>();
+            for (int i = 0; i < ends.Count; i++)
+            {
+                DuctLineOpenEnd end = ends[i];
+                bool joined = false;
+                for (int j = 0; j < ends.Count && !joined; j++)
+                    joined = owner[j] != owner[i] && ends[j].Face.DistanceTo(end.Face) <= Joined && ends[j].Outward.Dot(end.Outward) < 0;
+                Vec2 half = end.Outward.Left * (end.Size.Width / 2);
+                if (!joined && fittingVertices != null)
+                {
+                    joined = fittingVertices.Any(v => v.DistanceTo(end.Face + half) <= Joined)
+                        && fittingVertices.Any(v => v.DistanceTo(end.Face - half) <= Joined);
+                }
+
+                if (!joined)
+                    open.Add(end);
+            }
+
+            return open;
+        }
+
+        /// <summary>
+        /// N3: when the line from the root leaves an open end of an existing duct (parallel, gap up to ContinueGap, offset up to half its
+        /// width, same elevation), the nodes of its straight part move onto that duct's centre line and the root to its face. Branches
+        /// and the line after a turn keep their own line: their node slides along it. Returns the end, or null.
+        /// </summary>
+        private static DuctLineOpenEnd ContinueExisting(IList<DuctLineOpenEnd> openEnds, List<Vec2> nodes, Dictionary<int, List<Edge>> children,
+            int root, DuctLineSettings settings, DuctLinePlan plan)
+        {
+            if (children[root].Count != 1)
+                return null;
+            Edge first = children[root][0];
+            int second = first.Other(root);
+            Vec2 dir = (nodes[second] - nodes[root]).Normalized();
+            DuctLineOpenEnd end = null;
+            double best = double.MaxValue;
+            foreach (DuctLineOpenEnd candidate in openEnds)
+            {
+                Vec2 from = nodes[root] - candidate.Face;
+                double along = from.Dot(candidate.Outward);
+                double across = Math.Abs(from.Dot(candidate.Outward.Left));
+                if (dir.Dot(candidate.Outward) < Math.Cos(10 * Math.PI / 180) || Math.Abs(along) > settings.ContinueGap
+                    || across > candidate.Size.Width / 2 + 1e-6 || from.Length >= best)
+                    continue;
+                best = from.Length;
+                end = candidate;
+            }
+
+            if (end == null)
+                return null;
+            string name = "the existing " + end.Size.Label + " duct at " + Format(end.Face);
+            Action<string> refuse = why =>
+            {
+                plan.Reports.Add("The network was not joined to " + name + ": " + why);
+                plan.ReportPoints.Add(end.Face);
+            };
+            if (Math.Abs(end.Elevation - first.Elevation) > 1)
+            {
+                refuse("it is at another elevation (" + end.Elevation.ToString("0", CultureInfo.InvariantCulture) + " mm, the line at "
+                    + first.Elevation.ToString("0", CultureInfo.InvariantCulture) + " mm).");
+                return null;
+            }
+
+            double angle = Math.Abs(Math.Asin(Math.Max(-1, Math.Min(1, dir.Cross(end.Outward)))));
+            if (angle > DuctFittings.CollinearAngle)
+            {
+                refuse("the line is not parallel to it (" + (angle * 180 / Math.PI).ToString("0.0", CultureInfo.InvariantCulture) + " degrees).");
+                return null;
+            }
+
+            // The straight part from the root: new position of each node on the centre line.
+            double offset = (nodes[root] - end.Face).Dot(end.Outward.Left);
+            Dictionary<int, Vec2> moved = new Dictionary<int, Vec2> { { root, end.Face } };
+            int at = second;
+            double last = 0;
+            while (at >= 0)
+            {
+                int straight = -1;
+                Edge turns = null;
+                foreach (Edge child in children[at])
+                {
+                    Vec2 axis = (nodes[child.Other(at)] - nodes[at]).Normalized();
+                    if (axis.Dot(dir) > 0 && Math.Abs(axis.Cross(dir)) <= Math.Sin(DuctFittings.CollinearAngle))
+                        straight = child.Other(at);
+                    else if (turns == null)
+                        turns = child;
+                }
+
+                double along = (nodes[at] - end.Face).Dot(end.Outward);
+                if (turns != null)
+                {
+                    // Where the line of the branch (or of the part after the turn) meets the centre line.
+                    Vec2 axis = (nodes[turns.Other(at)] - nodes[at]).Normalized();
+                    double cross = end.Outward.Cross(axis);
+                    if (Math.Abs(cross) > 0.1)
+                        along = (nodes[at] - end.Face).Cross(axis) / cross;
+                }
+
+                if (along <= last + 1)
+                {
+                    refuse("the line turns or branches before its end.");
+                    return null;
+                }
+
+                moved[at] = end.Face + end.Outward * along;
+                last = along;
+                at = straight;
+            }
+
+            foreach (KeyValuePair<int, Vec2> pair in moved)
+                nodes[pair.Key] = pair.Value;
+            plan.Root = end.Face;
+            plan.Reports.Add("The network continues " + name + ": its line moved "
+                + Math.Abs(offset).ToString("0", CultureInfo.InvariantCulture) + " mm onto the centre line of that duct.");
+            return end;
         }
 
         /// <summary>A branch end this far off its own line by welding (mm) is no longer the line as drawn.</summary>
@@ -816,7 +991,7 @@ namespace HvacAiCadAddin.Ducts
             Stack<Edge> pendingEdge = new Stack<Edge>();
             foreach (Edge first in children[root])
             {
-                DuctLineRun run = new DuctLineRun { Group = first.Group, Elevation = first.Elevation };
+                DuctLineRun run = new DuctLineRun { Group = first.Group, Elevation = first.Elevation, Previous = network.Continued };
                 run.Points.Add(nodes[root]);
                 pending.Push(run);
                 pendingEdge.Push(first);
@@ -828,6 +1003,8 @@ namespace HvacAiCadAddin.Ducts
                 Edge edge = pendingEdge.Pop();
                 int from = parentEdge.ContainsKey(edge.A) && parentEdge[edge.A] == edge ? edge.B : edge.A;
                 List<RunNode> passed = new List<RunNode>();
+                if (run.Previous != null)
+                    passed.Add(new RunNode { Node = run.Points[0] }); // the joint: its reducer may go after the first branches too
                 List<KeyValuePair<Vec2, DuctSize>> taps = new List<KeyValuePair<Vec2, DuctSize>>();
                 bool merge = false;
                 int lastNode = -1;
@@ -939,12 +1116,26 @@ namespace HvacAiCadAddin.Ducts
                 List<ReducerShift> shifts = new List<ReducerShift>();
                 foreach (RunNode node in passed)
                 {
-                    if (node.Clear > 0 && !run.Sizes[node.Segment].Equals(run.Sizes[node.Segment - 1]))
+                    if (node.Segment > 0 && node.Clear > 0 && !run.Sizes[node.Segment].Equals(run.Sizes[node.Segment - 1]))
                         shifts.Add(new ReducerShift { Segment = node.Segment, Distance = node.Clear, Node = node.Node });
                 }
 
                 ApplyShifts(run, shifts, settings, plan);
                 Solve(run, settings);
+                if (!run.Ok && run.Previous != null)
+                {
+                    DuctLineOpenEnd previous = run.Previous;
+                    string why = run.Error;
+                    run.Previous = null;
+                    run.Error = null;
+                    Solve(run, settings);
+                    if (run.Ok)
+                    {
+                        plan.Reports.Add("No reducer from the existing " + previous.Size.Label + " duct at " + Format(previous.Face) + ": " + why);
+                        plan.ReportPoints.Add(previous.Face);
+                    }
+                }
+
                 plan.Runs.Add(run);
                 if (!run.Ok)
                 {
@@ -993,6 +1184,13 @@ namespace HvacAiCadAddin.Ducts
             input.Sizes.AddRange(sizes);
             if (run.StartsWithTap)
                 input.StartLead = DuctFittings.TapLead(sizes[0], settings.Fittings);
+            if (run.Previous != null)
+            {
+                input.PreviousSize = run.Previous.Size;
+                input.PreviousDirection = run.Previous.Outward;
+                input.PreviousLength = run.Previous.Length;
+            }
+
             return RouteSolver.Solve(input);
         }
 
@@ -1027,7 +1225,7 @@ namespace HvacAiCadAddin.Ducts
                 int k = passed[i].Segment;
                 if (passed[i + 1].Segment != k + 1)
                     continue; // the run turns at the end of this piece
-                DuctSize larger = run.Sizes[k - 1];
+                DuctSize larger = k == 0 ? run.Previous.Size : run.Sizes[k - 1];
                 if (FlowArea(larger) <= FlowArea(run.Sizes[k]) + 1e-6)
                     continue;
                 double length = run.Points[k].DistanceTo(run.Points[k + 1]);
@@ -1370,6 +1568,8 @@ namespace HvacAiCadAddin.Ducts
         /// <summary>Tags / fixed modes: label the ducts with their size (the calculate mode has its own choice in its dialog).</summary>
         public bool SizeLabels;
         public double LabelHeight = 150;
+        /// <summary>Continue an existing duct whose open end is near the start (N3 of docs/DUCTLINE_OFFSET_PLAN.md).</summary>
+        public bool ContinueExisting = true;
 
         public const double MinFlexMm = 300;
         public const double MaxFlexMm = 3000;
@@ -1408,7 +1608,8 @@ namespace HvacAiCadAddin.Ducts
                 + "\nflex_mm=" + FlexMm.ToString("R", CultureInfo.InvariantCulture)
                 + "\nflex_diameter=" + FlexDiameter.ToString("R", CultureInfo.InvariantCulture)
                 + "\nsize_labels=" + (SizeLabels ? "1" : "0")
-                + "\nlabel_height=" + LabelHeight.ToString("R", CultureInfo.InvariantCulture) + "\n";
+                + "\nlabel_height=" + LabelHeight.ToString("R", CultureInfo.InvariantCulture)
+                + "\ncontinue=" + (ContinueExisting ? "1" : "0") + "\n";
         }
 
         private static string OneLine(string value)
@@ -1467,6 +1668,9 @@ namespace HvacAiCadAddin.Ducts
                         break;
                     case "size_labels":
                         options.SizeLabels = value == "1";
+                        break;
+                    case "continue":
+                        options.ContinueExisting = value != "0";
                         break;
                     case "label_height":
                         if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out number)

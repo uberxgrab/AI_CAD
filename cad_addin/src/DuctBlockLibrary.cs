@@ -531,6 +531,49 @@ namespace HvacAiCadAddin.Ducts
             return hit != null;
         }
 
+        /// <summary>
+        /// The open ends of the duct blocks of the current space within reach of a point (N3 of docs/DUCTLINE_OFFSET_PLAN.md). Scaled
+        /// references are left out: their drawn width is not the size in their name. Read only.
+        /// </summary>
+        internal static List<DuctLineOpenEnd> ReadOpenEnds(Database db, Vec2 point, double reach)
+        {
+            List<DuctLineExisting> ducts = new List<DuctLineExisting>();
+            List<Vec2> fittings = new List<Vec2>();
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                BlockTableRecord space = (BlockTableRecord)transaction.GetObject(db.CurrentSpaceId, OpenMode.ForRead);
+                foreach (ObjectId id in space)
+                {
+                    string type = id.ObjectClass.DxfName;
+                    if (type == "INSERT")
+                    {
+                        BlockReference block = transaction.GetObject(id, OpenMode.ForRead) as BlockReference;
+                        DuctInfo info;
+                        if (block == null || !block.IsDynamicBlock || block is Table || !TryReadDuct(transaction, block, out info)
+                            || Math.Abs(info.Geometry.Width - info.Size.Width) > 1
+                            || (info.Geometry.Start.DistanceTo(point) > reach && info.Geometry.End.DistanceTo(point) > reach))
+                            continue;
+                        ducts.Add(new DuctLineExisting { Size = info.Size, Geometry = info.Geometry, Elevation = info.Elevation });
+                    }
+                    else if (type == "LWPOLYLINE")
+                    {
+                        Polyline outline = transaction.GetObject(id, OpenMode.ForRead) as Polyline;
+                        if (outline == null || outline.GetXDataForApplication(FittingAppName) == null)
+                            continue;
+                        for (int i = 0; i < outline.NumberOfVertices; i++)
+                        {
+                            Point3d vertex = outline.GetPoint3dAt(i);
+                            fittings.Add(new Vec2(vertex.X, vertex.Y));
+                        }
+                    }
+                }
+
+                transaction.Commit();
+            }
+
+            return DuctLinePlanner.OpenEnds(ducts, fittings);
+        }
+
         // ------------------------------------------------------------------ writing ducts
 
         /// <summary>

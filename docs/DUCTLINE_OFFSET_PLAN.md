@@ -21,7 +21,7 @@ ignores the ducts that are already there (it starts where its line starts, with 
   `ThroughMain`): the node moves along the main, or the end gets its own node. The "could not be drawn" report names the segment's points.
 - N2: label content size | size and airflow (calculate mode, default as before) and a size label option for the tags / fixed modes
   (off by default). `HVACAI_FLOW` is unchanged.
-- N3: the first run continues an existing duct whose open end is near its start: same direction (10 degrees), same elevation, gap along
+- N3: the first run continues an existing duct whose open end is near its start: parallel (0.5 degrees; up to 10 degrees it is only reported), same elevation, gap along
   the duct <= 500 mm, offset <= half the old duct's width. The straight line from the start moves onto the old duct's CENTRE line and
   starts at its face; branches keep their direction; another size gets a concentric reducer. The old duct is not changed. Option on by default.
 - N4: `propose_ductline` arguments for both; scenarios; docs.
@@ -40,3 +40,6 @@ Same sources, no `#if ZWCAD`. Core tests per step; the `ductline*` scenarios on 
 ## 5. Progress
 
 - N1 done 10/12 (Duct core 5 826 checks).
+- N2 done 10/12 (5 853). The size-only label is written once per straight stretch of one size (`DuctLinePlanner.Labels`), not per segment.
+- N3 done 10/12 (5 931): `DuctBlockLibrary.ReadOpenEnds` -> `DuctLinePlanner.OpenEnds` -> `BuildNetwork(..., openEnds)`. When the first duct is too short
+  for the reducer, the old size goes on past the first branch (N1), else the run is drawn without a reducer and reported.

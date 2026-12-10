@@ -208,8 +208,18 @@ namespace HvacAiCadAddin.Commands
                 Fittings = DuctSettingsStore.Load().Fittings,
                 FlexToTerminals = options.FlexToTerminals,
                 FlexMm = options.FlexMm,
-                FlexDiameter = options.FlexDiameter
+                FlexDiameter = options.FlexDiameter,
+                ContinueExisting = options.ContinueExisting
             };
+        }
+
+        /// <summary>The open ends of the ducts already drawn near the picked start, or null when the option is off.</summary>
+        private static List<DuctLineOpenEnd> OpenEnds(Database db, Vec2 root, DuctLineSettings settings)
+        {
+            // The network starts at the line end within RootTolerance of the pick; the duct's end is ContinueGap from that at most, and
+            // up to half its width to the side.
+            return settings.ContinueExisting
+                ? DuctBlockLibrary.ReadOpenEnds(db, root, settings.RootTolerance + settings.ContinueGap + 2000) : null;
         }
 
         /// <summary>
@@ -218,7 +228,8 @@ namespace HvacAiCadAddin.Commands
         /// </summary>
         internal static DuctLinePlan Plan(Database db, List<DuctLineCurve> curves, Vec2 root, DuctLineSettings settings, Action<string> log)
         {
-            return Report(DuctLinePlanner.Plan(curves, root, settings, TerminalReader.ReadDiffusers(db)), settings, log, true);
+            return Report(DuctLinePlanner.Plan(curves, root, settings, TerminalReader.ReadDiffusers(db),
+                OpenEnds(db, root, settings)), settings, log, true);
         }
 
         private static DuctLinePlan Report(DuctLinePlan plan, DuctLineSettings settings, Action<string> log, bool sizesFromTags)
@@ -266,7 +277,8 @@ namespace HvacAiCadAddin.Commands
             extras = null;
             cancelled = false;
             error = null;
-            DuctLineNetwork network = DuctLinePlanner.BuildNetwork(curves, root, settings, TerminalReader.ReadDiffusers(db));
+            DuctLineNetwork network = DuctLinePlanner.BuildNetwork(curves, root, settings, TerminalReader.ReadDiffusers(db),
+                OpenEnds(db, root, settings));
             if (!network.Ok)
             {
                 Report(network.Base, settings, log, false);

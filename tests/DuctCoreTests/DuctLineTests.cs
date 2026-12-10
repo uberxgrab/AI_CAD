@@ -28,6 +28,9 @@ namespace DuctCoreTests
             OffsetTeesChain();
             OffsetTeesError();
             LabelTexts();
+            OpenEnds();
+            ContinueExisting();
+            ContinueRefused();
         }
 
         private static DuctLineCurve Curve(int id, string system, DuctSize size, params double[] xyb)
@@ -355,6 +358,102 @@ namespace DuctCoreTests
                 Check.False("dl labels off by default", DuctLineOptions.Deserialize("size=300x300\n").SizeLabels);
                 Check.True("dl airflow in the labels by default", DuctSizingOptions.Deserialize("labels=1\n").LabelFlow);
                 Check.False("dl size only kept", DuctSizingOptions.Deserialize(new DuctSizingOptions { LabelFlow = false }.Serialize()).LabelFlow);
+            });
+        }
+
+        private static DuctLineExisting Old(DuctSize size, double x, double y, double angle, double length, double elevation = 0)
+        {
+            return new DuctLineExisting
+            {
+                Size = size,
+                Geometry = new DuctGeometry(new Vec2(x, y), Vec2.FromAngle(angle * System.Math.PI / 180), length, size.Width),
+                Elevation = elevation
+            };
+        }
+
+        private static string Ends(IList<DuctLineExisting> ducts, params Vec2[] fittings)
+        {
+            return Pts(DuctLinePlanner.OpenEnds(ducts, fittings).Select(e => e.Face));
+        }
+
+        private static void OpenEnds()
+        {
+            Check.Case("dl open ends", () =>
+            {
+                Check.Equal("dl one duct, two ends", "-3000,0 0,0", Ends(new[] { Old(S600, -3000, 0, 0, 3000) }));
+                Check.Equal("dl two ducts end to end", "-3000,0 2000,0", Ends(new[] { Old(S600, -3000, 0, 0, 3000), Old(S600, 0, 0, 0, 2000) }));
+                Check.Equal("dl a fitting on the face", "-3000,0", Ends(new[] { Old(S600, -3000, 0, 0, 3000) }, new Vec2(0, 300), new Vec2(0, -300)));
+                Check.Equal("dl one corner is not a fitting", "-3000,0 0,0", Ends(new[] { Old(S600, -3000, 0, 0, 3000) }, new Vec2(0, 300)));
+            });
+        }
+
+        private static DuctLinePlan Continue(DuctLineExisting old, params DuctLineCurve[] curves)
+        {
+            return DuctLinePlanner.Plan(curves, new Vec2(0, 0), new DuctLineSettings(), null, DuctLinePlanner.OpenEnds(new[] { old }, null));
+        }
+
+        private static void ContinueExisting()
+        {
+            Check.Case("dl continue an existing duct", () =>
+            {
+                // 80 mm off and 200 mm away: the straight part moves, the branch and the part after the turn keep their lines.
+                DuctLineCurve main = Curve(0, "SA", S600, 0, 80, 0, 8000, 80, 0, 8000, 5000, 0);
+                DuctLineCurve branch = Curve(1, "SA", S300, 4000, 80, 0, 4000, -3000, 0);
+                DuctLinePlan plan = Continue(Old(S600, -3200, 0, 0, 3000), main, branch);
+                DuctLineRun run = plan.Runs.Single(r => !r.StartsWithTap);
+                Check.True("dl continue drawn", plan.Runs.All(r => r.Ok), string.Join("|", plan.Reports));
+                Check.Equal("dl continue on the centre line", "-200,0 4000,0 8000,0 8000,5000", Pts(run.Points));
+                Check.Equal("dl continue branch keeps its line", "4000,-300 4000,-3000", Pts(plan.Runs.Single(r => r.StartsWithTap).Points));
+                Check.Equal("dl continue same size, only the elbow", RouteFitting.ElbowKind, string.Join(",", run.Result.Fittings.Select(f => f.Kind)));
+                Check.Near("dl continue starts at the face", -200, run.Result.Straights[0].Start.X, 1e-6);
+                Check.True("dl continue reported", plan.Reports.Any(r => r.Contains("continues the existing 600x300 duct") && r.Contains("80 mm")),
+                    string.Join("|", plan.Reports));
+
+                // The block drawn the other way round (its start is the open end), the line starting inside the duct, another size.
+                DuctLinePlan other = Continue(Old(DuctSize.Rect(800, 300), 100, 0, 180, 3000), main, branch);
+                run = other.Runs.Single(r => !r.StartsWithTap);
+                Check.Equal("dl continue from the block start", "100,0 4000,0 8000,0 8000,5000", Pts(run.Points));
+                RouteFitting reducer = run.Result.Fittings.Single(f => f.Kind == RouteFitting.TransitionKind);
+                Check.Equal("dl continue reducer", "800x300>600x300", reducer.SizeText);
+                Check.Near("dl continue duct after the reducer", 100 + DuctFittings.ConcentricLength(DuctSize.Rect(800, 300), S600, new FittingSettings()),
+                    run.Result.Straights[0].Start.X, 1e-6);
+
+                // The first branch right after the joint: the old size goes on past it.
+                DuctLinePlan near = Continue(Old(DuctSize.Rect(800, 300), -3000, 0, 0, 3000), main, Curve(1, "SA", S300, 500, 80, 0, 500, -3000, 0));
+                run = near.Runs.Single(r => !r.StartsWithTap);
+                Check.Equal("dl continue carries the old size", "800x300 800x300 600x300 600x300", string.Join(" ", run.Sizes.Select(s => s.Label)));
+                Check.Equal("dl continue branch on the old width", "500,-400 500,-3000", Pts(near.Runs.Single(r => r.StartsWithTap).Points));
+
+                // Too short for the reducer: drawn without it, reported.
+                DuctLinePlan tight = Continue(Old(DuctSize.Rect(800, 300), -3000, 0, 0, 3000), Curve(0, "SA", S600, 0, 0, 0, 300, 0, 0));
+                Check.True("dl continue without reducer", tight.Runs[0].Ok && tight.Runs[0].Result.Fittings.Count == 0
+                    && tight.Reports.Any(r => r.StartsWith("No reducer from the existing 800x300")), string.Join("|", tight.Reports));
+            });
+        }
+
+        private static void ContinueRefused()
+        {
+            Check.Case("dl existing duct not continued", () =>
+            {
+                DuctLineCurve main = Curve(0, "SA", S600, 0, 0, 0, 8000, 0, 0);
+                System.Func<DuctLineExisting, string> start = old =>
+                {
+                    DuctLinePlan plan = Continue(old, main);
+                    return Pts(plan.Runs[0].Points.Take(1)) + (plan.Runs[0].Previous == null ? "" : " joined")
+                        + (plan.Reports.Any(r => r.Contains("not joined")) ? " reported" : "");
+                };
+                Check.Equal("dl joined", "-100,20 joined", start(Old(S600, -3100, 20, 0, 3000)));
+                Check.Equal("dl too far along", "0,0", start(Old(S600, -3600, 0, 0, 3000)));
+                Check.Equal("dl too far aside", "0,0", start(Old(S600, -3000, 310, 0, 3000)));
+                Check.Equal("dl square to it", "0,0", start(Old(S600, 0, -3000, 90, 3000)));
+                Check.Equal("dl back over the duct", "0,0", start(Old(S600, 0, 0, 0, 3000)));
+                Check.Equal("dl another elevation", "0,0 reported", start(Old(S600, -3000, 0, 0, 3000, 2700)));
+                Check.Equal("dl at an angle", "0,0 reported", start(Old(S600, -3000, 0, 3, 3000)));
+                DuctLinePlan off = DuctLinePlanner.Plan(new[] { main }, new Vec2(0, 0), new DuctLineSettings { ContinueExisting = false }, null,
+                    DuctLinePlanner.OpenEnds(new[] { Old(S600, -3100, 20, 0, 3000) }, null));
+                Check.Equal("dl option off", "0,0 8000,0", Pts(off.Runs[0].Points));
+                Check.True("dl option on by default", DuctLineOptions.Deserialize("size=300x300\n").ContinueExisting);
+                Check.False("dl option kept", DuctLineOptions.Deserialize(new DuctLineOptions { ContinueExisting = false }.Serialize()).ContinueExisting);
             });
         }
 

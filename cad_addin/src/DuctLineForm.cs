@@ -77,6 +77,7 @@ namespace HvacAiCadAddin.Commands
         private readonly ComboBox layerBox = new ComboBox { Width = 320, DropDownStyle = ComboBoxStyle.DropDownList };
         private readonly TextBox weldBox = new TextBox { Width = 160 };
         private readonly CheckBox eraseBox = new CheckBox { AutoSize = true, Text = "Erase the single lines after drawing (otherwise kept, without size tag)" };
+        private readonly CheckBox continueBox = new CheckBox { AutoSize = true, Text = "Continue an existing duct at the start (align to its centre line)" };
         private readonly CheckBox flexBox = new CheckBox { AutoSize = true, Text = "Flexible duct to diffusers (a straight flexible duct at every line end)" };
         private readonly TextBox flexLengthBox = new TextBox { Width = 160 };
         private readonly TextBox flexDiameterBox = new TextBox { Width = 160 };
@@ -110,6 +111,8 @@ namespace HvacAiCadAddin.Commands
             AddRow(table, "Join ends closer than (mm)", weldBox);
             table.Controls.Add(new Label());
             table.Controls.Add(eraseBox);
+            table.Controls.Add(new Label());
+            table.Controls.Add(continueBox);
             table.Controls.Add(new Label());
             table.Controls.Add(flexBox);
             AddRow(table, "Flexible duct length L (mm, 300-3000)", flexLengthBox);
@@ -155,6 +158,7 @@ namespace HvacAiCadAddin.Commands
             sizeBox.Text = last.SizeText;
             weldBox.Text = last.WeldTolerance.ToString("0.###", CultureInfo.InvariantCulture);
             eraseBox.Checked = last.EraseLines;
+            continueBox.Checked = last.ContinueExisting;
             flexBox.Checked = last.FlexToTerminals;
             flexLengthBox.Text = last.FlexMm.ToString("0.###", CultureInfo.InvariantCulture);
             flexDiameterBox.Text = last.FlexDiameter.ToString("0.###", CultureInfo.InvariantCulture);
@@ -229,6 +233,7 @@ namespace HvacAiCadAddin.Commands
                 Layer = layerBox.SelectedItem as string ?? "",
                 WeldTolerance = weld,
                 EraseLines = eraseBox.Checked,
+                ContinueExisting = continueBox.Checked,
                 SizeMode = (DuctLineSizeMode)Math.Max(0, modeBox.SelectedIndex),
                 FlexToTerminals = flexBox.Checked,
                 FlexMm = flexMm,
