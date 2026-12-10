@@ -387,8 +387,7 @@ namespace HvacAiCadAddin.Commands
             private readonly DuctRouteSession _session;
             private readonly List<Entity> _shown = new List<Entity>();
             private bool _attached;
-            private bool _ortho;
-            private Vec2 _uAxis = new Vec2(1, 0);
+            private Pipes.OrthoCursor _cursor;
 
             public DuctPreview(Editor editor, DuctRouteSession session)
             {
@@ -402,21 +401,7 @@ namespace HvacAiCadAddin.Commands
             public void Begin(Matrix3d ucs)
             {
                 LastCursor = null;
-                try
-                {
-                    _ortho = Convert.ToInt32(
-                        Application.GetSystemVariable("ORTHOMODE"), CultureInfo.InvariantCulture) != 0;
-                }
-                catch (System.Exception)
-                {
-                    _ortho = false;
-                }
-
-                Vector3d x = ucs.CoordinateSystem3d.Xaxis;
-                _uAxis = new Vec2(x.X, x.Y).Normalized();
-                if (_uAxis.Length < 0.5)
-                    _uAxis = new Vec2(1, 0);
-
+                _cursor = new Pipes.OrthoCursor(ucs);
                 _editor.PointMonitor += OnPointMonitor;
                 _attached = true;
             }
@@ -439,24 +424,8 @@ namespace HvacAiCadAddin.Commands
                     if (!e.Context.PointComputed)
                         return;
 
-                    Point3d computed = e.Context.ComputedPoint;
-                    Vec2 cursor = new Vec2(computed.X, computed.Y);
                     Vec2 current = _session.CurrentPoint;
-
-                    // Ortho is applied here for the preview unless AutoCAD already did, or an object
-                    // snap or typed input decided the point.
-                    PointHistoryBits history = e.Context.History;
-                    bool decided = (history & (PointHistoryBits.ObjectSnapped
-                        | PointHistoryBits.Ortho | PointHistoryBits.FromKeyboard)) != 0;
-                    if (_ortho && !decided)
-                    {
-                        Vec2 v = _uAxis.Left;
-                        Vec2 d = cursor - current;
-                        double a = d.Dot(_uAxis);
-                        double b = d.Dot(v);
-                        cursor = Math.Abs(a) >= Math.Abs(b) ? current + _uAxis * a : current + v * b;
-                    }
-
+                    Vec2 cursor = _cursor.At(e, current);
                     cursor = _session.Constrain(cursor);
                     LastCursor = cursor;
 

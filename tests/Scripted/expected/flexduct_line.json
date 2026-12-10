@@ -1,0 +1,48 @@
+{
+ "scenario": "flexduct_line",
+ "about": "HVACFLEXDUCT [Line]: the polyline 0,0 - 1500,0 - 1500,1500 on EIA_1 SUPPLY AIR becomes the centre line of a D250 duct (the default diameter) on the same layer and is erased. First vertex 0,-125, last 1625,1500 (2298.10 mm apart); centre line 3000 - 500 + 125 pi = 2893 mm.",
+ "checks": [
+  {
+   "name": "one flexible duct on EIA_1 SUPPLY AIR, a flex part of no unit",
+   "where": {
+    "type": "LWPOLYLINE",
+    "layer": "EIA_1 SUPPLY AIR",
+    "xdata": {
+     "HVACAI_UNITPART": [
+      "",
+      0,
+      "flex",
+      "x1"
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "2298.1 mm between its first and last vertex",
+   "chord": {
+    "type": "LWPOLYLINE"
+   },
+   "length": 2298.1
+  },
+  {
+   "name": "nothing else",
+   "where": {},
+   "count": 1
+  }
+ ],
+ "xml_checks": [
+  {
+   "name": "HVACQTO: 2.89 m along the centre line",
+   "sheet": "DIEU HOA THONG GIO",
+   "row": [
+    null,
+    "Ống gió mềm cấp",
+    null,
+    null,
+    "m",
+    2.89
+   ]
+  }
+ ]
+}

@@ -15,7 +15,8 @@ namespace HvacAiCadAddin.Units
     //   - the end: A(n) 1.0, B(n) -0.4, A(n) 0;
     //   so 5 n + 7 vertices. A(k) / B(k) are the two ends of rung k; A lies on the right of the flow (a mirrored copy has A on the
     //   left and every bulge negated). The pitch p is the centre-line length / n, with n = floor(length / (D / 4)) (at least 1).
-    // The length that counts (HVACQTO, the 300-3000 mm limits) is the chord: the distance between the first and the last vertex (A0, A(n)).
+    // Lengths: HVACQTO counts the centre line (CentreLength, read back from the rungs; user decision 10/12). The 300-3000 mm limits of the unit
+    // assemblies stay on the chord, the distance between the first and the last vertex (A0, A(n)); those of HVACFLEXDUCT are on the centre line.
     // Coordinates are mm; vertices are {x, y, bulge}.
 
     /// <summary>The two ends of a flexible duct: the centres of its first and last rung and the flow direction there.</summary>
@@ -23,11 +24,11 @@ namespace HvacAiCadAddin.Units
     {
         public double[] Start;
 
-        /// <summary>Unit vector: the direction the duct leaves the start (null: toward the bend point or the end).</summary>
+        /// <summary>Unit vector: the direction the duct leaves the start (null: toward the end).</summary>
         public double[] StartDir;
         public double[] End;
 
-        /// <summary>Unit vector: the direction the duct arrives at the end (null: from the bend point or the start).</summary>
+        /// <summary>Unit vector: the direction the duct arrives at the end (null: from the start).</summary>
         public double[] EndDir;
         public double Diameter;
 
@@ -58,7 +59,7 @@ namespace HvacAiCadAddin.Units
         /// <summary>The length of the centre line, mm.</summary>
         public double PathMm;
 
-        /// <summary>The distance between the first and the last vertex, mm: the length HVACQTO counts and the limits check.</summary>
+        /// <summary>The distance between the first and the last vertex, mm: the length the limits of a unit assembly check.</summary>
         public double ChordMm;
         public int Cells;
         public double Pitch;
@@ -114,16 +115,30 @@ namespace HvacAiCadAddin.Units
 
     /// <summary>
     /// The test-mode input of HVACFLEXDUCT (HVACAI_TEST_SETTINGS\HVACFLEXDUCT.settings), so a scripted test needs no pick, one `key=value` per line:
-    /// start=x,y  end=x,y  bend=x,y (optional)  diameter=mm (optional: Enter at the prompt)  role=supply|return (optional: when the layer of the
-    /// picked objects does not tell it).
+    /// start=x,y  end=x,y  bend=x,y (optional, one line per bend point in order), or line=x,y (a point on the curve to follow)  diameter=mm
+    /// (optional: else from the objects at the ends)  role=supply|return (optional: when the layer of the picked objects does not tell it).
     /// </summary>
     public sealed class FlexDuctInput
     {
         public double[] Start;
         public double[] End;
-        public double[] Bend;
+        public readonly List<double[]> Bends = new List<double[]>();
+
+        /// <summary>A point on the curve to follow (the Line mode) instead of start / bends / end.</summary>
+        public double[] Line;
         public double Diameter;
         public string Role;
+
+        /// <summary>Start, bends and end in order; null when the start or the end is missing.</summary>
+        public List<double[]> Points()
+        {
+            if (Start == null || End == null)
+                return null;
+            List<double[]> points = new List<double[]> { Start };
+            points.AddRange(Bends);
+            points.Add(End);
+            return points;
+        }
 
         public static FlexDuctInput Parse(string text)
         {
@@ -141,8 +156,10 @@ namespace HvacAiCadAddin.Units
                     input.Start = Point(value);
                 else if (key == "end")
                     input.End = Point(value);
-                else if (key == "bend")
-                    input.Bend = Point(value);
+                else if (key == "bend" && Point(value) != null)
+                    input.Bends.Add(Point(value));
+                else if (key == "line")
+                    input.Line = Point(value);
                 else if (key == "diameter" && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out number) && number > 0)
                     input.Diameter = number;
                 else if (key == "role")
@@ -175,40 +192,100 @@ namespace HvacAiCadAddin.Units
         /// <summary>The fewest vertices of the symbol (one cell).</summary>
         public const int MinVertices = 12;
 
+        /// <summary>More cells than this is no flexible duct (a picked line of hundreds of metres): refused.</summary>
+        public const int MaxCells = 5000;
+
         private const double Eps = 1e-9;
 
         private static readonly Regex DiameterName = new Regex(@"(?:^|[\s_\-])D\s?(\d{2,4}(?:\.\d+)?)(?![\d.x])",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-        /// <summary>A straight duct from <paramref name="start"/> to <paramref name="end"/> (centre points), or with one bend at <paramref name="bend"/>.</summary>
-        public static FlexDuct Build(double[] start, double[] end, double diameter, double[] bend = null)
+        /// <summary>A straight duct from <paramref name="start"/> to <paramref name="end"/> (centre points).</summary>
+        public static FlexDuct Build(double[] start, double[] end, double diameter)
         {
-            return Build(new FlexEnds { Start = start, End = end, Diameter = diameter }, bend);
+            return Build(new FlexEnds { Start = start, End = end, Diameter = diameter });
         }
 
         /// <summary>
-        /// The symbol between the ends. With a bend point: straight legs start - bend - end joined by an arc (radius D, less on short legs), the
-        /// end directions are those of the legs. Without one: a straight duct, or, when an end direction is given (an assembly: the duct leaves its
-        /// box / VCD and enters its diffuser as the sample does), a smooth curve with those end directions. Throws on a diameter of 0 or ends that coincide.
+        /// The symbol between the ends: a straight duct, or, when an end direction is given (an assembly: the duct leaves its box / VCD and enters
+        /// its diffuser as the sample does), a smooth curve with those end directions. Throws on a diameter of 0 or ends that coincide.
         /// </summary>
-        public static FlexDuct Build(FlexEnds ends, double[] bend = null)
+        public static FlexDuct Build(FlexEnds ends)
         {
             if (ends == null || ends.Start == null || ends.End == null)
                 throw new ArgumentException("A flexible duct needs a start and an end.");
-            double d = ends.Diameter;
-            if (!(d > 0) || double.IsInfinity(d))
-                throw new ArgumentException("The diameter of a flexible duct must be above 0.");
+            CheckDiameter(ends.Diameter);
+            FlexDuct flex = Symbol(Path.Curve(ends.Start, ends.StartDir, ends.End, ends.EndDir), ends.Diameter, ends.LeftHanded);
+            flex.Warnings.AddRange(Limits(flex.ChordMm));
+            return flex;
+        }
 
-            Path path;
-            if (bend != null && Distance(ends.Start, bend) > Eps && Distance(bend, ends.End) > Eps)
-                path = Path.Fillet(ends.Start, bend, ends.End, d * BendRadiusPerDiameter);
-            else
-                path = Path.Curve(ends.Start, ends.StartDir, ends.End, ends.EndDir);
+        /// <summary>
+        /// HVACFLEXDUCT: the symbol along a centre line of two or more points {x, y} or {x, y, bulge of the segment that starts there}. Straight
+        /// legs that meet at an angle are joined by an arc of radius D (less when the legs are short), arcs are followed as they are. The length
+        /// limits are checked on the centre line; a bend tighter than D / 2, where the rungs cross, gives a warning.
+        /// </summary>
+        public static FlexDuct BuildAlong(IList<double[]> points, double diameter)
+        {
+            CheckDiameter(diameter);
+            List<double[]> clean = new List<double[]>();
+            foreach (double[] point in points ?? new double[0][])
+            {
+                if (clean.Count > 0 && Distance(clean[clean.Count - 1], point) < 1e-6)
+                    clean.RemoveAt(clean.Count - 1);     // the later one carries the bulge of the next segment
+                clean.Add(point);
+            }
+
+            Path path = clean.Count < 2 ? null : Path.Along(clean, diameter * BendRadiusPerDiameter);
+            FlexDuct flex = Symbol(path, diameter, false);
+            flex.Warnings.AddRange(Limits(flex.PathMm));
+            if (path.TightestRadius < diameter / 2 - 1e-6)
+                flex.Warnings.Add("Góc uốn bán kính " + Mm(path.TightestRadius) + " mm, gấp hơn D/2 = " + Mm(diameter / 2) + " mm.");
+            return flex;
+        }
+
+        /// <summary>
+        /// The length of the centre line of a drawn symbol, read from the centres of its rungs (the length HVACQTO counts); the chord when the
+        /// vertices are not the symbol.
+        /// </summary>
+        public static double CentreLength(IList<double[]> vertices)
+        {
+            if (EndsOf(vertices) == null)
+                return Chord(vertices);
+            double[] last = Middle(vertices[0], vertices[1]);
+            double length = 0;
+            for (int i = 5; i + 1 < vertices.Count - 3; i += 5)
+            {
+                double[] next = Middle(vertices[i], vertices[i + 1]);     // A(k), B(k)
+                length += Distance(last, next);
+                last = next;
+            }
+
+            return length;
+        }
+
+        private static double[] Middle(double[] a, double[] b)
+        {
+            return new[] { (a[0] + b[0]) / 2, (a[1] + b[1]) / 2 };
+        }
+
+        private static void CheckDiameter(double diameter)
+        {
+            if (!(diameter > 0) || double.IsInfinity(diameter))
+                throw new ArgumentException("The diameter of a flexible duct must be above 0.");
+        }
+
+        // The rungs D wide along the path (no warnings yet).
+        private static FlexDuct Symbol(Path path, double d, bool leftHanded)
+        {
             if (path == null || path.Length < 1e-6)
                 throw new ArgumentException("The start and the end of the flexible duct are the same point.");
 
             double length = path.Length;
-            int n = Math.Max(1, (int)Math.Floor(length / (d * PitchPerDiameter) + 1e-9));
+            double cells = Math.Floor(length / (d * PitchPerDiameter) + 1e-9);
+            if (cells > MaxCells)
+                throw new ArgumentException("The line is too long for a flexible duct (" + Mm(length) + " mm).");
+            int n = Math.Max(1, (int)cells);
             double pitch = length / n;
             double[][] a = new double[n + 1][], b = new double[n + 1][];
             double[] t0 = null;
@@ -218,13 +295,13 @@ namespace HvacAiCadAddin.Units
                 path.At(k == n ? length : k * pitch, out c, out t);
                 if (k == 0)
                     t0 = t;
-                double[] side = Side(t, ends.LeftHanded);
+                double[] side = Side(t, leftHanded);
                 a[k] = new[] { c[0] + side[0] * d / 2, c[1] + side[1] * d / 2 };
                 b[k] = new[] { c[0] - side[0] * d / 2, c[1] - side[1] * d / 2 };
             }
 
             FlexDuct flex = new FlexDuct { Diameter = d, PathMm = length, Cells = n, Pitch = pitch };
-            double sign = ends.LeftHanded ? -1 : 1;
+            double sign = leftHanded ? -1 : 1;
             double bx = -t0[0] * pitch, by = -t0[1] * pitch;
             Add(flex, a[0], 0);
             Add(flex, b[0], 0);
@@ -243,11 +320,10 @@ namespace HvacAiCadAddin.Units
             Add(flex, b[n], -sign * 0.4);
             Add(flex, a[n], 0);
             flex.ChordMm = Distance(a[0], a[n]);
-            flex.Warnings.AddRange(Limits(flex.ChordMm));
             return flex;
         }
 
-        /// <summary>The warnings of a length (the chord): above <see cref="AssemblyLibrary.MaxFlexMm"/>, below <see cref="AssemblyLibrary.MinFlexMm"/>.</summary>
+        /// <summary>The warnings of a length: above <see cref="AssemblyLibrary.MaxFlexMm"/>, below <see cref="AssemblyLibrary.MinFlexMm"/>.</summary>
         public static List<string> Limits(double chordMm, double maxFlexMm = AssemblyLibrary.MaxFlexMm)
         {
             List<string> warnings = new List<string>();
@@ -259,7 +335,7 @@ namespace HvacAiCadAddin.Units
         }
 
         /// <summary>
-        /// The ends of a drawn symbol (a sample or a duct drawn by <see cref="Build(FlexEnds, double[])"/>): first rung A0 B0 and the cap behind it,
+        /// The ends of a drawn symbol (a sample or a duct drawn by <see cref="Build(FlexEnds)"/>): first rung A0 B0 and the cap behind it,
         /// last rung A(n) B(n). Null when the vertices are not the symbol (fewer than 12, not 5 n + 7, no cap).
         /// </summary>
         public static FlexEnds EndsOf(IList<double[]> vertices)
@@ -478,6 +554,9 @@ namespace HvacAiCadAddin.Units
 
             public double Length { get { return _s.Count == 0 ? 0 : _s[_s.Count - 1]; } }
 
+            /// <summary>The smallest radius of the bends of <see cref="Along"/>; 0 at a sharp corner.</summary>
+            public double TightestRadius = double.MaxValue;
+
             private void Add(double[] point, double[] tangent)
             {
                 if (_points.Count > 0)
@@ -545,54 +624,99 @@ namespace HvacAiCadAddin.Units
                 return path;
             }
 
-            // Straight legs a - corner - b with a tangent arc of `radius` at the corner (smaller when a leg is short).
-            internal static Path Fillet(double[] a, double[] corner, double[] b, double radius)
+            // The points {x, y[, bulge]} in order: arcs (bulge) as they are, straight legs joined by tangent arcs of `radius`, smaller where a
+            // leg is too short for the arcs at both its ends. Two points at least, none equal to the next.
+            internal static Path Along(IList<double[]> points, double radius)
             {
-                double[] d1 = Unit(new[] { corner[0] - a[0], corner[1] - a[1] });
-                double[] d2 = Unit(new[] { b[0] - corner[0], b[1] - corner[1] });
-                double l1 = Distance(a, corner), l2 = Distance(corner, b);
-                double turn = Math.Acos(Math.Max(-1, Math.Min(1, Dot(d1, d2))));
-                if (turn < Math.PI / 180)
-                    return Line(a, b);
-                double cross = d1[0] * d2[1] - d1[1] * d2[0];
-                double tangentLength = radius * Math.Tan(turn / 2);
-                double room = 0.95 * Math.Min(l1, l2);
-                if (double.IsNaN(tangentLength) || tangentLength > room)
+                int legs = points.Count - 1;
+                double[][] leave = new double[legs][], arrive = new double[legs][];
+                double[] length = new double[legs], sweep = new double[legs];
+                for (int i = 0; i < legs; i++)
                 {
-                    tangentLength = room;
-                    radius = tangentLength / Math.Tan(turn / 2);
+                    length[i] = Distance(points[i], points[i + 1]);
+                    double[] chord = Unit(new[] { points[i + 1][0] - points[i][0], points[i + 1][1] - points[i][1] });
+                    double bulge = points[i].Length > 2 ? points[i][2] : 0;
+                    sweep[i] = Math.Abs(bulge) < 1e-9 ? 0 : 4 * Math.Atan(bulge);
+                    leave[i] = Turn(chord, -sweep[i] / 2);
+                    arrive[i] = Turn(chord, sweep[i] / 2);
                 }
+
+                // how far from each corner its arc starts: what the radius asks, less when a leg has no room
+                double[] cut = new double[legs + 1], turn = new double[legs + 1];
+                for (int v = 1; v < legs; v++)
+                {
+                    turn[v] = Math.Acos(Math.Max(-1, Math.Min(1, Dot(arrive[v - 1], leave[v]))));
+                    if (sweep[v - 1] == 0 && sweep[v] == 0 && turn[v] >= Math.PI / 180)
+                        cut[v] = Math.Min(radius * Math.Tan(turn[v] / 2), 0.95 * Math.Min(length[v - 1], length[v]));
+                }
+
+                double[] share = new double[legs];
+                for (int i = 0; i < legs; i++)
+                    share[i] = cut[i] + cut[i + 1] > 0.95 * length[i] ? 0.95 * length[i] / (cut[i] + cut[i + 1]) : 1;
+                for (int v = 1; v < legs; v++)
+                    cut[v] *= Math.Min(share[v - 1], share[v]);
 
                 Path path = new Path();
-                path.Add(a, d1);
-                double[] t1 = { corner[0] - d1[0] * tangentLength, corner[1] - d1[1] * tangentLength };
-                double[] t2 = { corner[0] + d2[0] * tangentLength, corner[1] + d2[1] * tangentLength };
-                if (radius < 1e-6 || double.IsNaN(radius))
+                path.Add(new[] { points[0][0], points[0][1] }, leave[0]);
+                for (int i = 0; i < legs; i++)
                 {
-                    path.Add(corner, d1);
-                    path.Add(corner, d2);
-                }
-                else
-                {
-                    double side = cross > 0 ? 1 : -1;   // +1: a left turn, the centre on the left of d1
-                    double[] n1 = { -d1[1] * side, d1[0] * side };
-                    double[] centre = { t1[0] + n1[0] * radius, t1[1] + n1[1] * radius };
-                    double start = Math.Atan2(t1[1] - centre[1], t1[0] - centre[0]);
-                    path.Add(t1, d1);
-                    const int steps = 24;
-                    for (int i = 1; i < steps; i++)
+                    double[] next = { points[i + 1][0], points[i + 1][1] };
+                    if (sweep[i] != 0)
+                        path.Arc(next, leave[i], arrive[i], sweep[i], length[i] / (2 * Math.Sin(Math.Abs(sweep[i]) / 2)));
+                    else
+                        path.Add(new[] { next[0] - arrive[i][0] * cut[i + 1], next[1] - arrive[i][1] * cut[i + 1] }, arrive[i]);
+                    if (i + 1 == legs)
+                        break;
+
+                    double bend = cut[i + 1] > 0 ? cut[i + 1] / Math.Tan(turn[i + 1] / 2) : 0;
+                    double[] from = arrive[i], to = leave[i + 1];
+                    if (bend > 1e-6)
                     {
-                        double angle = start + side * turn * i / steps;
-                        double[] p = { centre[0] + radius * Math.Cos(angle), centre[1] + radius * Math.Sin(angle) };
-                        double[] tangent = side > 0 ? new[] { -Math.Sin(angle), Math.Cos(angle) } : new[] { Math.Sin(angle), -Math.Cos(angle) };
-                        path.Add(p, tangent);
+                        double side = from[0] * to[1] - from[1] * to[0] > 0 ? 1 : -1;     // +1: a left turn
+                        path.Arc(new[] { next[0] + to[0] * cut[i + 1], next[1] + to[1] * cut[i + 1] }, from, to, side * turn[i + 1], bend);
                     }
-
-                    path.Add(t2, d2);
+                    else
+                    {
+                        // no arc: the direction changes at the point
+                        if (turn[i + 1] > 10 * Math.PI / 180)
+                            path.TightestRadius = 0;
+                        path.Corner(next, to);
+                    }
                 }
 
-                path.Add(b, d2);
                 return path;
+            }
+
+            private static double[] Turn(double[] v, double angle)
+            {
+                double c = Math.Cos(angle), s = Math.Sin(angle);
+                return angle == 0 ? v : new[] { v[0] * c - v[1] * s, v[0] * s + v[1] * c };
+            }
+
+            // An arc from the last point to `end`, left (sweep > 0) or right, as dense points.
+            private void Arc(double[] end, double[] from, double[] to, double sweep, double radius)
+            {
+                TightestRadius = Math.Min(TightestRadius, radius);
+                double side = sweep > 0 ? 1 : -1;
+                double[] start = _points[_points.Count - 1];
+                double[] centre = { start[0] - from[1] * side * radius, start[1] + from[0] * side * radius };
+                int steps = Math.Max(24, (int)Math.Ceiling(Math.Abs(sweep) * 180 / Math.PI / 2.5));
+                for (int i = 1; i < steps; i++)
+                {
+                    double[] tangent = Turn(from, sweep * i / steps);
+                    Add(new[] { centre[0] + tangent[1] * side * radius, centre[1] - tangent[0] * side * radius }, tangent);
+                }
+
+                Add(end, to);
+            }
+
+            // The same point again with a new direction, so the leg before it keeps its own.
+            private void Corner(double[] point, double[] tangent)
+            {
+                Add(point, _tangents[_tangents.Count - 1]);
+                _points.Add(point);
+                _tangents.Add(tangent);
+                _s.Add(Length);
             }
 
             /// <summary>The point and the unit tangent at the arc length s (clamped to the path).</summary>

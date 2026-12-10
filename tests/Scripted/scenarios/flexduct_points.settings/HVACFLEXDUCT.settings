@@ -1,0 +1,6 @@
+start=0,0
+bend=1000,0
+bend=1000,1000
+end=2000,1000
+diameter=200
+role=return

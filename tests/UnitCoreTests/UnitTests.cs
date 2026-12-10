@@ -55,6 +55,7 @@ namespace UnitCoreTests
             Check.Case("move a unit with its assembly (U5)", UnitMoveCase);
             Check.Case("flexible duct symbol: the template samples' rule (P2)", FlexSampleRule);
             Check.Case("flexible duct symbol: straight, bend, limits, names (P2)", FlexBuildCase);
+            Check.Case("flexible duct along many bends, arcs and lines; centre length", FlexAlongCase);
             Check.Case("flexible duct reconnect after a part moved (P2)", FlexReconnectCase);
             Check.Case("assembly reach: rigid duct first, then flexible ducts, room limit (P3)", AssemblyReachCase);
             Check.Case("rigid duct lengthened after diffusers moved further (P3)", AssemblyStretchCase);
@@ -742,7 +743,7 @@ namespace UnitCoreTests
                 && Dist(read.Start, new[] { 0.0, 0.0 }) < 1e-9 && Dist(read.End, new[] { 1000.0, 0.0 }) < 1e-9 && Math.Abs(read.StartDir[0] - 1) < 1e-12);
 
             // one bend at (0, -1500), legs 1500 + 1500, D 200: a 200 mm radius arc
-            FlexDuct bent = FlexDuctCore.Build(new[] { 0.0, 0.0 }, new[] { 1500.0, -1500.0 }, 200, new[] { 0.0, -1500.0 });
+            FlexDuct bent = FlexDuctCore.BuildAlong(new[] { new[] { 0.0, 0.0 }, new[] { 0.0, -1500.0 }, new[] { 1500.0, -1500.0 } }, 200);
             Check.Near("bend: centre length = legs - 2 R + quarter circle", 3000 - 400 + Math.PI * 100, bent.PathMm, 0.5);
             Check.Near("bend: first vertex (A right of -Y flow)", 0, Dist(new[] { -100.0, 0.0 }, bent.Vertices[0]), 1e-9);
             Check.Near("bend: last vertex (A right of +X flow)", 0, Dist(new[] { 1500.0, -1600.0 }, bent.Vertices[bent.Vertices.Count - 1]), 1e-9);
@@ -760,7 +761,7 @@ namespace UnitCoreTests
             }
 
             Check.True("bend: rungs D wide, centres inside the corner", inside);
-            FlexDuct noBend = FlexDuctCore.Build(new FlexEnds { Start = new[] { 0.0, 0.0 }, End = new[] { 500.0, 0.0 }, Diameter = 200 }, new[] { 250.0, 0.0 });
+            FlexDuct noBend = FlexDuctCore.BuildAlong(new[] { new[] { 0.0, 0.0 }, new[] { 250.0, 0.0 }, new[] { 500.0, 0.0 } }, 200);
             Check.Near("a bend point on the line: straight", 500, noBend.PathMm, 1e-9);
 
             // limits (the chord)
@@ -815,11 +816,100 @@ namespace UnitCoreTests
             Check.Equal("first part id", "x1", FlexDuctCore.NextPartId(new string[0]));
             Check.Equal("after x2 and p6", "x3", FlexDuctCore.NextPartId(new[] { "p6", "x2", "x1", null }));
             FlexDuctInput input = FlexDuctInput.Parse("; test\r\nstart=0,0\r\nbend=0, -1500\nend=1500,-1500\ndiameter=200\nrole=Return\n");
-            Check.True("input points", Dist(input.Start, new[] { 0.0, 0.0 }) < 1e-12 && Dist(input.Bend, new[] { 0.0, -1500.0 }) < 1e-12
+            Check.True("input points", Dist(input.Start, new[] { 0.0, 0.0 }) < 1e-12 && input.Bends.Count == 1 && Dist(input.Bends[0], new[] { 0.0, -1500.0 }) < 1e-12
                 && Dist(input.End, new[] { 1500.0, -1500.0 }) < 1e-12);
             Check.Near("input diameter", 200, input.Diameter);
             Check.Equal("input role", "return", input.Role);
-            Check.True("no bend, no diameter", FlexDuctInput.Parse("start=1,2\nend=3,4").Bend == null && FlexDuctInput.Parse("start=1,2").Diameter == 0);
+            Check.True("no bend, no diameter", FlexDuctInput.Parse("start=1,2\nend=3,4").Bends.Count == 0 && FlexDuctInput.Parse("start=1,2").Diameter == 0);
+        }
+
+        // HVACFLEXDUCT with many bend points or along a picked line (user request 10/12), and the centre length HVACQTO counts.
+        private static void FlexAlongCase()
+        {
+            // D 250, legs 1500 east, 1000 north, 1500 east: two quarter arcs of 250 mm radius
+            double[][] z = { new[] { 0.0, 0.0 }, new[] { 1500.0, 0.0 }, new[] { 1500.0, 1000.0 }, new[] { 3000.0, 1000.0 } };
+            FlexDuct two = FlexDuctCore.BuildAlong(z, 250);
+            Check.Near("two bends: centre length", 4000 - 4 * 250 + Math.PI * 250, two.PathMm, 0.5);
+            Check.True("two bends: the symbol", (two.Vertices.Count - 7) % 5 == 0 && two.Vertices.Count == 5 * two.Cells + 7);
+            FlexEnds ends = FlexDuctCore.EndsOf(two.Vertices);
+            Check.True("two bends: starts and ends on the picked points", Dist(ends.Start, z[0]) < 1e-9 && Dist(ends.End, z[3]) < 1e-9);
+            Check.True("two bends: both ends run east", Math.Abs(ends.StartDir[0] - 1) < 1e-9 && Math.Abs(ends.EndDir[0] - 1) < 1e-9);
+            Check.Near("two bends: the centre length read back", two.PathMm, FlexDuctCore.CentreLength(two.Vertices), two.PathMm * 0.002);
+            Check.True("two bends: longer than the chord", two.PathMm > two.ChordMm + 300);
+            Check.True("two bends: the limit is on the centre line", two.Warnings.Count == 1 && two.Warnings[0].Contains("vượt"));
+
+            // the L of 1500 + 1500: 2.89 m along the duct, 2.1 m from end to end: no warning
+            FlexDuct ell = FlexDuctCore.BuildAlong(new[] { new[] { 0.0, 0.0 }, new[] { 1500.0, 0.0 }, new[] { 1500.0, 1500.0 } }, 250);
+            Check.Near("L: centre length", 3000 - 500 + Math.PI * 125, ell.PathMm, 0.5);
+            Check.Equal("L: no warning", 0, ell.Warnings.Count);
+
+            // two corners share a short leg: arcs shrink, no overlap, a warning
+            FlexDuct tight = FlexDuctCore.BuildAlong(new[] { new[] { 0.0, 0.0 }, new[] { 800.0, 0.0 }, new[] { 800.0, 200.0 }, new[] { 1600.0, 200.0 } }, 250);
+            Check.Near("short leg: each arc takes 95 mm of it", 1800 - 4 * 95 + Math.PI * 95, tight.PathMm, 0.5);
+            Check.True("short leg: the tight bend is reported", tight.Warnings.Count == 1 && tight.Warnings[0].Contains("gấp hơn"));
+            Check.True("short leg: ends kept", Dist(FlexDuctCore.EndsOf(tight.Vertices).End, new[] { 1600.0, 200.0 }) < 1e-9);
+
+            // back on itself: no arc possible, still drawn, the first leg keeps its direction
+            FlexDuct back = FlexDuctCore.BuildAlong(new[] { new[] { 0.0, 0.0 }, new[] { 1000.0, 0.0 }, new[] { 0.0, 0.0 } }, 250);
+            Check.Near("back on itself: length", 2000, back.PathMm, 1);
+            Check.True("back on itself: every vertex is a number", back.Vertices.All(v => !double.IsNaN(v[0]) && !double.IsNaN(v[1])));
+            Check.Near("back on itself: rung 4 square to the first leg", back.Vertices[20][0], back.Vertices[21][0], 1e-9);
+            Check.True("back on itself: reported", back.Warnings.Any(w => w.Contains("gấp hơn")));
+
+            // a polyline with an arc: a left quarter circle of radius 600 (bulge tan 22.5) between two legs, followed exactly
+            double quarter = Math.Tan(Math.PI / 8);
+            FlexDuct arc = FlexDuctCore.BuildAlong(new[]
+            {
+                new[] { 0.0, 0.0, 0.0 }, new[] { 500.0, 0.0, quarter }, new[] { 1100.0, 600.0, 0.0 }, new[] { 1100.0, 1200.0, 0.0 }
+            }, 200);
+            Check.Near("arc: length", 500 + Math.PI * 300 + 600, arc.PathMm, 0.5);
+            Check.True("arc: no warning", arc.Warnings.Count == 0);
+            bool onArc = true;
+            for (int i = 5; i + 1 < arc.Vertices.Count - 3; i += 5)
+            {
+                double[] c = Mid(arc.Vertices[i], arc.Vertices[i + 1]);
+                if (c[0] > 500 && c[1] < 600)
+                    onArc &= Math.Abs(Dist(c, new[] { 500.0, 600.0 }) - 600) < 0.5;
+            }
+
+            Check.True("arc: the rungs are centred on it", onArc);
+            FlexDuct right = FlexDuctCore.BuildAlong(new[] { new[] { 0.0, 0.0, -quarter }, new[] { 600.0, -600.0, 0.0 } }, 200);
+            Check.Near("right arc: length", Math.PI * 300, right.PathMm, 0.5);
+            Check.True("right arc: leaves east, arrives south", Math.Abs(FlexDuctCore.EndsOf(right.Vertices).StartDir[0] - 1) < 1e-9
+                && Math.Abs(FlexDuctCore.EndsOf(right.Vertices).EndDir[1] + 1) < 1e-9);
+
+            // a spline read as dense points: a circle of radius 1000, every degree
+            FlexDuct dense = FlexDuctCore.BuildAlong(Enumerable.Range(0, 91)
+                .Select(i => new[] { 1000 * Math.Cos(i * Math.PI / 180), 1000 * Math.Sin(i * Math.PI / 180) }).ToList(), 250);
+            Check.Near("dense points: length", Math.PI * 500, dense.PathMm, 1);
+            Check.Equal("dense points: no warning", 0, dense.Warnings.Count);
+
+            // double points and refusals
+            Check.Near("a double point counts once", 1000, FlexDuctCore.BuildAlong(
+                new[] { new[] { 0.0, 0.0 }, new[] { 400.0, 0.0 }, new[] { 400.0, 0.0 }, new[] { 1000.0, 0.0 } }, 250).PathMm, 1e-9);
+            foreach (double[][] bad in new[] { new double[0][], new[] { new[] { 1.0, 1.0 } }, new[] { new[] { 1.0, 1.0 }, new[] { 1.0, 1.0 } },
+                new[] { new[] { 0.0, 0.0 }, new[] { 1e6, 0.0 } } })
+            {
+                bool refused = false;
+                try
+                {
+                    FlexDuctCore.BuildAlong(bad, 250);
+                }
+                catch (ArgumentException)
+                {
+                    refused = true;
+                }
+
+                Check.True("refused: " + bad.Length + " points, the same point or a kilometre", refused);
+            }
+
+            // the length HVACQTO counts: a straight duct its chord, anything else than the symbol its chord too
+            Check.Near("centre length: straight", 1000, FlexDuctCore.CentreLength(FlexDuctCore.Build(new[] { 0.0, 0.0 }, new[] { 1000.0, 0.0 }, 250).Vertices), 1e-6);
+            Check.Near("centre length: not the symbol", 5, FlexDuctCore.CentreLength(new List<double[]> { new[] { 0.0, 0 }, new[] { 9.0, 9 }, new[] { 3.0, 4 } }), 1e-9);
+
+            FlexDuctInput many = FlexDuctInput.Parse("start=0,0\nbend=1,0\nbend=1,1\nend=2,1");
+            Check.Equal("input: four points in order", "0,0 1,0 1,1 2,1", string.Join(" ", many.Points().Select(p => p[0] + "," + p[1])));
+            Check.True("input: a line", FlexDuctInput.Parse("line=5,6").Points() == null && FlexDuctInput.Parse("line=5,6").Line[1] == 6);
         }
 
         private static void FlexReconnectCase()

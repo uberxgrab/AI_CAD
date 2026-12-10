@@ -1,0 +1,48 @@
+{
+ "scenario": "flexduct_points",
+ "about": "HVACFLEXDUCT through 0,0 - 1000,0 - 1000,1000 - 2000,1000, diameter 200: two quarter arcs of 200 mm radius, first vertex 0,-100, last 2000,900 (2236.07 mm apart). The centre line is 3000 - 4 x 200 + 200 pi = 2828 mm; HVACQTO reads it from the rungs.",
+ "checks": [
+  {
+   "name": "one flexible duct on EIA_1 RETURN AIR, a flex part of no unit",
+   "where": {
+    "type": "LWPOLYLINE",
+    "layer": "EIA_1 RETURN AIR",
+    "xdata": {
+     "HVACAI_UNITPART": [
+      "",
+      0,
+      "flex",
+      "x1"
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "2236.07 mm between its first and last vertex",
+   "chord": {
+    "type": "LWPOLYLINE"
+   },
+   "length": 2236.07
+  },
+  {
+   "name": "nothing else",
+   "where": {},
+   "count": 1
+  }
+ ],
+ "xml_checks": [
+  {
+   "name": "HVACQTO: 2.83 m along the centre line",
+   "sheet": "DIEU HOA THONG GIO",
+   "row": [
+    null,
+    "Ống gió mềm hồi",
+    null,
+    null,
+    "m",
+    2.83
+   ]
+  }
+ ]
+}

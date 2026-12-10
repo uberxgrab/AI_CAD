@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.DatabaseServices;
+using Autodesk.AutoCAD.EditorInput;
 using Autodesk.AutoCAD.Geometry;
 using Autodesk.AutoCAD.Runtime;
 using HvacAiCadAddin.Ducts;
@@ -110,6 +111,46 @@ namespace HvacAiCadAddin.Pipes
         public void Dispose()
         {
             Clear();
+        }
+    }
+
+    // Where the pending point of a GetPoint preview is (HVACDUCT, HVACFLEXDUCT): the PointMonitor point, with ortho applied unless AutoCAD
+    // already did, or an object snap or typed input decided the point.
+    internal sealed class OrthoCursor
+    {
+        private readonly bool _ortho;
+        private readonly Vec2 _uAxis;
+
+        public OrthoCursor(Matrix3d ucs)
+        {
+            try
+            {
+                _ortho = Convert.ToInt32(Application.GetSystemVariable("ORTHOMODE"), CultureInfo.InvariantCulture) != 0;
+            }
+            catch (System.Exception)
+            {
+                _ortho = false;
+            }
+
+            Vector3d x = ucs.CoordinateSystem3d.Xaxis;
+            _uAxis = new Vec2(x.X, x.Y).Normalized();
+            if (_uAxis.Length < 0.5)
+                _uAxis = new Vec2(1, 0);
+        }
+
+        public Vec2 At(PointMonitorEventArgs e, Vec2 current)
+        {
+            Point3d computed = e.Context.ComputedPoint;
+            Vec2 cursor = new Vec2(computed.X, computed.Y);
+            bool decided = (e.Context.History & (PointHistoryBits.ObjectSnapped
+                | PointHistoryBits.Ortho | PointHistoryBits.FromKeyboard)) != 0;
+            if (!_ortho || decided)
+                return cursor;
+            Vec2 v = _uAxis.Left;
+            Vec2 d = cursor - current;
+            double a = d.Dot(_uAxis);
+            double b = d.Dot(v);
+            return Math.Abs(a) >= Math.Abs(b) ? current + _uAxis * a : current + v * b;
         }
     }
 }

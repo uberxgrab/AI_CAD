@@ -524,6 +524,9 @@ namespace ScriptedTests
             // ends; HVACLOADUNITS moves a draft diffuser (move_part) and reconnects the flexible ducts (reconnect_flex), then commits.
             new Scenario { Name = "flexduct", Build = BuildFlexDuct },
             new Scenario { Name = "flexduct_bend", Build = b => b.ImportLayers(ScenarioBuilder.SupplyLayer) },
+            // User request 10/12: many bend points, and a drawn polyline followed and erased; HVACQTO counts the centre line.
+            new Scenario { Name = "flexduct_points", Build = b => b.ImportLayers(ScenarioBuilder.SupplyLayer) },
+            new Scenario { Name = "flexduct_line", Build = BuildFlexLine },
             new Scenario { Name = "loadunits_reconnect", Build = BuildLoadUnitsDucted },
             // Plan P3: the Reach mm column (op set_reach) of HVACLOADUNITS: the supply diffuser of the draft assembly set 2500 mm from the unit, then commit.
             new Scenario { Name = "loadunits_reach", Build = BuildLoadUnitsDucted },
@@ -670,6 +673,13 @@ namespace ScriptedTests
             b.ImportLayers(ScenarioBuilder.SupplyLayer);
             b.Insert("VCD D250", ScenarioBuilder.SupplyLayer, 0, 0);
             b.Insert("Supply Air Diffuser", ScenarioBuilder.SupplyLayer, 0, -2000);
+        }
+
+        // An L of 1500 + 1500 mm on the supply layer, the line HVACFLEXDUCT follows in flexduct_line.
+        private static void BuildFlexLine(ScenarioBuilder b)
+        {
+            b.ImportLayers(ScenarioBuilder.SupplyLayer);
+            b.Poly(ScenarioBuilder.SupplyLayer, 0, 0, 1500, 0, 1500, 1500);
         }
 
         private static void BuildRouteDraft(ScenarioBuilder b)

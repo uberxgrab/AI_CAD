@@ -106,7 +106,7 @@ namespace HvacAiCadAddin.Takeoff
         /// <summary>The HVACNORM size tag (xdata HVACAI_PIPE / HVACAI_DUCT), or null.</summary>
         public SizeTag Tag { get; set; }
 
-        /// <summary>A flexible duct of a unit assembly (HVACAI_UNITPART kind flex): LengthMm is the distance between its two ends, not the zigzag symbol's length; the layer gives supply / return.</summary>
+        /// <summary>A flexible duct of a unit assembly (HVACAI_UNITPART kind flex): LengthMm is its centre line, not the zigzag symbol's length; the layer gives supply / return.</summary>
         public bool UnitFlexDuct { get; set; }
     }
 
@@ -1080,7 +1080,7 @@ namespace HvacAiCadAddin.Takeoff
             return values != null && values.Count >= 5 ? values[3] as string : null;
         }
 
-        /// <summary>The description of a flexible duct row (the length is the distance between its two ends).</summary>
+        /// <summary>The description of a flexible duct row (the length is its centre line).</summary>
         public static string DescribeFlexDuct(string layer)
         {
             string role = (layer ?? "").IndexOf("RETURN", StringComparison.OrdinalIgnoreCase) >= 0 ? "return"

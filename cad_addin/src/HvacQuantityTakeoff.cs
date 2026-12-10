@@ -122,8 +122,8 @@ namespace HvacAiCadAddin.Commands
                     continue;
                 }
 
-                // Parts of a ducted unit's assembly (HVACAI_UNITPART): a flexible duct counts by the distance between its ends
-                // (the symbol is a zigzag), the transition outlines are fittings like the generated ones.
+                // Parts of a ducted unit's assembly (HVACAI_UNITPART): a flexible duct counts by its centre line
+                // (read from the rungs of the zigzag symbol, so its bends count), the transition outlines are fittings like the generated ones.
                 IList<object> part = VrvUnitReader.ReadValues(entity, UnitSettings.PartApp);
                 string partKind = TakeoffClassifier.UnitPartKind(part);
                 if (partKind == "duct")
@@ -135,7 +135,7 @@ namespace HvacAiCadAddin.Commands
                 {
                     Polyline flex = (Polyline)entity;
                     reading.Curves.Add(new TakeoffCurveInput(entity.Layer,
-                        flex.GetPoint2dAt(0).GetDistanceTo(flex.GetPoint2dAt(flex.NumberOfVertices - 1))) { UnitFlexDuct = true });
+                        FlexDuctCore.CentreLength(HvacFlexDuctCommand.Vertices(flex))) { UnitFlexDuct = true });
                     continue;
                 }
 
