@@ -1,6 +1,6 @@
 # Bàn giao các session Claude Code: hvac_ai (AI_CAD)
 
-**Mới 10/12/2026:** 3 điểm của `HVACDUCTLINE` (nhánh lệch nhau, nhãn chỉ ghi cỡ, nối tiếp ống cũ) đã xong; còn phần ZWCAD và thử tay: mục 4.2 ý 9.
+**Mới 10/12/2026:** 3 điểm của `HVACDUCTLINE` (nhánh lệch nhau, nhãn chỉ ghi cỡ, nối tiếp ống cũ) đã xong trên cả hai CAD; còn thử tay: mục 4.2 ý 9.
 
 **Cập nhật mới nhất: 04/12/2026 chiều, máy `Admin`, session `a05b8068`.** Làm xong trong ngày 04/12 (chi tiết ở mục 4.0):
 - **Sửa lỗi `HVACLOADUNITS` / `HVACPLACEUNITS` thiếu cửa gió của máy giấu trần từ 9 kW** (`b6661ad`, `5c4eaf1`, thử tay T81): phần đọc cụm mẫu
@@ -705,7 +705,7 @@ Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_P
      (hai CAD, AI host) trước khi sửa.
    - Cũng để sau (06/12): `HVACWATERSIZE` nước giải nhiệt nhân 1 + 1/COP thêm lần nữa vào lưu lượng đọc dạng LPM / m³/h của dàn.
 9. **3 điểm của `HVACDUCTLINE` người dùng báo 10/12: ĐÃ LÀM XONG 10/12** (`docs/DUCTLINE_OFFSET_PLAN.md`, N1–N4): nhánh hai bên lệch nhau, nhãn chỉ
-   ghi cỡ ống, ống mới nối tiếp ống cũ theo tâm. Còn lại: build `bin\Zw` và chạy kịch bản ống gió trên ZWCAD (lúc làm ZWCAD đang mở), thử tay T128–T130.
+   ghi cỡ ống, ống mới nối tiếp ống cũ theo tâm. Kịch bản đạt trên cả hai CAD, `bin\Zw` đã build. Còn lại: thử tay T128–T130.
 
 ### 4.3 Trục đứng ống gió và ống nước: ĐÃ LÀM XONG 02/12
 
