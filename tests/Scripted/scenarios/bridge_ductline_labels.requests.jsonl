@@ -1,0 +1,2 @@
+# propose_ductline with the size labels on and no joint with existing ducts.
+{"v":1,"type":"request","id":"duct","tool":"propose_ductline","privacy":"normal","args":{"labels":"size","continue_existing":false}}

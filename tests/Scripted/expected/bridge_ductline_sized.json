@@ -4,9 +4,9 @@
  "same_as": "ductline_sized",
  "checks": [
   {
-   "name": "25 entities, as ductline_sized",
+   "name": "27 entities, as ductline_sized",
    "where": {},
-   "count": 25
+   "count": 27
   }
  ],
  "reply_checks": [
@@ -41,19 +41,19 @@
    }
   },
   {
-   "name": "planned and written: 3 runs, 6 ducts, the elbow and the three transitions, two taps",
+   "name": "planned and written: 3 runs, 8 ducts, the elbow and the three transitions, two taps",
    "id": "sized",
    "data": {
     "planned": {
      "runs": 3,
      "runs_failed": 0,
-     "ducts": 6,
+     "ducts": 8,
      "fittings": 4,
      "tees": 2
     },
     "written": {
      "runs": 3,
-     "ducts": 6,
+     "ducts": 8,
      "fittings": 4,
      "taps": 2,
      "lines_erased": 0,
@@ -88,7 +88,7 @@
       },
       {
        "size": "450x300",
-       "pieces": 1
+       "pieces": 2
       },
       {
        "size": "500x300",
@@ -96,7 +96,7 @@
       },
       {
        "size": "600x300",
-       "pieces": 1
+       "pieces": 2
       }
      ]
     }

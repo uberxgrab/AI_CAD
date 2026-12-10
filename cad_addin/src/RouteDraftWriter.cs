@@ -15,6 +15,9 @@ namespace HvacAiCadAddin.Routes
 
         /// <summary>The points the pipes end at (unit ports or insertion points), in unit order.</summary>
         public List<Vec2> Points = new List<Vec2>();
+
+        /// <summary>The picked trunk line this tree replaces (line mode), or null.</summary>
+        public ObjectId Line = ObjectId.Null;
     }
 
     // Writes the HVACROUTEDRAFT result in one transaction (one undo group): one LWPOLYLINE per tree piece
@@ -23,7 +26,8 @@ namespace HvacAiCadAddin.Routes
     // units of the run and the units at the piece's ends). Earlier drafts of the same kind are erased first
     // (DraftReplace.ShouldErase): those touching a unit point, those ending at a selected unit (also at a port
     // picked elsewhere since) and whole earlier runs whose units are all selected again, so running the
-    // command again on the same units replaces them.
+    // command again on the same units replaces them. The trunk line picked in the line mode is erased in the same
+    // transaction (user decision 10/12).
     internal static class RouteDraftWriter
     {
         /// <summary>A draft piece this close to a unit point (mm) counts as touching it.</summary>
@@ -85,14 +89,17 @@ namespace HvacAiCadAddin.Routes
         /// Erases the earlier drafts (entities carrying the HVACAI_DRAFT xdata) of the written kinds that
         /// <see cref="DraftReplace.ShouldErase"/> picks, then writes the new trees tagged with a <see cref="DraftTag"/>.
         /// <paramref name="unitHandles"/> are the handles of the units in the order of each set's
-        /// <see cref="RouteDraftSet.Points"/>. Returns false (writing nothing) when there is nothing to write.
+        /// <see cref="RouteDraftSet.Points"/>. The picked trunk lines the trees follow are erased too (<paramref name="trunks"/>),
+        /// except on a locked layer (<paramref name="lockedTrunks"/>). Returns false (writing nothing) when there is nothing to write.
         /// </summary>
         internal static bool Write(
             Database db, ObjectId spaceId, IList<RouteDraftSet> sets, IList<Vec2> unitPoints, IList<string> unitHandles,
-            IEnumerable<ObjectId> earlier, out int written, out int erased)
+            IEnumerable<ObjectId> earlier, out int written, out int erased, out int trunks, out int lockedTrunks)
         {
             written = 0;
             erased = 0;
+            trunks = 0;
+            lockedTrunks = 0;
             int pieces = 0;
             foreach (RouteDraftSet set in sets)
                 pieces += set.Result.Polylines.Count;
@@ -118,6 +125,16 @@ namespace HvacAiCadAddin.Routes
                 }
 
                 erased = EraseEarlier(transaction, earlier, kinds, unitPoints, selected);
+                HashSet<ObjectId> lines = new HashSet<ObjectId>();
+                foreach (RouteDraftSet set in sets)
+                {
+                    if (set.Line.IsNull || !set.Result.AlongTrunk || !lines.Add(set.Line))
+                        continue;
+                    if (EraseTrunk(transaction, set.Line))
+                        trunks++;
+                    else
+                        lockedTrunks++;
+                }
 
                 BlockTableRecord space = (BlockTableRecord)transaction.GetObject(spaceId, OpenMode.ForWrite);
                 foreach (RouteDraftSet set in sets)
@@ -141,6 +158,19 @@ namespace HvacAiCadAddin.Routes
             }
 
             return written > 0;
+        }
+
+        // False when the line stays because its layer is locked. A line that was an earlier draft may be gone already.
+        private static bool EraseTrunk(Transaction transaction, ObjectId id)
+        {
+            if (id.IsErased)
+                return true;
+            Entity entity = (Entity)transaction.GetObject(id, OpenMode.ForRead);
+            if (((LayerTableRecord)transaction.GetObject(entity.LayerId, OpenMode.ForRead)).IsLocked)
+                return false;
+            entity.UpgradeOpen();
+            entity.Erase();
+            return true;
         }
 
         private static void AddPolyline(Transaction transaction, Database db, BlockTableRecord space, List<Vec2> line, DraftTag tag)

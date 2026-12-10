@@ -70,6 +70,11 @@ namespace BridgeCoreTests
             Check.Equal("flex_diameter 49", "bad_args", duct("{\"flex_diameter\":49}"));
             Check.Equal("flex_diameter 1251", "bad_args", duct("{\"flex_diameter\":1251}"));
             Check.Equal("flex_to_terminals not a bool", "bad_args", duct("{\"flex_to_terminals\":\"yes\"}"));
+            Check.Equal("labels size", "ack", duct("{\"labels\":\"size\",\"continue_existing\":false}"));
+            Check.Equal("labels size_flow with calculate", "ack", duct("{\"size_mode\":\"calculate\",\"labels\":\"size_flow\"}"));
+            Check.Equal("labels size_flow without calculate", "bad_args", duct("{\"labels\":\"size_flow\"}"));
+            Check.Equal("labels unknown", "bad_args", duct("{\"labels\":\"flow\"}"));
+            Check.Equal("continue_existing not a bool", "bad_args", duct("{\"continue_existing\":\"no\"}"));
             BridgeWork work;
             BridgeDuctLineArgs last = null;
             BridgeDuctLineArgs flex = null;
@@ -553,6 +558,10 @@ namespace BridgeCoreTests
             Check.Equal("bad drain target", "bad_args", Code(hub, "propose_routes", "{\"drain_target\":\"x\"}"));
             Check.Equal("power point without power_target", "bad_args", Code(hub, "propose_routes", "{\"power_point\":[1,2]}"));
             Check.Equal("unknown mode", "bad_args", Code(hub, "propose_routes", "{\"mode\":\"fastest\"}"));
+            Check.Equal("trunk line mode", "ack", Answer(hub, "propose_routes", "{\"mode\":\"line\",\"target\":\"pick\",\"drain_target\":\"pick\"}"));
+            Check.Contains("trunk line mode with a shaft", Answer(hub, "propose_routes", "{\"mode\":\"line\",\"target\":\"shaft\"}"), "picks or draws the trunk");
+            Check.Equal("trunk line mode with a drain point", "bad_args",
+                Code(hub, "propose_routes", "{\"mode\":\"line\",\"drain_target\":\"point\",\"drain_point\":[1,2]}"));
             Check.Equal("unknown port mode", "bad_args", Code(hub, "propose_routes", "{\"port_mode\":\"centre\"}"));
             Check.Equal("negative stub", "bad_args", Code(hub, "propose_routes", "{\"min_stub\":-1}"));
             Check.Equal("full", "ack", Answer(hub, "propose_routes",

@@ -1,6 +1,6 @@
 {
  "scenario": "qto_units_ducted",
- "about": "HVACQTO counts the unit-families output (unit-families plan U6): the drawing of units_ducted (FCU-DUCT, bedroom R1 5.94 kW: FCU-7.1 kW with its assembly of variant 1) after one HVACPLACEUNITS run, then HVACQTO on everything; the drawing is not changed by HVACQTO (11 entities). The workbook (dumped as qto_units_ducted.<cad>.xml): the ducted indoor unit by its family wording, the boxes by their size in the name (Sa box-500x800x400, Ra box-500x900x400), the supply diffuser and the return grille by true name plus the size of their dynamic state (Visibility1 = 600x600), the two flexible ducts as metres in the other-pipes group, one row per supply / return layer: counted by the distance between their two ends (1500 mm each, the zigzag symbol is longer), not by the polyline length. No REC_ duct block stands in this variant, so no duct area is added (the template's REC_ blocks of the assembly would count as ducts by Distance3, like any REC_ block). Draft parts (HVACAI_UNITPARTDRAFT) are never counted.",
+ "about": "HVACQTO counts the unit-families output (unit-families plan U6): the drawing of units_ducted (FCU-DUCT, bedroom R1 5.94 kW: FCU-7.1 kW with its assembly of variant 1) after one HVACPLACEUNITS run, then HVACQTO on everything; the drawing is not changed by HVACQTO (11 entities). The workbook (dumped as qto_units_ducted.<cad>.xml): the ducted indoor unit by its family wording, the boxes by their size in the name (Sa box-500x800x400, Ra box-500x900x400), the supply diffuser and the return grille by true name plus the size of their dynamic state (Visibility1 = 600x600), the two flexible ducts as metres in the other-pipes group, one row per supply / return layer: counted by the centre line read from the rungs of the symbol (1421 and 1571 mm; the first and last vertex are 1500 mm apart on one side of the duct), not by the polyline length. No REC_ duct block stands in this variant, so no duct area is added (the template's REC_ blocks of the assembly would count as ducts by Distance3, like any REC_ block). Draft parts (HVACAI_UNITPARTDRAFT) are never counted.",
  "checks": [
   {
    "name": "drawing unchanged: 2 outlines, 2 labels, 1 unit, 6 parts",
@@ -70,7 +70,7 @@
    ]
   },
   {
-   "name": "supply flexible duct: 1.5 m",
+   "name": "supply flexible duct: 1.421 m",
    "sheet": "DIEU HOA THONG GIO",
    "row": [
     null,
@@ -78,11 +78,11 @@
     null,
     null,
     "m",
-    1.5
+    1.421
    ]
   },
   {
-   "name": "return flexible duct: 1.5 m",
+   "name": "return flexible duct: 1.571 m",
    "sheet": "DIEU HOA THONG GIO",
    "row": [
     null,
@@ -90,7 +90,7 @@
     null,
     null,
     "m",
-    1.5
+    1.571
    ]
   }
  ]

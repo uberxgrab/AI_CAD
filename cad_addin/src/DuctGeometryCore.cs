@@ -978,6 +978,8 @@ namespace HvacAiCadAddin.Ducts
     {
         public bool Ok;
         public string Error;
+        /// <summary>The segment named by "too short for the fittings at its ends", else -1.</summary>
+        public int FailedSegment = -1;
         public readonly List<RouteStraight> Straights = new List<RouteStraight>();
         public readonly List<RouteFitting> Fittings = new List<RouteFitting>();
         /// <summary>How much the previous duct shrinks at its open end (0 when none).</summary>
@@ -1139,6 +1141,7 @@ namespace HvacAiCadAddin.Ducts
                     else
                     {
                         double need = outTake[violation] + inTake[violation + 1];
+                        result.FailedSegment = violation;
                         result.Error = "Segment " + (violation + 1) + " is too short for the fittings at "
                             + "its ends: " + Format(length[violation]) + " mm between points, "
                             + Format(need) + " mm needed.";

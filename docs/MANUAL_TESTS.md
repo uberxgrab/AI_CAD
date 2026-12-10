@@ -451,7 +451,7 @@ dialog, osnap và các lựa chọn khác mặc định** đều phải thử ta
 
 - Các bước: chọn các dàn lạnh của một hệ; `HVACPLACEODU`; xem HP đề xuất (tỉ lệ 50–130%), bấm điểm đặt (thử `Rotate90`);
   chạy lại với `Replace`. Thử tổng index > 1500 (60 HP).
-- Mong đợi: block `ODU-n HP` (chỉ HP chẵn 6-60; trên 24 HP là cụm 2-3 module, xem T125) và nhãn; xdata `HVACAI_ODU`; trên 60 HP chỉ in
+- Mong đợi: block `ODU-n HP` (chỉ HP chẵn 6-60; trên 24 HP là cụm 2-3 module, xem T131) và nhãn; xdata `HVACAI_ODU`; trên 60 HP chỉ in
   đề xuất chia hệ.
 - Tự động: `OduRiserCoreTests`, `OduRiserCoreTests/Acad`.
 
@@ -1146,7 +1146,7 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 - Điều kiện: bản vẽ của T68-T71 (dàn treo tường local, máy giấu trần cùng cụm hộp gió, dàn nóng local), thêm một dàn lạnh VRV treo tường / giấu trần.
 - Các bước và mong đợi:
   1. Chọn tất cả rồi `HVACQTO` (hoặc `export_boq`): bảng khối lượng có dòng "Dàn lạnh VRV treo tường / giấu trần nối ống gió Inverter n kW", "Dàn lạnh cục bộ ... n kW" (máy treo tường local theo kW trong thẻ, mỗi cỡ một dòng), "Dàn nóng máy lạnh cục bộ Inverter n kW" (OU-NIV) và, nếu chọn `HeatPump`, "... bơm nhiệt n kW".
-  2. Máy giấu trần có cụm: dòng "Hộp gió cấp / hồi W x L x H mm", "Van điều chỉnh lưu lượng gió (VCD)", "Miệng gió cấp / hồi <tên block> 600 x 600 mm" đủ số lượng; ống mềm là hai dòng "Ống gió mềm cấp" / "hồi" (mét) ở nhóm "ống khác", tính theo khoảng cách hai đầu (1,5 m mỗi ống mềm mặc định), không phải độ dài nét ngoằn ngoèo; đoạn ống gió cứng `REC_` của cụm tính vào diện tích ống gió như mọi ống `REC_`, không thành dòng thiết bị.
+  2. Máy giấu trần có cụm: dòng "Hộp gió cấp / hồi W x L x H mm", "Van điều chỉnh lưu lượng gió (VCD)", "Miệng gió cấp / hồi <tên block> 600 x 600 mm" đủ số lượng; ống mềm là hai dòng "Ống gió mềm cấp" / "hồi" (mét) ở nhóm "ống khác", tính theo đường tâm ống (khoảng 1,4-1,6 m mỗi ống mềm mặc định), không phải độ dài nét ngoằn ngoèo; đoạn ống gió cứng `REC_` của cụm tính vào diện tích ống gió như mọi ống `REC_`, không thành dòng thiết bị.
   3. Không đếm hai lần: một dàn lạnh VRV cassette vẫn một dòng cũ ("Dàn lạnh VRV Cassette âm trần Inverter n kW"); mỗi bộ phận của cụm chỉ một dòng.
   4. Trong cửa sổ `HVACLOADUNITS` đang duyệt (chưa Commit) chọn tất cả rồi `HVACQTO`: dàn và chi tiết NHÁP không được đếm, dòng lệnh báo "Review drafts skipped"; sau Commit thì đếm đủ.
 - Tự động: `HvacQtoCoreTests` (cách ghi dòng, gộp dòng, REC_, ống mềm), kịch bản `qto_units_ducted`, `qto_units_wall`, `qto_units_local` (AutoCAD và ZWCAD); cần người: bản nháp trong cửa sổ duyệt, bản vẽ thật nhiều phòng, mở file Excel xem công thức.
@@ -1236,19 +1236,34 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 
 ## Phần 15. Ống gió mềm (P2 của `docs/AI_EDIT_FLEX_PLAN.md`, 04/12)
 
-### T82. `HVACFLEXDUCT`: vẽ ống mềm bằng các lần pick (AutoCAD 2023 và ZWCAD 2026)
+### T82. `HVACFLEXDUCT`: vẽ ống mềm qua nhiều điểm uốn (AutoCAD 2023 và ZWCAD 2026)
 - [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
 - Ghi chú:
 
 - Điều kiện: bản vẽ có một `VCD D250` và một miệng gió cấp trên lớp `EIA_1 SUPPLY AIR` (chèn từ template), osnap bật như bạn thường dùng.
 - Các bước và mong đợi:
-  1. `HVACFLEXDUCT`, pick đầu ống ở miệng VCD, pick cuối ở miệng gió, Enter ở câu hỏi đường kính: mặc định là 250 (đọc từ tên `VCD D250`); ống mềm hình zíc-zắc giống ống mềm mẫu trong template, rộng 250, trên lớp `EIA_1 SUPPLY AIR`; dòng lệnh báo chiều dài (khoảng cách hai đầu) và part `x1`.
-  2. Lặp lại, ở câu hỏi điểm cuối gõ `B` (Bend), pick điểm gấp rồi điểm cuối, gõ 200: ống đi thẳng, uốn cung tròn tại điểm gấp rồi đi thẳng tới điểm cuối; các thanh ngang luôn vuông góc với hướng ống.
-  3. Pick đầu ở chỗ trống (không có đối tượng): lệnh hỏi `[Supply/Return]`; chọn Return thì ống nằm trên `EIA_1 RETURN AIR`.
-  4. Vẽ một ống dài hơn 3000 mm hoặc ngắn hơn 300 mm: vẫn vẽ, kèm cảnh báo trên dòng lệnh.
-  5. `HVACQTO` chọn tất cả: các ống vừa vẽ được đếm trong dòng "Ống gió mềm cấp / hồi" theo khoảng cách hai đầu. Một lần `U` xoá một ống vừa vẽ.
-  6. Pick đầu ở hộp gió của một dàn giấu trần đã đặt (`HVACPLACEUNITS`): ống nhận phòng / số dàn của dàn đó; `move_unit` (hoặc MOVE cả cụm qua bridge) mang ống theo.
-- Tự động: kịch bản `flexduct` (VCD -> miệng gió, rồi `HVACQTO`), `flexduct_bend`; cần người: pick thật, osnap, phím `B`, câu hỏi đường kính / Supply-Return.
+  1. `HVACFLEXDUCT`: dòng lệnh hiện `[Line/Diameter]` (các bước sau hiện `[Undo/Diameter]`). Pick đầu ống ở miệng VCD: dòng lệnh báo đường kính 250 lấy từ VCD. Rê chuột: cả ống zíc-zắc màu xanh chạy theo con trỏ.
+  2. Pick 2-3 điểm uốn rồi điểm cuối ở miệng gió, nhấn Enter: ống đi qua các điểm, góc bo cung tròn bán kính D, nằm trên `EIA_1 SUPPLY AIR`, giống hình xem trước; hình xem trước biến mất.
+  3. Lặp lại, giữa chừng gõ `U`: điểm vừa pick mất, hình xem trước lùi lại. Gõ `D` rồi 200: hình xem trước đổi bề rộng.
+  4. Nhấn Esc khi đang pick: không vẽ gì, không còn hình tạm trên màn hình.
+  5. Bật ORTHO (F8), bật osnap, gõ toạ độ `@1000,0`: hình xem trước và ống vẽ ra trùng nhau. Xoay UCS 30 độ rồi vẽ lại: ống nằm đúng chỗ pick.
+  6. Pick đầu ở chỗ trống: sau Enter lệnh hỏi `[Supply/Return]`; chọn Return thì ống nằm trên `EIA_1 RETURN AIR`.
+  7. Ống dài hơn 3000 mm hoặc ngắn hơn 300 mm theo đường tâm, hoặc góc gấp hơn D/2: vẫn vẽ, kèm cảnh báo.
+  8. `HVACQTO`: ống được đếm theo đường tâm (ống chữ L 1500 + 1500, D250: khoảng 2,89 m). Một `U` xoá ống vừa vẽ.
+  9. Pick đầu ở hộp gió của một dàn giấu trần đã đặt (`HVACPLACEUNITS`): ống nhận phòng / số dàn của dàn đó; `move_unit` mang ống theo.
+- Tự động: kịch bản `flexduct`, `flexduct_bend`, `flexduct_points`; cần người: hình xem trước, osnap, ORTHO, UCS, các phím tắt.
+
+### T125. `HVACFLEXDUCT`, chế độ `[Line]`: men theo đường có sẵn (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi:
+  1. Vẽ một LINE 1500 mm, `HVACFLEXDUCT`, gõ `L`, chọn đường đó: ống mềm nằm đúng trên đường (tâm ống trùng đường), đường gốc bị xoá; lệnh hỏi đường tiếp theo.
+  2. Chọn tiếp một polyline gấp khúc, một polyline có cung, một arc, một spline: ống theo đúng hình. Bấm trượt ra chỗ trống: lệnh hỏi lại. Enter để thoát.
+  3. Đường nằm trên lớp gió thì ống giữ lớp đó; nếu không, lệnh hỏi `[Supply/Return]` một lần cho cả lượt.
+  4. Chọn đường khép kín, ống mềm đã vẽ, hoặc đường trên lớp khoá: lệnh từ chối và nói lý do, không xoá gì.
+  5. Một `U`: các ống mất và các đường gốc trở lại.
+- Tự động: kịch bản `flexduct_line`; cần người: chọn bằng chuột, `U`.
 
 ### T83. Ống mềm của cụm máy và nút Reconnect flex ducts (AutoCAD 2023 và ZWCAD 2026)
 - [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
@@ -1569,9 +1584,47 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 
 - Các bước và mong đợi: (1) bấm vào một ô (ô hiện hành) rồi ẩn đúng cột chứa ô đó, cả khi đang chọn nhiều dòng: không có lỗi hay ngoại lệ, bảng vẫn dùng được. (2) Ẩn cột Family rồi nhờ AI `review_edit` đổi họ của một phòng: AI vẫn sửa được, dàn đổi theo; hiện lại cột thì thấy giá trị mới.
 
-## Phần 23. Cụm dàn nóng nhiều module của `HVACPLACEODU` (11/12)
+## Phần 23. Ống ra khỏi cổng đúng hướng (`HVACROUTEDRAFT`, 10/12)
 
-### T125. `HVACPLACEODU` 26-60 HP: cụm module, `Replace`, cụm đã copy (AutoCAD 2023 và ZWCAD 2026)
+### T126. Đoạn ra thẳng 500 mm và đi vòng qua dàn (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: vài dàn `FCU-16 kW` và `FCU-7.1 kW` đã chọn cổng ga và nước ngưng (ống ra theo -X của block), có dàn xoay 90 độ và dàn lật; tích cả Refrigerant và Drain.
+- Các bước và mong đợi: (1) bấm đích ở phía SAU dàn (ngược hướng ra), bản vẽ có phòng `HVAC-ROOM`, kiểu "Along corridors": ống ga và nước ngưng ra thẳng ít nhất 500 mm theo hướng đã chọn rồi vòng qua bên cạnh dàn, không chạy xuyên thân dàn, không có khấc nhỏ ngay sau cổng. (2) Lặp lại với ba kiểu còn lại và trên bản vẽ không có phòng: hướng ra vẫn đúng. (3) Đích ở phía trước và bên cạnh: không có đoạn vòng thừa. (4) Đổi ô "Straight pipe out of a port (mm)" thành 800: đoạn ra dài hơn, lần chạy sau vẫn nhớ 800; chọn "Insertion point" thì ô này mờ đi. (5) Hai dàn quay mặt vào nhau cách khoảng 600 mm: đoạn ra ngắn lại nhưng đúng hướng, command line có cảnh báo "less than 500 mm of straight pipe", bản xem trước có vòng tròn đỏ ở cổng. (6) Chạy `HVACREFRIG` và `HVACDRAIN` trên bản nháp: đoạn ra còn giữ hướng.
+
+### T127. Trục chính chọn hoặc vẽ bằng tay (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: vài dàn lạnh ở hai bên hành lang, có hai dàn đối diện nhau và một dàn quay lưng vào hành lang; một LINE và một polyline chữ L vẽ dọc hành lang.
+- Các bước và mong đợi: (1) `HVACROUTEDRAFT`, "Tree mode" = "Along a trunk line I pick or draw": ô "Trunk direction" và các ô chi phí hành lang mờ đi. OK, bấm polyline chữ L gần đầu ống đứng: bản xem trước có trục đúng theo đường, dàn nối vuông góc vào trục, đuôi trục sau dàn cuối bị cắt, câu hỏi có "erase the picked trunk line". (2) Trả lời No: đường gốc còn nguyên. Chạy lại, Yes: đường gốc mất, `U` một lần trả lại đường gốc và xóa bản nháp. (3) Gõ `D` (Draw): vẽ 3-4 điểm, đường màu vàng chạy theo chuột và luôn ngang / dọc, bắt điểm (osnap) dùng được, `U` lùi một điểm, Enter kết thúc; vẽ quay ngược lại đường vừa vẽ thì bị từ chối và vẽ tiếp được. (4) Bấm đường có cung tròn, đường xiên quá 10 độ, đường khép kín: có thông báo và hỏi lại. (5) Tích "Pick or draw a separate trunk for the drain": lệnh hỏi thêm trục nước ngưng. (6) UCS xoay: bấm gần đầu nào thì đầu đó là gốc. (7) Đường gốc trên layer khóa: bản nháp vẫn vẽ, đường gốc giữ lại và có thông báo. (8) Chạy `HVACREFRIG` trên bản nháp: có bộ chia ga tại các điểm nối.
+
+## Phần 24. `HVACDUCTLINE`: nhánh lệch nhau, nhãn cỡ, nối tiếp ống cũ (`docs/DUCTLINE_OFFSET_PLAN.md`, 10/12)
+
+### T128. Hai nhánh hai bên lệch nhau (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: mạng nét đơn từng báo lỗi "Segment 4 is too short ... 102 mm between points, 325 mm needed"; nếu không còn thì vẽ ống chính dài có các cặp nhánh hai bên lệch nhau khoảng 60, 100, 200 và 500 mm.
+- Các bước và mong đợi: `HVACDUCTLINE`, tính theo lưu lượng. Không còn tuyến đỏ ở chỗ nhánh lệch; ống chính giữ cỡ lớn qua cả cặp nhánh rồi mới có côn, côn không đè lên tap; mỗi nhánh thẳng đúng nét đã vẽ, không bị xiên. Dòng lệnh có câu "keeps ... instead of ..." ở các chỗ đó.
+
+### T129. Nhãn chỉ ghi cỡ ống (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) Chế độ tính theo lưu lượng, hộp thoại thứ hai: tích "Label the ducts...", "Label text" = "Size only": nhãn là `500x400`, mỗi đoạn thẳng cùng cỡ một nhãn. (2) Chọn "Size and airflow": nhãn `500x400 / 3600 CMH` như trước. (3) Chế độ tag hoặc một cỡ: tích "Label the duct sizes" ở hộp thoại đầu thì có nhãn cỡ; bỏ tích thì không có nhãn. Chọn chế độ tính theo lưu lượng thì ô này mờ đi. Lần chạy sau vẫn nhớ lựa chọn.
+
+### T130. Vẽ tiếp từ ống đã có (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: một ống đã vẽ, đầu cuối còn trống; các nét mới bắt đầu gần đầu ống đó, lệch ngang khoảng 50-100 mm, có nhánh và có chỗ rẽ.
+- Các bước và mong đợi: (1) `HVACDUCTLINE` với các nét mới, bấm gần đầu nét: preview có ống mới trùng tâm ống cũ và sát mặt ống; các nhánh giữ nguyên đường. (2) Cỡ khác ống cũ: có côn đều hai bên ngay mặt nối. (3) `U` một lần: ống mới mất, ống cũ không đổi. (4) Bỏ tích "Continue an existing duct at the start": ống mới nằm đúng nét vẽ. (5) Thử khi UCS đang xoay.
+
+## Phần 25. Cụm dàn nóng nhiều module của `HVACPLACEODU` (11/12)
+
+### T131. `HVACPLACEODU` 26-60 HP: cụm module, `Replace`, cụm đã copy (AutoCAD 2023 và ZWCAD 2026)
 - [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
 - Ghi chú:
 

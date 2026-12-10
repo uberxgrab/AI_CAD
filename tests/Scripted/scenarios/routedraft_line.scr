@@ -1,0 +1,14 @@
+; HVACROUTEDRAFT in the line mode (routedraft_line.settings) with a separate drain trunk: every block selected, the trunk
+; polyline picked near its riser end (it is erased), the drain trunk drawn from 11500,6500 (the second point is 100 mm off
+; the horizontal and is straightened, the third one is taken back with Undo), then Yes.
+HVACROUTEDRAFT
+ALL
+
+11000,500.909
+Draw
+11500,6500
+900,6600
+900,9000
+Undo
+
+Yes

@@ -1,0 +1,6 @@
+; HVACFLEXDUCT through two bend points (flexduct_points.settings), nothing at the ends: the role return gives the layer; then HVACQTO counts the
+; centre line.
+HVACFLEXDUCT
+HVACQTO
+ALL
+

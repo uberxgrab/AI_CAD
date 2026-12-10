@@ -108,8 +108,8 @@ The add-in registers these commands in `cad_addin/src/`:
 | `HVACROOMS` | Rooms from a selected floor plan and ticked wall layers (separate python.exe); default is the review window. |
 | `HVACLOAD` | Area x W/m² x safety factor per room (PLACEHOLDER table); writes `HVACAI_LOAD` xdata and a CSV. |
 | `HVACPLACEUNITS` | Chooses indoor units of 9 families per room from the load and places them (ducted units with template assemblies, `HVACAI_UNITPART`). |
-| `HVACFLEXDUCT` | (P2 04/12, `docs/AI_EDIT_FLEX_PLAN.md`) One flexible duct as the template's zigzag (`FlexDuctCore`, also used by the assembly placement and the `HVACLOADUNITS` op / button `reconnect_flex`): picks start, end or `[Bend]`, diameter (default from a `VCD D<n>`), layer from the picked object; tagged `HVACAI_UNITPART` flex so `HVACQTO` counts its chord. Scenarios `flexduct`, `flexduct_bend`, `loadunits_reconnect` pass on both CADs; picks need T82-T83. |
-| `HVACROUTEDRAFT` | Rough orthogonal trees from units to a target or shaft (unit port offsets are ASSUMPTIONS unless picked). |
+| `HVACFLEXDUCT` | Flexible ducts as the template's zigzag (`FlexDuctCore`): start + many bend points with a live preview, or `[Line]` follows a drawn line and erases it; `HVACQTO` counts the centre line (scenarios pass on both CADs 10/12; manual T82, T125). |
+| `HVACROUTEDRAFT` | Rough orthogonal trees from units to a target or shaft (unit port offsets are ASSUMPTIONS unless picked); every mode leaves a port straight along its direction for 500 mm (dialog) and goes round the unit (10/12; manual T126); mode "line" joins the units to a trunk the user picks (erased on Yes) or draws (10/12; manual T127). |
 | `HVACPLACEODU` | Places the VRV outdoor unit for selected indoor units (6-60 HP, above 24 HP as the template's 2-3 module blocks with one label), or one plan-view outdoor unit per local indoor unit. |
 | `HVACRISER` | Multi-floor refrigerant riser: cumulative index, sizes, refnets, markers and schedule. |
 | `HVACREVIEW` | Room review window (drafts on `HVAC-ROOM-DRAFT`, palette is only a view; Commit/Cancel). |
@@ -143,9 +143,10 @@ manually. Counts and history: `docs/TESTING.md` ("Latest counts").
    - `docs/UNIT_SPACING_PLAN.md` (unit spacing): S0-S7 done; left: S8 scenarios + S9 two-CAD run on machine Admin; manual T92-T98.
    - `docs/REVIEW_REOPEN_PLAN.md` (`HVACREVIEW` reopen): V1-V5 done; left: scenarios `review_reopen`, `review_reopen_cancel`, `bridge_rooms_reopen`, `bridge_rooms_reopen_cancel`, `bridge_rooms_reopen_refused` not run; manual T99-T101.
    - `docs/ROOM_ORDER_PLAN.md` (room order, floor ids): O0-O5 done; left: regenerate scripted expectations with `R<n>` / `U<n>` ids on machine Admin; manual T107-T112.
-   - `docs/UNIT_FACING_PLAN.md` (unit row facing): F0-F4 done; left: run scenarios `units_ducted_rows_face`, `units_ducted_rows_back`, `units_cassette_rows_back`, `loadunits_set_facing` and regenerate `routedraft` / `bridge_routes` expectations on machine Admin; manual T103-T105.
-   - `docs/DUCTLINE_FIX_PLAN.md` (`HVACDUCTLINE` inline diffusers, reducer clear of the tap, optional flex at every diffuser end): L1-L8 done 07/12; left: scenario `ductline_flex` + regenerate `ductline` / `ductline_sized` / `bridge_ductline` expectations, run on machine Admin; manual T115-T117.
-   - `docs/UNIT_BACKGAP_PLAN.md` (back-to-back row gap `gap_back_mm`, hideable HVACLOADUNITS columns, total unit kW): B1-B5 done; left: run scenarios `units_ducted_rows_back_gap`, `units_ducted_rows_face_gap`, `units_cassette_rows_back_gap`, `loadunits_set_gap_back` on machine Admin, regenerate the host brief; manual T118-T124.
+   - `docs/UNIT_FACING_PLAN.md` (unit row facing): F0-F4 done; left: run scenarios `units_ducted_rows_face`, `units_ducted_rows_back`, `units_cassette_rows_back`, `loadunits_set_facing` on machine Admin (`routedraft` / `bridge_routes` expectations regenerated 10/12); manual T103-T105.
+   - `docs/DUCTLINE_FIX_PLAN.md` (`HVACDUCTLINE` inline diffusers, reducer clear of the tap, optional flex at every diffuser end): L1-L8 done 07/12, its scenarios pass on both CADs 10/12; left: manual T115-T117.
+   - `docs/DUCTLINE_OFFSET_PLAN.md` (`HVACDUCTLINE` offset opposite branches, size-only labels, continuing an existing duct on its centre line): N1-N4 done 10/12, scenarios pass on both CADs; left: manual T128-T130.
+   - `docs/UNIT_BACKGAP_PLAN.md` (back-to-back row gap `gap_back_mm`, hideable HVACLOADUNITS columns, total unit kW): B1-B5 done; left: run scenarios `units_ducted_rows_back_gap`, `units_ducted_rows_face_gap`, `units_cassette_rows_back_gap`, `loadunits_set_gap_back` on machine Admin (host brief regenerated 10/12); manual T118-T124.
 4. Define a common MEP object/quantity schema before expanding takeoff. Replace the placeholder W/m² values when the user sends
    their table. Establish labelled drawing-error examples before adding AI prediction.
 

@@ -1,0 +1,19 @@
+{
+ "scenario": "ductline_offset",
+ "about": "HVACDUCTLINE, calculate mode, 1500 CMH at each of three ends (docs/DUCTLINE_OFFSET_PLAN.md N1, N2): the main 0,0 -> 12000,0 has a branch up at 5000 and one down at 5102. The table gives the 102 mm between them a smaller size than the 750x300 from the fan; the reducer does not fit there (375 mm), so the piece keeps 750x300 and the reducer stands 300 mm (500 / 2 + 50) after the second branch. Both taps are on the walls of the 750 duct (y = +-375). The labels carry the size only, one per straight stretch of one size.",
+ "checks": [
+  {"name": "16 entities: 6 ducts, 2 taps, 1 reducer, 4 labels, 3 single lines", "where": {}, "count": 16},
+  {"name": "the single lines are kept", "where": {"type": "LINE", "layer": "ROUGH"}, "count": 3},
+  {"name": "main from the fan, 4500 CMH", "where": {"block": "REC_750x300", "layer": "EIA_1 SUPPLY AIR", "pos": [0, 0, 0], "rot": 0, "dyn": {"Distance3": 5000}, "xdata": {"HVACAI_FLOW": [4500, 0.78, 5.56]}}, "count": 1},
+  {"name": "between the branches: 750x300 kept, 3000 CMH at 3.70 m/s", "where": {"block": "REC_750x300", "layer": "EIA_1 SUPPLY AIR", "pos": [5000, 0, 0], "rot": 0, "dyn": {"Distance3": 102}, "xdata": {"HVACAI_FLOW": [3000, 0.36, 3.7]}}, "count": 1},
+  {"name": "after the second branch, before the reducer", "where": {"block": "REC_750x300", "layer": "EIA_1 SUPPLY AIR", "pos": [5102, 0, 0], "rot": 0, "dyn": {"Distance3": 300}}, "count": 1},
+  {"name": "main after the reducer (5402 + 375)", "where": {"block": "REC_500x300", "layer": "EIA_1 SUPPLY AIR", "pos": [5777, 0, 0], "rot": 0, "dyn": {"Distance3": 6223}, "xdata": {"HVACAI_FLOW": [1500, 0.25, 2.78]}}, "count": 1},
+  {"name": "upper branch on its own line", "where": {"block": "REC_500x300", "layer": "EIA_1 SUPPLY AIR", "pos": [5000, 625, 0], "rot": 90, "dyn": {"Distance3": 2375}}, "count": 1},
+  {"name": "lower branch on its own line", "where": {"block": "REC_500x300", "layer": "EIA_1 SUPPLY AIR", "pos": [5102, -625, 0], "rot": 270, "dyn": {"Distance3": 2375}}, "count": 1},
+  {"name": "two taps", "where": {"type": "LWPOLYLINE", "layer": "EIA_1 SUPPLY AIR", "xdata": {"HVACAI_FITTING": ["TAP", "500x300"]}}, "count": 2},
+  {"name": "one reducer", "where": {"type": "LWPOLYLINE", "layer": "EIA_1 SUPPLY AIR", "xdata": {"HVACAI_FITTING": ["TRANSITION", "750x300>500x300"]}}, "count": 1},
+  {"name": "1 labels with the size only", "where": {"type": "MTEXT", "layer": "EIA_1 Airflow+velocity", "text": "750x300"}, "count": 1},
+  {"name": "3 labels with the size only", "where": {"type": "MTEXT", "layer": "EIA_1 Airflow+velocity", "text": "500x300"}, "count": 3},
+  {"name": "no label with an airflow", "where": {"type": "MTEXT", "layer": "EIA_1 Airflow+velocity", "text": "re:.*CMH.*"}, "count": 0}
+ ]
+}

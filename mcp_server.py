@@ -375,7 +375,8 @@ def propose_ductline(default_size: str | None = None, default_layer: str | None 
                      terminals: list[dict] | None = None, flex_to_terminals: bool | None = None,
                      flex_mm: float | None = None, flex_diameter: float | None = None,
                      session: int | None = None, privacy_mode: str | None = None,
-                     ctx: Context | None = None) -> CadToolResult:
+                     ctx: Context | None = None, labels: str | None = None,
+                     continue_existing: bool | None = None) -> CadToolResult:
     """HVACDUCTLINE on the single-line ducts of ONE system the user selected in CAD: CAD asks the user to PICK THE
     FAN / AHU END of the network, then previews the duct blocks and fittings and asks Yes/No (one undo group).
     Sizes come from HVACNORM tags; untagged lines get default_size (e.g. 300x300, D250); runs of unknown system go
@@ -390,12 +391,15 @@ def propose_ductline(default_size: str | None = None, default_layer: str | None 
     listed). Calculated ducts carry HVACAI_FLOW (check them later with the user's HVACDUCTCHECK).
     flex_to_terminals: a straight flexible duct of flex_mm (300-3000, default 1500) at every diffuser end; diameter
     from the sizing table in calculate mode, else flex_diameter (default 250).
+    labels = none | size ("500x400") | size_flow ("500x400 / 3600 CMH", calculate only); default none, in calculate the
+    user's last choice. continue_existing (default true): when an existing duct ends at the start of the lines, the new
+    ducts are moved onto its centre line and joined to it, with a reducer to another size (named in `reports`).
     Returns runs drawn / failed with reasons and `answer` (yes / no / esc / cancelled = the user closed the table;
     with calculate also `sizing`: preset, terminals read, the sizes the user applied).
     Long waits for the table are normal: if the call returns status pending, ask the user, then cad_result(id)."""
     return cad_tools.propose_ductline(default_size, default_layer, weld_tolerance, erase_lines, session,
                                       privacy_mode, _progress(ctx), size_mode, preset, fill_cmh, terminals,
-                                      flex_to_terminals, flex_mm, flex_diameter)
+                                      flex_to_terminals, flex_mm, flex_diameter, labels, continue_existing)
 
 
 @cad_tool(read_only=False)
@@ -690,7 +694,11 @@ def propose_routes(kinds: list[str] | None = None, target: str | list[float] = "
     -DRAIN / -POWER, for HVACREFRIG / HVACDRAIN / HVACPOWERWIRE afterwards. target = "pick" (default: the USER PICKS
     the riser / outdoor-unit connection point in CAD, or types Shaft there), "shaft" (centre of the nearest HVACROOMS
     shaft) or [x, y] in mm; drain_target / power_target the same for those drafts (default: target). mode = corridor
-    (follows corridor / lobby rooms) | best | trunk | mst; port_mode = port | insertion; min_stub mm.
+    (follows corridor / lobby rooms) | best | trunk | mst | line (the USER picks a line / polyline in CAD near its riser
+    end, or draws one, as the main trunk and the units join it; a picked line is ERASED on Yes; targets must be "pick", a
+    drain_target / power_target "pick" asks for a trunk of its own); port_mode = port | insertion; min_stub mm. In every mode a pipe
+    leaves its port straight along the port's direction (settings.port_lead mm, set in the dialog, default 500) and goes
+    round the unit when the target lies behind it; `warnings` tells where that was not possible.
     pick_ports = none (default) | missing | all (port_mode port only; ignored with insertion, the result says so): before
     the routes, the USER picks the ports in CAD for each selected model (missing: only the models without a port rule;
     all: every model), one unit of the model is highlighted; Esc skips a model (it keeps its rule or ends at the

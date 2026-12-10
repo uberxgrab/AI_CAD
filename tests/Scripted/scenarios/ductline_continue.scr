@@ -1,0 +1,15 @@
+; HVACDUCTLINE twice: the first line (window), then the two others, picked at the start of the second line.
+HVACDUCTLINE
+_W
+-100,-100
+3050,50
+
+0,0
+Yes
+HVACDUCTLINE
+_W
+3050,-3100
+8100,100
+
+3100,60
+Yes

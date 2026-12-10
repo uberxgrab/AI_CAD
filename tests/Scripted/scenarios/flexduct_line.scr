@@ -1,0 +1,6 @@
+; HVACFLEXDUCT in the Line mode (flexduct_line.settings): the L-shaped polyline on the supply layer is followed and erased; then HVACQTO counts the
+; centre line.
+HVACFLEXDUCT
+HVACQTO
+ALL
+

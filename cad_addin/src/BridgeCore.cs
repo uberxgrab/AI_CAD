@@ -2317,6 +2317,12 @@ namespace HvacAiCadAddin.Bridge
 
         /// <summary>Diameter of the flexible duct when it has no sized one, 50-1250 mm (default 250).</summary>
         [DataMember(Name = "flex_diameter", EmitDefaultValue = false)] public double? FlexDiameter;
+
+        /// <summary>none, size ("500x400") or size_flow ("500x400 / 3600 CMH", calculate only); absent = none, in calculate the remembered choice.</summary>
+        [DataMember(Name = "labels", EmitDefaultValue = false)] public string Labels;
+
+        /// <summary>Join the network to an existing duct that ends near its start, on its centre line; absent = true.</summary>
+        [DataMember(Name = "continue_existing", EmitDefaultValue = false)] public bool? ContinueExisting;
     }
 
     /// <summary>One terminal of a sizing proposal: its position (mm) and its airflow (CMH) or load (kW).</summary>
@@ -2693,7 +2699,7 @@ namespace HvacAiCadAddin.Bridge
         [DataMember(Name = "power_target", EmitDefaultValue = false)] public string PowerTarget;
         [DataMember(Name = "power_point", EmitDefaultValue = false)] public double[] PowerPoint;
 
-        /// <summary>corridor, best, trunk or mst.</summary>
+        /// <summary>corridor, best, trunk, mst or line (the user picks or draws the trunk in CAD: every target is pick).</summary>
         [DataMember(Name = "mode", EmitDefaultValue = false)] public string Mode;
 
         /// <summary>port (end at the unit's connection port) or insertion (at the block insertion point).</summary>
@@ -2767,10 +2773,15 @@ namespace HvacAiCadAddin.Bridge
             if (args.FlexDiameter.HasValue && !(Finite(args.FlexDiameter.Value) && args.FlexDiameter.Value >= 50
                 && args.FlexDiameter.Value <= 1250))
                 return "flex_diameter must be between 50 and 1250 mm.";
+            if (args.Labels != null && Array.IndexOf(DuctLabels, args.Labels) < 0)
+                return "labels must be none, size or size_flow.";
+            if (args.Labels == "size_flow" && !calculate)
+                return "labels = size_flow is only for size_mode = calculate (the other modes have no airflow).";
             return CheckTerminals(args.Terminals, "cmh");
         }
 
         public static readonly string[] DuctSizeModes = { "tags", "fixed", "calculate" };
+        public static readonly string[] DuctLabels = { "none", "size", "size_flow" };
         public static readonly string[] DuctPresets = { "supply", "return", "emergency", "process" };
         public static readonly string[] WaterPipeTypes = { "CHWS", "CHWR", "CWS", "CWR", "HWS", "HWR" };
 
@@ -3168,8 +3179,9 @@ namespace HvacAiCadAddin.Bridge
             return null;
         }
 
+        public const string RouteModeLine = "line";
         public static readonly string[] RouteKinds = { "refrig", "drain", "power" };
-        public static readonly string[] RouteModes = { "corridor", "best", "trunk", "mst" };
+        public static readonly string[] RouteModes = { "corridor", "best", "trunk", "mst", RouteModeLine };
         public static readonly string[] PortModes = { "port", "insertion" };
         public static readonly string[] PickPortsValues =
             { BridgeRoutesArgs.PickPortsNone, BridgeRoutesArgs.PickPortsMissing, BridgeRoutesArgs.PickPortsAll };
@@ -3196,7 +3208,9 @@ namespace HvacAiCadAddin.Bridge
             if (error != null)
                 return error;
             if (args.Mode != null && Array.IndexOf(RouteModes, args.Mode) < 0)
-                return "mode must be corridor, best, trunk or mst.";
+                return "mode must be corridor, best, trunk, mst or line.";
+            if (args.Mode == RouteModeLine && GivesTarget(args))
+                return "mode line has no shaft or point target: the user picks or draws the trunk line in CAD (target = pick).";
             if (args.PortMode != null && Array.IndexOf(PortModes, args.PortMode) < 0)
                 return "port_mode must be port or insertion.";
             if (args.MinStub.HasValue && !(Finite(args.MinStub.Value) && args.MinStub.Value >= 0 && args.MinStub.Value <= 20000))
@@ -3204,6 +3218,18 @@ namespace HvacAiCadAddin.Bridge
             if (args.PickPorts != null && Array.IndexOf(PickPortsValues, args.PickPorts) < 0)
                 return "pick_ports must be none, missing or all.";
             return null;
+        }
+
+        /// <summary>True when a target is a shaft or a point, so the user has nothing to pick for it.</summary>
+        public static bool GivesTarget(BridgeRoutesArgs args)
+        {
+            foreach (string target in new[] { args.Target, args.DrainTarget, args.PowerTarget })
+            {
+                if (target != null && target != BridgeRoutesArgs.TargetPick)
+                    return true;
+            }
+
+            return false;
         }
 
         private static string CheckTarget(string name, string target, double[] point, string pointName)

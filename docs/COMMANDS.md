@@ -149,8 +149,9 @@ Columns: command, source files, behaviour and test status.
   as "Dàn nóng ..." (rank before the indoor units); parts tagged `HVACAI_UNITPART` (`TakeoffUnitPartInput`: kind from the xdata, role from
   the layer): "Hộp gió cấp|hồi W x L x H mm", "Van điều chỉnh lưu lượng gió (VCD) [size]", "Miệng gió cấp|hồi <true name> [size from the
   `Visibility1` state, 600x600]". A `REC_` part is a duct by `Distance3` like any REC_ block (it is read before the equipment rules, so it is
-  never an equipment row too). A flexible duct part (polyline) counts by the distance between its two ends (the zigzag symbol is longer,
-  and Distance3 / the single-line curve length of the other ducts are straight runs), one "Ống gió mềm cấp|hồi" row in metres in the
+  never an equipment row too). A flexible duct part (polyline) counts by its centre line, read from the rungs of the zigzag symbol (10/12, `FlexDuctCore.CentreLength`; before: the
+  distance between the first and last vertex, which missed the bends;
+  Distance3 / the single-line curve length of the other ducts are straight runs), one "Ống gió mềm cấp|hồi" row in metres in the
   other-pipes group (no size is known). Duct transition outlines (kind `duct`) are fittings, skipped like `HVACAI_FITTING` and counted
   with them. Review drafts (`HVACAI_UNITDRAFT`, `HVACAI_UNITPARTDRAFT`) are not counted and are reported ("Review drafts skipped";
   `skipped_drafts` in the `export_boq` answer). Checks: `HvacQtoCoreTests` (`EquipmentTests.UnitFamilies`), scenarios
@@ -208,6 +209,31 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
 - `HVACRISER`: option (R3, default off) draws gas + liquid as touching `c-sec` pairs that `HVACQTO` counts.
 - `HVACROUTEDRAFT`: unit port offsets are ASSUMPTIONS; a dialog button picks one model's connection ports (03/12, T76); AI
   `propose_routes` `pick_ports` (T77).
+- `HVACROUTEDRAFT` port directions (10/12, T126). Before, only the corridor mode used a port's direction, for a 400 mm lead, and
+  its search could turn straight back through the unit; the other modes (also the fallback without rooms) ignored it. Now
+  `PortScene` (`RouteDraftCore.cs`) serves every mode when some port has a direction: the pipe runs straight along it for
+  `RouteDraftSettings.PortLead` (dialog "Straight pipe out of a port (mm)", default 500, 0 = ignore directions, key `portlead`),
+  then on or aside, never back; a target behind the unit is reached beside the body (box of the block's visible geometry, cut off
+  in front of the port; 200 mm clear, and at least 300 mm from the lead so that `HVACREFRIG` does not merge the two). Corridor
+  mode: the anchor is the first cell at least the lead away (500-700 mm on a 200 mm grid), bodies and leads cost 40 more per cell,
+  the search may not arrive in the port's own direction, and the kink where a lead meets the grid is taken out of the finished
+  tree. Trunk / mst: units are joined one by one by the best of straight-on, left or right paths (fewest four-way joints, then
+  bodies crossed, then full lead, then length). Candidates rank wrong directions first. Where another unit stands in front the
+  lead is shortened (half the gap for facing units). `WrongPorts` / `ShortPorts` / `BodiesCrossed` give warnings and red preview
+  circles. The power wire, ports without a direction and the insertion-point mode are unchanged. `propose_routes` reports
+  `settings.port_lead` and the warnings. A forced single trunk through a dense grid of units still crosses bodies (warned).
+- `HVACROUTEDRAFT` along a trunk line (10/12, T127). Tree mode "Along a trunk line I pick or draw" (`mode=line`): instead of the target
+  the command asks for one LINE / open LWPOLYLINE, picked near its riser or outdoor-unit end (that end is the target), or `[Draw]`:
+  point by point from that end with a preview and `[Undo]`, each point put on the horizontal or vertical through the last one. A
+  separate drain / power target asks for a trunk of its own. `RouteTrunk.Prepare` makes the trunk exactly horizontal / vertical (up
+  to 10 degrees off; the target end stays, the move is told); steeper segments, arcs, closed, folded or self-touching lines are
+  refused and asked again. `PortScene.AlongLine` joins the units to the trunk, nearest first, at right angles: never at the target
+  end, no four-way or bull-head tee, no pipe within 300 mm beside another, joints 300 mm or more apart; for refrigerant joints
+  2000 mm apart and 1500 mm after a corner where that costs less than a 4 m detour (`RefnetJoints`), because `HVACREFRIG` needs 930 +
+  500 mm of straight pipe per refnet (600 random drawings: a refnet at 98 % of the joints, 81 % without it). The power wire may cross the
+  trunk between two facing units. The trunk is cut off after the last unit. On Yes the picked line is erased in the same undo group
+  (user decision 10/12), except on a locked layer (told). `propose_routes` takes `mode = line` (targets must be `pick`; a remembered
+  line mode gives way to `corridor` when the AI passes a shaft or a point). Scenario `routedraft_line` (both CADs).
 - `HVACROUTEDRAFT` replacing earlier drafts (fix 06/12, T102): `HVACAI_DRAFT` is now [kind]["units"][handle of each unit of the
   run]...["ends"][handles of the units at the piece's ends] (`DraftTag`; a run over 1000 units stores no unit list). A new run
   erases an earlier piece of a written kind that touches a unit point (the old rule, still the only one for older drafts), ends at
@@ -277,12 +303,18 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
   sample flexes that end at a diffuser follow it (`UnitCoreTests`). Length = chord (first to last vertex), warned above 3000 / below 300.
   A straight line, one bend (arc radius D) or, with end directions, a cubic curve. `AssemblyPlacer` now redraws a stretched sample flex
   with it between the sample's first rung and its last rung moved with the diffuser (diffuser positions and chords unchanged; vertex
-  count changes; `PlacedPart.Bulges`, `UnitPlacementWriter.SetVertices`). `HVACFLEXDUCT` (`HvacFlexDuct.cs`): start pick, end pick or
+  count changes; `PlacedPart.Bulges`, `UnitPlacementWriter.SetVertices`). `HVACFLEXDUCT` (`HvacFlexDuct.cs`, two modes
+  since 10/12): (1) start pick, then any number of points with `[Undo/Diameter]`, Enter ends at the last one, Esc draws nothing; the whole zigzag follows the
+  cursor (`FlexPreview`: PointMonitor + transients, ortho by `OrthoCursor`, shared with `HVACDUCT`; only the centre line above 100 D); (2) `[Line]`: each picked
+  LINE / LWPOLYLINE / ARC / SPLINE (open, model space, unlocked layer) becomes the centre line and is erased, until Enter. `FlexDuctCore.BuildAlong`: arcs of
+  radius D at the corners (shared out when a leg is short), drawn arcs followed as they are; limits 300-3000 mm on the centre line, a warning below radius D / 2.
+  Diameter: a `VCD D<n>` at a picked point, else a flex picked at the start, else the last value, 250 at first, or `[Diameter]` (the template's diffusers
+  carry no neck size); layer from the air layer of the followed line, else of the picked object, else `[Supply/Return]`; picks in any UCS; tag
+  `HVACAI_UNITPART` [room][unit][flex][x<n>] (the picked part's / unit's room and unit, else "" / 0; draft tag in an open review); test mode
+  `HVACFLEXDUCT.settings` (start, bend..., end or line; diameter, role). Scenarios `flexduct_points`, `flexduct_line`; manual T82, T125.
+  The prompts keep `AppendKeywordsToMessage` at its default: set to false, AutoCAD hides the `[keywords]`; text after them is never shown (10/12).
   Flex length (05/12): each diffuser moves along the flow axis only (local +Y supply, -Y return), never sideways; all diffusers of a role stand at the same local Y (`AssemblyPlacer.RoleRows`): the candidate nearest the unit makes the most splayed flex equal the target, the others are shorter; if the shortest flex would be under 300 mm the row moves out until it is 300 (the others exceed the target, warning "cách đều máy"). Diffusers more than `RowGapMm` (1000 mm) apart along the axis form separate rows (big IDU samples spread diffusers along a long duct: one row would stretch flexes to 10+ m). A flex drawn with more sideways run than the target stays at its run. `AssemblyFit.ChordShortenedBy` bisects the target so the outermost row moves back by the excess.
-  `[Bend]`, diameter (default: a `VCD D<n>` at either end, else a flex picked at the start, else the last value, 250 at first; the
-  template's diffusers carry no neck size), layer from the air layer of the picked object else `[Supply/Return]`; tag
-  `HVACAI_UNITPART` [room][unit][flex][x<n>] (the picked part's / unit's room and unit, else "" / 0; draft tag in an open review);
-  test mode `HVACFLEXDUCT.settings` (start, end, bend, diameter, role). `HVACLOADUNITS`: op `move_part` {id, index, part, x, y} (a draft
+  `HVACLOADUNITS`: op `move_part` {id, index, part, x, y} (a draft
   box / VCD / diffuser moved, as MOVE) and op / button `reconnect_flex` (`UnitMover.ReconnectFlex`: the sample says which parts end
   each flex and where on them, `FlexDuctCore.Reconnect` carries the ends with the drawn part poses); both also in `review_edit`.
   `HVACQTO` reads the part kind with `TakeoffClassifier.UnitPartKind`. Scenarios `flexduct`, `flexduct_bend`, `loadunits_reconnect`.
@@ -354,7 +386,17 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
 - `HVACDUCTLINE`: headless-verified on both CADs; dialogs / pick need in-CAD tests (T57-T58). `HVACWATERSIZE`: T59-T60.
   `HVACDUCTCHECK`: core and scenario `ductcheck` verified on AutoCAD; colours and the Enter wait need T63.
 - `HVACDUCTLINE` inline diffusers and reducer shift (L1-L4, 07/12, `docs/DUCTLINE_FIX_PLAN.md`): a diffuser block (true name passes `AssemblyExtractor.IsDiffuserName`) within 400 mm of a segment's interior becomes an inline terminal (a node of the tree, split or welded to an inner node; its airflow is read like a leaf's and appears in the sizing table as "inline diffuser"). A reducer after a square tap or inline diffuser starts d = downstream half of the tap (rect Wb/2, round (D + RoundTapBaseExtra)/2) or half the diffuser footprint along the duct (300 mm unknown), + 50 mm (`ReducerClearance`) from the node; too short = it stays at the node with a report; a tap that does not fit on the straight duct upstream (`TapFits`) gives a report. Tests `DuctLineInlineTests` (core); manual T115-T116.
-- `HVACDUCTLINE` flexible duct to diffusers (L5-L8, 07/12, `docs/DUCTLINE_FIX_PLAN.md`): dialog checkbox "Flexible duct to diffusers" (off by default) with Length L (default 1500, 300-3000 mm) and Diameter (default 250, 50-1250 mm), remembered with the other options; every leaf end of the network (not the root, not an inline diffuser) gets a straight flexible duct: the last straight after the last fitting is cut L before the leaf end (all flexible when it is shorter than L, kept rigid with a report when under 300 mm), no fitting at the joint, same layer and elevation as the run, drawn with `FlexDuctCore.Build` (the HVACFLEXDUCT zigzag), tagged xdata `HVACAI_UNITPART` room "" unit 0 kind flex so `HVACQTO` counts its chord. Tags / fixed modes use the dialog diameter; the calculate mode adds an editable "Flex D" column (leaf rows only, round size of the terminal's airflow by `DuctSizer.SizeRound` role end, typed value marked, empty airflow falls back to the dialog diameter). Preview in magenta; counts in the Yes/No prompt and the log. Settings keys `flex_to_terminals`, `flex_mm`, `flex_diameter` (out-of-range values keep the defaults). Core tests: `tests/DuctCoreTests/DuctLineFlexTests.cs`; manual T117.
+- `HVACDUCTLINE` flexible duct to diffusers (L5-L8, 07/12, `docs/DUCTLINE_FIX_PLAN.md`): dialog checkbox "Flexible duct to diffusers" (off by default) with Length L (default 1500, 300-3000 mm) and Diameter (default 250, 50-1250 mm), remembered with the other options; every leaf end of the network (not the root, not an inline diffuser) gets a straight flexible duct: the last straight after the last fitting is cut L before the leaf end (all flexible when it is shorter than L, kept rigid with a report when under 300 mm), no fitting at the joint, same layer and elevation as the run, drawn with `FlexDuctCore.Build` (the HVACFLEXDUCT zigzag), tagged xdata `HVACAI_UNITPART` room "" unit 0 kind flex so `HVACQTO` counts its centre line. Tags / fixed modes use the dialog diameter; the calculate mode adds an editable "Flex D" column (leaf rows only, round size of the terminal's airflow by `DuctSizer.SizeRound` role end, typed value marked, empty airflow falls back to the dialog diameter). Preview in magenta; counts in the Yes/No prompt and the log. Settings keys `flex_to_terminals`, `flex_mm`, `flex_diameter` (out-of-range values keep the defaults). Core tests: `tests/DuctCoreTests/DuctLineFlexTests.cs`; manual T117.
+- `HVACDUCTLINE` offset branches, labels, existing ducts (N1-N4, 10/12, `docs/DUCTLINE_OFFSET_PLAN.md`):
+  - A piece of the main between two branches that is too short for the reducer (clear of both taps) keeps the larger incoming size; the reducer
+    goes after the last branch of the group, the taps sit on the larger wall, and a report names the piece (`CarrySizes`). `HVACAI_FLOW` holds
+    the velocity in the size drawn. Opposite branches closer than the weld tolerance keep their own lines (they used to be welded and tilted).
+  - Labels on `EIA_1 Airflow+velocity`: the calculate mode chooses "size and airflow" (default) or "size only"; the tags / fixed modes have a size
+    label checkbox (off by default). Size-only labels are written once per straight stretch of one size.
+  - "Continue an existing duct at the start" (on by default): an open duct end within 500 mm along and half its width aside of the line's start,
+    parallel (0.5 degrees) and at the same elevation: the straight part moves onto its centre line and starts at its face, with a concentric
+    reducer to another size; branches keep their lines. The existing duct is not changed. An angle or another elevation is reported.
+  - Tests `DuctLineTests` (core), scenarios `ductline_offset`, `ductline_continue`, `ductline_flex`, `bridge_ductline_labels`; manual T128-T130.
 - `HVACSTRETCH`: works in AutoCAD and (by hand) ZWCAD.
 
 ## `HVACSTRETCH` design decisions

@@ -77,9 +77,12 @@ namespace HvacAiCadAddin.Commands
         private readonly ComboBox layerBox = new ComboBox { Width = 320, DropDownStyle = ComboBoxStyle.DropDownList };
         private readonly TextBox weldBox = new TextBox { Width = 160 };
         private readonly CheckBox eraseBox = new CheckBox { AutoSize = true, Text = "Erase the single lines after drawing (otherwise kept, without size tag)" };
+        private readonly CheckBox continueBox = new CheckBox { AutoSize = true, Text = "Continue an existing duct at the start (align to its centre line)" };
         private readonly CheckBox flexBox = new CheckBox { AutoSize = true, Text = "Flexible duct to diffusers (a straight flexible duct at every line end)" };
         private readonly TextBox flexLengthBox = new TextBox { Width = 160 };
         private readonly TextBox flexDiameterBox = new TextBox { Width = 160 };
+        private readonly CheckBox labelBox = new CheckBox { AutoSize = true, Text = "Label the duct sizes \"500x400\" on EIA_1 Airflow+velocity" };
+        private readonly TextBox labelHeightBox = new TextBox { Width = 160 };
         private readonly Label errorLabel = new Label { AutoSize = true, ForeColor = Color.Firebrick };
 
         internal DuctLineOptions Options { get; private set; }
@@ -109,9 +112,14 @@ namespace HvacAiCadAddin.Commands
             table.Controls.Add(new Label());
             table.Controls.Add(eraseBox);
             table.Controls.Add(new Label());
+            table.Controls.Add(continueBox);
+            table.Controls.Add(new Label());
             table.Controls.Add(flexBox);
             AddRow(table, "Flexible duct length L (mm, 300-3000)", flexLengthBox);
             AddRow(table, "Flexible duct diameter (mm; calculate mode: terminals without airflow)", flexDiameterBox);
+            table.Controls.Add(new Label());
+            table.Controls.Add(labelBox);
+            AddRow(table, "Label text height (mm; calculate mode: its own dialog)", labelHeightBox);
             Label rules = new Label
             {
                 Text = "Sizes come from HVACNORM tags (run HVACNORM first); systems SA, RA, OA, EA... go on their EIA layers. "
@@ -150,11 +158,24 @@ namespace HvacAiCadAddin.Commands
             sizeBox.Text = last.SizeText;
             weldBox.Text = last.WeldTolerance.ToString("0.###", CultureInfo.InvariantCulture);
             eraseBox.Checked = last.EraseLines;
+            continueBox.Checked = last.ContinueExisting;
             flexBox.Checked = last.FlexToTerminals;
             flexLengthBox.Text = last.FlexMm.ToString("0.###", CultureInfo.InvariantCulture);
             flexDiameterBox.Text = last.FlexDiameter.ToString("0.###", CultureInfo.InvariantCulture);
             flexBox.CheckedChanged += (s, e) => EnableFlex();
             EnableFlex();
+            labelBox.Checked = last.SizeLabels;
+            labelHeightBox.Text = last.LabelHeight.ToString("0.###", CultureInfo.InvariantCulture);
+            labelBox.CheckedChanged += (s, e) => EnableLabels();
+            modeBox.SelectedIndexChanged += (s, e) => EnableLabels();
+            EnableLabels();
+        }
+
+        // The calculate mode asks for its labels (with or without the airflow) in the sizing dialog.
+        private void EnableLabels()
+        {
+            labelBox.Enabled = modeBox.SelectedIndex != (int)DuctLineSizeMode.Calculate;
+            labelHeightBox.Enabled = labelBox.Enabled && labelBox.Checked;
         }
 
         private void EnableFlex()
@@ -194,16 +215,31 @@ namespace HvacAiCadAddin.Commands
                 return;
             }
 
+            double labelHeight;
+            if (!double.TryParse(labelHeightBox.Text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out labelHeight))
+            {
+                if (labelHeightBox.Enabled)
+                {
+                    errorLabel.Text = "The label height must be a number.";
+                    return;
+                }
+
+                labelHeight = new DuctLineOptions().LabelHeight;
+            }
+
             DuctLineOptions options = new DuctLineOptions
             {
                 SizeText = sizeBox.Text.Trim(),
                 Layer = layerBox.SelectedItem as string ?? "",
                 WeldTolerance = weld,
                 EraseLines = eraseBox.Checked,
+                ContinueExisting = continueBox.Checked,
                 SizeMode = (DuctLineSizeMode)Math.Max(0, modeBox.SelectedIndex),
                 FlexToTerminals = flexBox.Checked,
                 FlexMm = flexMm,
-                FlexDiameter = flexDiameter
+                FlexDiameter = flexDiameter,
+                SizeLabels = labelBox.Checked,
+                LabelHeight = labelHeight
             };
             string error;
             if (!options.IsValid(out error))

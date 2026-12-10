@@ -431,6 +431,7 @@ def _drawing_of(sess: dict) -> str | None:
 
 
 DUCT_SIZE_MODES = ("tags", "fixed", "calculate")
+DUCT_LABELS = ("none", "size", "size_flow")
 DUCT_PRESETS = ("supply", "return", "emergency", "process")
 WATER_PIPE_TYPES = ("CHWS", "CHWR", "CWS", "CWR", "HWS", "HWR")
 SIZING_NOTE = ("Cỡ ống do NGƯỜI DÙNG quyết định trong bảng ở CAD (xem lưu lượng / tải, sửa, bấm Apply); AI chỉ chuyển số liệu "
@@ -461,12 +462,14 @@ def propose_ductline(default_size: str | None = None, default_layer: str | None 
                      mode: str | None = None, progress=None, size_mode: str | None = None, preset: str | None = None,
                      fill_cmh: float | None = None, terminals: list[dict] | None = None,
                      flex_to_terminals: bool | None = None, flex_mm: float | None = None,
-                     flex_diameter: float | None = None) -> dict:
+                     flex_diameter: float | None = None, labels: str | None = None,
+                     continue_existing: bool | None = None) -> dict:
     """HVACDUCTLINE on the selected single-line ducts. size_mode: tags (default: the HVACNORM tags, default_size for the
     rest), fixed (default_size everywhere) or calculate (phase E: the CAD sizing table opens for the USER, who checks the
     airflows and the sizes and presses Apply; preset supply | return | emergency | process, fill_cmh for terminals with no
     reading and terminals = [{point: [x, y], cmh}] are only inputs to that table). flex_to_terminals: a straight
-    flexible duct of flex_mm (300-3000, default 1500) at every diffuser end; flex_diameter (50-1250, default 250)."""
+    flexible duct of flex_mm (300-3000, default 1500) at every diffuser end; flex_diameter (50-1250, default 250). labels: none, size
+    or size_flow (calculate only). continue_existing (default true): align to an existing duct that ends at the start."""
     mode = privacy.effective_mode(mode)
     sess = _session(session)
     args = {}
@@ -500,6 +503,17 @@ def propose_ductline(default_size: str | None = None, default_layer: str | None 
         value = _range(key, value, low, high)
         if value is not None:
             args[key] = value
+    if labels is not None:
+        labels = str(labels).strip().lower()
+        if labels not in DUCT_LABELS:
+            raise CadToolError("labels must be none, size or size_flow.")
+        if labels == "size_flow" and size_mode != "calculate":
+            raise CadToolError("labels = size_flow is only for size_mode = calculate (the other modes have no airflow).")
+        args["labels"] = labels
+    if continue_existing is not None:
+        if not isinstance(continue_existing, bool):
+            raise CadToolError("continue_existing must be true or false.")
+        args["continue_existing"] = continue_existing
     out = _done(sess, mode, _call(sess, "propose_ductline", args, mode, progress), "propose_ductline")
     if size_mode == "calculate" and out.get("status") == "done":
         out["sizing_note"] = SIZING_NOTE
@@ -1288,7 +1302,7 @@ def propose_routes(kinds: list[str] | None = None, target="pick", route_mode: st
                    port_mode: str | None = None, min_stub: float | None = None, drain_target=None, power_target=None,
                    session: int | None = None, mode: str | None = None, progress=None, pick_ports: str | None = None) -> dict:
     """HVACROUTEDRAFT on the unit blocks the user selected: rough orthogonal trees to the target ("pick": the user picks
-    it in CAD; "shaft": the nearest HVACROOMS shaft; or [x, y]), preview + Yes/No in CAD (one undo group). pick_ports =
+    it in CAD; "shaft": the nearest HVACROOMS shaft; or [x, y]; route_mode "line": the user picks or draws the trunk), preview + Yes/No in CAD (one undo group). pick_ports =
     none | missing | all: the user picks the ports of each selected model (without a rule / every model) in CAD first."""
     if pick_ports is not None:
         pick_ports = str(pick_ports).strip().lower()

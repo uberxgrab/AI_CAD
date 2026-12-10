@@ -1,0 +1,14 @@
+{
+ "scenario": "ductline_flex",
+ "about": "HVACDUCTLINE with 'Flexible duct to diffusers' on (L5-L8 of docs/DUCTLINE_FIX_PLAN.md) on the ductline drawing: 1500 mm of D250 flexible duct at the two line ends, the rigid ducts 1500 mm shorter than in ductline, no flexible duct at the fan end.",
+ "checks": [
+  {"name": "eleven entities: those of ductline and two flexible ducts", "where": {}, "count": 11},
+  {"name": "the single lines are kept", "where": {"type": "LINE", "layer": "ROUGH"}, "count": 3},
+  {"name": "branch stops 1500 mm before 3000,-3000", "where": {"block": "REC_300x300", "layer": "EIA_1 SUPPLY AIR", "pos": [3000, -300, 0], "rot": 270, "dyn": {"Distance3": 1200}}, "count": 1},
+  {"name": "riser stops 1500 mm before 6000,4000", "where": {"block": "REC_300x300", "layer": "EIA_1 SUPPLY AIR", "pos": [6000, 225, 0], "rot": 90, "dyn": {"Distance3": 2275}}, "count": 1},
+  {"name": "trunk unchanged", "where": {"block": "REC_300x300", "layer": "EIA_1 SUPPLY AIR", "pos": [0, 0, 0], "rot": 0, "dyn": {"Distance3": 3000}}, "count": 1},
+  {"name": "two flexible ducts", "where": {"type": "LWPOLYLINE", "layer": "EIA_1 SUPPLY AIR", "xdata_without": ["HVACAI_FITTING"]}, "count": 2},
+  {"name": "one elbow", "where": {"type": "LWPOLYLINE", "layer": "EIA_1 SUPPLY AIR", "xdata": {"HVACAI_FITTING": ["ELBOW", "300x300"]}}, "count": 1},
+  {"name": "one tap", "where": {"type": "LWPOLYLINE", "layer": "EIA_1 SUPPLY AIR", "xdata": {"HVACAI_FITTING": ["TAP", "300x300"]}}, "count": 1}
+ ]
+}

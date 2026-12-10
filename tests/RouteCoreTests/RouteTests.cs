@@ -43,6 +43,15 @@ namespace RouteCoreTests
             Check.Case("corridor large area coarsens", CorridorCoarsens);
             Check.Case("corridor performance", CorridorPerformance);
             Check.Case("corridor cleaner acceptance", CorridorCleaner);
+            Check.Case("port direction: one unit", PortDirectionSingle);
+            Check.Case("port direction: rows", PortDirectionRows);
+            Check.Case("port direction: random", PortDirectionRandom);
+            Check.Case("port direction: close, turned, none, settings", PortDirectionSpecial);
+            Check.Case("trunk line: straightening", TrunkPrepare);
+            Check.Case("trunk line: straight, L and U trunks", TrunkLineShapes);
+            Check.Case("trunk line: power wire, no directions", TrunkLinePower);
+            Check.Case("trunk line: random", TrunkLineRandom);
+            Check.Case("trunk line: special", TrunkLineSpecial);
         }
 
         private static Vec2 V(double x, double y)
@@ -433,16 +442,24 @@ namespace RouteCoreTests
         private static RefrigResult Clean(Vec2 root, RouteDraftResult draft)
         {
             RefrigInput input = new RefrigInput { RootPoint = root };
+            foreach (PipeCurve curve in Curves(draft))
+                input.Curves.Add(curve);
+            return RefrigCleaner.Run(input);
+        }
+
+        private static List<PipeCurve> Curves(RouteDraftResult draft)
+        {
+            List<PipeCurve> curves = new List<PipeCurve>();
             int id = 0;
             foreach (List<Vec2> line in draft.Polylines)
             {
                 PipeCurve curve = new PipeCurve { Id = id++, Layer = RouteDraftSettings.RefrigLayer };
                 foreach (Vec2 p in line)
                     curve.Vertices.Add(new OutlineVertex(p.X, p.Y, 0));
-                input.Curves.Add(curve);
+                curves.Add(curve);
             }
 
-            return RefrigCleaner.Run(input);
+            return curves;
         }
 
         private static void CleanerAccepts()
@@ -1234,6 +1251,599 @@ namespace RouteCoreTests
                 Check.True(name + ": topology ok", topology.Ok, topology.Error);
                 Check.Equal(name + ": topology ends = units", us.Count, topology.Ends.Count);
             }
+        }
+
+        // ------------------------------------------------------------------ leaving a port in its direction
+
+        // A body 1000 deep behind the port, 900 to the left and 500 to the right of the direction.
+        private static RouteBox BodyBehind(Vec2 p, Vec2 d)
+        {
+            Vec2 a = p + d.Left * 900, b = p - d * 1000 - d.Left * 500;
+            return new RouteBox(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Max(a.X, b.X), Math.Max(a.Y, b.Y));
+        }
+
+        private static List<RouteBox> Bodies(IList<Vec2> units, IList<Vec2> outs)
+        {
+            List<RouteBox> boxes = new List<RouteBox>();
+            for (int i = 0; i < units.Count; i++)
+                boxes.Add(BodyBehind(units[i], outs[i]));
+            return boxes;
+        }
+
+        private static RouteDraftResult Directed(Vec2 t, IList<Vec2> units, IList<Vec2> outs, IList<RouteBox> bodies, string mode, double lead = 500)
+        {
+            return RouteDraftCore.Build(t, units, new RouteDraftOptions
+            {
+                Mode = mode,
+                MinStub = Stub,
+                UnitOut = outs,
+                UnitBodies = bodies,
+                PortLead = lead,
+                Rooms = mode == "corridor" ? new List<RouteRoom> { Rect(-60000, -60000, 60000, 60000, true, "Hanh lang") } : null
+            });
+        }
+
+        // The straight pipe out of a unit, measured on the drawn polylines: -1 when it does not leave along d.
+        private static double Lead(RouteDraftResult r, Vec2 u, Vec2 d)
+        {
+            foreach (List<Vec2> line in r.Polylines)
+            {
+                int last = line.Count - 1;
+                Vec2 next = Manhattan(line[0], u) < 1e-6 ? line[1] : Manhattan(line[last], u) < 1e-6 ? line[last - 1] : u;
+                if (Manhattan(next, u) < 1e-6)
+                    continue;
+                return (next - u).Normalized().Dot(d) > 0.999 ? next.DistanceTo(u) : -1;
+            }
+
+            return -1;
+        }
+
+        private static int ThroughBodies(RouteDraftResult r, IEnumerable<RouteBox> bodies)
+        {
+            int count = 0;
+            foreach (RouteBox box in bodies)
+            {
+                bool hit = false;
+                foreach (List<Vec2> line in r.Polylines)
+                {
+                    for (int i = 0; i + 1 < line.Count; i++)
+                        hit = hit || box.Crosses(line[i], line[i + 1]);
+                }
+
+                if (hit)
+                    count++;
+            }
+
+            return count;
+        }
+
+        private static readonly string[] AllModes = { "corridor", "best", "trunk", "mst" };
+
+        // HVACDRAIN plans the draft: one tree whose units are the ports.
+        private static void DrainAccepts(string name, Vec2 t, IList<Vec2> units, RouteDraftResult draft)
+        {
+            DrainPlan plan = DrainPlanner.Run(Curves(draft), new DrainSettings(), 0, t, 100);
+            Check.True(name + ": HVACDRAIN accepts the draft", plan.Ok, plan.Error);
+            if (plan.Ok)
+                Check.Equal(name + ": HVACDRAIN finds every unit", units.Count, plan.Tree.Units.Count);
+        }
+
+        private static void PortDirectionSingle()
+        {
+            // The target in front of, beside and behind the port, on the port's own line and off it; every direction.
+            List<Vec2> targets = L(8000, 0, 8000, 3000, 0, 8000, 0, -8000, 3000, -6000, -8000, 0, -8000, 250, -8000, 4000, -6000, -137.5);
+            foreach (string mode in AllModes)
+            {
+                foreach (Vec2 d in L(1, 0, 0, 1, -1, 0, 0, -1))
+                {
+                    foreach (Vec2 local in targets)
+                    {
+                        Vec2 u = V(12345.25, 6789.5);
+                        Vec2 t = u + d * local.X + d.Left * local.Y;
+                        string name = "direction " + mode + " " + d + " target " + local;
+                        List<Vec2> units = new List<Vec2> { u }, outs = new List<Vec2> { d };
+                        List<RouteBox> bodies = Bodies(units, outs);
+                        RouteDraftResult r = Directed(t, units, outs, bodies, mode);
+                        Invariants(name, t, units, r, 20000);
+                        Check.True(name + ": leaves along the direction for 500 mm", Lead(r, u, d) >= 500 - 1e-6, Lead(r, u, d).ToString("0.###"));
+                        Check.Equal(name + ": not through its own body", 0, ThroughBodies(r, bodies));
+                        Check.Equal(name + ": no warnings", 0, r.Warnings.Count);
+                        Check.True(name + ": no needless detour", r.TotalLength <= Manhattan(u, t) + 8500, r.TotalLength.ToString("0"));
+
+                        // The refrigerant cleaner keeps the straight pipe.
+                        RefrigResult clean = Clean(t, r);
+                        Check.True(name + ": cleaner ok", clean.Ok, clean.Error);
+                        bool kept = false;
+                        foreach (RefrigPath path in clean.Paths)
+                        {
+                            int last = path.Points.Count - 1;
+                            Vec2 next = Manhattan(path.Points[0], u) < 1 ? path.Points[1] : Manhattan(path.Points[last], u) < 1 ? path.Points[last - 1] : u;
+                            kept = kept || (next - u).Dot(d) >= 400;
+                        }
+
+                        Check.True(name + ": cleaned pipe leaves along the direction", kept);
+                        DrainAccepts(name, t, units, r);
+                    }
+                }
+            }
+        }
+
+        private static void PortDirectionRows()
+        {
+            // Cassette rows facing each other, rows back to back, and all pointing away from the target.
+            foreach (string mode in AllModes)
+            {
+                for (int scene = 0; scene < 4; scene++)
+                {
+                    List<Vec2> units = new List<Vec2>(), outs = new List<Vec2>();
+                    for (int k = 0; k < 4; k++)
+                    {
+                        units.Add(V(4000 + k * 4000, 3000));
+                        outs.Add(scene == 0 ? V(0, -1) : scene == 1 ? V(0, 1) : V(1, 0));
+                        units.Add(V(4000 + k * 4000, scene == 3 ? -2600 : -3000));
+                        outs.Add(scene == 0 ? V(0, 1) : scene == 1 ? V(0, -1) : V(1, 0));
+                    }
+
+                    Vec2 t = V(-3000, 0);
+                    string name = "rows " + mode + " " + scene;
+                    List<RouteBox> bodies = Bodies(units, outs);
+                    RouteDraftResult r = Directed(t, units, outs, bodies, mode);
+                    Dump(name, r);
+                    Invariants(name, t, units, r, 1e12);
+                    for (int i = 0; i < units.Count; i++)
+                        Check.True(name + ": unit " + i + " leaves along its direction", Lead(r, units[i], outs[i]) >= 500 - 1e-6, Lead(r, units[i], outs[i]).ToString("0.###"));
+                    Check.Equal(name + ": no pipe through a body", 0, ThroughBodies(r, bodies));
+                    Check.Equal(name + ": no four-way junction", 0, r.CrossJunctions);
+                    Check.Equal(name + ": every unit is a pipe end", 0, r.NonLeafUnits);
+                    RefrigResult clean = Clean(t, r);
+                    Check.True(name + ": cleaner ok", clean.Ok, clean.Error);
+                    DrainAccepts(name, t, units, r);
+                }
+            }
+        }
+
+        private static void PortDirectionRandom()
+        {
+            Random random = new Random(20261210);
+            Dictionary<string, int> wrong = new Dictionary<string, int>(), shortLeads = new Dictionary<string, int>(), through = new Dictionary<string, int>();
+            int total = 0;
+            for (int trial = 0; trial < 60; trial++)
+            {
+                List<Vec2> units = new List<Vec2>(), outs = new List<Vec2>();
+                int n = 1 + random.Next(12);
+                HashSet<int> used = new HashSet<int>();
+                while (units.Count < n)
+                {
+                    int place = random.Next(20);
+                    if (!used.Add(place))
+                        continue;
+                    units.Add(V(place % 5 * 4500 + random.Next(0, 400), place / 5 * 4500 + random.Next(0, 400)));
+                    outs.Add(L(1, 0, 0, 1, -1, 0, 0, -1)[random.Next(4)]);
+                }
+
+                total += n;
+                Vec2 t = V(-5000, random.Next(0, 13) * 1000);
+                List<RouteBox> bodies = Bodies(units, outs);
+                foreach (string mode in AllModes)
+                {
+                    string name = "direction random " + trial + " " + mode;
+                    RouteDraftResult r = Directed(t, units, outs, bodies, mode);
+                    Invariants(name, t, units, r, 1e12);
+                    int w = 0, s = 0;
+                    for (int i = 0; i < n; i++)
+                    {
+                        double lead = Lead(r, units[i], outs[i]);
+                        if (lead < 0)
+                            w++;
+                        else if (lead < 500 - 1e-6)
+                            s++;
+                    }
+
+                    Check.True(name + ": wrong directions are reported", w <= r.WrongPorts.Count, w + " / " + r.WrongPorts.Count);
+                    Check.Equal(name + ": short leads are reported", s, r.ShortPorts.Count);
+                    Check.Equal(name + ": bodies run through are reported", ThroughBodies(r, bodies), r.BodiesCrossed);
+                    Bump(wrong, mode, w);
+                    Bump(shortLeads, mode, s);
+                    Bump(through, mode, r.BodiesCrossed);
+                }
+            }
+
+            foreach (string mode in AllModes)
+            {
+                if (Check.Scope == "en-US")
+                    Console.WriteLine("   directions " + mode + ": " + total + " units, " + wrong[mode] + " wrong, " + shortLeads[mode] + " short, "
+                        + through[mode] + " bodies run through");
+                Check.Equal("direction random " + mode + ": no wrong direction", 0, wrong[mode]);
+                Check.True("direction random " + mode + ": short leads are rare", shortLeads[mode] <= total * 0.03, shortLeads[mode].ToString());
+                Check.True("direction random " + mode + ": pipes through bodies are rare", through[mode] <= total * 0.03, through[mode].ToString());
+            }
+        }
+
+        private static void Bump(Dictionary<string, int> count, string key, int by)
+        {
+            int n;
+            count.TryGetValue(key, out n);
+            count[key] = n + by;
+        }
+
+        private static void PortDirectionSpecial()
+        {
+            // Two units facing each other 600 mm apart: no room for 500 + 500, the direction stays and a warning says so.
+            List<Vec2> units = L(5000, 0, 5600, 0), outs = L(1, 0, -1, 0);
+            foreach (string mode in AllModes)
+            {
+                RouteDraftResult r = Directed(V(5300, 6000), units, outs, Bodies(units, outs), mode);
+                Invariants("close " + mode, V(5300, 6000), units, r, 1e12);
+                Check.True("close " + mode + ": both keep the direction", Lead(r, units[0], outs[0]) > 0 && Lead(r, units[1], outs[1]) > 0);
+                Check.True("close " + mode + ": short leads reported", r.ShortPorts.Count >= 1);
+                Check.True("close " + mode + ": a warning", r.Warnings.Exists(w => w.Contains("straight pipe")));
+            }
+
+            // Rotated and mirrored blocks with a picked rule (port beside the middle of the -X edge).
+            PortRule rule = new PortRule { Pattern = "FCU-16 kW", RefrigX = -775, RefrigY = 189.053, RefrigDir = "-X", DrainX = -775, DrainY = 149.403, DrainDir = "-X" };
+            foreach (double turn in new[] { 0, Math.PI / 2, Math.PI, -Math.PI / 2 })
+            {
+                foreach (double mirror in new[] { 1.0, -1.0 })
+                {
+                    Vec2 p, d;
+                    RoutePorts.Resolve(V(4012345.5, 4098765.25), turn, mirror, 1, rule.RefrigX, rule.RefrigY, rule.RefrigDir, out p, out d);
+                    foreach (string mode in AllModes)
+                    {
+                        Vec2 t = V(p.X, p.Y) - d * 9000 + d.Left * 700;
+                        List<Vec2> one = new List<Vec2> { p }, way = new List<Vec2> { d };
+                        RouteDraftOptions o = new RouteDraftOptions
+                        {
+                            Mode = mode, UnitOut = way, UnitBodies = Bodies(one, way),
+                            Rooms = new List<RouteRoom> { Rect(3990000, 4080000, 4030000, 4120000) }
+                        };
+                        RouteDraftResult r = RouteDraftCore.Build(t, one, o);
+                        Check.True("turned block " + turn.ToString("0.00") + " " + mirror + " " + mode, Lead(r, p, d) >= 500 - 1e-6, Lead(r, p, d).ToString("0.###"));
+                        Check.Equal("turned block: not through the body", 0, ThroughBodies(r, o.UnitBodies));
+                    }
+                }
+            }
+
+            // No direction, or a lead of 0: the trees of before.
+            List<Vec2> plain = L(4000, 3000, 8000, -2000, 12000, 2500), none = L(0, 0, 0, 0, 0, 0), right = L(1, 0, 1, 0, 1, 0);
+            foreach (string mode in new[] { "best", "trunk", "mst" })
+            {
+                double length = Draft(V(0, 0), plain, mode).TotalLength;
+                Check.Near("no directions " + mode, length, Directed(V(0, 0), plain, none, Bodies(plain, right), mode).TotalLength, 1e-9);
+                Check.Near("lead 0 " + mode, length, Directed(V(0, 0), plain, right, Bodies(plain, right), mode, 0).TotalLength, 1e-9);
+            }
+
+            // Without bodies (unknown outline) the direction still holds.
+            foreach (string mode in AllModes)
+                Check.True("no body " + mode, Lead(Directed(V(-9000, 0), L(0, 0), L(1, 0), null, mode), V(0, 0), V(1, 0)) >= 500 - 1e-6);
+
+            // Large selections stay usable (the trees of every mode with every port directed).
+            foreach (int count in new[] { 40, 150 })
+            {
+                List<Vec2> many = new List<Vec2>(), ways = new List<Vec2>();
+                for (int i = 0; i < count; i++)
+                {
+                    many.Add(V(i % 15 * 4000 + i * 7, i / 15 * 4000 + i * 3));
+                    ways.Add(L(1, 0, 0, 1, -1, 0, 0, -1)[i * 7 % 4]);
+                }
+
+                foreach (string mode in AllModes)
+                {
+                    Stopwatch watch = Stopwatch.StartNew();
+                    RouteDraftResult r = Directed(V(-5000, -5000), many, ways, Bodies(many, ways), mode);
+                    if (Check.Scope == "en-US")
+                        Console.WriteLine("   directions perf: " + count + " units " + mode + " " + watch.ElapsedMilliseconds + " ms, "
+                            + r.WrongPorts.Count + " wrong, " + r.ShortPorts.Count + " short, " + r.BodiesCrossed + " bodies, "
+                            + r.CrossJunctions + " crosses, " + r.NonLeafUnits + " non-leaf");
+                    Check.Equal("many units " + count + " " + mode + ": no wrong direction", 0, r.WrongPorts.Count);
+                    Check.True("many units " + count + " " + mode + ": fast enough", watch.ElapsedMilliseconds < 15000, watch.ElapsedMilliseconds + " ms");
+                }
+            }
+
+            // The setting.
+            Check.Near("default lead", 500, new RouteDraftSettings().PortLead);
+            Check.Near("lead round trip", 650, RouteDraftSettings.Deserialize(new RouteDraftSettings { PortLead = 650 }.Serialize()).PortLead);
+            Check.Near("an old file gets 500", 500, RouteDraftSettings.Deserialize("mode=corridor\nminstub=1500\n").PortLead);
+            Check.Near("a bad lead keeps the default", 500, RouteDraftSettings.Deserialize("portlead=-3\n").PortLead);
+            Check.Near("the options take the lead", 650, RouteDraftOptions.From(new RouteDraftSettings { PortLead = 650 }).PortLead);
+            string error;
+            Check.False("negative lead invalid", new RouteDraftSettings { PortLead = -1 }.IsValid(out error));
+        }
+
+        // ------------------------------------------------------------------ the line mode: a trunk the user picks or draws
+
+        private static List<Vec2> Trunk(params double[] xy)
+        {
+            double moved;
+            string error;
+            List<Vec2> trunk = RouteTrunk.Prepare(L(xy), out moved, out error);
+            Check.True("trunk is usable", trunk != null, error);
+            return trunk;
+        }
+
+        private static RouteDraftResult Along(IList<Vec2> trunk, IList<Vec2> units, IList<Vec2> outs, IList<RouteBox> bodies, bool power = false)
+        {
+            return RouteDraftCore.Build(trunk[0], units, new RouteDraftOptions
+            {
+                Mode = "line", Trunk = trunk, MinStub = Stub, UnitOut = outs, UnitBodies = bodies, AllowUnitCross = power, RefnetJoints = !power
+            });
+        }
+
+        private static void TrunkRefused(string name, string reason, params double[] xy)
+        {
+            double moved;
+            string error;
+            Check.True(name + " refused", RouteTrunk.Prepare(L(xy), out moved, out error) == null);
+            Check.Contains(name + " reason", error ?? "", reason);
+        }
+
+        private static void TrunkPrepare()
+        {
+            double moved;
+            string error;
+            List<Vec2> straight = RouteTrunk.Prepare(L(0, 0, 5000, 0, 9000, 0), out moved, out error);
+            Check.Equal("collinear vertices merged", 2, straight.Count);
+            Check.Near("nothing moved", 0, moved, 0);
+
+            // Up to 10 degrees off: straightened, the target stays.
+            List<Vec2> off = RouteTrunk.Prepare(L(100, 200, 10100, 900, 10000, 8000, 10000, 8000), out moved, out error);
+            Check.Equal("slightly slanted L: three vertices", 3, off.Count);
+            Check.Equal("the target stays", Key(V(100, 200)), Key(off[0]));
+            Check.True("exactly horizontal", off[0].Y == off[1].Y);
+            Check.True("exactly vertical", off[1].X == off[2].X);
+            Check.Near("the farthest move is told", 701.8, moved, 0.1);
+
+            TrunkRefused("slant", "Segment 2", 0, 0, 5000, 0, 9000, 2000);
+            TrunkRefused("no length", "no length", 5, 5, 5, 5.2);
+            TrunkRefused("one point", "no length", 5, 5);
+            TrunkRefused("folded back", "folds back", 0, 0, 5000, 0, 2000, 0);
+            TrunkRefused("closed", "touches itself", 0, 0, 5000, 0, 5000, 5000, 0, 5000, 0, 0);
+            TrunkRefused("crossing", "touches itself", 0, 0, 5000, 0, 5000, 5000, 2000, 5000, 2000, -3000);
+
+            List<Vec2> line = L(0, 0, 5000, 0, 5000, 9000);
+            Check.Equal("picked near the end: reversed", Key(V(5000, 9000)), Key(RouteTrunk.FromEndNear(line, V(5100, 7000))[0]));
+            Check.Equal("picked near the start: as drawn", Key(V(0, 0)), Key(RouteTrunk.FromEndNear(line, V(1000, 20))[0]));
+            Check.Equal("drawn point horizontal", Key(V(7000, 10)), Key(RouteTrunk.Straight(V(0, 10), V(7000, 900))));
+            Check.Equal("drawn point vertical", Key(V(0, -7000)), Key(RouteTrunk.Straight(V(0, 10), V(900, -7000))));
+        }
+
+        // True when the point lies on a drawn piece.
+        private static bool OnDraft(RouteDraftResult r, Vec2 p)
+        {
+            foreach (List<Vec2> line in r.Polylines)
+            {
+                for (int i = 0; i + 1 < line.Count; i++)
+                {
+                    if (p.X >= Math.Min(line[i].X, line[i + 1].X) && p.X <= Math.Max(line[i].X, line[i + 1].X)
+                        && p.Y >= Math.Min(line[i].Y, line[i + 1].Y) && p.Y <= Math.Max(line[i].Y, line[i + 1].Y))
+                        return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static void TrunkLineShapes()
+        {
+            foreach (int shape in new[] { 0, 1, 2 })
+            {
+                List<Vec2> trunk = shape == 0 ? Trunk(0, 0, 22000, 0) : shape == 1 ? Trunk(0, 0, 12000, 0, 12000, 12000)
+                    : Trunk(0, 0, 12000, 0, 12000, 10000, 0, 10000);
+                for (int scene = 0; scene < 4; scene++)
+                {
+                    // Units on both sides of the first run (facing the trunk, their backs to it, or along it), and along the later runs.
+                    List<Vec2> units = new List<Vec2>(), outs = new List<Vec2>();
+                    for (int k = 0; k < 2; k++)
+                    {
+                        double x = 3500 + k * 4500;
+                        units.Add(V(x, 3000));
+                        outs.Add(scene == 0 ? V(0, -1) : scene == 1 ? V(0, 1) : scene == 2 ? V(1, 0) : V(-1, 0));
+                        units.Add(V(x, -3000));
+                        outs.Add(scene == 0 ? V(0, 1) : scene == 1 ? V(0, -1) : scene == 2 ? V(1, 0) : V(-1, 0));
+                    }
+
+                    if (shape > 0)
+                    {
+                        units.Add(V(15000, 6000));
+                        outs.Add(scene == 1 ? V(1, 0) : V(-1, 0));
+                    }
+
+                    if (shape == 2)
+                    {
+                        units.Add(V(4000, 13000));
+                        outs.Add(scene == 1 ? V(0, 1) : V(0, -1));
+                    }
+
+                    string name = "trunk line " + shape + " scene " + scene;
+                    List<RouteBox> bodies = Bodies(units, outs);
+                    RouteDraftResult r = Along(trunk, units, outs, bodies);
+                    Dump(name, r);
+                    Invariants(name, trunk[0], units, r, 1e12);
+                    Check.Equal(name + ": mode used", "along the trunk line", r.ModeUsed);
+                    for (int i = 0; i < units.Count; i++)
+                        Check.True(name + ": unit " + i + " leaves along its direction for 500 mm", Lead(r, units[i], outs[i]) >= 500 - 1e-6, Lead(r, units[i], outs[i]).ToString("0.###"));
+                    Check.Equal(name + ": no pipe through a body", 0, ThroughBodies(r, bodies));
+                    Check.Equal(name + ": no four-way junction", 0, r.CrossJunctions);
+                    Check.Equal(name + ": no warnings", 0, r.Warnings.Count);
+                    Check.Equal(name + ": a refnet at every joint", units.Count - 1, Clean(trunk[0], r).Refnets.Count);
+                    Check.True(name + ": the first run is used", OnDraft(r, V(5000, 0)));
+                    if (shape > 0)
+                        Check.True(name + ": the corner is used", OnDraft(r, V(12000, 0)));
+                    Check.False(name + ": the unused end is cut off", OnDraft(r, trunk[trunk.Count - 1]));
+                    RefrigResult clean = Clean(trunk[0], r);
+                    Check.True(name + ": cleaner ok", clean.Ok, clean.Error);
+                    DrainAccepts(name, trunk[0], units, r);
+                }
+            }
+        }
+
+        private static void TrunkLinePower()
+        {
+            // The power wire ends at the insertion points inside the blocks: facing units share one joint across the trunk.
+            List<Vec2> trunk = Trunk(0, 0, 14000, 0);
+            List<Vec2> units = L(5000, 2000, 5000, -2000, 9000, 2000, 9000, -2000);
+            RouteDraftResult power = Along(trunk, units, null, null, true);
+            Invariants("power along a line", V(0, 0), units, power, 1e12);
+            Check.Near("power: straight branches", 9000 + 4 * 2000, power.TotalLength, 1e-6);
+            Check.Equal("power: no counted crossings", 0, power.CrossJunctions);
+            Check.Equal("power: no warnings", 0, power.Warnings.Count);
+            PowerWireResult wire = PowerWirePlanner.Run(Curves(power), new PowerWireSettings(), 0, V(0, 0), 500);
+            Check.True("HVACPOWERWIRE accepts the draft", wire.Ok, wire.Error);
+            Check.Equal("HVACPOWERWIRE wires every unit", 4, wire.Units.Count);
+
+            // The same units as pipes without a direction, known bodies around the points: facing joints apart, no warning about their own bodies.
+            List<RouteBox> around = units.ConvertAll(u => new RouteBox(u.X - 450, u.Y - 450, u.X + 450, u.Y + 450));
+            RouteDraftResult pipe = Along(trunk, units, null, around);
+            Invariants("pipes along a line", V(0, 0), units, pipe, 1e12);
+            Check.Equal("pipes: no four-way junction", 0, pipe.CrossJunctions);
+            Check.Equal("pipes: no warnings", 0, pipe.Warnings.Count);
+            RefrigResult clean = Clean(V(0, 0), pipe);
+            Check.True("pipes: cleaner ok", clean.Ok, clean.Error);
+
+            // One unit behind the other: the far one passes beside the near one.
+            List<Vec2> column = L(6000, 2500, 6000, 5500, 6000, 8500);
+            around = column.ConvertAll(u => new RouteBox(u.X - 450, u.Y - 450, u.X + 450, u.Y + 450));
+            RouteDraftResult behind = Along(trunk, column, null, around);
+            Invariants("a column of units", V(0, 0), column, behind, 1e12);
+            Check.Equal("column: every unit is a pipe end", 0, behind.NonLeafUnits);
+            Check.Equal("column: no pipe through another body", 0, behind.BodiesCrossed);
+        }
+
+        private static void TrunkLineRandom()
+        {
+            Random random = new Random(1210);
+            int total = 0, wrong = 0, shortLeads = 0, through = 0, crosses = 0, nonLeaf = 0, fallback = 0, joints = 0, refnets = 0;
+            for (int trial = 0; trial < 600; trial++)
+            {
+                List<Vec2> trunk = trial % 3 == 0 ? Trunk(-5000, 7000, 24000, 7000) : trial % 3 == 1 ? Trunk(-5000, 2500, 11000, 2500, 11000, 22000)
+                    : Trunk(-5000, 2500, 20400, 2500, 20400, 11500, -3000, 11500);
+                List<Vec2> units = new List<Vec2>(), outs = new List<Vec2>();
+                int n = 1 + random.Next(12);
+                HashSet<int> used = new HashSet<int>();
+                while (units.Count < n)
+                {
+                    int place = random.Next(20);
+                    if (!used.Add(place))
+                        continue;
+                    units.Add(V(place % 5 * 4500 + random.Next(0, 400), place / 5 * 4500 + random.Next(0, 400)));
+                    outs.Add(L(1, 0, 0, 1, -1, 0, 0, -1)[random.Next(4)]);
+                }
+
+                total += n;
+                string name = "trunk line random " + trial;
+                List<RouteBox> bodies = Bodies(units, outs);
+                RouteDraftResult r = Along(trunk, units, outs, bodies);
+                Invariants(name, trunk[0], units, r, 1e12);
+                Check.True(name + ": the target is a pipe end", r.RootIsLeaf);
+                Check.Equal(name + ": bodies run through are reported", ThroughBodies(r, bodies), r.BodiesCrossed);
+                if (r.ModeUsed != "along the trunk line")
+                    fallback++;
+
+                // What the given trunk itself runs through cannot be helped.
+                int given = 0;
+                foreach (RouteBox box in bodies)
+                {
+                    bool hit = false;
+                    for (int i = 0; i + 1 < trunk.Count; i++)
+                        hit = hit || box.Crosses(trunk[i], trunk[i + 1]);
+                    if (hit)
+                        given++;
+                }
+
+                wrong += r.WrongPorts.Count;
+                shortLeads += r.ShortPorts.Count;
+                through += Math.Max(0, r.BodiesCrossed - given);
+                crosses += r.CrossJunctions;
+                nonLeaf += r.NonLeafUnits;
+                if (r.CrossJunctions == 0 && r.NonLeafUnits == 0)
+                {
+                    RefrigResult clean = Clean(trunk[0], r);
+                    Check.True(name + ": cleaner ok", clean.Ok, clean.Error);
+                    joints += n - 1;
+                    refnets += clean.Refnets.Count;
+                }
+            }
+
+            if (Check.Scope == "en-US")
+                Console.WriteLine("   trunk line: " + total + " units, " + wrong + " wrong, " + shortLeads + " short, " + through + " bodies run through, "
+                    + crosses + " crosses, " + nonLeaf + " non-leaf, " + fallback + " without the line, " + refnets + " refnets of " + joints);
+            Check.True("trunk line random: refnets at nearly every joint", refnets >= joints * 0.97, refnets + " of " + joints);
+            Check.Equal("trunk line random: always built", 0, fallback);
+            Check.Equal("trunk line random: no wrong direction", 0, wrong);
+            Check.Equal("trunk line random: no four-way junction", 0, crosses);
+            Check.Equal("trunk line random: every unit is a pipe end", 0, nonLeaf);
+            Check.True("trunk line random: short leads are rare", shortLeads <= total * 0.06, shortLeads.ToString());
+            Check.True("trunk line random: pipes through bodies are rare", through <= total * 0.06, through.ToString());
+        }
+
+        private static void TrunkLineSpecial()
+        {
+            // Beyond the far end, and behind the target: the target stays a pipe end.
+            List<Vec2> trunk = Trunk(0, 0, 8000, 0);
+            List<Vec2> units = L(12000, 3000, -4000, 2000), outs = L(0, -1, 0, -1);
+            RouteDraftResult r = Along(trunk, units, outs, Bodies(units, outs));
+            Invariants("beyond the ends", V(0, 0), units, r, 1e12);
+            Check.True("beyond the ends: the target is a pipe end", r.RootIsLeaf);
+            Check.Equal("beyond the ends: no warnings", 0, r.Warnings.Count);
+            Check.True("beyond the ends: the whole trunk is used", OnDraft(r, V(8000, 0)));
+            Check.True("beyond the ends: cleaner ok", Clean(V(0, 0), r).Ok);
+
+            // Two units facing each other beyond the far end, and one opposite the second run at a corner: no bull-head tee.
+            units = L(9000, 3000, 9000, -3000);
+            outs = L(0, -1, 0, 1);
+            r = Along(trunk, units, outs, Bodies(units, outs));
+            Check.Equal("facing beyond the end: a refnet", 1, Clean(V(0, 0), r).Refnets.Count);
+            units = L(8000, -3000, 5000, 6000);
+            outs = L(0, 1, 1, 0);
+            r = Along(Trunk(0, 0, 8000, 0, 8000, 9000), units, outs, Bodies(units, outs));
+            Check.Equal("opposite a corner: a refnet", 1, Clean(V(0, 0), r).Refnets.Count);
+            units = L(12000, 3000, -4000, 2000);
+
+            // The trunk drawn up to a port, the port a rounding error away.
+            units = L(8000.0000001, -0.0000002, 4000, 3000);
+            outs = L(-1, 0, 0, -1);
+            r = Along(trunk, units, outs, Bodies(units, outs));
+            Check.Equal("trunk ends at a port: mode", "along the trunk line", r.ModeUsed);
+            Check.Equal("trunk ends at a port: no warnings", 0, r.Warnings.Count);
+            Check.Near("trunk ends at a port: length", 11000, r.TotalLength, 0.1);
+
+            // A unit on the target, all units on it, no units.
+            r = Along(trunk, L(0, 0, 4000, 3000), null, null);
+            Check.Equal("a unit on the target is told", 1, r.Warnings.Count);
+            Check.Equal("only on the target: nothing", 0, Along(trunk, L(0, 0), null, null).Polylines.Count);
+            Check.Equal("no units: nothing", 0, Along(trunk, new List<Vec2>(), null, null).Polylines.Count);
+
+            // Real drawing coordinates, an L trunk straightened from a slight slant.
+            List<Vec2> far = Trunk(4012345.678, 4098765.432, 4025345.1, 4098765.9, 4025345.3, 4110765.2);
+            units = L(4018000.123, 4101000.456, 4018000.123, 4096000.456, 4028000.7, 4106000.3);
+            outs = L(0, -1, 0, 1, -1, 0);
+            r = Along(far, units, outs, Bodies(units, outs));
+            Invariants("real coordinates", far[0], units, r, 1e12);
+            Check.Equal("real coordinates: no warnings", 0, r.Warnings.Count);
+            Check.True("real coordinates: cleaner ok", Clean(far[0], r).Ok);
+
+            // Without a trunk the mode still draws something.
+            r = RouteDraftCore.Build(V(0, 0), L(4000, 3000), new RouteDraftOptions { Mode = "line" });
+            Check.Equal("no trunk given: one polyline", 1, r.Polylines.Count);
+
+            List<Vec2> many = new List<Vec2>(), ways = new List<Vec2>();
+            for (int i = 0; i < 150; i++)
+            {
+                many.Add(V(i % 15 * 4000 + i * 7, i / 15 * 4000 + i * 3));
+                ways.Add(L(1, 0, 0, 1, -1, 0, 0, -1)[i * 7 % 4]);
+            }
+
+            Stopwatch watch = Stopwatch.StartNew();
+            r = Along(Trunk(-5000, 6000, 63000, 6000, 63000, 22000, -2000, 22000, -2000, 38000, 60000, 38000), many, ways, Bodies(many, ways));
+            if (Check.Scope == "en-US")
+                Console.WriteLine("   trunk line perf: 150 units " + watch.ElapsedMilliseconds + " ms, " + r.ShortPorts.Count + " short, "
+                    + r.BodiesCrossed + " bodies, " + r.CrossJunctions + " crosses, " + r.NonLeafUnits + " non-leaf");
+            Check.Equal("trunk line 150 units: no wrong direction", 0, r.WrongPorts.Count);
+            Check.True("trunk line 150 units: fast enough", watch.ElapsedMilliseconds < 15000, watch.ElapsedMilliseconds + " ms");
+
+            string error;
+            RouteDraftSettings settings = RouteDraftSettings.Deserialize(new RouteDraftSettings { Mode = "line" }.Serialize());
+            Check.Equal("the mode is remembered", "line", settings.Mode);
+            Check.True("the mode is valid", settings.IsValid(out error));
         }
     }
 }

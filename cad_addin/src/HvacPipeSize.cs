@@ -229,7 +229,7 @@ namespace HvacAiCadAddin.Commands
 
         // The picked point, as a plan point. PickedPoint is in WCS for GetEntity; if the UCS is not the
         // WCS and the point read as UCS lies nearer the curve, use that reading instead.
-        private static Vec2 PickedPointOnCurve(Database db, Editor editor, PromptEntityResult picked)
+        internal static Vec2 PickedPointOnCurve(Database db, Editor editor, PromptEntityResult picked)
         {
             Point3d asWorld = picked.PickedPoint;
             Point3d asUcs = asWorld.TransformBy(editor.CurrentUserCoordinateSystem);

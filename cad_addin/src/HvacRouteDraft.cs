@@ -21,7 +21,8 @@ namespace HvacAiCadAddin.Commands
     // the drain port for the drain draft, the insertion point for the power wire or when the port mode is
     // "insertion point" or the block has no port rule) and whose root is the target point. In the corridor
     // mode the trees follow the corridor and lobby rooms (HVAC-ROOM polygons of HVACROOMS) and only enter a
-    // room for the last branch to a unit; the other modes ignore walls. The trees are previewed as
+    // room for the last branch to a unit; the other modes ignore walls. In the line mode the user picks a LINE or
+    // polyline near its riser end, or draws one, as the trunk and the units join it; a picked line is erased. The trees are previewed as
     // transient graphics; on Yes they are written on HVAC-DRAFT-REFRIG / -DRAIN / -POWER in one undo
     // group, replacing earlier drafts of the same kind that touch these units. The user edits the draft
     // before running the cleaner.
@@ -87,16 +88,16 @@ namespace HvacAiCadAddin.Commands
             }
 
             // 3. Targets.
-            Vec2 target;
-            if (!RouteDraftOperation.PickTarget(editor, db, "Pick the riser or outdoor-unit connection point", centroid, out target))
+            RouteDraftOperation.RouteTarget target;
+            if (!RouteDraftOperation.AskTarget(editor, db, settings, RouteDraftOperation.MainTarget, centroid, out target))
                 return;
-            Vec2 drainTarget = target;
-            Vec2 powerTarget = target;
+            RouteDraftOperation.RouteTarget drainTarget = target;
+            RouteDraftOperation.RouteTarget powerTarget = target;
             if (settings.DrawDrain && settings.SeparateDrainTarget
-                && !RouteDraftOperation.PickTarget(editor, db, "Pick the drain target", centroid, out drainTarget))
+                && !RouteDraftOperation.AskTarget(editor, db, settings, "drain", centroid, out drainTarget))
                 return;
             if (settings.DrawPower && settings.SeparatePowerTarget
-                && !RouteDraftOperation.PickTarget(editor, db, "Pick the power supply point", centroid, out powerTarget))
+                && !RouteDraftOperation.AskTarget(editor, db, settings, "power", centroid, out powerTarget))
                 return;
 
             // 4. Rooms for the corridor mode, then the trees.
@@ -159,6 +160,9 @@ namespace HvacAiCadAddin.Commands
             public double ScaleX = 1;
             public double ScaleY = 1;
 
+            /// <summary>World box around what the block shows (invisible geometry left out), or null: the pipes pass beside it.</summary>
+            public RouteBox Body;
+
             /// <summary>The block reference (the AI bridge highlights one unit of a model while its ports are picked).</summary>
             public ObjectId Id;
         }
@@ -168,6 +172,26 @@ namespace HvacAiCadAddin.Commands
             public string Name;
             public Vec2 Centre;
         }
+
+        /// <summary>Where a draft starts: a point, or in the line mode the trunk the units join (it starts at the point).</summary>
+        internal sealed class RouteTarget
+        {
+            public Vec2 Point;
+
+            /// <summary>The orthogonal trunk of the line mode, else null.</summary>
+            public List<Vec2> Trunk;
+
+            /// <summary>The picked line the trunk comes from (erased when the drafts are written), null for a drawn one.</summary>
+            public ObjectId Line = ObjectId.Null;
+
+            public static RouteTarget At(Vec2 point)
+            {
+                return new RouteTarget { Point = point };
+            }
+        }
+
+        /// <summary>The kind of <see cref="AskTarget"/> for the target every draft shares.</summary>
+        internal const string MainTarget = "main";
 
         internal static Vec2 Centroid(List<UnitRef> units)
         {
@@ -232,6 +256,7 @@ namespace HvacAiCadAddin.Commands
                         Rotation = block.Rotation,
                         ScaleX = block.ScaleFactors.X,
                         ScaleY = block.ScaleFactors.Y,
+                        Body = BodyOf(block),
                         Id = id
                     });
                 }
@@ -244,23 +269,32 @@ namespace HvacAiCadAddin.Commands
             return units;
         }
 
+        private static RouteBox BodyOf(BlockReference block)
+        {
+            double minX, maxX, minY, maxY;
+            return DynamicBlockHelpers.TryGetDisplayedProjectionRange(block, Vector3d.XAxis, out minX, out maxX)
+                && DynamicBlockHelpers.TryGetDisplayedProjectionRange(block, Vector3d.YAxis, out minY, out maxY)
+                ? new RouteBox(minX, minY, maxX, maxY)
+                : null;
+        }
+
         /// <summary>
         /// The trees of every ticked kind (corridor mode: the HVAC-ROOM polygons near the units first), with the
         /// command-line report of each. <paramref name="pieces"/> is the number of polylines of all trees.
         /// </summary>
         internal static List<RouteDraftSet> Build(Editor editor, Database db, List<UnitRef> units, RouteDraftSettings settings,
-            Vec2 target, Vec2 drainTarget, Vec2 powerTarget, Action<string> log, out int pieces)
+            RouteTarget target, RouteTarget drainTarget, RouteTarget powerTarget, Action<string> log, out int pieces)
         {
             List<Vec2> insertions = units.ConvertAll(u => u.Insertion);
             List<RouteRoom> rooms = new List<RouteRoom>();
             if (settings.Mode == RouteDraftSettings.ModeCorridor)
             {
                 List<Vec2> around = new List<Vec2>(insertions);
-                around.Add(target);
+                around.Add(target.Point);
                 if (settings.DrawDrain)
-                    around.Add(drainTarget);
+                    around.Add(drainTarget.Point);
                 if (settings.DrawPower)
-                    around.Add(powerTarget);
+                    around.Add(powerTarget.Point);
                 rooms = ReadRooms(editor, db, around, Math.Max(6000, settings.MinStub + 3000));
                 if (rooms.Count == 0)
                     log("\nNo HVAC-ROOM polygons near the units (run HVACROOMS first): "
@@ -309,12 +343,16 @@ namespace HvacAiCadAddin.Commands
             return farthest;
         }
 
-        /// <summary>The preview (each tree in its layer colour, the root and the unit points circled) and Yes/No.</summary>
+        /// <summary>
+        /// The preview (each tree in its layer colour, the root and the unit points circled; a larger red circle where a
+        /// pipe does not keep the chosen direction or its full straight length) and Yes/No.
+        /// </summary>
         internal static ConfirmAnswer Confirm(Editor editor, List<RouteDraftSet> sets, int units)
         {
+            bool erases = sets.Exists(s => !s.Line.IsNull && s.Result.AlongTrunk);
             string message = string.Format(
                 CultureInfo.InvariantCulture,
-                "\nDraw {0} draft route(s) for {1} unit(s)? [Yes/No] <Yes>: ", sets.Count, units);
+                "\nDraw {0} draft route(s) for {1} unit(s){2}? [Yes/No] <Yes>: ", sets.Count, units, erases ? " and erase the picked trunk line" : "");
             return ProposalConfirm.Ask(editor, message, preview =>
             {
                 double marker = PipeTransients.ViewSize() / 60.0;
@@ -329,6 +367,10 @@ namespace HvacAiCadAddin.Commands
                 {
                     foreach (Vec2 u in set.Points)
                         preview.AddCircle(u, marker / 2, 0, 7);
+                    foreach (Vec2 u in set.Result.WrongPorts)
+                        preview.AddCircle(u, marker * 1.5, 0, 1);
+                    foreach (Vec2 u in set.Result.ShortPorts)
+                        preview.AddCircle(u, marker * 1.5, 0, 1);
                 }
             });
         }
@@ -347,7 +389,9 @@ namespace HvacAiCadAddin.Commands
                 touch.AddRange(set.Points);
             // The handles let a new run replace the branches that end at an earlier port of the same unit.
             List<string> handles = units.ConvertAll(u => u.Id.IsNull ? "" : u.Id.Handle.ToString());
-            bool ok = RouteDraftWriter.Write(db, db.CurrentSpaceId, sets, touch, handles, EarlierDrafts(editor), out written, out erased);
+            int trunks, lockedTrunks;
+            bool ok = RouteDraftWriter.Write(db, db.CurrentSpaceId, sets, touch, handles, EarlierDrafts(editor), out written, out erased,
+                out trunks, out lockedTrunks);
             if (!ok)
             {
                 log("\nNothing was written.");
@@ -356,6 +400,10 @@ namespace HvacAiCadAddin.Commands
 
             log(string.Format(CultureInfo.CurrentCulture, "\nHVACROUTEDRAFT: wrote {0} polyline(s){1}.", written,
                 erased > 0 ? string.Format(CultureInfo.InvariantCulture, " and replaced {0} of an earlier run", erased) : ""));
+            if (trunks > 0)
+                log(string.Format(CultureInfo.InvariantCulture, "\n  {0} picked trunk line(s) erased.", trunks));
+            if (lockedTrunks > 0)
+                log(string.Format(CultureInfo.InvariantCulture, "\n  {0} picked trunk line(s) kept: the layer is locked.", lockedTrunks));
             foreach (RouteDraftSet set in sets)
             {
                 if (set.Result.Polylines.Count == 0)
@@ -370,7 +418,7 @@ namespace HvacAiCadAddin.Commands
 
         // The end points of the pipes of one kind: the unit's connection port (with the direction the pipe
         // leaves it) when the port mode asks for it and the block has a rule, else the insertion point.
-        private static RouteDraftSet BuildSet(Action<string> log, string kind, Vec2 target, List<UnitRef> units,
+        private static RouteDraftSet BuildSet(Action<string> log, string kind, RouteTarget target, List<UnitRef> units,
             RouteDraftSettings settings, List<RouteRoom> rooms)
         {
             List<Vec2> points = new List<Vec2>();
@@ -423,8 +471,15 @@ namespace HvacAiCadAddin.Commands
             RouteDraftOptions options = RouteDraftOptions.From(settings);
             options.Rooms = rooms;
             options.UnitOut = outs;
+            // The power wire ends inside the blocks and may run over them.
+            options.UnitBodies = kind == "power" ? null : units.ConvertAll(u => u.Body);
+            options.Trunk = target.Trunk;
+            options.RefnetJoints = kind == "refrig";
             options.AllowUnitCross = kind == "power"; // HVACPOWERWIRE hooks both units of such a cross (06/12)
-            return new RouteDraftSet { Kind = kind, Points = points, Result = RouteDraftCore.Build(target, points, options) };
+            return new RouteDraftSet
+            {
+                Kind = kind, Points = points, Line = target.Line, Result = RouteDraftCore.Build(target.Point, points, options)
+            };
         }
 
         // HVAC-ROOM polygons (HVACAI_ROOM xdata) of the current space whose box meets the box around the points.
@@ -617,8 +672,246 @@ namespace HvacAiCadAddin.Commands
             return true;
         }
 
+        /// <summary>What <see cref="AskTarget"/> asks for, without the keywords.</summary>
+        internal static string TargetPrompt(RouteDraftSettings settings, string kind)
+        {
+            if (settings.Mode == RouteDraftSettings.ModeLine)
+                return kind == "drain" ? "Pick the drain trunk line near its drain point"
+                    : kind == "power" ? "Pick the power trunk line near its supply end"
+                    : "Pick the trunk line near its riser or outdoor-unit end";
+            return kind == "drain" ? "Pick the drain target"
+                : kind == "power" ? "Pick the power supply point"
+                : "Pick the riser or outdoor-unit connection point";
+        }
+
+        /// <summary>The target of one kind (or of all): a point or the nearest shaft, in the line mode a picked or drawn trunk. False on Esc.</summary>
+        internal static bool AskTarget(Editor editor, Database db, RouteDraftSettings settings, string kind, Vec2 centroid, out RouteTarget target)
+        {
+            target = null;
+            string prompt = TargetPrompt(settings, kind);
+            if (settings.Mode == RouteDraftSettings.ModeLine)
+                return PickTrunk(editor, db, prompt, out target);
+            Vec2 point;
+            if (!PickTarget(editor, db, prompt, centroid, out point))
+                return false;
+            target = RouteTarget.At(point);
+            return true;
+        }
+
+        // ---- the trunk of the line mode
+
+        private static bool PickTrunk(Editor editor, Database db, string prompt, out RouteTarget target)
+        {
+            target = null;
+            while (true)
+            {
+                PromptEntityOptions options = new PromptEntityOptions("\n" + prompt + " (it is erased) or [Draw]: ", "Draw")
+                {
+                    AllowNone = false
+                };
+                options.SetRejectMessage("\nSelect a line or a polyline.");
+                options.AddAllowedClass(typeof(Line), true);
+                options.AddAllowedClass(typeof(Polyline), true);
+                PromptEntityResult picked = editor.GetEntity(options);
+                if (picked.Status == PromptStatus.Keyword)
+                    return DrawTrunk(editor, out target);
+                if (picked.Status == PromptStatus.Error)
+                    continue;     // nothing under the pick box
+                if (picked.Status != PromptStatus.OK)
+                    return false;
+
+                double moved = 0;
+                string error;
+                List<Vec2> vertices = LineVertices(db, picked.ObjectId, out error);
+                List<Vec2> trunk = error != null ? null : RouteTrunk.Prepare(
+                    RouteTrunk.FromEndNear(vertices, HvacPipeSizeCommand.PickedPointOnCurve(db, editor, picked)), out moved, out error);
+                if (trunk == null)
+                {
+                    editor.WriteMessage("\n" + error);
+                    continue;
+                }
+
+                if (moved > 0.5)
+                    editor.WriteMessage(string.Format(CultureInfo.InvariantCulture,
+                        "\nThe trunk is made exactly horizontal / vertical (moved up to {0:0} mm).", moved));
+                target = new RouteTarget { Point = trunk[0], Trunk = trunk, Line = picked.ObjectId };
+                return true;
+            }
+        }
+
+        private static List<Vec2> LineVertices(Database db, ObjectId id, out string error)
+        {
+            error = null;
+            List<Vec2> vertices = new List<Vec2>();
+            using (Transaction transaction = db.TransactionManager.StartOpenCloseTransaction())
+            {
+                DBObject entity = transaction.GetObject(id, OpenMode.ForRead);
+                Line line = entity as Line;
+                Polyline polyline = entity as Polyline;
+                if (line != null)
+                {
+                    vertices.Add(new Vec2(line.StartPoint.X, line.StartPoint.Y));
+                    vertices.Add(new Vec2(line.EndPoint.X, line.EndPoint.Y));
+                }
+                else if (polyline != null)
+                {
+                    if (polyline.Closed)
+                        error = "The polyline is closed; the trunk must be an open line.";
+                    else if (polyline.HasBulges)
+                        error = "The polyline has arcs; the trunk must have straight segments only.";
+                    for (int i = 0; i < polyline.NumberOfVertices; i++)
+                    {
+                        Point3d p = polyline.GetPoint3dAt(i);
+                        vertices.Add(new Vec2(p.X, p.Y));
+                    }
+                }
+            }
+
+            return vertices;
+        }
+
+        // The trunk point by point from the target; each point is moved onto the horizontal or vertical through the last one.
+        private static bool DrawTrunk(Editor editor, out RouteTarget target)
+        {
+            target = null;
+            Matrix3d ucs = editor.CurrentUserCoordinateSystem;
+            PromptPointResult first = editor.GetPoint(new PromptPointOptions("\nStart of the trunk, at the riser or outdoor unit: "));
+            if (first.Status != PromptStatus.OK)
+                return false;
+            Point3d start = first.Value.TransformBy(ucs);
+            List<Vec2> points = new List<Vec2> { new Vec2(start.X, start.Y) };
+            List<Vec2> trunk;
+            using (TrunkPreview preview = new TrunkPreview(editor, points))
+            {
+                while (true)
+                {
+                    Vec2 last = points[points.Count - 1];
+                    PromptPointOptions next = new PromptPointOptions(points.Count > 1
+                        ? "\nNext point of the trunk (Enter to finish) or [Undo]: " : "\nNext point of the trunk or [Undo]: ", "Undo")
+                    {
+                        UseBasePoint = true, BasePoint = new Point3d(last.X, last.Y, start.Z).TransformBy(ucs.Inverse()), UseDashedLine = true,
+                        AllowNone = true
+                    };
+                    PromptPointResult picked;
+                    preview.Begin(ucs);
+                    try
+                    {
+                        picked = editor.GetPoint(next);
+                    }
+                    finally
+                    {
+                        preview.End();
+                    }
+
+                    if (picked.Status == PromptStatus.Keyword)
+                    {
+                        if (points.Count > 1)
+                            points.RemoveAt(points.Count - 1);
+                        else
+                            editor.WriteMessage("\nOnly the start point is left; Esc cancels the command.");
+                        continue;
+                    }
+
+                    double moved;
+                    string error;
+                    if (picked.Status == PromptStatus.None)
+                    {
+                        trunk = RouteTrunk.Prepare(points, out moved, out error);
+                        if (trunk != null)
+                            break;
+                        editor.WriteMessage("\n" + error);
+                        continue;
+                    }
+
+                    if (picked.Status != PromptStatus.OK)
+                        return false;
+                    Point3d world = picked.Value.TransformBy(ucs);
+                    points.Add(RouteTrunk.Straight(last, new Vec2(world.X, world.Y)));
+                    if (RouteTrunk.Prepare(points, out moved, out error) == null)
+                    {
+                        points.RemoveAt(points.Count - 1);
+                        editor.WriteMessage("\n" + error + " The point is left out.");
+                    }
+                }
+            }
+
+            target = new RouteTarget { Point = trunk[0], Trunk = trunk };
+            return true;
+        }
+
+        // Shows the trunk through the picked points and the cursor while GetPoint waits. A failure here must never stop the user picking.
+        private sealed class TrunkPreview : IDisposable
+        {
+            private readonly Editor _editor;
+            private readonly List<Vec2> _points;
+            private readonly PipeTransients _shown = new PipeTransients();
+            private OrthoCursor _cursor;
+            private bool _attached;
+
+            public TrunkPreview(Editor editor, List<Vec2> points)
+            {
+                _editor = editor;
+                _points = points;
+            }
+
+            public void Begin(Matrix3d ucs)
+            {
+                _cursor = new OrthoCursor(ucs);
+                _editor.PointMonitor += OnPointMonitor;
+                _attached = true;
+                Show(null);
+            }
+
+            public void End()
+            {
+                if (_attached)
+                    _editor.PointMonitor -= OnPointMonitor;
+                _attached = false;
+                _shown.Clear();
+            }
+
+            private void OnPointMonitor(object sender, PointMonitorEventArgs e)
+            {
+                try
+                {
+                    if (!e.Context.PointComputed)
+                        return;
+                    Vec2 last = _points[_points.Count - 1];
+                    Show(RouteTrunk.Straight(last, _cursor.At(e, last)));
+                }
+                catch (System.Exception)
+                {
+                    _shown.Clear();
+                }
+            }
+
+            private void Show(Vec2? cursor)
+            {
+                try
+                {
+                    _shown.Clear();
+                    List<Vec2> points = new List<Vec2>(_points);
+                    if (cursor.HasValue)
+                        points.Add(cursor.Value);
+                    if (points.Count > 1)
+                        _shown.AddPolyline(points, 0, 2, 0);
+                    _shown.AddCircle(points[0], PipeTransients.ViewSize() / 60.0, 0, 2);
+                }
+                catch (System.Exception)
+                {
+                    _shown.Clear();
+                }
+            }
+
+            public void Dispose()
+            {
+                End();
+                _shown.Dispose();
+            }
+        }
+
         /// <summary>The target point, or the centre of the shaft nearest to the units when the user types Shaft.</summary>
-        internal static bool PickTarget(Editor editor, Database db, string prompt, Vec2 centroid, out Vec2 target)
+        private static bool PickTarget(Editor editor, Database db, string prompt, Vec2 centroid, out Vec2 target)
         {
             target = new Vec2(0, 0);
             while (true)

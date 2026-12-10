@@ -26,8 +26,10 @@ namespace HvacAiCadAddin.Ducts
     {
         /// <summary>HVACAI_FLOW xdata [1040 m3/h][1040 Pa/m][1040 m/s] on each duct block drawn.</summary>
         public bool FlowTag;
-        /// <summary>A label "500x400 / 3600 CMH" on LabelLayer for each segment.</summary>
+        /// <summary>Labels on LabelLayer (DuctLinePlanner.Labels).</summary>
         public bool Labels;
+        /// <summary>"500x400 / 3600 CMH" instead of "500x400".</summary>
+        public bool LabelFlow = true;
         public double LabelHeight = 150;
         public const string LabelLayer = "EIA_1 Airflow+velocity";
         public const string FlowApp = "HVACAI_FLOW";
@@ -301,14 +303,12 @@ namespace HvacAiCadAddin.Ducts
             }
         }
 
-        // One label "500x400 / 3600 CMH" per run segment, beside the duct, along it (never upside down).
+        // The labels of a run (DuctLinePlanner.Labels), beside the duct, along it (never upside down).
         private static void AddLabels(Transaction transaction, BlockTableRecord space, DuctLineRun run, DuctLineWriteExtras extras)
         {
-            for (int k = 0; k < run.Sizes.Count && k < run.Flows.Count; k++)
+            foreach (KeyValuePair<int, string> text in DuctLinePlanner.Labels(run, extras.LabelFlow))
             {
-                DuctFlowData flow = run.Flows[k];
-                if (flow == null || run.ExtraPieces.Contains(k))
-                    continue; // a piece kept in the incoming size before a reducer: the label of the duct before it covers it
+                int k = text.Key;
                 Vec2 a = run.Points[k];
                 Vec2 b = run.Points[k + 1];
                 Vec2 axis = (b - a).Normalized();
@@ -322,8 +322,7 @@ namespace HvacAiCadAddin.Ducts
                     TextHeight = extras.LabelHeight,
                     Attachment = AttachmentPoint.MiddleCenter,
                     Rotation = axis.Angle,
-                    Contents = run.Sizes[k].Label + " / "
-                        + flow.CmH.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " CMH",
+                    Contents = text.Value,
                     Layer = DuctLineWriteExtras.LabelLayer
                 };
                 space.AppendEntity(label);

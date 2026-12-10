@@ -504,8 +504,10 @@ namespace HvacAiCadAddin.Ducts
         public bool Round;
         /// <summary>Write HVACAI_FLOW xdata (CMH, Pa/m, m/s) on every duct block drawn.</summary>
         public bool WriteFlowTag = true;
-        /// <summary>Write a label "500x400 / 3600 CMH" on EIA_1 Airflow+velocity for each segment.</summary>
+        /// <summary>Write labels on EIA_1 Airflow+velocity: "500x400 / 3600 CMH" for each segment, or the size only (LabelFlow off).</summary>
         public bool WriteLabels;
+        /// <summary>The labels carry the airflow too.</summary>
+        public bool LabelFlow = true;
         public double LabelHeight = 150;
         /// <summary>Scale the terminal flows so that they add up to the flow read at the fan (off by default).</summary>
         public bool ScaleToFan;
@@ -562,6 +564,7 @@ namespace HvacAiCadAddin.Ducts
                 + "\nround=" + (Round ? "1" : "0")
                 + "\nflowtag=" + (WriteFlowTag ? "1" : "0")
                 + "\nlabels=" + (WriteLabels ? "1" : "0")
+                + "\nlabelflow=" + (LabelFlow ? "1" : "0")
                 + "\nlabelheight=" + Number(LabelHeight)
                 + "\nscalefan=" + (ScaleToFan ? "1" : "0") + "\n";
         }
@@ -612,6 +615,9 @@ namespace HvacAiCadAddin.Ducts
                         break;
                     case "labels":
                         options.WriteLabels = value == "1";
+                        break;
+                    case "labelflow":
+                        options.LabelFlow = value != "0";
                         break;
                     case "labelheight":
                         if (isNumber && number >= 10 && number <= 2000)

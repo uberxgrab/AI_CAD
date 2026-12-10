@@ -78,6 +78,7 @@ namespace HvacAiCadAddin.Commands
         private readonly ComboBox modeBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230 };
         private readonly ComboBox axisBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230 };
         private readonly TextBox stubBox = new TextBox { Width = 90 };
+        private readonly TextBox leadBox = new TextBox { Width = 90 };
         private readonly ComboBox portModeBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
         private readonly TextBox cellBox = new TextBox { Width = 90 };
         private readonly TextBox roomBox = new TextBox { Width = 90 };
@@ -89,7 +90,8 @@ namespace HvacAiCadAddin.Commands
 
         private static readonly string[] ModeValues =
         {
-            RouteDraftSettings.ModeCorridor, RouteDraftSettings.ModeBest, RouteDraftSettings.ModeTrunk, RouteDraftSettings.ModeMst
+            RouteDraftSettings.ModeCorridor, RouteDraftSettings.ModeBest, RouteDraftSettings.ModeTrunk, RouteDraftSettings.ModeMst,
+            RouteDraftSettings.ModeLine
         };
 
         private static readonly string[] PortModeValues =
@@ -155,7 +157,7 @@ namespace HvacAiCadAddin.Commands
             modeBox.Items.AddRange(new object[]
             {
                 "Along corridors (HVAC-ROOM polygons)", "Best of trunk and rectilinear tree", "Trunk with branches",
-                "Rectilinear tree (L bends)"
+                "Rectilinear tree (L bends)", "Along a trunk line I pick or draw"
             });
             axisBox.Items.AddRange(new object[] { "Automatic", "Horizontal", "Vertical" });
             AddRow(main, "Tree mode", modeBox);
@@ -172,13 +174,14 @@ namespace HvacAiCadAddin.Commands
             AddHeader(main, "Where the pipes end on a unit");
             portModeBox.Items.AddRange(new object[] { "Connection port of the block (rules below)", "Insertion point" });
             AddRow(main, "Pipe end", portModeBox);
+            AddRow(main, "Straight pipe out of a port (mm)", leadBox);
             Label portNote = new Label
             {
                 Text = "Offsets are in the block's own coordinates (before scale, rotation and mirroring). The longest "
                     + "matching block-name part wins; blocks without a rule end at the insertion point. The template "
-                    + "cassettes (FCU-CAS, body 950 x 950, origin at the middle of the top edge) have no connection "
-                    + "marks, so the default ports are assumed: both on the +X side. The power wire always ends at "
-                    + "the insertion point.",
+                    + "cassettes (FCU-CAS) connect at the insertion point, leaving -X. A pipe leaves straight along its "
+                    + "direction for the length above, then runs on or turns aside, never back through the unit. The "
+                    + "power wire always ends at the insertion point.",
                 AutoSize = false,
                 Width = 560,
                 Height = 78,
@@ -193,10 +196,10 @@ namespace HvacAiCadAddin.Commands
 
             Label note = new Label
             {
-                Text = "The drafts are rough, wall-blind trees. Run HVACREFRIG, HVACDRAIN or HVACPOWERWIRE on them and "
+                Text = "The drafts are rough, wall-blind trees; a trunk line you pick is erased when you answer Yes. Run HVACREFRIG, HVACDRAIN or HVACPOWERWIRE on them and "
                     + "pick the root end the command prints.",
                 AutoSize = false,
-                Width = 480,
+                Width = 560,
                 Height = 48,
                 Margin = new Padding(3, 14, 3, 3)
             };
@@ -246,9 +249,11 @@ namespace HvacAiCadAddin.Commands
 
             axisBox.SelectedIndex = Math.Max(0, Array.IndexOf(AxisValues, last.TrunkAxis));
             stubBox.Text = last.MinStub.ToString("0.###", CultureInfo.InvariantCulture);
+            leadBox.Text = Num(last.PortLead);
             drainCheck.CheckedChanged += (sender, args) => UpdateControls();
             powerCheck.CheckedChanged += (sender, args) => UpdateControls();
             modeBox.SelectedIndexChanged += (sender, args) => UpdateControls();
+            portModeBox.SelectedIndexChanged += (sender, args) => UpdateControls();
             UpdateControls();
         }
 
@@ -257,7 +262,11 @@ namespace HvacAiCadAddin.Commands
             drainTargetCheck.Enabled = drainCheck.Checked;
             powerTargetCheck.Enabled = powerCheck.Checked;
             string mode = ModeValues[Math.Max(0, modeBox.SelectedIndex)];
-            axisBox.Enabled = mode != RouteDraftSettings.ModeMst && mode != RouteDraftSettings.ModeCorridor;
+            axisBox.Enabled = mode == RouteDraftSettings.ModeBest || mode == RouteDraftSettings.ModeTrunk;
+            bool line = mode == RouteDraftSettings.ModeLine;
+            drainTargetCheck.Text = line ? "Pick or draw a separate trunk for the drain" : "Pick a separate target for the drain";
+            powerTargetCheck.Text = line ? "Pick or draw a separate trunk for the power wire" : "Pick a separate supply point for the power wire";
+            leadBox.Enabled = PortModeValues[Math.Max(0, portModeBox.SelectedIndex)] == RouteDraftSettings.PortsBlock;
             bool corridor = mode == RouteDraftSettings.ModeCorridor;
             cellBox.Enabled = corridor;
             roomBox.Enabled = corridor;
@@ -414,10 +423,16 @@ namespace HvacAiCadAddin.Commands
                 TrunkAxis = AxisValues[Math.Max(0, axisBox.SelectedIndex)]
             };
 
-            double stub, cell, room, outside, boundary, bend;
+            double stub, lead, cell, room, outside, boundary, bend;
             if (!TryNumber(stubBox, out stub))
             {
                 errorLabel.Text = "The shortest stub must be a number.";
+                return null;
+            }
+
+            if (!TryNumber(leadBox, out lead))
+            {
+                errorLabel.Text = "The straight pipe out of a port must be a number.";
                 return null;
             }
 
@@ -437,6 +452,7 @@ namespace HvacAiCadAddin.Commands
             }
 
             settings.MinStub = stub;
+            settings.PortLead = lead;
             settings.CellSize = cell;
             settings.RoomPenalty = room;
             settings.OutsidePenalty = outside;

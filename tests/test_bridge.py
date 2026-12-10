@@ -505,6 +505,15 @@ class SizingTests(Base):
             with self.assertRaises(cad_tools.CadToolError, msg=str(kwargs)):
                 cad_tools.propose_ductline(**kwargs)
 
+    def test_ductline_labels_and_continue_reach_the_bridge(self):
+        cad_tools.propose_ductline(labels="Size", continue_existing=False)
+        self.assertEqual(self.cad.requests[-1][1], {"labels": "size", "continue_existing": False})
+        cad_tools.propose_ductline(size_mode="calculate", labels="size_flow")
+        self.assertEqual(self.cad.requests[-1][1], {"size_mode": "calculate", "labels": "size_flow"})
+        for kwargs in ({"labels": "flow"}, {"labels": "size_flow"}, {"continue_existing": "no"}):
+            with self.assertRaises(cad_tools.CadToolError, msg=str(kwargs)):
+                cad_tools.propose_ductline(**kwargs)
+
     def test_ductline_refusals(self):
         for kwargs in ({"size_mode": "auto"}, {"preset": "supply"}, {"fill_cmh": 500}, {"terminals": []},
                        {"size_mode": "calculate", "preset": "gas"}, {"size_mode": "calculate", "fill_cmh": -1},
@@ -1090,6 +1099,8 @@ class Step6Tests(Base):
         self.assertIn("GIẢ ĐỊNH", routed["ports_assumption"])
         cad_tools.propose_routes()
         self.assertEqual(self.cad.requests[-1][1], {"target": "pick"})
+        cad_tools.propose_routes(route_mode="line", drain_target="pick")
+        self.assertEqual(self.cad.requests[-1][1], {"target": "pick", "drain_target": "pick", "mode": "line"})
         sent = len(self.cad.requests)
         with self.assertRaises(cad_tools.CadToolError):
             cad_tools.propose_routes(target="roof")

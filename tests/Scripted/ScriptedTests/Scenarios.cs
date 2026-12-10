@@ -404,6 +404,14 @@ namespace ScriptedTests
             // (a template block, a text, nothing = the bulk fill of ductline_sized.settings); test mode accepts the dialogs and the table.
             new Scenario { Name = "ductline_sized", Build = BuildDuctLineSized },
 
+            // L5-L8 of docs/DUCTLINE_FIX_PLAN.md: the drawing of "ductline" with a flexible duct at each line end.
+            new Scenario { Name = "ductline_flex", Build = BuildDuctLine },
+
+            // docs/DUCTLINE_OFFSET_PLAN.md. N1 + N2: two opposite branches 102 mm apart on a main that reduces, labels with the size only.
+            new Scenario { Name = "ductline_offset", Build = BuildDuctLineOffset },
+            // N3 + N2: a first run, then a second one whose line starts 100 mm after and 60 mm beside the end of the first duct.
+            new Scenario { Name = "ductline_continue", Build = BuildDuctLineContinue },
+
             // HVACWATERSIZE (phase B2 of docs/SIZING_REVIEW_PLAN.md): a rough chilled water network (trunk, two taps, a fork, one
             // branch with a corner) with terminals read from a Water-FCU block (2.2 kW in its name), an AHU block (15 kw in its text),
             // a text "80 kW" and nothing (bulk fill 30 kW). The pipes go on EIA_1 CHWS DN<n> layers; then HVACQTO counts the steel rows.
@@ -412,6 +420,8 @@ namespace ScriptedTests
             // The AI bridge (HVACAIBRIDGE _Replay, docs/PHASE2_PLAN.md step 4) on the drawings of the commands it stands
             // for, with the same settings (the dialogs' defaults): the dumps must be identical to those of the commands.
             new Scenario { Name = "bridge_ductline", Build = BuildDuctLine },
+            // The same with labels = size and continue_existing = false (docs/DUCTLINE_OFFSET_PLAN.md N4).
+            new Scenario { Name = "bridge_ductline_labels", Build = BuildDuctLine },
 
             // Phase E of docs/SIZING_REVIEW_PLAN.md: the same bridge for the sizing commands. propose_ductline size_mode=calculate opens the A2
             // table in CAD for the user and propose_water_sizes the B2 table; the AI passes inputs only (the numbers the drawings already hold),
@@ -492,6 +502,8 @@ namespace ScriptedTests
 
             // HVACROUTEDRAFT: the loaded rooms with one cassette in each room; the target is the shaft.
             new Scenario { Name = "routedraft", Build = BuildRouteDraft },
+            // The line mode (routedraft_line.settings): the refrigerant trunk is a picked polyline (erased), the drain trunk is drawn.
+            new Scenario { Name = "routedraft_line", Build = BuildRouteDraftLine },
 
             // The step 6 bridge tools on the same drawings (docs/PHASE2_PLAN.md): propose_rooms and propose_loads through
             // the real MCP tool functions (bridge_client.py) against HVACAIBRIDGE _Serve, propose_units and propose_routes
@@ -524,6 +536,9 @@ namespace ScriptedTests
             // ends; HVACLOADUNITS moves a draft diffuser (move_part) and reconnects the flexible ducts (reconnect_flex), then commits.
             new Scenario { Name = "flexduct", Build = BuildFlexDuct },
             new Scenario { Name = "flexduct_bend", Build = b => b.ImportLayers(ScenarioBuilder.SupplyLayer) },
+            // User request 10/12: many bend points, and a drawn polyline followed and erased; HVACQTO counts the centre line.
+            new Scenario { Name = "flexduct_points", Build = b => b.ImportLayers(ScenarioBuilder.SupplyLayer) },
+            new Scenario { Name = "flexduct_line", Build = BuildFlexLine },
             new Scenario { Name = "loadunits_reconnect", Build = BuildLoadUnitsDucted },
             // Plan P3: the Reach mm column (op set_reach) of HVACLOADUNITS: the supply diffuser of the draft assembly set 2500 mm from the unit, then commit.
             new Scenario { Name = "loadunits_reach", Build = BuildLoadUnitsDucted },
@@ -672,6 +687,13 @@ namespace ScriptedTests
             b.Insert("Supply Air Diffuser", ScenarioBuilder.SupplyLayer, 0, -2000);
         }
 
+        // An L of 1500 + 1500 mm on the supply layer, the line HVACFLEXDUCT follows in flexduct_line.
+        private static void BuildFlexLine(ScenarioBuilder b)
+        {
+            b.ImportLayers(ScenarioBuilder.SupplyLayer);
+            b.Poly(ScenarioBuilder.SupplyLayer, 0, 0, 1500, 0, 1500, 1500);
+        }
+
         private static void BuildRouteDraft(ScenarioBuilder b)
         {
             BuildTaggedRooms(b, true);
@@ -679,6 +701,14 @@ namespace ScriptedTests
             b.ImportLayers(ScenarioBuilder.EquipmentLayer);
             b.Insert("FCU-CAS-7.1 kW", ScenarioBuilder.EquipmentLayer, 3000, 3475);
             b.Insert("FCU-CAS-11.2 kW", ScenarioBuilder.EquipmentLayer, 8500, 2775);
+        }
+
+        // The routedraft drawing with an L-shaped trunk polyline, drawn from its far end to the riser end at 11500,500.
+        private static void BuildRouteDraftLine(ScenarioBuilder b)
+        {
+            BuildRouteDraft(b);
+            b.PlainLayer(ScenarioBuilder.RoughLayer);
+            b.Poly(ScenarioBuilder.RoughLayer, 500, 5200, 500, 520, 11500, 500);
         }
 
         private static void BuildQto(ScenarioBuilder b)
@@ -703,6 +733,24 @@ namespace ScriptedTests
             b.Line(ScenarioBuilder.RoughLayer, 0, 0, 6000, 0);
             b.Line(ScenarioBuilder.RoughLayer, 6000, 0, 6000, 4000);
             b.Line(ScenarioBuilder.RoughLayer, 3000, 0, 3000, -3000);
+        }
+
+        // A main 0,0 -> 12000,0 with a branch up at 5000 and one down at 5102; every end gets the settings' bulk airflow.
+        private static void BuildDuctLineOffset(ScenarioBuilder b)
+        {
+            b.PlainLayer(ScenarioBuilder.RoughLayer);
+            b.Line(ScenarioBuilder.RoughLayer, 0, 0, 12000, 0);
+            b.Line(ScenarioBuilder.RoughLayer, 5000, 0, 5000, 3000);
+            b.Line(ScenarioBuilder.RoughLayer, 5102, 0, 5102, -3000);
+        }
+
+        // The first run (selected by a window) is 0,0 -> 3000,0; the second starts at 3100,60 and has a branch down at 5000.
+        private static void BuildDuctLineContinue(ScenarioBuilder b)
+        {
+            b.PlainLayer(ScenarioBuilder.RoughLayer);
+            b.Line(ScenarioBuilder.RoughLayer, 0, 0, 3000, 0);
+            b.Line(ScenarioBuilder.RoughLayer, 3100, 60, 8000, 60);
+            b.Line(ScenarioBuilder.RoughLayer, 5000, 60, 5000, -3000);
         }
 
         // A trunk 0,0 -> 6000,0 -> 6000,4000 with a branch down from 3000,0 and a branch east from 6000,2000. The branch end at

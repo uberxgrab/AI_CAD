@@ -1,0 +1,14 @@
+{
+ "scenario": "bridge_ductline_labels",
+ "about": "propose_ductline through the AI bridge (HVACAIBRIDGE _Replay) on the ductline drawing with labels = size and continue_existing = false (docs/DUCTLINE_OFFSET_PLAN.md N4): the ducts of ductline plus one size label per straight stretch.",
+ "checks": [
+  {"name": "twelve entities: those of ductline and three labels", "where": {}, "count": 12},
+  {"name": "the single lines are kept", "where": {"type": "LINE", "layer": "ROUGH"}, "count": 3},
+  {"name": "3 labels with the size only", "where": {"type": "MTEXT", "layer": "EIA_1 Airflow+velocity", "text": "300x300"}, "count": 3},
+  {"name": "one elbow", "where": {"type": "LWPOLYLINE", "layer": "EIA_1 SUPPLY AIR", "xdata": {"HVACAI_FITTING": ["ELBOW", "300x300"]}}, "count": 1},
+  {"name": "one tap", "where": {"type": "LWPOLYLINE", "layer": "EIA_1 SUPPLY AIR", "xdata": {"HVACAI_FITTING": ["TAP", "300x300"]}}, "count": 1}
+ ],
+ "reply_checks": [
+  {"name": "answer yes with the two settings named", "id": "duct", "data": {"answer": "yes", "settings": {"labels": "size", "continue_existing": false}, "written": {"runs": 2, "ducts": 4, "fittings": 1, "taps": 1}}}
+ ]
+}

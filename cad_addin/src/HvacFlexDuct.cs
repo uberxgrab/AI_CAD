@@ -6,23 +6,30 @@ using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.EditorInput;
 using Autodesk.AutoCAD.Geometry;
 using Autodesk.AutoCAD.Runtime;
+using HvacAiCadAddin.Ducts;
+using HvacAiCadAddin.Pipes;
 using HvacAiCadAddin.Units;
 
 namespace HvacAiCadAddin.Commands
 {
-    // HVACFLEXDUCT (docs/AI_EDIT_FLEX_PLAN.md, step P2): draws one flexible duct as the zigzag symbol of the template samples (FlexDuctCore, the
-    // same code the unit placement uses). Picks: the start (a box outlet, a VCD, a duct end; osnap as the user sets it), then the end (the diffuser)
-    // or [Bend] for one bend point first; then the diameter, whose default comes from a `VCD D250` block picked at either end (the template's
-    // diffusers carry no neck size), else from a flexible duct picked at the start, else the last value of the session (250 mm at first). The layer
-    // is the air layer (EIA_1 SUPPLY AIR / RETURN AIR ...) of the object picked at the start, else at the end, else asked [Supply/Return].
-    // The duct is tagged HVACAI_UNITPART [room][unit][flex][x<n>] like a flexible duct of an assembly, so HVACQTO counts it by the distance
-    // between its ends; when a picked object belongs to a unit (its assembly part or the unit itself) the duct joins that unit's assembly
-    // (moves with it, a draft in an open HVACLOADUNITS review), else room "" and unit 0. Lengths over 3000 mm or under 300 mm are drawn with a
-    // warning. One undo group. Test mode: HVACAI_TEST_SETTINGS\HVACFLEXDUCT.settings replaces the picks (FlexDuctInput).
+    // HVACFLEXDUCT: draws flexible ducts as the zigzag symbol of the template samples (FlexDuctCore, the same code the unit placement uses).
+    // Two modes (user request 10/12):
+    //   - points: the start, then any number of bend points; Enter ends the duct at the last point. The whole symbol follows the cursor
+    //     (PointMonitor + transient graphics as in HVACDUCT, so osnap, ortho and typed points work). Legs are joined by arcs of radius D.
+    //   - [Line]: a picked LINE / LWPOLYLINE / ARC / SPLINE becomes the centre line of the duct and is erased; repeats until Enter.
+    // The diameter comes from a `VCD D250` block at a picked point (the template's diffusers carry no neck size) or a flexible duct at the
+    // start, else it is the last value of the session (250 mm at first); [Diameter] sets it by hand. The layer is the air layer (EIA_1 SUPPLY
+    // AIR / RETURN AIR ...) of the followed line, else of the object at the start, else at the end, else asked [Supply/Return].
+    // The duct is tagged HVACAI_UNITPART [room][unit][flex][x<n>] like a flexible duct of an assembly, so HVACQTO counts its centre line; when
+    // a picked object belongs to a unit (its assembly part or the unit itself) the duct joins that unit's assembly (moves with it, a draft in
+    // an open HVACLOADUNITS review), else room "" and unit 0. Lengths over 3000 mm or under 300 mm are drawn with a warning. One undo group.
+    // Test mode: HVACAI_TEST_SETTINGS\HVACFLEXDUCT.settings replaces the picks (FlexDuctInput).
     public class HvacFlexDuctCommand
     {
         /// <summary>How far (mm) from a picked point an object still counts as the one picked (as AssemblyExtractor.FlexEndTol).</summary>
         private const double PickTolerance = AssemblyExtractor.FlexEndTol;
+
+        private const string Undrawn = "\nNothing was drawn.";
 
         private static double _lastDiameter = FlexDuctCore.DefaultDiameter;
 
@@ -39,6 +46,7 @@ namespace HvacAiCadAddin.Commands
             catch (System.Exception ex)
             {
                 document.Editor.WriteMessage("\nHVACFLEXDUCT stopped: " + ex.Message);
+                TestMode.Log("HVACFLEXDUCT stopped: " + ex);
             }
         }
 
@@ -56,109 +64,477 @@ namespace HvacAiCadAddin.Commands
             public bool InUnit { get { return RoomId != null; } }
         }
 
+        // The diameter of the next duct: the last one, until a VCD / flexible duct at a picked point or the user tells another.
+        private sealed class Size
+        {
+            public double Value = _lastDiameter;
+
+            /// <summary>Told by the user or by a picked object: later objects do not change it.</summary>
+            public bool Known;
+
+            public void Offer(Editor editor, Picked picked)
+            {
+                if (Known || picked == null || !(picked.Diameter > 0))
+                    return;
+                Known = true;
+                Value = picked.Diameter;
+                if (editor != null)
+                    editor.WriteMessage(string.Format(CultureInfo.InvariantCulture, "\nDiameter {0:0} mm from {1}.", Value,
+                        picked.Name.Length > 0 ? picked.Name : "the flexible duct there"));
+            }
+
+            public void Ask(Editor editor)
+            {
+                PromptDoubleResult typed = editor.GetDouble(new PromptDoubleOptions("\nDiameter of the flexible duct (mm)")
+                {
+                    DefaultValue = Value, UseDefaultValue = true, AllowNegative = false, AllowZero = false
+                });
+                if (typed.Status != PromptStatus.OK)
+                    return;
+                Value = typed.Value;
+                Known = true;
+            }
+        }
+
         private static void Run(Document document)
         {
             Editor editor = document.Editor;
             Database db = document.Database;
             FlexDuctInput input = TestMode.Enabled ? TestMode.LoadSettings("HVACFLEXDUCT.settings", FlexDuctInput.Parse, (FlexDuctInput)null) : null;
-
-            double[] start, end, bend = null;
-            if (input != null && input.Start != null && input.End != null)
+            if (input != null && (input.Line != null || input.Points() != null))
             {
-                start = input.Start;
-                end = input.End;
-                bend = input.Bend;
-                TestMode.Log("HVACFLEXDUCT settings: start, end" + (bend != null ? ", bend" : ""));
+                RunInput(db, editor, input);
+                return;
             }
-            else
+
+            // In the prompts below the CAD prints nothing that stands after the [keywords], so every hint comes before them.
+            Matrix3d ucs = editor.CurrentUserCoordinateSystem;
+            Size size = new Size();
+            while (true)
             {
-                PromptPointResult first = editor.GetPoint(new PromptPointOptions("\nStart of the flexible duct (box outlet, VCD or duct end): "));
-                if (first.Status != PromptStatus.OK)
-                    return;
-                start = new[] { first.Value.X, first.Value.Y };
-                PromptPointOptions next = new PromptPointOptions("\nEnd of the flexible duct (diffuser) or [Bend]: ", "Bend")
+                PromptPointResult first = editor.GetPoint(new PromptPointOptions(string.Format(CultureInfo.InvariantCulture,
+                    "\nFlexible duct D{0:0}. Start point (box outlet, VCD or duct end) or [Line/Diameter]: ", size.Value), "Line Diameter")
                 {
-                    UseBasePoint = true, BasePoint = first.Value, AppendKeywordsToMessage = false
-                };
-                PromptPointResult second = editor.GetPoint(next);
-                if (second.Status == PromptStatus.Keyword)
+                    AllowNone = true
+                });
+                if (first.Status == PromptStatus.Keyword && first.StringResult == "Diameter")
                 {
-                    PromptPointResult corner = editor.GetPoint(new PromptPointOptions("\nBend point: ") { UseBasePoint = true, BasePoint = first.Value });
-                    if (corner.Status != PromptStatus.OK)
-                        return;
-                    bend = new[] { corner.Value.X, corner.Value.Y };
-                    second = editor.GetPoint(new PromptPointOptions("\nEnd of the flexible duct (diffuser): ") { UseBasePoint = true, BasePoint = corner.Value });
+                    size.Ask(editor);
+                    continue;
                 }
 
-                if (second.Status != PromptStatus.OK)
-                    return;
-                end = new[] { second.Value.X, second.Value.Y };
+                if (first.Status == PromptStatus.Keyword)
+                    FollowLines(db, editor, size);
+                else if (first.Status == PromptStatus.OK)
+                    DrawPoints(db, editor, size, first.Value.TransformBy(ucs), ucs);
+                return;
             }
+        }
 
-            Picked atStart = Find(db, start, true);
-            Picked atEnd = Find(db, end, false);
+        // ---- the points mode
 
-            // the diameter: a VCD D... at either end, a flexible duct at the start, the last one typed
-            double suggested = atStart != null && atStart.Diameter > 0 ? atStart.Diameter
-                : atEnd != null && atEnd.Diameter > 0 ? atEnd.Diameter : _lastDiameter;
-            double diameter;
-            if (input != null && input.Start != null)
+        private static void DrawPoints(Database db, Editor editor, Size size, Point3d start, Matrix3d ucs)
+        {
+            List<double[]> points = new List<double[]> { new[] { start.X, start.Y } };
+            size.Offer(editor, Find(db, points[0], true));
+            using (FlexPreview preview = new FlexPreview(editor, points, size))
             {
-                diameter = input.Diameter > 0 ? input.Diameter : suggested;
-            }
-            else
-            {
-                PromptDoubleOptions ask = new PromptDoubleOptions("\nDiameter of the flexible duct (mm)")
+                while (true)
                 {
-                    DefaultValue = suggested, UseDefaultValue = true, AllowNegative = false, AllowZero = false
-                };
-                PromptDoubleResult typed = editor.GetDouble(ask);
-                if (typed.Status != PromptStatus.OK)
-                    return;
-                diameter = typed.Value;
+                    double[] last = points[points.Count - 1];
+                    PromptPointOptions next = new PromptPointOptions(string.Format(CultureInfo.InvariantCulture,
+                        points.Count > 1 ? "\nNext point (D{0:0}), Enter to finish, or [Undo/Diameter]: " : "\nNext point (D{0:0}) or [Undo/Diameter]: ",
+                        size.Value), "Undo Diameter")
+                    {
+                        UseBasePoint = true, BasePoint = new Point3d(last[0], last[1], start.Z).TransformBy(ucs.Inverse()), UseDashedLine = true,
+                        AllowNone = true
+                    };
+                    PromptPointResult picked;
+                    preview.Begin(ucs);
+                    try
+                    {
+                        picked = editor.GetPoint(next);
+                    }
+                    finally
+                    {
+                        preview.End();
+                    }
+
+                    if (picked.Status == PromptStatus.Keyword)
+                    {
+                        if (picked.StringResult == "Diameter")
+                            size.Ask(editor);
+                        else if (points.Count > 1)
+                            points.RemoveAt(points.Count - 1);
+                        else
+                            editor.WriteMessage("\nOnly the start point is left; Esc cancels the command.");
+                        continue;
+                    }
+
+                    if (picked.Status == PromptStatus.None)
+                        break;
+                    if (picked.Status != PromptStatus.OK)
+                    {
+                        editor.WriteMessage(Undrawn);
+                        return;
+                    }
+
+                    Point3d world = picked.Value.TransformBy(ucs);
+                    double[] point = { world.X, world.Y };
+                    if (FlexDuctCore.Distance(last, point) < 1e-6)
+                        continue;
+                    points.Add(point);
+                    size.Offer(editor, Find(db, point, false));
+                }
             }
 
-            // the layer: the air layer of what was picked, else supply / return
-            string layer = atStart != null && FlexDuctCore.RoleOfLayer(atStart.Layer) != null ? atStart.Layer
+            if (points.Count < 2)
+            {
+                editor.WriteMessage(Undrawn);
+                return;
+            }
+
+            string asked = null;
+            Draw(db, editor, points, size.Value, null, 0, ref asked);
+        }
+
+        // Shows the duct through the picked points and the cursor while GetPoint waits. A failure here must never stop the user picking.
+        private sealed class FlexPreview : IDisposable
+        {
+            /// <summary>Above this many diameters only the centre line is shown (the cursor far away before a zoom).</summary>
+            private const double MaxDiameters = 100;
+
+            private readonly Editor _editor;
+            private readonly List<double[]> _points;
+            private readonly Size _size;
+            private readonly PipeTransients _shown = new PipeTransients();
+            private OrthoCursor _cursor;
+            private bool _attached;
+
+            public FlexPreview(Editor editor, List<double[]> points, Size size)
+            {
+                _editor = editor;
+                _points = points;
+                _size = size;
+            }
+
+            public void Begin(Matrix3d ucs)
+            {
+                _cursor = new OrthoCursor(ucs);
+                _editor.PointMonitor += OnPointMonitor;
+                _attached = true;
+                Show(null);
+            }
+
+            public void End()
+            {
+                if (_attached)
+                    _editor.PointMonitor -= OnPointMonitor;
+                _attached = false;
+                _shown.Clear();
+            }
+
+            private void OnPointMonitor(object sender, PointMonitorEventArgs e)
+            {
+                try
+                {
+                    if (!e.Context.PointComputed)
+                        return;
+                    double[] last = _points[_points.Count - 1];
+                    Vec2 cursor = _cursor.At(e, new Vec2(last[0], last[1]));
+                    Show(new[] { cursor.X, cursor.Y });
+                }
+                catch (System.Exception)
+                {
+                    _shown.Clear();
+                }
+            }
+
+            private void Show(double[] cursor)
+            {
+                try
+                {
+                    _shown.Clear();
+                    List<double[]> points = new List<double[]>(_points);
+                    if (cursor != null && FlexDuctCore.Distance(points[points.Count - 1], cursor) > 1e-6)
+                        points.Add(cursor);
+                    if (points.Count < 2)
+                        return;
+
+                    double length = 0;
+                    Outline outline = new Outline { Closed = false };
+                    for (int i = 0; i < points.Count; i++)
+                    {
+                        length += i == 0 ? 0 : FlexDuctCore.Distance(points[i - 1], points[i]);
+                        outline.Add(new Vec2(points[i][0], points[i][1]), 0);
+                    }
+
+                    if (length <= MaxDiameters * _size.Value)
+                    {
+                        outline = new Outline { Closed = false };
+                        foreach (double[] vertex in FlexDuctCore.BuildAlong(points, _size.Value).Vertices)
+                            outline.Add(new Vec2(vertex[0], vertex[1]), vertex[2]);
+                    }
+
+                    _shown.AddOutline(outline, 0, 3, 0);
+                }
+                catch (System.Exception)
+                {
+                    _shown.Clear();
+                }
+            }
+
+            public void Dispose()
+            {
+                End();
+                _shown.Dispose();
+            }
+        }
+
+        // ---- the line mode
+
+        private static void FollowLines(Database db, Editor editor, Size typed)
+        {
+            string role = null;
+            while (true)
+            {
+                PromptEntityOptions options = new PromptEntityOptions(string.Format(CultureInfo.InvariantCulture,
+                    "\nFlexible duct D{0:0}. Select a line to follow (it is erased), Enter to finish, or [Diameter]: ", typed.Value), "Diameter")
+                {
+                    AllowNone = true
+                };
+                options.SetRejectMessage("\nSelect a line, polyline, arc or spline.");
+                options.AddAllowedClass(typeof(Line), true);
+                options.AddAllowedClass(typeof(Polyline), true);
+                options.AddAllowedClass(typeof(Arc), true);
+                options.AddAllowedClass(typeof(Spline), true);
+                PromptEntityResult picked = editor.GetEntity(options);
+                if (picked.Status == PromptStatus.Keyword)
+                {
+                    typed.Ask(editor);
+                    continue;
+                }
+
+                if (picked.Status == PromptStatus.Error)
+                    continue;     // nothing under the pick box
+                if (picked.Status != PromptStatus.OK)
+                    return;
+                if (!Follow(db, editor, picked.ObjectId, typed, ref role))
+                    return;
+            }
+        }
+
+        // One duct along the curve, which is erased. False when the user cancelled the layer question.
+        private static bool Follow(Database db, Editor editor, ObjectId id, Size typed, ref string role)
+        {
+            string refused, lineLayer;
+            double elevation;
+            List<double[]> points = ReadLine(db, id, typed.Value, out lineLayer, out elevation, out refused);
+            if (points == null)
+            {
+                editor.WriteMessage("\n" + refused);
+                TestMode.Log("HVACFLEXDUCT refused: " + refused);
+                return true;
+            }
+
+            // each line has its own ends: a VCD found here is not the diameter of the next line
+            Size size = new Size { Value = typed.Value, Known = typed.Known };
+            size.Offer(editor, Find(db, points[0], true));
+            size.Offer(editor, Find(db, points[points.Count - 1], false));
+            return Draw(db, editor, points, size.Value, new Followed { Id = id, Layer = lineLayer }, elevation, ref role);
+        }
+
+        private sealed class Followed
+        {
+            public ObjectId Id;
+            public string Layer;
+        }
+
+        // The centre line {x, y, bulge} of the curve, or null and why it cannot be a flexible duct.
+        private static List<double[]> ReadLine(Database db, ObjectId id, double diameter, out string layer, out double elevation, out string refused)
+        {
+            List<double[]> points = new List<double[]>();
+            refused = null;
+            using (Transaction transaction = db.TransactionManager.StartOpenCloseTransaction())
+            {
+                Curve curve = (Curve)transaction.GetObject(id, OpenMode.ForRead);
+                layer = curve.Layer;
+                elevation = 0;
+                Polyline polyline = curve as Polyline;
+                if (curve.OwnerId != SymbolUtilityServices.GetBlockModelSpaceId(db))
+                    refused = "The line is not in model space.";
+                else if (((LayerTableRecord)transaction.GetObject(curve.LayerId, OpenMode.ForRead)).IsLocked)
+                    refused = "The line is on the locked layer " + layer + ".";
+                else if (curve.Closed)
+                    refused = "A closed line cannot be a flexible duct.";
+                else if (polyline != null && FlexDuctCore.EndsOf(Vertices(polyline)) != null)
+                    refused = "This is already a flexible duct.";
+                if (refused != null)
+                {
+                    transaction.Commit();     // as in CurveAt
+                    return null;
+                }
+
+                elevation = curve.StartPoint.Z;
+                Arc arc = curve as Arc;
+                if (polyline != null)
+                {
+                    double side = polyline.Normal.Z < 0 ? -1 : 1;
+                    for (int i = 0; i < polyline.NumberOfVertices; i++)
+                    {
+                        Point3d p = polyline.GetPoint3dAt(i);
+                        points.Add(new[] { p.X, p.Y, side * polyline.GetBulgeAt(i) });
+                    }
+                }
+                else if (arc != null)
+                {
+                    double sweep = arc.EndAngle - arc.StartAngle;
+                    if (sweep < 0)
+                        sweep += 2 * Math.PI;
+                    points.Add(new[] { arc.StartPoint.X, arc.StartPoint.Y, (arc.Normal.Z < 0 ? -1 : 1) * Math.Tan(sweep / 4) });
+                    points.Add(new[] { arc.EndPoint.X, arc.EndPoint.Y, 0 });
+                }
+                else
+                {
+                    // a line: its ends; a spline: points eight to a diameter
+                    double length = curve.GetDistanceAtParameter(curve.EndParam);
+                    int steps = curve is Line ? 1 : (int)Math.Min(40000, Math.Max(32, Math.Ceiling(length / diameter * 8)));
+                    for (int i = 0; i <= steps; i++)
+                    {
+                        Point3d p = i == 0 ? curve.StartPoint : i == steps ? curve.EndPoint : curve.GetPointAtDist(length * i / steps);
+                        points.Add(new[] { p.X, p.Y, 0 });
+                    }
+                }
+
+                transaction.Commit();
+            }
+
+            return points;
+        }
+
+        // ---- both modes
+
+        // Draws the duct (and erases the followed line in the same transaction). False when the user cancelled the layer question, whose
+        // answer is kept in role for the next line.
+        private static bool Draw(Database db, Editor editor, List<double[]> points, double diameter, Followed line, double elevation, ref string role)
+        {
+            FlexDuct flex;
+            try
+            {
+                flex = FlexDuctCore.BuildAlong(points, diameter);
+            }
+            catch (ArgumentException ex)
+            {
+                editor.WriteMessage("\nHVACFLEXDUCT: " + ex.Message);
+                TestMode.Log("HVACFLEXDUCT not drawn: " + ex.Message);
+                return true;
+            }
+
+            Picked atStart = Find(db, points[0], true);
+            Picked atEnd = Find(db, points[points.Count - 1], false);
+
+            // the air layer of the line, else of what was picked, else supply / return
+            string layer = line != null && FlexDuctCore.RoleOfLayer(line.Layer) != null ? line.Layer
+                : atStart != null && FlexDuctCore.RoleOfLayer(atStart.Layer) != null ? atStart.Layer
                 : atEnd != null && FlexDuctCore.RoleOfLayer(atEnd.Layer) != null ? atEnd.Layer : null;
             if (layer == null)
             {
-                string role = input != null && input.Start != null ? input.Role : null;
-                if (input == null || input.Start == null)
+                if (role == null && !TestMode.Enabled)
                 {
-                    PromptKeywordOptions which = new PromptKeywordOptions("\nAir side of the flexible duct [Supply/Return] <Supply>: ", "Supply Return")
+                    PromptKeywordOptions which = new PromptKeywordOptions("\nAir side of the flexible duct [Supply/Return]: ", "Supply Return")
                     {
-                        AllowNone = true, AppendKeywordsToMessage = false
+                        AllowNone = true
                     };
+                    which.Keywords.Default = "Supply";
                     PromptResult answer = editor.GetKeywords(which);
                     if (answer.Status != PromptStatus.OK && answer.Status != PromptStatus.None)
-                        return;
+                    {
+                        editor.WriteMessage(Undrawn);
+                        return false;
+                    }
+
                     role = answer.Status == PromptStatus.OK ? answer.StringResult : "Supply";
                 }
 
                 layer = FlexDuctCore.LayerOfRole(role);
             }
 
-            FlexDuct flex;
-            try
+            _lastDiameter = diameter;
+            Picked owner = atStart != null && atStart.InUnit ? atStart : atEnd != null && atEnd.InUnit ? atEnd : null;
+            string partId = Write(db, editor, flex, layer, owner, elevation, line == null ? ObjectId.Null : line.Id);
+            editor.WriteMessage(string.Format(CultureInfo.InvariantCulture,
+                "\nHVACFLEXDUCT: flexible duct D{0:0} on {1}, {2:0} mm along its centre line ({3} cells), part {4}{5}{6}.",
+                diameter, layer, flex.PathMm, flex.Cells, partId,
+                owner == null ? " (no unit)" : " of unit " + owner.Unit.ToString(CultureInfo.InvariantCulture) + " in room " + owner.RoomId,
+                line == null ? "" : "; the line was erased"));
+            foreach (string warning in flex.Warnings)
+                editor.WriteMessage("\nWarning: " + warning);
+            return true;
+        }
+
+        // Test mode: the picks and answers from HVACFLEXDUCT.settings.
+        private static void RunInput(Database db, Editor editor, FlexDuctInput input)
+        {
+            Size size = new Size();
+            if (input.Diameter > 0)
             {
-                flex = FlexDuctCore.Build(start, end, diameter, bend);
+                size.Value = input.Diameter;
+                size.Known = true;
             }
-            catch (ArgumentException ex)
+
+            string role = input.Role;
+            if (input.Line != null)
             {
-                editor.WriteMessage("\nHVACFLEXDUCT: " + ex.Message);
+                TestMode.Log("HVACFLEXDUCT settings: line");
+                ObjectId id = CurveAt(db, input.Line);
+                if (id.IsNull)
+                    TestMode.Log("HVACFLEXDUCT: no line at the point of the settings");
+                else
+                    Follow(db, editor, id, size, ref role);
                 return;
             }
 
-            _lastDiameter = diameter;
-            Picked owner = atStart != null && atStart.InUnit ? atStart : atEnd != null && atEnd.InUnit ? atEnd : null;
-            string partId = Write(db, editor, flex, layer, owner);
-            editor.WriteMessage(string.Format(CultureInfo.InvariantCulture,
-                "\nHVACFLEXDUCT: flexible duct D{0:0} on {1}, {2:0} mm between its ends ({3} cells), part {4}{5}.",
-                diameter, layer, flex.ChordMm, flex.Cells, partId,
-                owner == null ? " (no unit)" : " of unit " + owner.Unit.ToString(CultureInfo.InvariantCulture) + " in room " + owner.RoomId));
-            foreach (string warning in flex.Warnings)
-                editor.WriteMessage("\nWarning: " + warning);
+            List<double[]> points = input.Points();
+            TestMode.Log("HVACFLEXDUCT settings: start, end" + (points.Count == 3 ? ", bend" : points.Count > 3 ? ", " + (points.Count - 2) + " bends" : ""));
+            size.Offer(editor, Find(db, points[0], true));
+            size.Offer(editor, Find(db, points[points.Count - 1], false));
+            Draw(db, editor, points, size.Value, null, 0, ref role);
+        }
+
+        private static ObjectId CurveAt(Database db, double[] point)
+        {
+            using (Transaction transaction = db.TransactionManager.StartOpenCloseTransaction())
+            {
+                BlockTableRecord space = (BlockTableRecord)transaction.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(db), OpenMode.ForRead);
+                foreach (ObjectId id in space)
+                {
+                    Curve curve = transaction.GetObject(id, OpenMode.ForRead) as Curve;
+                    if (curve == null)
+                        continue;
+                    Point3d near = curve.GetClosestPointTo(new Point3d(point[0], point[1], curve.StartPoint.Z), false);
+                    if (FlexDuctCore.Distance(new[] { near.X, near.Y }, point) >= 1)
+                        continue;
+                    transaction.Commit();     // on ZWCAD the duct drawn afterwards was undone without it (docs/TESTING.md)
+                    return id;
+                }
+
+                transaction.Commit();
+            }
+
+            return ObjectId.Null;
+        }
+
+        /// <summary>The vertices {x, y} of a polyline.</summary>
+        internal static List<double[]> Vertices(Polyline polyline)
+        {
+            List<double[]> vertices = new List<double[]>();
+            for (int i = 0; i < polyline.NumberOfVertices; i++)
+            {
+                Point2d p = polyline.GetPoint2dAt(i);
+                vertices.Add(new[] { p.X, p.Y });
+            }
+
+            return vertices;
         }
 
         // The block (else the polyline) of model space nearest to the point within the pick tolerance, with what it tells the duct; null when none.
@@ -231,14 +607,7 @@ namespace HvacAiCadAddin.Commands
                 Polyline polyline = (Polyline)entity;
                 if (polyline.Closed)
                     return null;
-                List<double[]> vertices = new List<double[]>();
-                for (int i = 0; i < polyline.NumberOfVertices; i++)
-                {
-                    Point2d p = polyline.GetPoint2dAt(i);
-                    vertices.Add(new[] { p.X, p.Y });
-                }
-
-                FlexEnds ends = FlexDuctCore.EndsOf(vertices);
+                FlexEnds ends = FlexDuctCore.EndsOf(Vertices(polyline));
                 if (ends == null)
                     return null;     // only a flexible duct counts among the polylines (a room outline is no end of a duct)
                 if (start)
@@ -296,8 +665,9 @@ namespace HvacAiCadAddin.Commands
             }
         }
 
-        // The duct on its layer (from the template, else a plain one), tagged as a flexible duct part; returns its part id.
-        private static string Write(Database db, Editor editor, FlexDuct flex, string layer, Picked owner)
+        // The duct on its layer (from the template, else a plain one), tagged as a flexible duct part; the followed line is erased with it.
+        // Returns its part id.
+        private static string Write(Database db, Editor editor, FlexDuct flex, string layer, Picked owner, double elevation, ObjectId followed)
         {
             EnsureLayer(db, editor, layer);
             string app = owner != null && owner.Draft ? UnitSettings.PartDraftApp : UnitSettings.PartApp;
@@ -307,7 +677,9 @@ namespace HvacAiCadAddin.Commands
             {
                 BlockTableRecord space = (BlockTableRecord)transaction.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(db), OpenMode.ForWrite);
                 string partId = FlexDuctCore.NextPartId(FlexPartIds(transaction, space, app, roomId, unit));
-                AppendFlex(db, transaction, space, flex, layer, app, roomId, unit, partId, owner != null && owner.Draft ? owner.RoomKey ?? "" : null, 0);
+                AppendFlex(db, transaction, space, flex, layer, app, roomId, unit, partId, owner != null && owner.Draft ? owner.RoomKey ?? "" : null, elevation);
+                if (!followed.IsNull)
+                    transaction.GetObject(followed, OpenMode.ForWrite).Erase();
                 transaction.Commit();
                 return partId;
             }
@@ -332,7 +704,7 @@ namespace HvacAiCadAddin.Commands
 
         /// <summary>
         /// The duct as one LWPOLYLINE on the layer (which must exist), tagged app [room id][unit][flex][part id] (+ the room key of a draft
-        /// when roomKey is not null), the tag HVACQTO counts by the chord. Shared by HVACFLEXDUCT and HVACDUCTLINE (L6 of
+        /// when roomKey is not null), the tag HVACQTO counts by the centre line. Shared by HVACFLEXDUCT and HVACDUCTLINE (L6 of
         /// docs/DUCTLINE_FIX_PLAN.md). The xdata is set after AppendEntity (ZWCAD side databases).
         /// </summary>
         internal static ObjectId AppendFlex(Database db, Transaction transaction, BlockTableRecord space, FlexDuct flex, string layer, string app,
