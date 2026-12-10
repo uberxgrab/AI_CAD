@@ -329,7 +329,9 @@ def cad_tagged(kind: str, region: list[float] | None = None, limit: int | None =
                privacy_mode: str | None = None, ctx: Context | None = None) -> CadToolResult:
     """Objects the HVAC commands tagged in the open drawing: kind = rooms | loads | units | odu | risers | drafts |
     norm_tags (HVACAI_PIPE / HVACAI_DUCT size tags of HVACNORM). Per object: handle, type, layer, block, centre and
-    the tag values (room id / name / area m2, load type / W/m2 / kW, unit index / kW, ...). region = [x1, y1, x2, y2]
+    the tag values (room id / name / area m2, load type / W/m2 / kW, unit index / kW, ...). One outdoor system can be
+    several module blocks (odu.module of odu.modules): count systems by odu.system, not blocks (a copy made in CAD
+    keeps the same id). region = [x1, y1, x2, y2]
     in mm keeps only objects centred inside; limit (default 2000) caps the list (total says how many matched)."""
     return cad_tools.cad_tagged(kind, region, limit, session, privacy_mode, _progress(ctx))
 

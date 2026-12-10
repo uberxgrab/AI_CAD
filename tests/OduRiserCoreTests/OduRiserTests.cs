@@ -8,7 +8,7 @@ using PipeCoreTests;
 namespace OduRiserCoreTests
 {
     // Hand-computed expectations come from the Daikin tables in RefrigSizingCore.cs (VrvTables):
-    // ODU index = HP x 25, ratio 50-130 %, between-refnet size by downstream index
+    // ODU index = HP x 25 (kW from OduKw), ratio 50-130 %, between-refnet size by downstream index
     // (<150 15.9/9.5, <200 19.1/9.5, <290 22.2/9.5, <420 28.6/12.7), main pipe by HP
     // (<=16 HP 28.6/12.7), kits (first: <=6 KHRQ22M20T, <=10 M29T9, <=22 M64T; later: <200 M20T, <290 M29T9, <640 M64T).
     internal static class OduRiserTests
@@ -19,6 +19,10 @@ namespace OduRiserCoreTests
             Planning();
             Blocks();
             Footprint();
+            Combinations();
+            KwInformation();
+            ModuleTag();
+            ReplaceChoice();
             Split();
             Settings();
             Riser();
@@ -75,18 +79,18 @@ namespace OduRiserCoreTests
                 Check.False("no ratio warning", plan.RatioOutside);
                 Check.Equal("block", "ODU-10 HP", plan.BlockName);
                 Check.Equal("no warnings", 0, plan.Warnings.Count);
-                Check.Equal("note for 10 HP", 1, plan.Notes.Count);
+                Check.Equal("no notes", 0, plan.Notes.Count);
 
                 plan = OduPlanner.Plan(5, 251, 0);
                 Check.Equal("251 -> 12 HP", 12, plan.Hp);
                 Check.Near("ratio 83.67", 100.0 * 251 / 300, plan.Ratio, 1e-9);
 
                 plan = OduPlanner.Plan(2, 100, 0);
-                Check.Equal("100 -> 4 HP", 4, plan.Hp);
-                Check.Equal("4 HP block", "ODU-4 HP", plan.BlockName);
+                Check.Equal("100 -> 6 HP, the smallest size", 6, plan.Hp);
+                Check.Equal("6 HP block", "ODU-6 HP", plan.BlockName);
 
-                plan = OduPlanner.Plan(1, 40, 0);
-                Check.Equal("40 -> 4 HP", 4, plan.Hp);
+                plan = OduPlanner.Plan(1, 60, 0);
+                Check.Equal("60 -> 6 HP", 6, plan.Hp);
                 Check.Near("ratio 40", 40, plan.Ratio);
                 Check.True("under 50 warns", plan.RatioOutside);
                 Check.Equal("one warning", 1, plan.Warnings.Count);
@@ -113,18 +117,33 @@ namespace OduRiserCoreTests
                 Check.False("130 inside", plan.RatioOutside);
                 plan = OduPlanner.Plan(1, 100, 7);
                 Check.True("7 HP falls back to default", plan.HpIsDefault);
-                Check.Equal("default 4", 4, plan.Hp);
+                Check.Equal("default 6", 6, plan.Hp);
+                foreach (int small in new[] { 4, 5 })
+                {
+                    plan = OduPlanner.Plan(1, 100, small);
+                    Check.True(small + " HP falls back to default", plan.HpIsDefault && plan.Hp == 6);
+                }
+
+                plan = OduPlanner.Plan(1, 1450, 56);
+                Check.True("56 HP can be chosen", !plan.HpIsDefault && plan.Hp == 56 && plan.OduIndex == 1400);
             });
 
             Check.Case("plan too large", () =>
             {
                 OduPlan plan = OduPlanner.Plan(30, 1350, 0);
                 Check.Equal("54 HP", 54, plan.Hp);
-                Check.False("1350 fits", plan.OverLargest);
                 plan = OduPlanner.Plan(30, 1351, 0);
-                Check.Equal("still 54 HP", 54, plan.Hp);
+                Check.Equal("1351 -> 56 HP", 56, plan.Hp);
+                plan = OduPlanner.Plan(30, 1401, 0);
+                Check.Equal("1401 -> 58 HP", 58, plan.Hp);
+                plan = OduPlanner.Plan(30, 1500, 0);
+                Check.Equal("60 HP", 60, plan.Hp);
+                Check.False("1500 fits", plan.OverLargest);
+                plan = OduPlanner.Plan(30, 1501, 0);
+                Check.Equal("still 60 HP", 60, plan.Hp);
                 Check.True("over", plan.OverLargest);
                 Check.Contains("split", plan.Warnings[0], "split the units into several systems");
+                Check.Contains("limit", plan.Warnings[0], "(60 HP, index 1500)");
                 plan = OduPlanner.Plan(0, 0, 0);
                 Check.Contains("no units", plan.Warnings[0], "No indoor unit");
             });
@@ -150,6 +169,11 @@ namespace OduRiserCoreTests
                 Check.Equal("label", "ODU-12 HP\\PΣ index 251 / 300\\P84 %", OduPlanner.LabelText(plan, ""));
                 Check.Equal("label with model", "ODU-12 HP\\PRXYQ12T\\PΣ index 251 / 300\\P84 %",
                     OduPlanner.LabelText(plan, " RXYQ12T "));
+
+                plan = OduPlanner.Plan(9, 940, 40);
+                Check.Equal("label with modules", "ODU-40 HP (20+20)\\PΣ index 940 / 1000\\P94 %", OduPlanner.LabelText(plan, ""));
+                Check.Equal("block name stays the size's", "ODU-40 HP", plan.BlockName);
+                Check.Equal("three modules", "ODU-50 HP (20+18+12)", OduPlanner.Plan(9, 1250, 50).DisplayName);
             });
         }
 
@@ -184,6 +208,12 @@ namespace OduRiserCoreTests
                 choice = OduPlanner.ResolveBlock(54, template);
                 Check.Equal("54 -> 24", "ODU-24 HP", choice.BlockName);
 
+                choice = OduPlanner.ResolveBlock(20, Has(40, 8));
+                Check.Equal("a block of a whole system is no module", "ODU-8 HP", choice.BlockName);
+                List<OduBlockChoice> pair = new List<OduBlockChoice> { OduPlanner.ResolveBlock(20, Has(18)), OduPlanner.ResolveBlock(20, Has(18)) };
+                Check.Equal("names of the blocks", "ODU-18 HP + ODU-18 HP", OduPlanner.BlockNames(pair));
+                Check.Equal("the same warning once", 1, OduPlanner.BlockWarnings(pair).Count);
+
                 // Tie: the larger neighbour (7 is 1 from 6 and 1 from 8 in a table without 7).
                 choice = OduPlanner.ResolveBlock(7, Has(6, 8));
                 Check.Equal("tie takes larger", "ODU-8 HP", choice.BlockName);
@@ -194,6 +224,8 @@ namespace OduRiserCoreTests
                 Check.True("parse hp lowercase tr", OduPlanner.TryParseHp("odu-8 hp", out parsed));
                 Check.False("parse pana", OduPlanner.TryParseHp("ODU_Pana_8HP_Cooling Only", out parsed));
                 Check.False("parse odd hp", OduPlanner.TryParseHp("ODU-7 HP", out parsed));
+                Check.True("parse 4 HP still", OduPlanner.TryParseHp("ODU-4 HP", out parsed) && parsed == 4);
+                Check.True("parse 54 HP still", OduPlanner.TryParseHp("ODU-54 HP", out parsed) && parsed == 54);
 
                 choice = OduPlanner.ResolveBlock(12, Has());
                 Check.True("fallback", choice.Fallback);
@@ -230,6 +262,251 @@ namespace OduRiserCoreTests
                 // Local (-465,-766) rotated 90 degrees: (766, -465).
                 Check.Near("rot c0x", 100 + 766, c[0][0], 1e-9);
                 Check.Near("rot c0y", 200 - 465, c[0][1], 1e-9);
+            });
+        }
+
+        private static void Combinations()
+        {
+            Check.Case("module combinations", () =>
+            {
+                string[] multi =
+                {
+                    "14+12", "16+12", "18+12", "20+12", "20+14", "20+16", "20+18", "20+20", "22+20", "24+20", "24+22", "24+24",
+                    "20+18+12", "20+20+12", "20+20+14", "20+20+16", "20+20+18", "20+20+20"
+                };
+                int count = 0;
+                foreach (int hp in OduCombinations.Sizes)
+                {
+                    Check.Equal("size " + count, 6 + 2 * count, hp);
+                    count++;
+                    int[] modules = OduCombinations.ModulesOf(hp);
+                    int sum = 0;
+                    for (int i = 0; i < modules.Length; i++)
+                    {
+                        sum += modules[i];
+                        Check.True(hp + " HP module is a single unit", modules[i] >= 6 && modules[i] <= 24 && modules[i] % 2 == 0);
+                        Check.True(hp + " HP largest first", i == 0 || modules[i] <= modules[i - 1]);
+                    }
+
+                    Check.Equal(hp + " HP sum", hp, sum);
+                    Check.True(hp + " HP is in the table", OduCombinations.IsSize(hp) && VrvTables.IsHp(hp));
+                    Check.Equal(hp + " HP modules", hp <= 24 ? hp.ToString(CultureInfo.InvariantCulture) : multi[(hp - 26) / 2],
+                        string.Join("+", modules));
+                }
+
+                Check.Equal("28 sizes", 28, count);
+                Check.Equal("largest", 60, OduCombinations.LargestHp);
+                foreach (int hp in new[] { 0, 4, 5, 7, 25, 62, -6 })
+                    Check.True(hp + " HP is no size", !OduCombinations.IsSize(hp) && OduCombinations.ModulesOf(hp).Length == 0);
+                OduCombinations.ModulesOf(40)[0] = 1;
+                Check.Equal("the table cannot be changed from outside", 20, OduCombinations.ModulesOf(40)[0]);
+            });
+
+            Check.Case("module layout", () =>
+            {
+                OduLayout one = OduCombinations.Layout(new[] { 12 });
+                Check.Near("one module on the base point", 0, one.Modules[0].OffsetX);
+                Check.Near("one module width", 930, one.Width);
+
+                // 18+12: 1240 + 200 + 930 = 2370; centres at -1185 + 620 and 1185 - 465.
+                OduLayout two = OduCombinations.Layout(new[] { 18, 12 });
+                Check.Near("30 HP width", 2370, two.Width);
+                Check.Near("30 HP module 1", -565, two.Modules[0].OffsetX);
+                Check.Near("30 HP module 2", 720, two.Modules[1].OffsetX);
+                Check.Equal("numbers", 2, two.Modules[1].Number);
+
+                foreach (int hp in OduCombinations.Sizes)
+                {
+                    OduLayout layout = OduCombinations.Layout(OduCombinations.ModulesOf(hp));
+                    double right = -layout.Width / 2 - 200;
+                    foreach (OduModule module in layout.Modules)
+                    {
+                        Check.Near(hp + " HP gap before module " + module.Number, 200, module.OffsetX - module.Width / 2 - right, 1e-9);
+                        right = module.OffsetX + module.Width / 2;
+                    }
+
+                    Check.Near(hp + " HP right end", layout.Width / 2, right, 1e-9);
+                }
+
+                // The label of one module stays where it was; of several it is right of the last one.
+                double x, y;
+                one.LabelOffset(150, out x, out y);
+                Check.Near("label x, one module", 465 + 200, x);
+                Check.Near("label y, one module", -383 + 225, y);
+                two.LabelOffset(150, out x, out y);
+                Check.Near("label x, two modules", 1185 + 200, x);
+
+                OduLayout.ToWorld(1000, 2000, Math.PI / 2, 720, 0, out x, out y);
+                Check.Near("rotated x", 1000, x, 1e-9);
+                Check.Near("rotated y", 2720, y, 1e-9);
+            });
+        }
+
+        private static void KwInformation()
+        {
+            Check.Case("kW information", () =>
+            {
+                // 376 = 125 + 125 + 63 + 63: 14 + 14 + 7.1 + 7.1 = 42.2 kW, 16 HP.
+                OduIndoorUnit a = U(125), b = U(125), c = U(63), d = U(63);
+                a.Kw = b.Kw = 14;
+                c.Kw = d.Kw = 7.1;
+                OduPlan plan = OduPlanner.Plan(new[] { a, b, c, d }, 0);
+                Check.Equal("hp", 16, plan.Hp);
+                Check.Equal("units", 4, plan.UnitCount);
+                Check.Equal("indoor text", "total index 376 = 42.2 kW", OduPlanner.IndoorText(plan));
+                Check.Equal("outdoor text", "16 HP (index 400, 45.0 kW)", OduPlanner.OutdoorText(plan));
+                Check.Equal("no note", 0, plan.Notes.Count);
+                Check.Equal("indoor text without kW", "total index 376", OduPlanner.IndoorText(OduPlanner.Plan(4, 376, 0)));
+
+                // Index 400 of 400, but the units' own kW are 46 of 45.
+                OduIndoorUnit e = U(200), f = U(200);
+                e.Kw = f.Kw = 23;
+                plan = OduPlanner.Plan(new[] { e, f }, 0);
+                Check.Equal("still 16 HP: the kW do not choose", 16, plan.Hp);
+                Check.Equal("kW note", 1, plan.Notes.Count);
+                Check.Contains("kW note text", plan.Notes[0], "46.0 kW, more than the outdoor unit's catalogue 45.0 kW");
+                plan = OduPlanner.Plan(new[] { e, f }, 14);
+                Check.Equal("above 100 % the ratio already says it", 0, plan.Notes.Count);
+
+                // 10 x 2.8 = 28.0 kW at 10 HP (28.0): a rounding difference is no note.
+                List<OduIndoorUnit> ten = new List<OduIndoorUnit>();
+                for (int i = 0; i < 10; i++)
+                    ten.Add(new OduIndoorUnit { Index = 25, Kw = 2.8, Nominal = true, BlockName = "U" });
+                Check.Equal("equal kW", 0, OduPlanner.Plan(ten, 0).Notes.Count);
+
+                OduIndoorUnit odd = new OduIndoorUnit { Index = 50, Kw = 6.2, Nominal = false, BlockName = "FCU-6.2 kW" };
+                plan = OduPlanner.Plan(new[] { odd, U(100) }, 0);
+                Check.Equal("not nominal", "FCU-6.2 kW  (50, 6.2 kW): the kW is not a nominal capacity, the nearest index 50 (nominal 5.6 kW) was used.",
+                    plan.Notes[plan.Notes.Count - 1]);
+            });
+        }
+
+        private static void ModuleTag()
+        {
+            Check.Case("module tag", () =>
+            {
+                List<object> values = new List<object>
+                {
+                    "HVACAI_ODU", (short)40, 1000, 940, 94.0, (short)9, (short)20, (short)2, (short)2, "1A3"
+                };
+                OduModuleTag tag = OduModuleTag.Read(values);
+                Check.True("read", tag != null && tag.SystemHp == 40 && tag.ModuleHp == 20 && tag.Number == 2 && tag.Count == 2 && tag.System == "1A3");
+                Check.True("five values (before the modules)", OduModuleTag.Read(values.GetRange(0, 6)) == null);
+                Check.True("local unit", OduModuleTag.Read(new object[] { "HVACAI_ODU", (short)0, 0, 0, 0.0, (short)1, "2F" }) == null);
+                Check.True("null", OduModuleTag.Read(null) == null);
+                values[8] = (short)3;
+                Check.True("40 HP has two modules, not three", OduModuleTag.Read(values) == null);
+            });
+        }
+
+        // The modules and the label (text height 150) of a system written at a base point.
+        private static void Cluster(
+            int hp, string system, string prefix, double x, double y, double rotation,
+            List<OduModulePart> modules, List<OduLabelPart> labels)
+        {
+            OduLayout layout = OduCombinations.Layout(OduCombinations.ModulesOf(hp));
+            foreach (OduModule module in layout.Modules)
+            {
+                OduModulePart part = new OduModulePart
+                {
+                    Handle = prefix + module.Number,
+                    Rotation = rotation,
+                    Tag = new OduModuleTag
+                    {
+                        SystemHp = hp, ModuleHp = module.Hp, Number = module.Number, Count = layout.Modules.Count, System = system
+                    }
+                };
+                OduLayout.ToWorld(x, y, rotation, module.OffsetX, 0, out part.X, out part.Y);
+                modules.Add(part);
+            }
+
+            double localX, localY;
+            layout.LabelOffset(150, out localX, out localY);
+            OduLabelPart label = new OduLabelPart { Handle = prefix + "L", System = system, TextHeight = 150 };
+            OduLayout.ToWorld(x, y, rotation, localX, localY, out label.X, out label.Y);
+            labels.Add(label);
+        }
+
+        private static string Chosen(string picked, List<OduModulePart> modules, List<OduLabelPart> labels, out int notes)
+        {
+            OduReplaceChoice choice = OduReplace.Choose(modules.Find(m => m.Handle == picked), modules, labels);
+            notes = choice.Notes.Count;
+            return string.Join(",", choice.ModuleHandles) + "|" + choice.LabelHandle;
+        }
+
+        private static void ReplaceChoice()
+        {
+            Check.Case("replace: parts of the picked system", () =>
+            {
+                List<OduModulePart> modules = new List<OduModulePart>();
+                List<OduLabelPart> labels = new List<OduLabelPart>();
+                int notes;
+                Cluster(50, "A1", "A", 10000, 5000, Math.PI / 2, modules, labels);
+                Cluster(40, "B1", "B", 10500, 5000, 0, modules, labels); // another system close by
+                Check.Equal("by module 1", "A2,A3|AL", Chosen("A1", modules, labels, out notes));
+                Check.Equal("by module 3", "A1,A2|AL", Chosen("A3", modules, labels, out notes));
+                Check.Equal("no note", 0, notes);
+                foreach (OduModulePart part in modules.FindAll(m => m.Tag.System == "A1"))
+                {
+                    double x, y;
+                    OduReplace.BasePoint(part, out x, out y);
+                    Check.Near("base x from module " + part.Tag.Number, 10000, x, 1e-6);
+                    Check.Near("base y from module " + part.Tag.Number, 5000, y, 1e-6);
+                }
+
+                // A single unit: only its label.
+                Cluster(12, "C1", "C", 40000, 0, 0, modules, labels);
+                Check.Equal("one module", "|CL", Chosen("C1", modules, labels, out notes));
+                Check.Equal("no note for one module", 0, notes);
+            });
+
+            Check.Case("replace: a copied cluster", () =>
+            {
+                // The copy has the same system id. 1440 mm right puts its module 1 exactly on the original's module 2.
+                foreach (double shift in new[] { 100.0, 1440.0, 1480.0, 2880.0, 50000.0 })
+                {
+                    List<OduModulePart> modules = new List<OduModulePart>();
+                    List<OduLabelPart> labels = new List<OduLabelPart>();
+                    int notes;
+                    Cluster(40, "A1", "A", 0, 0, 0, modules, labels);
+                    Cluster(40, "A1", "K", shift, 0, 0, modules, labels);
+                    Check.Equal("original by module 1, copy at " + shift, "A2|AL", Chosen("A1", modules, labels, out notes));
+                    Check.Equal("original by module 2, copy at " + shift, "A1|AL", Chosen("A2", modules, labels, out notes));
+                    Check.Equal("copy by module 1 at " + shift, "K2|KL", Chosen("K1", modules, labels, out notes));
+                    Check.Equal("copy by module 2 at " + shift, "K1|KL", Chosen("K2", modules, labels, out notes));
+                    Check.Equal("no note", 0, notes);
+
+                    // The original's second module and label are gone: the copy's are not taken instead.
+                    modules.RemoveAll(m => m.Handle == "A2");
+                    labels.RemoveAll(l => l.Handle == "AL");
+                    Check.Equal("the copy's parts are left, copy at " + shift, "|", Chosen("A1", modules, labels, out notes));
+                    Check.Equal("two notes", 2, notes);
+                }
+
+                // A copy turned by 180 degrees on the same base point.
+                List<OduModulePart> turned = new List<OduModulePart>();
+                List<OduLabelPart> turnedLabels = new List<OduLabelPart>();
+                int none;
+                Cluster(38, "A1", "A", 0, 0, 0, turned, turnedLabels);
+                Cluster(38, "A1", "K", 0, 0, Math.PI, turned, turnedLabels);
+                Check.Equal("turned original", "A2|AL", Chosen("A1", turned, turnedLabels, out none));
+                Check.Equal("turned copy", "K1|KL", Chosen("K2", turned, turnedLabels, out none));
+            });
+
+            Check.Case("replace: moved parts", () =>
+            {
+                List<OduModulePart> modules = new List<OduModulePart>();
+                List<OduLabelPart> labels = new List<OduLabelPart>();
+                int notes;
+                Cluster(40, "A1", "A", 0, 0, 0, modules, labels);
+                OduModulePart second = modules.Find(m => m.Handle == "A2");
+                second.Y += 2900;
+                labels[0].X += 2900;
+                Check.Equal("moved within 3000 mm", "A2|AL", Chosen("A1", modules, labels, out notes));
+                second.Y += 200;
+                labels[0].X += 200;
+                Check.Equal("moved farther", "|", Chosen("A1", modules, labels, out notes));
+                Check.Equal("notes", 2, notes);
             });
         }
 

@@ -158,7 +158,18 @@ namespace HvacAiCadAddin.Pipes
         /// <summary>Outdoor unit sizes (HP) the dialog offers.</summary>
         public static readonly int[] HpChoices =
         {
-            4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54
+            4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54,
+            56, 58, 60
+        };
+
+        // Catalogue cooling capacity (kW) of the outdoor units from 6 HP, in steps of 2 HP. Source: the Daikin VRV-R
+        // REYQ-BYM9 catalogue (the same generation as the VRV-H RXYQ-BYM) and, for 6-10 HP, the earlier VRV-H RXYQ-AYM
+        // catalogue. The RXYQ-BYM table itself was not found: check it there before relying on the values.
+        private static readonly double[] OduCoolingKw =
+        {
+            16.0, 22.4, 28.0, 33.5, 40.0, 45.0, 50.0, 56.0, 61.5, 67.0, // 6-24 HP
+            73.5, 78.5, 83.5, 89.5, 96.0, 101, 106, 112, 117, 123, 129, 134, // 26-48 HP
+            140, 146, 152, 157, 162, 168 // 50-60 HP
         };
 
         /// <summary>The longest equivalent pipe length (mm) above which the main pipe should be upsized.</summary>
@@ -266,15 +277,20 @@ namespace HvacAiCadAddin.Pipes
 
         // ------------------------------------------------------------------ outdoor unit
 
-        /// <summary>The outdoor unit's capacity index: HP x 25 (unconfirmed above 8 HP, where 8 HP is 200).</summary>
+        /// <summary>The outdoor unit's capacity index: HP x 25 (the Daikin catalogues confirm it up to 60 HP).</summary>
         public static int OduIndex(int hp)
         {
             return hp * 25;
         }
 
-        public static bool IsOduIndexUnconfirmed(int hp)
+        /// <summary>
+        /// Catalogue cooling capacity (kW) of an outdoor unit, for information only: the choice goes by the index.
+        /// An HP without a catalogue value (4, 5) gives index x 0.112.
+        /// </summary>
+        public static double OduKw(int hp)
         {
-            return hp > 8;
+            int at = hp / 2 - 3;
+            return hp % 2 == 0 && at >= 0 && at < OduCoolingKw.Length ? OduCoolingKw[at] : OduIndex(hp) * 0.112;
         }
 
         public static bool IsHp(int hp)
@@ -705,8 +721,6 @@ namespace HvacAiCadAddin.Pipes
 
             if (VrvTables.IsMainUnconfirmed(result.Hp))
                 result.Notes.Add("The main pipe size of " + result.Hp + " HP is unconfirmed in the tables.");
-            if (VrvTables.IsOduIndexUnconfirmed(result.Hp))
-                result.Notes.Add("The outdoor index of " + result.Hp + " HP (HP x 25) is unconfirmed above 8 HP.");
 
             foreach (SegmentSizing row in result.Segments)
             {

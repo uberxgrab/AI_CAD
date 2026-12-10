@@ -156,11 +156,12 @@ namespace HvacAiCadAddin.Vrv
 
     internal sealed class OduWriteRequest
     {
-        public int Hp;
-        /// <summary>The block to insert (the template's own or the nearest one).</summary>
-        public string BlockName;
-        /// <summary>True when no template block can be used and a simple block is drawn under BlockName.</summary>
-        public bool Fallback;
+        /// <summary>
+        /// The block of each module (the template's own, the nearest one, or a name to draw a simple block under),
+        /// in the order of Plan.Modules. Local mode: the one block of the outdoor unit, Plan.Modules being empty.
+        /// </summary>
+        public IList<OduBlockChoice> Blocks;
+        /// <summary>The base point: the middle of the top edge of the whole cluster.</summary>
         public double X;
         public double Y;
         public double Rotation;
@@ -168,7 +169,7 @@ namespace HvacAiCadAddin.Vrv
         public string LabelText;
         public bool WriteLabel;
         public double TextHeight;
-        /// <summary>An earlier tagged outdoor unit to replace (with its label), or ObjectId.Null.</summary>
+        /// <summary>An earlier tagged outdoor unit to replace (any module; with the other modules and the label), or ObjectId.Null.</summary>
         public ObjectId ReplaceId;
         /// <summary>Local mode (step U4c): the handle of the local indoor unit this outdoor unit serves; added as a last 1000 value of HVACAI_ODU (null: VRV).</summary>
         public string LinkedHandle;
@@ -177,17 +178,22 @@ namespace HvacAiCadAddin.Vrv
     internal sealed class OduWriteResult
     {
         public bool Replaced;
+        /// <summary>The handle of the block, or of the first module (the system id in the tags).</summary>
         public string Handle;
+        /// <summary>The handles of all modules, left to right.</summary>
+        public readonly List<string> Handles = new List<string>();
         public readonly List<string> Notes = new List<string>();
     }
 
     // Writes the HVACPLACEODU result in one transaction (one undo group). The block and the two layers
     // come from the template drawing (CAD\MEP_DWT_3.dwg) before the transaction; when the template does not
     // have the block, a simple block of the same name is drawn (rectangle, fan circles and the name) with
-    // the template's base point (middle of the top edge, body below). The outdoor unit is a BlockReference
-    // on EIA_1 MECHANICAL EQUIPMENT tagged HVACAI_ODU: [1001][1070 HP][1071 outdoor index][1071 indoor
-    // total index][1040 ratio %][1070 indoor unit count]. The label is an MText on the template's
-    // annotation layer tagged HVACAI_ODULABEL: [1001][1000 handle of the block]; it moves with a replace.
+    // the template's base point (middle of the top edge, body below). The outdoor unit is one BlockReference
+    // per module on EIA_1 MECHANICAL EQUIPMENT, each tagged HVACAI_ODU: [1001][1070 HP of the system]
+    // [1071 outdoor index][1071 indoor total index][1040 ratio %][1070 indoor unit count], then for a VRV system
+    // [1070 module HP][1070 module number from 1][1070 module count][1000 system id = handle of the first
+    // module], or for a local one [1000 handle of its indoor unit]. The label is one MText on the template's
+    // annotation layer tagged HVACAI_ODULABEL: [1001][1000 system id]; it moves with a replace.
     internal static class OduWriter
     {
         internal static OduWriteResult Write(Database db, ObjectId spaceId, OduWriteRequest request, TemplateSource template)
@@ -196,10 +202,17 @@ namespace HvacAiCadAddin.Vrv
 
             if (template != null)
             {
-                if (!request.Fallback)
+                List<string> wanted = new List<string>();
+                foreach (OduBlockChoice block in request.Blocks)
+                {
+                    if (!block.Fallback && !wanted.Contains(block.BlockName))
+                        wanted.Add(block.BlockName);
+                }
+
+                if (wanted.Count > 0)
                 {
                     List<string> missing;
-                    template.ImportBlocks(db, new[] { request.BlockName }, out missing);
+                    template.ImportBlocks(db, wanted, out missing);
                     if (missing.Count > 0)
                         result.Notes.Add("Not in the template, drawn as a simple block: " + string.Join(", ", missing));
                 }
@@ -223,54 +236,68 @@ namespace HvacAiCadAddin.Vrv
                 BlockTableRecord space = (BlockTableRecord)transaction.GetObject(spaceId, OpenMode.ForWrite);
 
                 if (!request.ReplaceId.IsNull)
-                    result.Replaced = EraseEarlier(transaction, space, request.ReplaceId);
+                    result.Replaced = EraseEarlier(transaction, space, request.ReplaceId, result.Notes);
 
-                ObjectId definition;
-                if (blockTable.Has(request.BlockName))
-                    definition = blockTable[request.BlockName];
-                else
-                {
-                    result.Notes.Add(request.BlockName + " is drawn as a simple block.");
-                    definition = CreateFallback(transaction, db, blockTable, request.BlockName, request.Hp);
-                }
-
-                BlockReference reference = new BlockReference(new Point3d(request.X, request.Y, 0), definition);
-                reference.SetDatabaseDefaults(db);
-                reference.Layer = OduSettings.UnitLayer;
-                reference.Rotation = request.Rotation;
-                space.AppendEntity(reference);
-                transaction.AddNewlyCreatedDBObject(reference, true);
                 OduPlan plan = request.Plan;
-                using (ResultBuffer tag = new ResultBuffer(
-                    new TypedValue((int)DxfCode.ExtendedDataRegAppName, OduSettings.OduApp),
-                    new TypedValue((int)DxfCode.ExtendedDataInteger16, (short)plan.Hp),
-                    new TypedValue((int)DxfCode.ExtendedDataInteger32, plan.OduIndex),
-                    new TypedValue((int)DxfCode.ExtendedDataInteger32, plan.IndoorTotal),
-                    new TypedValue((int)DxfCode.ExtendedDataReal, plan.Ratio),
-                    new TypedValue((int)DxfCode.ExtendedDataInteger16, (short)plan.UnitCount)))
+                OduLayout layout = OduCombinations.Layout(plan.Modules.Length > 0 ? plan.Modules : new[] { plan.Hp });
+                for (int i = 0; i < layout.Modules.Count; i++)
                 {
-                    if (request.LinkedHandle != null)
-                        tag.Add(new TypedValue((int)DxfCode.ExtendedDataAsciiString, request.LinkedHandle));
-                    reference.XData = tag;
-                }
+                    OduModule module = layout.Modules[i];
+                    string blockName = request.Blocks[i].BlockName;
+                    ObjectId definition;
+                    if (blockTable.Has(blockName))
+                        definition = blockTable[blockName];
+                    else
+                    {
+                        result.Notes.Add(blockName + " is drawn as a simple block.");
+                        definition = CreateFallback(transaction, db, blockTable, blockName, module.Hp);
+                    }
 
-                result.Handle = reference.Handle.ToString();
+                    double x, y;
+                    OduLayout.ToWorld(request.X, request.Y, request.Rotation, module.OffsetX, 0, out x, out y);
+                    BlockReference reference = new BlockReference(new Point3d(x, y, 0), definition);
+                    reference.SetDatabaseDefaults(db);
+                    reference.Layer = OduSettings.UnitLayer;
+                    reference.Rotation = request.Rotation;
+                    space.AppendEntity(reference);
+                    transaction.AddNewlyCreatedDBObject(reference, true);
+                    result.Handles.Add(reference.Handle.ToString());
+                    if (i == 0)
+                        result.Handle = result.Handles[0];
+
+                    using (ResultBuffer tag = new ResultBuffer(
+                        new TypedValue((int)DxfCode.ExtendedDataRegAppName, OduSettings.OduApp),
+                        new TypedValue((int)DxfCode.ExtendedDataInteger16, (short)plan.Hp),
+                        new TypedValue((int)DxfCode.ExtendedDataInteger32, plan.OduIndex),
+                        new TypedValue((int)DxfCode.ExtendedDataInteger32, plan.IndoorTotal),
+                        new TypedValue((int)DxfCode.ExtendedDataReal, plan.Ratio),
+                        new TypedValue((int)DxfCode.ExtendedDataInteger16, (short)plan.UnitCount)))
+                    {
+                        if (request.LinkedHandle != null)
+                            tag.Add(new TypedValue((int)DxfCode.ExtendedDataAsciiString, request.LinkedHandle));
+                        else if (plan.Modules.Length > 0)
+                        {
+                            tag.Add(new TypedValue((int)DxfCode.ExtendedDataInteger16, (short)module.Hp));
+                            tag.Add(new TypedValue((int)DxfCode.ExtendedDataInteger16, (short)module.Number));
+                            tag.Add(new TypedValue((int)DxfCode.ExtendedDataInteger16, (short)layout.Modules.Count));
+                            tag.Add(new TypedValue((int)DxfCode.ExtendedDataAsciiString, result.Handle));
+                        }
+
+                        reference.XData = tag;
+                    }
+                }
 
                 if (request.WriteLabel)
                 {
-                    double width, height;
-                    OduPlanner.Footprint(request.Hp, out width, out height);
-                    double cos = Math.Cos(request.Rotation);
-                    double sin = Math.Sin(request.Rotation);
-                    double localX = width / 2 + 200;
-                    double localY = -height / 2 + request.TextHeight * 1.5;
+                    double localX, localY, labelX, labelY;
+                    layout.LabelOffset(request.TextHeight, out localX, out localY);
+                    OduLayout.ToWorld(request.X, request.Y, request.Rotation, localX, localY, out labelX, out labelY);
                     MText label = new MText();
                     label.SetDatabaseDefaults(db);
                     label.Layer = OduSettings.LabelLayer;
                     label.TextHeight = request.TextHeight;
                     label.Attachment = AttachmentPoint.TopLeft;
-                    label.Location = new Point3d(
-                        request.X + localX * cos - localY * sin, request.Y + localX * sin + localY * cos, 0);
+                    label.Location = new Point3d(labelX, labelY, 0);
                     label.Contents = request.LabelText;
                     space.AppendEntity(label);
                     transaction.AddNewlyCreatedDBObject(label, true);
@@ -288,12 +315,23 @@ namespace HvacAiCadAddin.Vrv
             return result;
         }
 
-        // Erases the outdoor unit and its label (the MText tagged with the unit's handle).
-        private static bool EraseEarlier(Transaction transaction, BlockTableRecord space, ObjectId oldId)
+        // Erases the outdoor unit the picked block belongs to, with its label. A unit without module data (placed
+        // before the modules existed, or a local one) is that one block and every MText tagged with its handle.
+        private static bool EraseEarlier(Transaction transaction, BlockTableRecord space, ObjectId oldId, List<string> notes)
         {
             Entity old = transaction.GetObject(oldId, OpenMode.ForRead) as Entity;
             if (old == null || old.IsErased)
                 return false;
+
+            OduModulePart picked = ReadPart(old as BlockReference);
+            if (picked != null)
+            {
+                EraseSystem(transaction, space, picked, notes);
+                old.UpgradeOpen();
+                old.Erase();
+                return true;
+            }
+
             string handle = old.Handle.ToString();
 
             foreach (ObjectId id in space)
@@ -316,7 +354,82 @@ namespace HvacAiCadAddin.Vrv
             return true;
         }
 
-        /// <summary>The HP stored on an outdoor unit tagged HVACAI_ODU, or 0.</summary>
+        // Erases the other modules and the label of the picked module's system (OduReplace chooses them).
+        private static void EraseSystem(
+            Transaction transaction, BlockTableRecord space, OduModulePart picked, List<string> notes)
+        {
+            List<OduModulePart> modules = new List<OduModulePart>();
+            List<OduLabelPart> labels = new List<OduLabelPart>();
+            Dictionary<string, Entity> byHandle = new Dictionary<string, Entity>(StringComparer.OrdinalIgnoreCase);
+            foreach (ObjectId id in space)
+            {
+                string type = id.ObjectClass.DxfName;
+                if (type != "INSERT" && type != "MTEXT")
+                    continue;
+                Entity entity = transaction.GetObject(id, OpenMode.ForRead) as Entity;
+                if (entity == null || entity.IsErased)
+                    continue;
+
+                MText text = entity as MText;
+                if (text != null)
+                {
+                    IList<object> values = VrvUnitReader.ReadValues(text, OduSettings.LabelApp);
+                    if (values.Count < 2 || !(values[1] is string))
+                        continue;
+                    labels.Add(new OduLabelPart
+                    {
+                        Handle = text.Handle.ToString(),
+                        System = (string)values[1],
+                        X = text.Location.X,
+                        Y = text.Location.Y,
+                        TextHeight = text.TextHeight
+                    });
+                }
+                else
+                {
+                    OduModulePart part = ReadPart(entity as BlockReference);
+                    if (part == null)
+                        continue;
+                    modules.Add(part);
+                }
+
+                byHandle[entity.Handle.ToString()] = entity;
+            }
+
+            OduReplaceChoice choice = OduReplace.Choose(picked, modules, labels);
+            notes.AddRange(choice.Notes);
+            List<string> handles = new List<string>(choice.ModuleHandles);
+            if (choice.LabelHandle != null)
+                handles.Add(choice.LabelHandle);
+            foreach (string handle in handles)
+            {
+                Entity entity = byHandle[handle];
+                entity.UpgradeOpen();
+                entity.Erase();
+            }
+        }
+
+        /// <summary>A module of a VRV outdoor unit with its place; null for any other block.</summary>
+        internal static OduModulePart ReadPart(BlockReference block)
+        {
+            if (block == null)
+                return null;
+            OduModuleTag tag = OduModuleTag.Read(VrvUnitReader.ReadValues(block, OduSettings.OduApp));
+            if (tag == null)
+                return null;
+            // The world direction of the block's X axis, so that a mirrored cluster is followed too.
+            Vector3d axis = block.BlockTransform.CoordinateSystem3d.Xaxis;
+            return new OduModulePart
+            {
+                Handle = block.Handle.ToString(),
+                Tag = tag,
+                X = block.Position.X,
+                Y = block.Position.Y,
+                Rotation = Math.Atan2(axis.Y, axis.X)
+            };
+        }
+
+        /// <summary>The HP of the system stored on an outdoor unit tagged HVACAI_ODU (any module), or 0.</summary>
         internal static int ReadHp(Entity entity)
         {
             IList<object> values = VrvUnitReader.ReadValues(entity, OduSettings.OduApp);
@@ -332,7 +445,8 @@ namespace HvacAiCadAddin.Vrv
             double width, height;
             OduPlanner.Footprint(hp, out width, out height);
 
-            blockTable.UpgradeOpen();
+            if (!blockTable.IsWriteEnabled) // open for write already after the first drawn module
+                blockTable.UpgradeOpen();
             BlockTableRecord record = new BlockTableRecord { Name = name, Origin = Point3d.Origin };
             ObjectId id = blockTable.Add(record);
             transaction.AddNewlyCreatedDBObject(record, true);

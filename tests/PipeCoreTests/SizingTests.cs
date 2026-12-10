@@ -272,7 +272,7 @@ namespace PipeCoreTests
                 Pair("24 HP", 34.9, 15.9, VrvTables.MainByHp(24));
                 foreach (int hp in new[] { 26, 28, 30, 32, 34 })
                     Pair(hp + " HP", 34.9, 19.1, VrvTables.MainByHp(hp));
-                foreach (int hp in new[] { 36, 38, 40, 42, 44, 46, 48, 50, 52, 54 })
+                foreach (int hp in new[] { 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60 })
                     Pair(hp + " HP", 41.3, 19.1, VrvTables.MainByHp(hp));
                 Pair("4 HP is taken as 5 HP", 15.9, 9.5, VrvTables.MainByHp(4));
                 Check.True("6 HP is unconfirmed", VrvTables.IsMainUnconfirmed(6));
@@ -284,7 +284,7 @@ namespace PipeCoreTests
         {
             Check.Case("default outdoor unit and the outdoor index", () =>
             {
-                int[] choices = { 4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54 };
+                int[] choices = { 4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60 };
                 Check.Equal("choices", choices.Length, VrvTables.HpChoices.Length);
                 for (int i = 0; i < choices.Length; i++)
                     Check.Equal("choice " + i, choices[i], VrvTables.HpChoices[i]);
@@ -293,8 +293,7 @@ namespace PipeCoreTests
                 Check.Equal("8 HP index", 200, VrvTables.OduIndex(8));
                 Check.Equal("10 HP index", 250, VrvTables.OduIndex(10));
                 Check.Equal("54 HP index", 1350, VrvTables.OduIndex(54));
-                Check.True("above 8 HP is unconfirmed", VrvTables.IsOduIndexUnconfirmed(10));
-                Check.False("8 HP is not", VrvTables.IsOduIndexUnconfirmed(8));
+                Check.Equal("60 HP index", 1500, VrvTables.OduIndex(60));
 
                 Check.Equal("nothing entered", 4, VrvTables.DefaultHp(0));
                 Check.Equal("100 fits 4 HP", 4, VrvTables.DefaultHp(100));
@@ -308,7 +307,19 @@ namespace PipeCoreTests
                 Check.Equal("250 fits 10 HP", 10, VrvTables.DefaultHp(250));
                 Check.Equal("251 needs 12 HP", 12, VrvTables.DefaultHp(251));
                 Check.Equal("1350 fits 54 HP", 54, VrvTables.DefaultHp(1350));
-                Check.Equal("above the largest, the largest", 54, VrvTables.DefaultHp(2000));
+                Check.Equal("1351 needs 56 HP", 56, VrvTables.DefaultHp(1351));
+                Check.Equal("1500 fits 60 HP", 60, VrvTables.DefaultHp(1500));
+                Check.Equal("above the largest, the largest", 60, VrvTables.DefaultHp(2000));
+
+                // Catalogue cooling kW of every size; 4 and 5 HP have none: index x 0.112.
+                double[] kw =
+                {
+                    11.2, 14.0, 16.0, 22.4, 28.0, 33.5, 40.0, 45.0, 50.0, 56.0, 61.5, 67.0, 73.5, 78.5, 83.5, 89.5, 96.0,
+                    101, 106, 112, 117, 123, 129, 134, 140, 146, 152, 157, 162, 168
+                };
+                Check.Equal("a kW per choice", choices.Length, kw.Length);
+                for (int i = 0; i < choices.Length; i++)
+                    Check.Near(choices[i] + " HP kW", kw[i], VrvTables.OduKw(choices[i]), 1e-9);
 
                 // Ratio: 188 of 8 HP (200) is 94 %; 100 of 8 HP is 50 %; 260 of 8 HP is 130 %.
                 NetworkTopology t = Tee();
@@ -352,7 +363,7 @@ namespace PipeCoreTests
                     Check.Equal("first joint " + hp, "KHRQ22M29T9", VrvTables.FirstKit(hp));
                 foreach (int hp in new[] { 12, 14, 16, 18, 20, 22 })
                     Check.Equal("first joint " + hp, "KHRQ22M64T", VrvTables.FirstKit(hp));
-                foreach (int hp in new[] { 24, 26, 36, 54 })
+                foreach (int hp in new[] { 24, 26, 36, 54, 56, 60 })
                     Check.Equal("first joint " + hp, "KHRQ22M75T", VrvTables.FirstKit(hp));
 
                 Check.Equal("later 199", "KHRQ22M20T", VrvTables.LaterKit(199));
@@ -639,11 +650,10 @@ namespace PipeCoreTests
                 Check.True("index 15", AnyContains(r.Notes, "Indoor index 15"));
                 Check.True("index 71", AnyContains(r.Notes, "Indoor index 71"));
                 Check.True("6 HP main", AnyContains(r.Notes, "main pipe size of 6 HP"));
-                Check.False("6 HP index is not above 8", AnyContains(r.Notes, "outdoor index"));
                 SizingResult confirmed = Size(t, new[] { 25, 32 }, 8);
                 Check.Equal("nothing unconfirmed at 8 HP with 25 and 32", 0, confirmed.Notes.Count);
                 SizingResult ten = Size(t, new[] { 25, 32 }, 10);
-                Check.True("10 HP index", AnyContains(ten.Notes, "outdoor index of 10 HP"));
+                Check.Equal("the outdoor index above 8 HP is confirmed", 0, ten.Notes.Count);
             });
         }
 

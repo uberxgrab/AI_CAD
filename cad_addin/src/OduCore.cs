@@ -9,8 +9,9 @@ namespace HvacAiCadAddin.Vrv
     // AutoCAD-free core of HVACPLACEODU: reading an indoor unit's capacity from its block name, label text
     // or the HVACAI_PLACED data, the outdoor unit choice (it calls the Daikin VRV IV tables of
     // RefrigSizingCore.cs, nothing is copied), which template block stands in for an HP the template does
-    // not have, the footprint of that block, the label text, a proposal for splitting an oversized system,
-    // and the remembered settings. Plain doubles only, so tests/OduRiserCoreTests links this file.
+    // not have, the footprint of that block, the modules an outdoor unit above 24 HP is made of and their
+    // layout, the label text, a proposal for splitting an oversized system, which parts of an earlier
+    // outdoor unit a replace erases, and the remembered settings. Plain doubles only, so tests/OduRiserCoreTests links this file.
 
     /// <summary>One indoor unit that belongs to a VRV system.</summary>
     public sealed class OduIndoorUnit
@@ -129,7 +130,7 @@ namespace HvacAiCadAddin.Vrv
         /// <summary>Extended-data application of the placed outdoor unit.</summary>
         public const string OduApp = "HVACAI_ODU";
 
-        /// <summary>Extended-data application of the label: [1000 handle of its outdoor unit block].</summary>
+        /// <summary>Extended-data application of the label: [1000 handle of the first module of its outdoor unit].</summary>
         public const string LabelApp = "HVACAI_ODULABEL";
 
         /// <summary>Label text height (mm).</summary>
@@ -227,15 +228,161 @@ namespace HvacAiCadAddin.Vrv
         public int Hp;
         public bool HpIsDefault;
         public int OduIndex;
+        /// <summary>The indoor units' own kW added up (0: not known). Information only, the HP goes by the index.</summary>
+        public double IndoorKw;
+        /// <summary>Catalogue cooling capacity of the outdoor unit (kW). Information only.</summary>
+        public double OduKw;
+        /// <summary>The HP of each module, left to right, largest first. Empty for a local outdoor unit.</summary>
+        public int[] Modules = new int[0];
         /// <summary>Indoor total over the outdoor index, in percent.</summary>
         public double Ratio;
         /// <summary>True when the indoor total is above the largest outdoor unit.</summary>
         public bool OverLargest;
         public bool RatioOutside;
-        /// <summary>The template block name of this HP: <c>ODU-12 HP</c>.</summary>
+        /// <summary>The name of this HP: <c>ODU-12 HP</c>. It is also the template block when there is one module.</summary>
         public string BlockName;
         public readonly List<string> Warnings = new List<string>();
         public readonly List<string> Notes = new List<string>();
+
+        /// <summary>The name with the modules: <c>ODU-40 HP (20+20)</c>, or <c>ODU-12 HP</c> for one module.</summary>
+        public string DisplayName
+        {
+            get { return Modules.Length > 1 ? BlockName + " (" + string.Join("+", Modules) + ")" : BlockName; }
+        }
+    }
+
+    /// <summary>One module of an outdoor unit, placed in its cluster.</summary>
+    public sealed class OduModule
+    {
+        /// <summary>From 1, left to right.</summary>
+        public int Number;
+        public int Hp;
+        /// <summary>The module's base point from the cluster's base point, along the top edge (mm).</summary>
+        public double OffsetX;
+        public double Width;
+        public double Height;
+    }
+
+    /// <summary>
+    /// The modules of one outdoor unit side by side, top edges aligned. The base point of the cluster is the
+    /// middle of its whole top edge, as the base point of one block is the middle of the block's top edge.
+    /// </summary>
+    public sealed class OduLayout
+    {
+        public readonly List<OduModule> Modules = new List<OduModule>();
+        public double Width;
+
+        /// <summary>World position of a point given from the cluster's base point.</summary>
+        public static void ToWorld(
+            double baseX, double baseY, double rotation, double localX, double localY, out double x, out double y)
+        {
+            double cos = Math.Cos(rotation);
+            double sin = Math.Sin(rotation);
+            x = baseX + localX * cos - localY * sin;
+            y = baseY + localX * sin + localY * cos;
+        }
+
+        /// <summary>Upper left corner of the label from the base point: right of the last module.</summary>
+        public void LabelOffset(double textHeight, out double x, out double y)
+        {
+            x = Width / 2 + 200;
+            y = -Modules[Modules.Count - 1].Height / 2 + textHeight * 1.5;
+        }
+    }
+
+    /// <summary>
+    /// The outdoor unit sizes HVACPLACEODU places, 6-60 HP, and the modules of each, as the template
+    /// (CAD\MEP_DWT_3.dwg, "VRV -H-6 VERSION-DAIKIN") draws them: left to right, largest first, 200 mm apart.
+    /// </summary>
+    public static class OduCombinations
+    {
+        /// <summary>Clear gap between two modules (mm).</summary>
+        public const double ModuleGap = 200;
+
+        public const int SmallestHp = 6;
+
+        // 6 HP first, in steps of 2 HP.
+        private static readonly int[][] Table =
+        {
+            new[] { 6 }, new[] { 8 }, new[] { 10 }, new[] { 12 }, new[] { 14 },
+            new[] { 16 }, new[] { 18 }, new[] { 20 }, new[] { 22 }, new[] { 24 },
+            new[] { 14, 12 }, // 26
+            new[] { 16, 12 },
+            new[] { 18, 12 }, // 30
+            new[] { 20, 12 },
+            new[] { 20, 14 },
+            new[] { 20, 16 },
+            new[] { 20, 18 },
+            new[] { 20, 20 }, // 40
+            new[] { 22, 20 },
+            new[] { 24, 20 },
+            new[] { 24, 22 },
+            new[] { 24, 24 }, // 48
+            new[] { 20, 18, 12 }, // 50
+            new[] { 20, 20, 12 },
+            new[] { 20, 20, 14 },
+            new[] { 20, 20, 16 },
+            new[] { 20, 20, 18 },
+            new[] { 20, 20, 20 } // 60
+        };
+
+        public static int LargestHp
+        {
+            get { return SmallestHp + 2 * (Table.Length - 1); }
+        }
+
+        /// <summary>Every size, smallest first.</summary>
+        public static IEnumerable<int> Sizes
+        {
+            get
+            {
+                for (int i = 0; i < Table.Length; i++)
+                    yield return SmallestHp + 2 * i;
+            }
+        }
+
+        public static bool IsSize(int hp)
+        {
+            return hp % 2 == 0 && hp >= SmallestHp && hp <= LargestHp;
+        }
+
+        /// <summary>The HP of each module of a size; empty for an HP that is not a size of the table.</summary>
+        public static int[] ModulesOf(int hp)
+        {
+            return IsSize(hp) ? (int[])Table[(hp - SmallestHp) / 2].Clone() : new int[0];
+        }
+
+        /// <summary>The smallest size whose index covers the indoor total; the largest size when none does.</summary>
+        public static int DefaultHp(int sumIndex)
+        {
+            foreach (int hp in Sizes)
+            {
+                if (VrvTables.OduIndex(hp) >= sumIndex)
+                    return hp;
+            }
+
+            return LargestHp;
+        }
+
+        /// <summary>Places modules side by side by the footprint of their HP.</summary>
+        public static OduLayout Layout(IList<int> moduleHps)
+        {
+            OduLayout layout = new OduLayout();
+            foreach (int hp in moduleHps)
+            {
+                OduModule module = new OduModule { Number = layout.Modules.Count + 1, Hp = hp };
+                OduPlanner.Footprint(hp, out module.Width, out module.Height);
+                if (layout.Modules.Count > 0)
+                    layout.Width += ModuleGap;
+                module.OffsetX = layout.Width + module.Width / 2; // from the left end for now
+                layout.Width += module.Width;
+                layout.Modules.Add(module);
+            }
+
+            foreach (OduModule module in layout.Modules)
+                module.OffsetX -= layout.Width / 2;
+            return layout;
+        }
     }
 
     /// <summary>The block that is inserted for an HP, and what to tell the user about it.</summary>
@@ -280,28 +427,30 @@ namespace HvacAiCadAddin.Vrv
         }
 
         /// <summary>
-        /// The outdoor unit for an indoor total. requestedHp 0 (or not an HP of the table) takes the
-        /// smallest HP whose index covers the total, as HVACREFRIG does. The ratio rule is 50-130 percent.
+        /// The outdoor unit for an indoor total. requestedHp 0 (or not a size of OduCombinations, so 4 and 5 HP
+        /// too) takes the smallest size whose index covers the total. The ratio rule is 50-130 percent.
         /// </summary>
         public static OduPlan Plan(int unitCount, int indoorTotal, int requestedHp)
         {
             OduPlan plan = new OduPlan { UnitCount = unitCount, IndoorTotal = indoorTotal };
-            plan.HpIsDefault = !VrvTables.IsHp(requestedHp);
-            plan.Hp = plan.HpIsDefault ? VrvTables.DefaultHp(indoorTotal) : requestedHp;
+            plan.HpIsDefault = !OduCombinations.IsSize(requestedHp);
+            plan.Hp = plan.HpIsDefault ? OduCombinations.DefaultHp(indoorTotal) : requestedHp;
+            plan.Modules = OduCombinations.ModulesOf(plan.Hp);
             plan.OduIndex = VrvTables.OduIndex(plan.Hp);
+            plan.OduKw = VrvTables.OduKw(plan.Hp);
             plan.Ratio = plan.OduIndex > 0 ? 100.0 * indoorTotal / plan.OduIndex : 0;
             plan.BlockName = BlockNameFor(plan.Hp);
 
             if (unitCount == 0 || indoorTotal <= 0)
                 plan.Warnings.Add("No indoor unit with a readable capacity.");
 
-            int largest = VrvTables.OduIndex(VrvTables.HpChoices[VrvTables.HpChoices.Length - 1]);
+            int largest = VrvTables.OduIndex(OduCombinations.LargestHp);
             plan.OverLargest = indoorTotal > largest;
             if (plan.OverLargest)
             {
                 plan.Warnings.Add("The indoor total " + indoorTotal.ToString(CultureInfo.InvariantCulture)
                     + " is above the largest outdoor unit ("
-                    + VrvTables.HpChoices[VrvTables.HpChoices.Length - 1].ToString(CultureInfo.InvariantCulture)
+                    + OduCombinations.LargestHp.ToString(CultureInfo.InvariantCulture)
                     + " HP, index " + largest.ToString(CultureInfo.InvariantCulture) + "): split the units into several systems.");
             }
 
@@ -319,19 +468,52 @@ namespace HvacAiCadAddin.Vrv
 
             if (!plan.HpIsDefault)
             {
-                int smallest = VrvTables.DefaultHp(indoorTotal);
+                int smallest = OduCombinations.DefaultHp(indoorTotal);
                 if (plan.Hp < smallest && !plan.OverLargest)
                     plan.Warnings.Add(plan.Hp.ToString(CultureInfo.InvariantCulture)
                         + " HP is smaller than the smallest HP that covers the total (" + smallest + " HP).");
             }
 
-            if (VrvTables.IsOduIndexUnconfirmed(plan.Hp))
-                plan.Notes.Add("The outdoor index of " + plan.Hp.ToString(CultureInfo.InvariantCulture)
-                    + " HP (HP x 25) is unconfirmed above 8 HP.");
             return plan;
         }
 
-        /// <summary>Adds the unconfirmed-index notes for the units to a plan.</summary>
+        /// <summary>
+        /// The plan of these indoor units with their own kW added up, the kW note and the unit notes. The kW
+        /// never change the HP, which goes by the index.
+        /// </summary>
+        public static OduPlan Plan(ICollection<OduIndoorUnit> units, int requestedHp)
+        {
+            OduPlan plan = Plan(units.Count, Sum(units), requestedHp);
+            foreach (OduIndoorUnit unit in units)
+                plan.IndoorKw += unit.Kw;
+            // 0.05: the kW are shown with one decimal, so a smaller difference would not show.
+            if (plan.Ratio <= 100 + 1e-9 && plan.IndoorKw > plan.OduKw + 0.05)
+                plan.Notes.Add("The indoor units add up to " + KwText(plan.IndoorKw) + ", more than the outdoor unit's catalogue "
+                    + KwText(plan.OduKw) + ", although the connection ratio by index is not above 100 %.");
+            AddUnitNotes(plan, units);
+            return plan;
+        }
+
+        /// <summary><c>total index 376 = 42.2 kW</c> (without the kW when they are not known).</summary>
+        public static string IndoorText(OduPlan plan)
+        {
+            return "total index " + plan.IndoorTotal.ToString(CultureInfo.InvariantCulture)
+                + (plan.IndoorKw > 0 ? " = " + KwText(plan.IndoorKw) : "");
+        }
+
+        /// <summary><c>16 HP (index 400, 45.0 kW)</c>.</summary>
+        public static string OutdoorText(OduPlan plan)
+        {
+            return plan.Hp.ToString(CultureInfo.InvariantCulture) + " HP (index "
+                + plan.OduIndex.ToString(CultureInfo.InvariantCulture) + ", " + KwText(plan.OduKw) + ")";
+        }
+
+        private static string KwText(double kw)
+        {
+            return kw.ToString("0.0", CultureInfo.InvariantCulture) + " kW";
+        }
+
+        /// <summary>Adds the notes about the units' indexes (unconfirmed in the tables, or the nearest one) to a plan.</summary>
         public static void AddUnitNotes(OduPlan plan, IEnumerable<OduIndoorUnit> units)
         {
             HashSet<int> seen = new HashSet<int>();
@@ -342,13 +524,15 @@ namespace HvacAiCadAddin.Vrv
                         + VrvTables.NominalKw(unit.Index).ToString("0.0", CultureInfo.InvariantCulture)
                         + " kW) is unconfirmed in the tables.");
                 if (!unit.Nominal)
-                    plan.Notes.Add(unit.Display + ": the kW is not a nominal capacity, the nearest index was used.");
+                    plan.Notes.Add(unit.Display + ": the kW is not a nominal capacity, the nearest index "
+                        + unit.Index.ToString(CultureInfo.InvariantCulture) + " (nominal "
+                        + KwText(VrvTables.NominalKw(unit.Index)) + ") was used.");
             }
         }
 
         /// <summary>
-        /// The block for an HP: the template's own <c>ODU-n HP</c>; else the template block of the nearest
-        /// HP (the larger one on a tie), with a warning; else, when the template has no ODU block at all, a
+        /// The block for one module: the template's own <c>ODU-n HP</c>; else the template block of the nearest
+        /// module HP (the larger one on a tie), with a warning; else, when the template has no ODU block at all, a
         /// drawn block under the HP's own name. <paramref name="has"/> tells whether a block name exists.
         /// </summary>
         public static OduBlockChoice ResolveBlock(int hp, Func<string, bool> has)
@@ -359,9 +543,10 @@ namespace HvacAiCadAddin.Vrv
 
             int best = 0;
             int bestDistance = int.MaxValue;
-            foreach (int candidate in VrvTables.HpChoices)
+            foreach (int candidate in OduCombinations.Sizes)
             {
-                if (!has(BlockNameFor(candidate)))
+                // a drawn block of a whole system (an earlier version's fallback) is no module
+                if (OduCombinations.ModulesOf(candidate).Length != 1 || !has(BlockNameFor(candidate)))
                     continue;
                 int distance = Math.Abs(candidate - hp);
                 if (distance < bestDistance || (distance == bestDistance && candidate > best))
@@ -388,10 +573,33 @@ namespace HvacAiCadAddin.Vrv
             };
         }
 
+        /// <summary><c>ODU-20 HP + ODU-18 HP</c>.</summary>
+        public static string BlockNames(IList<OduBlockChoice> blocks)
+        {
+            List<string> names = new List<string>();
+            foreach (OduBlockChoice block in blocks)
+                names.Add(block.BlockName);
+            return string.Join(" + ", names);
+        }
+
+        /// <summary>The warnings of the blocks, each once.</summary>
+        public static List<string> BlockWarnings(IList<OduBlockChoice> blocks)
+        {
+            List<string> warnings = new List<string>();
+            foreach (OduBlockChoice block in blocks)
+            {
+                if (block.Warning != null && !warnings.Contains(block.Warning))
+                    warnings.Add(block.Warning);
+            }
+
+            return warnings;
+        }
+
         /// <summary>
         /// Plan-view size of the block (mm): the template's ODU-n HP blocks are 930 x 766 up to 12 HP,
         /// 1240 x 765 for 14-20 HP and 1880 x 766 for 22-24 HP, base point at the middle of the top edge
-        /// (body below it). Above 24 HP the drawn fallback is as wide as one 24 HP module per started 24 HP.
+        /// (body below it). Larger outdoor units are made of such modules (OduCombinations); above 24 HP this
+        /// gives the width of one 24 HP module per started 24 HP.
         /// </summary>
         public static void Footprint(int hp, out double width, out double height)
         {
@@ -425,11 +633,11 @@ namespace HvacAiCadAddin.Vrv
             return result;
         }
 
-        /// <summary>The label MText contents: HP, optional model line, indoor/outdoor index, ratio.</summary>
+        /// <summary>The label MText contents: HP with its modules, optional model line, indoor/outdoor index, ratio.</summary>
         public static string LabelText(OduPlan plan, string modelText)
         {
             StringBuilder text = new StringBuilder();
-            text.Append(plan.BlockName);
+            text.Append(plan.DisplayName);
             if (!string.IsNullOrWhiteSpace(modelText))
                 text.Append("\\P").Append(modelText.Trim());
             text.Append("\\P\u03A3 index ")
@@ -495,6 +703,181 @@ namespace HvacAiCadAddin.Vrv
             foreach (List<int> group in groups)
                 group.Sort();
             return groups;
+        }
+    }
+
+    /// <summary>The module part of an HVACAI_ODU tag (the values after the first five, VRV systems only).</summary>
+    public sealed class OduModuleTag
+    {
+        /// <summary>HP of the whole system.</summary>
+        public int SystemHp;
+        public int ModuleHp;
+        /// <summary>From 1, left to right.</summary>
+        public int Number;
+        public int Count;
+        /// <summary>The handle of the first module when the system was written. A copy in CAD keeps this value.</summary>
+        public string System;
+
+        /// <summary>
+        /// The HVACAI_ODU values in order, the 1001 name first: [name][HP][outdoor index][indoor index][ratio]
+        /// [units][module HP][module number][module count][system id]. Null without valid module data: a unit
+        /// placed before the modules existed (five values) or a local one (a string as the sixth value).
+        /// </summary>
+        public static OduModuleTag Read(IList<object> values)
+        {
+            OduModuleTag tag = new OduModuleTag();
+            if (values == null || values.Count < 10
+                || !AsInt(values[1], out tag.SystemHp) || !AsInt(values[6], out tag.ModuleHp)
+                || !AsInt(values[7], out tag.Number) || !AsInt(values[8], out tag.Count))
+                return null;
+            tag.System = values[9] as string;
+            bool valid = !string.IsNullOrEmpty(tag.System) && tag.Number >= 1 && tag.Number <= tag.Count
+                && tag.Count == OduCombinations.ModulesOf(tag.SystemHp).Length;
+            return valid ? tag : null;
+        }
+
+        private static bool AsInt(object value, out int number)
+        {
+            number = value is short ? (short)value : value is int ? (int)value : 0;
+            return value is short || value is int;
+        }
+    }
+
+    /// <summary>A module block in the drawing.</summary>
+    public sealed class OduModulePart
+    {
+        public string Handle;
+        public OduModuleTag Tag;
+        public double X;
+        public double Y;
+        /// <summary>World angle of the block's X axis, radians.</summary>
+        public double Rotation;
+    }
+
+    /// <summary>An HVACAI_ODULABEL text in the drawing.</summary>
+    public sealed class OduLabelPart
+    {
+        public string Handle;
+        /// <summary>The system id in its tag.</summary>
+        public string System;
+        public double X;
+        public double Y;
+        public double TextHeight;
+    }
+
+    /// <summary>What a replace erases besides the picked module.</summary>
+    public sealed class OduReplaceChoice
+    {
+        public readonly List<string> ModuleHandles = new List<string>();
+        /// <summary>Null when no label was found.</summary>
+        public string LabelHandle;
+        public readonly List<string> Notes = new List<string>();
+    }
+
+    /// <summary>
+    /// Finds the parts of the outdoor unit one module belongs to. The system id alone is not enough: a cluster
+    /// copied in CAD keeps the id of the original. So each part is looked for where the picked module says it
+    /// should be, and a part that another module with the same id and number predicts better is left alone.
+    /// </summary>
+    public static class OduReplace
+    {
+        /// <summary>A part farther than this from its expected place is not taken (mm).</summary>
+        public const double MaxDistance = 3000;
+
+        /// <summary>The base point of the cluster a module stands in (middle of the whole top edge).</summary>
+        public static void BasePoint(OduModulePart part, out double x, out double y)
+        {
+            OduModule module = LayoutOf(part).Modules[part.Tag.Number - 1];
+            OduLayout.ToWorld(part.X, part.Y, part.Rotation, -module.OffsetX, 0, out x, out y);
+        }
+
+        /// <summary><paramref name="modules"/> and <paramref name="labels"/> may hold the picked module and other systems.</summary>
+        public static OduReplaceChoice Choose(
+            OduModulePart picked, IEnumerable<OduModulePart> modules, IEnumerable<OduLabelPart> labels)
+        {
+            List<OduModulePart> others = new List<OduModulePart>();
+            List<OduModulePart> rivals = new List<OduModulePart>(); // the picked module's copies
+            foreach (OduModulePart part in modules)
+            {
+                if (SameText(part.Handle, picked.Handle) || !SameText(part.Tag.System, picked.Tag.System)
+                    || part.Tag.SystemHp != picked.Tag.SystemHp)
+                    continue;
+                (part.Tag.Number == picked.Tag.Number ? rivals : others).Add(part);
+            }
+
+            OduReplaceChoice choice = new OduReplaceChoice();
+            for (int number = 1; number <= picked.Tag.Count; number++)
+            {
+                if (number == picked.Tag.Number)
+                    continue;
+                string best = null;
+                double bestDistance = MaxDistance;
+                foreach (OduModulePart part in others)
+                {
+                    if (part.Tag.Number != number)
+                        continue;
+                    double offset = LayoutOf(part).Modules[number - 1].OffsetX;
+                    Consider(picked, rivals, offset, 0, part.Handle, part.X, part.Y, ref best, ref bestDistance);
+                }
+
+                if (best != null)
+                    choice.ModuleHandles.Add(best);
+                else
+                    choice.Notes.Add("Module " + number.ToString(CultureInfo.InvariantCulture) + " of "
+                        + picked.Tag.Count.ToString(CultureInfo.InvariantCulture)
+                        + " of the old outdoor unit was not found at its place and is not erased.");
+            }
+
+            double labelDistance = MaxDistance;
+            foreach (OduLabelPart label in labels)
+            {
+                if (!SameText(label.System, picked.Tag.System))
+                    continue;
+                double x, y;
+                LayoutOf(picked).LabelOffset(label.TextHeight, out x, out y);
+                Consider(picked, rivals, x, y, label.Handle, label.X, label.Y, ref choice.LabelHandle, ref labelDistance);
+            }
+
+            if (choice.LabelHandle == null)
+                choice.Notes.Add("The label of the old outdoor unit was not found at its place; no label is erased.");
+            return choice;
+        }
+
+        // Takes the part when it is the nearest so far to where the picked module expects it, (localX, localY)
+        // from the base point, and no copy of the picked module expects it clearly nearer (1 mm).
+        private static void Consider(
+            OduModulePart picked, List<OduModulePart> rivals, double localX, double localY,
+            string handle, double x, double y, ref string best, ref double bestDistance)
+        {
+            double distance = Miss(picked, localX, localY, x, y);
+            if (distance > bestDistance || (best != null && distance >= bestDistance))
+                return;
+            foreach (OduModulePart rival in rivals)
+            {
+                if (Miss(rival, localX, localY, x, y) < distance - 1)
+                    return;
+            }
+
+            best = handle;
+            bestDistance = distance;
+        }
+
+        private static double Miss(OduModulePart part, double localX, double localY, double x, double y)
+        {
+            double baseX, baseY, expectedX, expectedY;
+            BasePoint(part, out baseX, out baseY);
+            OduLayout.ToWorld(baseX, baseY, part.Rotation, localX, localY, out expectedX, out expectedY);
+            return Math.Sqrt((expectedX - x) * (expectedX - x) + (expectedY - y) * (expectedY - y));
+        }
+
+        private static OduLayout LayoutOf(OduModulePart part)
+        {
+            return OduCombinations.Layout(OduCombinations.ModulesOf(part.Tag.SystemHp));
+        }
+
+        private static bool SameText(string a, string b)
+        {
+            return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
         }
     }
 }

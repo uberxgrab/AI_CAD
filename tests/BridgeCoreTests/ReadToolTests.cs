@@ -621,6 +621,33 @@ namespace BridgeCoreTests
                 "\"odu\":{\"hp\":10,\"odu_index\":250,\"indoor_index\":280,\"ratio_pct\":112,\"units\":6}," +
                 "\"riser\":{\"name\":\"R-A\",\"floor\":\"Tầng 3\",\"order\":2,\"floor_index\":100,\"cumulative_index\":300,\"pipe\":\"15.9/9.5\"}," +
                 "\"draft\":{\"kind\":\"refrig\"},\"xdata\":{\"HVACAI_PIPE\":[\"WS\",\"3F\",40,[1.235,2,0],null]}}]}", normal);
+            // outdoor units: a VRV module (system data after the first five values) and a local unit (a string there)
+            BridgeTaggedItem module = new BridgeTaggedItem
+            {
+                Handle = "3C", Type = "INSERT", Layer = "L", Block = "ODU-18 HP",
+                Apps = BridgeXData.SplitHvacApps(new[]
+                {
+                    X(1001, "HVACAI_ODU"), X(1070, (short)38), X(1071, 950), X(1071, 900), X(1040, 94.7), X(1070, (short)12),
+                    X(1070, (short)18), X(1070, (short)2), X(1070, (short)2), X(1000, "3B")
+                })
+            };
+            BridgeTaggedItem local = new BridgeTaggedItem
+            {
+                Handle = "3D", Type = "INSERT", Layer = "L", Block = "OU-NIV 5.0 kW",
+                Apps = BridgeXData.SplitHvacApps(new[]
+                {
+                    X(1001, "HVACAI_ODU"), X(1070, (short)0), X(1071, 0), X(1071, 0), X(1040, 0.0), X(1070, (short)1), X(1000, "2F")
+                })
+            };
+            foreach (string privacy in new[] { BridgePrivacy.Normal, BridgePrivacy.NumbersOnly })
+            {
+                string odus = BridgeReadJson.Tagged("odu", new[] { module, local }, 2, privacy);
+                Check.Contains(privacy + ": module data", odus, "\"odu\":{\"hp\":38,\"odu_index\":950,\"indoor_index\":900," +
+                    "\"ratio_pct\":94.7,\"units\":12,\"module_hp\":18,\"module\":2,\"modules\":2,\"system\":\"3B\"}");
+                Check.Contains(privacy + ": local unit without module data", odus,
+                    "\"odu\":{\"hp\":0,\"odu_index\":0,\"indoor_index\":0,\"ratio_pct\":0,\"units\":1}");
+            }
+
             string numbers = BridgeReadJson.Tagged("units", new[] { room, unit }, 2, BridgePrivacy.NumbersOnly);
             Check.False("numbers_only: no room name", numbers.Contains("Phòng"));
             Check.False("numbers_only: no block name", numbers.Contains("FCU-CAS"));

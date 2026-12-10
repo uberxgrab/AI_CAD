@@ -450,8 +450,8 @@ dialog, osnap và các lựa chọn khác mặc định** đều phải thử ta
 - Ghi chú:
 
 - Các bước: chọn các dàn lạnh của một hệ; `HVACPLACEODU`; xem HP đề xuất (tỉ lệ 50–130%), bấm điểm đặt (thử `Rotate90`);
-  chạy lại với `Replace`. Thử tổng index > 1350 (54 HP).
-- Mong đợi: block `ODU-n HP` (HP chẵn; HP lẻ dùng block gần nhất kèm cảnh báo) và nhãn; xdata `HVACAI_ODU`; trên 54 HP chỉ in
+  chạy lại với `Replace`. Thử tổng index > 1500 (60 HP).
+- Mong đợi: block `ODU-n HP` (chỉ HP chẵn 6-60; trên 24 HP là cụm 2-3 module, xem T125) và nhãn; xdata `HVACAI_ODU`; trên 60 HP chỉ in
   đề xuất chia hệ.
 - Tự động: `OduRiserCoreTests`, `OduRiserCoreTests/Acad`.
 
@@ -1568,3 +1568,11 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 - Ghi chú:
 
 - Các bước và mong đợi: (1) bấm vào một ô (ô hiện hành) rồi ẩn đúng cột chứa ô đó, cả khi đang chọn nhiều dòng: không có lỗi hay ngoại lệ, bảng vẫn dùng được. (2) Ẩn cột Family rồi nhờ AI `review_edit` đổi họ của một phòng: AI vẫn sửa được, dàn đổi theo; hiện lại cột thì thấy giá trị mới.
+
+## Phần 23. Cụm dàn nóng nhiều module của `HVACPLACEODU` (11/12)
+
+### T125. `HVACPLACEODU` 26-60 HP: cụm module, `Replace`, cụm đã copy (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) Chọn các dàn lạnh có tổng index khoảng 940: hộp thoại đề xuất 40 HP, hiện "total index ... = ... kW", "40 HP (index 1000, 112.0 kW)" và hai block `ODU-20 HP + ODU-20 HP`; danh sách HP chỉ có số chẵn 6-60 (gõ 4 hoặc 5 thì lấy cỡ mặc định). (2) Preview vẽ khung từng module, `Rotate90` xoay cả cụm quanh điểm giữa cạnh trên của cụm; Yes: 2 block `ODU-20 HP` cách nhau 200 mm, mép trên thẳng hàng, một nhãn "ODU-40 HP (20+20)" bên phải module cuối; một lần `U` mất cả cụm và nhãn. (3) Tổng index khoảng 1480: 60 HP = 3 block `ODU-20 HP`, một nhãn. (4) `Replace`, bấm vào module THỨ HAI của cụm 40 HP, Enter giữ vị trí: cả cụm cũ và nhãn cũ mất, cụm mới nằm đúng chỗ cũ. (5) `COPY` cả cụm kèm nhãn sang bên cạnh rồi `Replace` bản copy: bản gốc và nhãn gốc còn nguyên; làm ngược lại (thay bản gốc) thì bản copy còn nguyên. (6) `HVACQTO` trên cụm 40 HP: đếm 2 `ODU-20 HP`, không có dòng 24 HP hay 40 HP. (7) `HVACRISER`, bấm vào module bất kỳ: báo "Outdoor unit: 40 HP". Tự động: `OduRiserCoreTests`, `OduRiserCoreTests/Acad` (ghi, thay, copy; chưa chạy trên ZWCAD).

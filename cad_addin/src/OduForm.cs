@@ -65,7 +65,7 @@ namespace HvacAiCadAddin.Vrv
     /// <summary>
     /// HVACPLACEODU dialog: the selected indoor units (block, index, kW), their total, the outdoor unit HP
     /// (the smallest that covers the total by default, editable), the connection ratio with its warnings,
-    /// the block that will be inserted, the model text and the label text height.
+    /// the modules and blocks that will be inserted, the model text and the label text height.
     /// </summary>
     internal sealed class OduForm : Form
     {
@@ -96,18 +96,17 @@ namespace HvacAiCadAddin.Vrv
         };
 
         private readonly Label errorLabel = new Label { AutoSize = true, ForeColor = Color.Firebrick };
-        private readonly int total;
         private bool updating;
 
         internal OduSettings Settings { get; private set; }
         internal OduPlan Plan { get; private set; }
-        internal OduBlockChoice Block { get; private set; }
+        /// <summary>The block of each module of the plan.</summary>
+        internal List<OduBlockChoice> Blocks { get; private set; }
 
         internal OduForm(IList<OduIndoorUnit> units, Func<int, OduBlockChoice> resolve)
         {
             this.units = units;
             this.resolve = resolve;
-            total = OduPlanner.Sum(units);
             OduSettings last = OduSettingsStore.Load();
 
             Text = "HVACPLACEODU: outdoor unit";
@@ -134,9 +133,9 @@ namespace HvacAiCadAddin.Vrv
                 list.Items.Add(item);
             }
 
-            foreach (int hp in VrvTables.HpChoices)
+            foreach (int hp in OduCombinations.Sizes)
                 hpBox.Items.Add(hp.ToString(CultureInfo.InvariantCulture));
-            hpBox.Text = VrvTables.DefaultHp(total).ToString(CultureInfo.InvariantCulture);
+            hpBox.Text = OduCombinations.DefaultHp(OduPlanner.Sum(units)).ToString(CultureInfo.InvariantCulture);
             modelBox.Text = last.ModelText;
             heightBox.Text = last.TextHeight.ToString("0.##", CultureInfo.InvariantCulture);
             labelBox.Checked = last.WriteLabel;
@@ -206,7 +205,15 @@ namespace HvacAiCadAddin.Vrv
         {
             int hp;
             return int.TryParse(hpBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out hp)
-                && VrvTables.IsHp(hp) ? hp : 0;
+                && OduCombinations.IsSize(hp) ? hp : 0;
+        }
+
+        private List<OduBlockChoice> ResolveBlocks(OduPlan plan)
+        {
+            List<OduBlockChoice> blocks = new List<OduBlockChoice>();
+            foreach (int hp in plan.Modules)
+                blocks.Add(resolve(hp));
+            return blocks;
         }
 
         private void Recompute()
@@ -217,24 +224,23 @@ namespace HvacAiCadAddin.Vrv
             try
             {
                 int hp = CurrentHp();
-                OduPlan plan = OduPlanner.Plan(units.Count, total, hp);
-                OduPlanner.AddUnitNotes(plan, units);
-                OduBlockChoice block = resolve(plan.Hp);
+                OduPlan plan = OduPlanner.Plan(units, hp);
+                List<OduBlockChoice> blocks = ResolveBlocks(plan);
 
-                totalLabel.Text = units.Count.ToString(CultureInfo.InvariantCulture) + " indoor units, total index "
-                    + total.ToString(CultureInfo.InvariantCulture);
-                ratioLabel.Text = "Outdoor " + plan.Hp.ToString(CultureInfo.InvariantCulture) + " HP (index "
-                    + plan.OduIndex.ToString(CultureInfo.InvariantCulture) + "), connection ratio "
+                totalLabel.Text = units.Count.ToString(CultureInfo.InvariantCulture) + " indoor units, "
+                    + OduPlanner.IndoorText(plan);
+                ratioLabel.Text = "Outdoor " + OduPlanner.OutdoorText(plan) + ", connection ratio "
                     + plan.Ratio.ToString("0", CultureInfo.InvariantCulture) + " %"
                     + (plan.RatioOutside ? "  (outside 50-130 %)" : "");
                 ratioLabel.ForeColor = plan.RatioOutside ? Color.Firebrick : SystemColors.ControlText;
-                blockLabel.Text = "Block: " + block.BlockName + (block.Substitute ? "  (substitute)" : "");
+                blockLabel.Text = plan.DisplayName + (blocks.Count > 1 ? ", blocks: " : ", block: ") + OduPlanner.BlockNames(blocks)
+                    + (blocks.Exists(b => b.Substitute) ? "  (substitute)" : "");
 
                 List<string> lines = new List<string>();
                 foreach (string warning in plan.Warnings)
                     lines.Add("Warning: " + warning);
-                if (block.Warning != null)
-                    lines.Add("Warning: " + block.Warning);
+                foreach (string warning in OduPlanner.BlockWarnings(blocks))
+                    lines.Add("Warning: " + warning);
                 foreach (string note in plan.Notes)
                     lines.Add("Note: " + note);
                 messages.Text = string.Join(Environment.NewLine, lines);
@@ -271,8 +277,7 @@ namespace HvacAiCadAddin.Vrv
                 return;
             }
 
-            OduPlan plan = OduPlanner.Plan(units.Count, total, CurrentHp());
-            OduPlanner.AddUnitNotes(plan, units);
+            OduPlan plan = OduPlanner.Plan(units, CurrentHp());
             if (plan.IndoorTotal <= 0)
             {
                 errorLabel.Text = "There is no indoor capacity to serve.";
@@ -282,7 +287,7 @@ namespace HvacAiCadAddin.Vrv
             OduSettingsStore.Save(settings);
             Settings = settings;
             Plan = plan;
-            Block = resolve(plan.Hp);
+            Blocks = ResolveBlocks(plan);
             DialogResult = DialogResult.OK;
         }
     }

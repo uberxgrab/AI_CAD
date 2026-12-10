@@ -110,7 +110,7 @@ The add-in registers these commands in `cad_addin/src/`:
 | `HVACPLACEUNITS` | Chooses indoor units of 9 families per room from the load and places them (ducted units with template assemblies, `HVACAI_UNITPART`). |
 | `HVACFLEXDUCT` | (P2 04/12, `docs/AI_EDIT_FLEX_PLAN.md`) One flexible duct as the template's zigzag (`FlexDuctCore`, also used by the assembly placement and the `HVACLOADUNITS` op / button `reconnect_flex`): picks start, end or `[Bend]`, diameter (default from a `VCD D<n>`), layer from the picked object; tagged `HVACAI_UNITPART` flex so `HVACQTO` counts its chord. Scenarios `flexduct`, `flexduct_bend`, `loadunits_reconnect` pass on both CADs; picks need T82-T83. |
 | `HVACROUTEDRAFT` | Rough orthogonal trees from units to a target or shaft (unit port offsets are ASSUMPTIONS unless picked). |
-| `HVACPLACEODU` | Places the VRV outdoor unit for selected indoor units, or one plan-view outdoor unit per local indoor unit. |
+| `HVACPLACEODU` | Places the VRV outdoor unit for selected indoor units (6-60 HP, above 24 HP as the template's 2-3 module blocks with one label), or one plan-view outdoor unit per local indoor unit. |
 | `HVACRISER` | Multi-floor refrigerant riser: cumulative index, sizes, refnets, markers and schedule. |
 | `HVACREVIEW` | Room review window (drafts on `HVAC-ROOM-DRAFT`, palette is only a view; Commit/Cancel). |
 | `HVACLOADUNITS` | Loads and indoor units in one review window (drafts `HVACAI_LOADDRAFT` / `HVACAI_UNITDRAFT`; Commit equals `HVACLOAD` + `HVACPLACEUNITS`). |

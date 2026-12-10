@@ -172,9 +172,6 @@ namespace HvacAiCadAddin.Vrv
 
             if (plan.HpIsDefault && total > plan.OduIndex)
                 plan.Warnings.Add("The indoor total is above the largest outdoor unit (" + plan.Hp + " HP).");
-            if (VrvTables.IsOduIndexUnconfirmed(plan.Hp))
-                plan.Notes.Add("The outdoor index of " + plan.Hp.ToString(CultureInfo.InvariantCulture)
-                    + " HP (HP x 25) is unconfirmed above 8 HP.");
             if (VrvTables.IsMainUnconfirmed(plan.Hp))
                 plan.Notes.Add("The main pipe size of " + plan.Hp.ToString(CultureInfo.InvariantCulture)
                     + " HP is unconfirmed in the tables.");

@@ -3916,6 +3916,15 @@ namespace HvacAiCadAddin.Bridge
                         OptNumber(json, "indoor_index", NumberAt(v, 2));
                         OptNumber(json, "ratio_pct", NumberAt(v, 3));
                         OptNumber(json, "units", NumberAt(v, 4));
+                        // VRV modules only; a local unit has the handle of its indoor unit (a string) as the sixth value
+                        if (NumberAt(v, 5).HasValue)
+                        {
+                            OptNumber(json, "module_hp", NumberAt(v, 5));
+                            OptNumber(json, "module", NumberAt(v, 6));
+                            OptNumber(json, "modules", NumberAt(v, 7));
+                            OptText(json, "system", TextAt(v, 8), true); // a handle, not text
+                        }
+
                         json.EndObject();
                         break;
                     case "HVACAI_RISER":
