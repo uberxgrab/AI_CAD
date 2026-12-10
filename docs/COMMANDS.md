@@ -222,6 +222,18 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
   lead is shortened (half the gap for facing units). `WrongPorts` / `ShortPorts` / `BodiesCrossed` give warnings and red preview
   circles. The power wire, ports without a direction and the insertion-point mode are unchanged. `propose_routes` reports
   `settings.port_lead` and the warnings. A forced single trunk through a dense grid of units still crosses bodies (warned).
+- `HVACROUTEDRAFT` along a trunk line (10/12, T127). Tree mode "Along a trunk line I pick or draw" (`mode=line`): instead of the target
+  the command asks for one LINE / open LWPOLYLINE, picked near its riser or outdoor-unit end (that end is the target), or `[Draw]`:
+  point by point from that end with a preview and `[Undo]`, each point put on the horizontal or vertical through the last one. A
+  separate drain / power target asks for a trunk of its own. `RouteTrunk.Prepare` makes the trunk exactly horizontal / vertical (up
+  to 10 degrees off; the target end stays, the move is told); steeper segments, arcs, closed, folded or self-touching lines are
+  refused and asked again. `PortScene.AlongLine` joins the units to the trunk, nearest first, at right angles: never at the target
+  end, no four-way or bull-head tee, no pipe within 300 mm beside another, joints 300 mm or more apart; for refrigerant joints
+  2000 mm apart and 1500 mm after a corner where that costs less than a 4 m detour (`RefnetJoints`), because `HVACREFRIG` needs 930 +
+  500 mm of straight pipe per refnet (600 random drawings: a refnet at 98 % of the joints, 81 % without it). The power wire may cross the
+  trunk between two facing units. The trunk is cut off after the last unit. On Yes the picked line is erased in the same undo group
+  (user decision 10/12), except on a locked layer (told). `propose_routes` takes `mode = line` (targets must be `pick`; a remembered
+  line mode gives way to `corridor` when the AI passes a shaft or a point). Scenario `routedraft_line` (both CADs).
 - `HVACROUTEDRAFT` replacing earlier drafts (fix 06/12, T102): `HVACAI_DRAFT` is now [kind]["units"][handle of each unit of the
   run]...["ends"][handles of the units at the piece's ends] (`DraftTag`; a run over 1000 units stores no unit list). A new run
   erases an earlier piece of a written kind that touches a unit point (the old rule, still the only one for older drafts), ends at

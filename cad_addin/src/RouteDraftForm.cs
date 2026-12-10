@@ -90,7 +90,8 @@ namespace HvacAiCadAddin.Commands
 
         private static readonly string[] ModeValues =
         {
-            RouteDraftSettings.ModeCorridor, RouteDraftSettings.ModeBest, RouteDraftSettings.ModeTrunk, RouteDraftSettings.ModeMst
+            RouteDraftSettings.ModeCorridor, RouteDraftSettings.ModeBest, RouteDraftSettings.ModeTrunk, RouteDraftSettings.ModeMst,
+            RouteDraftSettings.ModeLine
         };
 
         private static readonly string[] PortModeValues =
@@ -156,7 +157,7 @@ namespace HvacAiCadAddin.Commands
             modeBox.Items.AddRange(new object[]
             {
                 "Along corridors (HVAC-ROOM polygons)", "Best of trunk and rectilinear tree", "Trunk with branches",
-                "Rectilinear tree (L bends)"
+                "Rectilinear tree (L bends)", "Along a trunk line I pick or draw"
             });
             axisBox.Items.AddRange(new object[] { "Automatic", "Horizontal", "Vertical" });
             AddRow(main, "Tree mode", modeBox);
@@ -195,10 +196,10 @@ namespace HvacAiCadAddin.Commands
 
             Label note = new Label
             {
-                Text = "The drafts are rough, wall-blind trees. Run HVACREFRIG, HVACDRAIN or HVACPOWERWIRE on them and "
+                Text = "The drafts are rough, wall-blind trees; a trunk line you pick is erased when you answer Yes. Run HVACREFRIG, HVACDRAIN or HVACPOWERWIRE on them and "
                     + "pick the root end the command prints.",
                 AutoSize = false,
-                Width = 480,
+                Width = 560,
                 Height = 48,
                 Margin = new Padding(3, 14, 3, 3)
             };
@@ -261,7 +262,10 @@ namespace HvacAiCadAddin.Commands
             drainTargetCheck.Enabled = drainCheck.Checked;
             powerTargetCheck.Enabled = powerCheck.Checked;
             string mode = ModeValues[Math.Max(0, modeBox.SelectedIndex)];
-            axisBox.Enabled = mode != RouteDraftSettings.ModeMst && mode != RouteDraftSettings.ModeCorridor;
+            axisBox.Enabled = mode == RouteDraftSettings.ModeBest || mode == RouteDraftSettings.ModeTrunk;
+            bool line = mode == RouteDraftSettings.ModeLine;
+            drainTargetCheck.Text = line ? "Pick or draw a separate trunk for the drain" : "Pick a separate target for the drain";
+            powerTargetCheck.Text = line ? "Pick or draw a separate trunk for the power wire" : "Pick a separate supply point for the power wire";
             leadBox.Enabled = PortModeValues[Math.Max(0, portModeBox.SelectedIndex)] == RouteDraftSettings.PortsBlock;
             bool corridor = mode == RouteDraftSettings.ModeCorridor;
             cellBox.Enabled = corridor;

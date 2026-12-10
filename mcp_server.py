@@ -688,7 +688,9 @@ def propose_routes(kinds: list[str] | None = None, target: str | list[float] = "
     -DRAIN / -POWER, for HVACREFRIG / HVACDRAIN / HVACPOWERWIRE afterwards. target = "pick" (default: the USER PICKS
     the riser / outdoor-unit connection point in CAD, or types Shaft there), "shaft" (centre of the nearest HVACROOMS
     shaft) or [x, y] in mm; drain_target / power_target the same for those drafts (default: target). mode = corridor
-    (follows corridor / lobby rooms) | best | trunk | mst; port_mode = port | insertion; min_stub mm. In every mode a pipe
+    (follows corridor / lobby rooms) | best | trunk | mst | line (the USER picks a line / polyline in CAD near its riser
+    end, or draws one, as the main trunk and the units join it; a picked line is ERASED on Yes; targets must be "pick", a
+    drain_target / power_target "pick" asks for a trunk of its own); port_mode = port | insertion; min_stub mm. In every mode a pipe
     leaves its port straight along the port's direction (settings.port_lead mm, set in the dialog, default 500) and goes
     round the unit when the target lies behind it; `warnings` tells where that was not possible.
     pick_ports = none (default) | missing | all (port_mode port only; ignored with insertion, the result says so): before

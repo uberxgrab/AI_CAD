@@ -2119,6 +2119,8 @@ namespace HvacAiCadAddin.Commands
 
             if (args.Mode != null)
                 settings.Mode = args.Mode;
+            else if (settings.Mode == RouteDraftSettings.ModeLine && BridgeProposalArgs.GivesTarget(args))
+                settings.Mode = RouteDraftSettings.ModeCorridor; // the remembered trunk line mode cannot use a given target
             if (args.PortMode != null)
                 settings.PortMode = args.PortMode;
             if (args.MinStub.HasValue)
@@ -2153,25 +2155,27 @@ namespace HvacAiCadAddin.Commands
             log.Add(string.Format(CultureInfo.InvariantCulture, "\nAI bridge, propose_routes: {0} unit block(s).", units.Count));
             RoutePortsReport ports = PickModelPorts(hub, work, editor, db, units, settings, args.PickPorts, log);
             Vec2 centroid = RouteDraftOperation.Centroid(units);
-            Vec2 target;
+            RouteDraftOperation.RouteTarget target;
             string targetHow = args.Target ?? BridgeRoutesArgs.TargetPick;
-            if (!ResolveTarget(hub, work, editor, db, targetHow, args.Point, "Pick the riser or outdoor-unit connection point", centroid, log, out target))
+            if (!ResolveTarget(hub, work, editor, db, settings, targetHow, args.Point, RouteDraftOperation.MainTarget, centroid, log, out target))
             {
-                EscRoutes(hub, work, units.Count, "The user did not pick the target point; nothing was drawn.", ports);
+                EscRoutes(hub, work, units.Count, settings.Mode == RouteDraftSettings.ModeLine
+                    ? "The user did not pick or draw the trunk line; nothing was drawn."
+                    : "The user did not pick the target point; nothing was drawn.", ports);
                 return;
             }
 
-            Vec2 drainTarget = target;
-            Vec2 powerTarget = target;
+            RouteDraftOperation.RouteTarget drainTarget = target;
+            RouteDraftOperation.RouteTarget powerTarget = target;
             if (settings.DrawDrain && args.DrainTarget != null
-                && !ResolveTarget(hub, work, editor, db, args.DrainTarget, args.DrainPoint, "Pick the drain target", centroid, log, out drainTarget))
+                && !ResolveTarget(hub, work, editor, db, settings, args.DrainTarget, args.DrainPoint, "drain", centroid, log, out drainTarget))
             {
                 EscRoutes(hub, work, units.Count, "The user did not pick the drain target; nothing was drawn.", ports);
                 return;
             }
 
             if (settings.DrawPower && args.PowerTarget != null
-                && !ResolveTarget(hub, work, editor, db, args.PowerTarget, args.PowerPoint, "Pick the power supply point", centroid, log, out powerTarget))
+                && !ResolveTarget(hub, work, editor, db, settings, args.PowerTarget, args.PowerPoint, "power", centroid, log, out powerTarget))
             {
                 EscRoutes(hub, work, units.Count, "The user did not pick the power supply point; nothing was drawn.", ports);
                 return;
@@ -2184,7 +2188,7 @@ namespace HvacAiCadAddin.Commands
             {
                 log.Add("\nNothing to draw: every unit lies on its target.");
                 json.Prop("answer", "nothing_to_do").Prop("message", "Every unit lies on its target; nothing to draw.");
-                WriteRoutesPlan(json, settings, sets, units.Count, target, targetHow, ports);
+                WriteRoutesPlan(json, settings, sets, units.Count, target.Point, targetHow, ports);
                 hub.Succeed(work, json.EndObject().ToString(), Outcome("nothing_to_do", new Dictionary<string, double> { { "units", units.Count } }));
                 return;
             }
@@ -2193,7 +2197,7 @@ namespace HvacAiCadAddin.Commands
             ConfirmAnswer answer = RouteDraftOperation.Confirm(editor, sets, units.Count);
             string text = ProposalConfirm.ToText(answer);
             json.Prop("answer", text);
-            WriteRoutesPlan(json, settings, sets, units.Count, target, targetHow, ports);
+            WriteRoutesPlan(json, settings, sets, units.Count, target.Point, targetHow, ports);
             Dictionary<string, double> counts = new Dictionary<string, double> { { "units", units.Count }, { "polylines", pieces } };
             if (answer != ConfirmAnswer.Yes)
             {
@@ -2220,26 +2224,32 @@ namespace HvacAiCadAddin.Commands
             hub.Succeed(work, json.EndObject().ToString(), Outcome(text, counts));
         }
 
-        /// <summary>pick (the user picks it in CAD, or types Shaft there), shaft (the nearest shaft) or point. False = Esc at the pick.</summary>
-        private static bool ResolveTarget(BridgeHub hub, BridgeWork work, Editor editor, Database db, string how, double[] point, string prompt,
-            Vec2 centroid, Messages log, out Vec2 target)
+        /// <summary>
+        /// pick (the user picks it in CAD, or types Shaft there; in the line mode the trunk, picked or drawn), shaft (the nearest
+        /// shaft) or point. False = Esc at the pick.
+        /// </summary>
+        private static bool ResolveTarget(BridgeHub hub, BridgeWork work, Editor editor, Database db, RouteDraftSettings settings, string how,
+            double[] point, string kind, Vec2 centroid, Messages log, out RouteDraftOperation.RouteTarget target)
         {
             if (how == BridgeRoutesArgs.TargetPoint)
             {
-                target = new Vec2(point[0], point[1]);
+                target = RouteDraftOperation.RouteTarget.At(new Vec2(point[0], point[1]));
                 return true;
             }
 
             if (how == BridgeRoutesArgs.TargetShaft)
             {
-                if (!RouteDraftOperation.NearestShaft(editor, db, centroid, log.Add, out target))
+                Vec2 shaft;
+                if (!RouteDraftOperation.NearestShaft(editor, db, centroid, log.Add, out shaft))
                     throw new BridgeException(BridgeErrorCodes.Failed, "The drawing has no shaft (an HVAC-ROOM outline of kind shaft): run " +
                         "propose_rooms first, or call again with target = pick or a point. Nothing was drawn.");
+                target = RouteDraftOperation.RouteTarget.At(shaft);
                 return true;
             }
 
-            hub.Progress(work, BridgeStages.WaitingUserPick, prompt + " in CAD (or type Shaft there).");
-            return RouteDraftOperation.PickTarget(editor, db, prompt, centroid, out target);
+            hub.Progress(work, BridgeStages.WaitingUserPick, RouteDraftOperation.TargetPrompt(settings, kind) +
+                (settings.Mode == RouteDraftSettings.ModeLine ? " in CAD (or type Draw there and draw it)." : " in CAD (or type Shaft there)."));
+            return RouteDraftOperation.AskTarget(editor, db, settings, kind, centroid, out target);
         }
 
         private static void EscRoutes(BridgeHub hub, BridgeWork work, int units, string message, RoutePortsReport ports)

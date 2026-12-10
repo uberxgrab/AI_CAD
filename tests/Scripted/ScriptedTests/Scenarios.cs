@@ -492,6 +492,8 @@ namespace ScriptedTests
 
             // HVACROUTEDRAFT: the loaded rooms with one cassette in each room; the target is the shaft.
             new Scenario { Name = "routedraft", Build = BuildRouteDraft },
+            // The line mode (routedraft_line.settings): the refrigerant trunk is a picked polyline (erased), the drain trunk is drawn.
+            new Scenario { Name = "routedraft_line", Build = BuildRouteDraftLine },
 
             // The step 6 bridge tools on the same drawings (docs/PHASE2_PLAN.md): propose_rooms and propose_loads through
             // the real MCP tool functions (bridge_client.py) against HVACAIBRIDGE _Serve, propose_units and propose_routes
@@ -689,6 +691,14 @@ namespace ScriptedTests
             b.ImportLayers(ScenarioBuilder.EquipmentLayer);
             b.Insert("FCU-CAS-7.1 kW", ScenarioBuilder.EquipmentLayer, 3000, 3475);
             b.Insert("FCU-CAS-11.2 kW", ScenarioBuilder.EquipmentLayer, 8500, 2775);
+        }
+
+        // The routedraft drawing with an L-shaped trunk polyline, drawn from its far end to the riser end at 11500,500.
+        private static void BuildRouteDraftLine(ScenarioBuilder b)
+        {
+            BuildRouteDraft(b);
+            b.PlainLayer(ScenarioBuilder.RoughLayer);
+            b.Poly(ScenarioBuilder.RoughLayer, 500, 5200, 500, 520, 11500, 500);
         }
 
         private static void BuildQto(ScenarioBuilder b)

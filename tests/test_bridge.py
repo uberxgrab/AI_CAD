@@ -1090,6 +1090,8 @@ class Step6Tests(Base):
         self.assertIn("GIẢ ĐỊNH", routed["ports_assumption"])
         cad_tools.propose_routes()
         self.assertEqual(self.cad.requests[-1][1], {"target": "pick"})
+        cad_tools.propose_routes(route_mode="line", drain_target="pick")
+        self.assertEqual(self.cad.requests[-1][1], {"target": "pick", "drain_target": "pick", "mode": "line"})
         sent = len(self.cad.requests)
         with self.assertRaises(cad_tools.CadToolError):
             cad_tools.propose_routes(target="roof")

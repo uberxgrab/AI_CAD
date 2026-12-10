@@ -1288,7 +1288,7 @@ def propose_routes(kinds: list[str] | None = None, target="pick", route_mode: st
                    port_mode: str | None = None, min_stub: float | None = None, drain_target=None, power_target=None,
                    session: int | None = None, mode: str | None = None, progress=None, pick_ports: str | None = None) -> dict:
     """HVACROUTEDRAFT on the unit blocks the user selected: rough orthogonal trees to the target ("pick": the user picks
-    it in CAD; "shaft": the nearest HVACROOMS shaft; or [x, y]), preview + Yes/No in CAD (one undo group). pick_ports =
+    it in CAD; "shaft": the nearest HVACROOMS shaft; or [x, y]; route_mode "line": the user picks or draws the trunk), preview + Yes/No in CAD (one undo group). pick_ports =
     none | missing | all: the user picks the ports of each selected model (without a rule / every model) in CAD first."""
     if pick_ports is not None:
         pick_ports = str(pick_ports).strip().lower()

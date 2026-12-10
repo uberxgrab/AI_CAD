@@ -553,6 +553,10 @@ namespace BridgeCoreTests
             Check.Equal("bad drain target", "bad_args", Code(hub, "propose_routes", "{\"drain_target\":\"x\"}"));
             Check.Equal("power point without power_target", "bad_args", Code(hub, "propose_routes", "{\"power_point\":[1,2]}"));
             Check.Equal("unknown mode", "bad_args", Code(hub, "propose_routes", "{\"mode\":\"fastest\"}"));
+            Check.Equal("trunk line mode", "ack", Answer(hub, "propose_routes", "{\"mode\":\"line\",\"target\":\"pick\",\"drain_target\":\"pick\"}"));
+            Check.Contains("trunk line mode with a shaft", Answer(hub, "propose_routes", "{\"mode\":\"line\",\"target\":\"shaft\"}"), "picks or draws the trunk");
+            Check.Equal("trunk line mode with a drain point", "bad_args",
+                Code(hub, "propose_routes", "{\"mode\":\"line\",\"drain_target\":\"point\",\"drain_point\":[1,2]}"));
             Check.Equal("unknown port mode", "bad_args", Code(hub, "propose_routes", "{\"port_mode\":\"centre\"}"));
             Check.Equal("negative stub", "bad_args", Code(hub, "propose_routes", "{\"min_stub\":-1}"));
             Check.Equal("full", "ack", Answer(hub, "propose_routes",

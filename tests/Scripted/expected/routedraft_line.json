@@ -1,0 +1,17 @@
+{
+ "scenario": "routedraft_line",
+ "about": "HVACROUTEDRAFT in the line mode (routedraft_line.settings): the drawing of routedraft plus an L-shaped trunk polyline 500,5200 - 500,520 - 11500,500. Refrigerant: the polyline picked near its riser end 11500,500 is the trunk, made exactly horizontal at y = 500, and is erased. Drain: a separate trunk drawn 11500,6500 - 900,6600 (straightened to y = 6500; the third point is undone). Each unit leaves its port 500 mm along -X and joins the trunk at a right angle; the trunk ends after the last unit.",
+ "checks": [
+  {"name": "three refrigerant polylines", "where": {"type": "LWPOLYLINE", "layer": "HVAC-DRAFT-REFRIG"}, "count": 3},
+  {"name": "refrigerant trunk from the picked end, straightened through the target", "where": {"layer": "HVAC-DRAFT-REFRIG", "vertices": [[8000, 500, 0], [11500, 500, 0]], "xdata": {"HVACAI_DRAFT": ["refrig", "units", "<handle>", "<handle>", "ends"]}}, "count": 1},
+  {"name": "the 11.2 kW unit (8500, 2775): 500 mm along -X, then square onto the trunk", "where": {"layer": "HVAC-DRAFT-REFRIG", "vertices": [[8000, 500, 0], [8000, 2775, 0], [8500, 2775, 0]]}, "count": 1},
+  {"name": "the 7.1 kW unit (3000, 3475): straight on to the second run of the trunk, whose end is cut off", "where": {"layer": "HVAC-DRAFT-REFRIG", "vertices": [[8000, 500, 0], [500, 500, 0], [500, 3475, 0], [3000, 3475, 0]]}, "count": 1},
+  {"name": "three drain polylines", "where": {"type": "LWPOLYLINE", "layer": "HVAC-DRAFT-DRAIN"}, "count": 3},
+  {"name": "drain trunk as drawn, straightened", "where": {"layer": "HVAC-DRAFT-DRAIN", "vertices": [[8000, 6500, 0], [11500, 6500, 0]]}, "count": 1},
+  {"name": "drain leaf of the 11.2 kW unit", "where": {"layer": "HVAC-DRAFT-DRAIN", "vertices": [[8000, 6500, 0], [8000, 2775, 0], [8500, 2775, 0]]}, "count": 1},
+  {"name": "drain leaf of the 7.1 kW unit, the unused end of the trunk cut off", "where": {"layer": "HVAC-DRAFT-DRAIN", "vertices": [[8000, 6500, 0], [2500, 6500, 0], [2500, 3475, 0], [3000, 3475, 0]]}, "count": 1},
+  {"name": "drafts are orthogonal", "orthogonal": {"layer": "HVAC-DRAFT-REFRIG"}},
+  {"name": "drain drafts are orthogonal", "orthogonal": {"layer": "HVAC-DRAFT-DRAIN"}},
+  {"name": "units and rooms unchanged, the picked polyline erased: 2 + 6 + 6", "where": {}, "count": 14}
+ ]
+}
