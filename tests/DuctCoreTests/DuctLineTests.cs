@@ -27,6 +27,7 @@ namespace DuctCoreTests
             OffsetTeesWelded();
             OffsetTeesChain();
             OffsetTeesError();
+            LabelTexts();
         }
 
         private static DuctLineCurve Curve(int id, string system, DuctSize size, params double[] xyb)
@@ -325,6 +326,35 @@ namespace DuctCoreTests
                 Check.Equal("dl chain flow follows the sizes", main.Sizes.Count, main.Flows.Count);
                 Check.Near("dl chain velocity in the larger duct", 5 * 600.0 / 700.0, main.Flows[1].Velocity, 1e-6);
                 Check.True("dl chain taps on the 700 wall", plan.Runs.Where(r => r.StartsWithTap).All(r => System.Math.Abs(r.Points[0].Y) == 350));
+            });
+        }
+
+        private static void LabelTexts()
+        {
+            Check.Case("dl labels", () =>
+            {
+                DuctLineNetwork network = DuctLinePlanner.BuildNetwork(new[]
+                {
+                    Curve(0, "SA", S600, 0, 0, 0, 12000, 0, 0, 12000, 5000, 0),
+                    Curve(1, "SA", S300, 3000, 0, 0, 3000, 3000, 0), Curve(2, "SA", S300, 8000, 0, 0, 8000, 3000, 0)
+                }, new Vec2(0, 0), new DuctLineSettings());
+                int n = 0;
+                foreach (DuctLineSegment segment in network.Segments.Where(s => s.Curve == 0).OrderBy(s => s.Start.X).ThenBy(s => s.Start.Y))
+                    network.SetSize(segment.Index, n < 2 ? S600 : S400, new DuctFlowData { CmH = 3000 - 1000 * n++, Velocity = 5, PaPerM = 1 });
+                DuctLineRun main = DuctLinePlanner.Layout(network, new DuctLineSettings()).Runs.Single(r => !r.StartsWithTap);
+                Check.Equal("dl label points", "0,0 3000,0 8000,0 8200,0 12000,0 12000,5000", Pts(main.Points));
+                Check.Equal("dl labels with the airflow", "0:600x300 / 3000 CMH|1:600x300 / 2000 CMH|3:400x300 / 1000 CMH|4:400x300 / 0 CMH",
+                    string.Join("|", DuctLinePlanner.Labels(main, true).Select(l => l.Key + ":" + l.Value)));
+                Check.Equal("dl size labels, one per straight stretch", "1:600x300|3:400x300|4:400x300",
+                    string.Join("|", DuctLinePlanner.Labels(main, false).Select(l => l.Key + ":" + l.Value)));
+                DuctLineRun tags = Plan(new Vec2(0, 0), Curve(0, "SA", S600, 0, 0, 0, 5000, 0, 0)).Runs[0];
+                Check.Equal("dl no airflow, no airflow label", 0, DuctLinePlanner.Labels(tags, true).Count);
+                Check.Equal("dl size label without airflow", "600x300", DuctLinePlanner.Labels(tags, false)[0].Value);
+                DuctLineOptions o = DuctLineOptions.Deserialize(new DuctLineOptions { SizeLabels = true, LabelHeight = 200 }.Serialize());
+                Check.True("dl label options kept", o.SizeLabels && o.LabelHeight == 200);
+                Check.False("dl labels off by default", DuctLineOptions.Deserialize("size=300x300\n").SizeLabels);
+                Check.True("dl airflow in the labels by default", DuctSizingOptions.Deserialize("labels=1\n").LabelFlow);
+                Check.False("dl size only kept", DuctSizingOptions.Deserialize(new DuctSizingOptions { LabelFlow = false }.Serialize()).LabelFlow);
             });
         }
 

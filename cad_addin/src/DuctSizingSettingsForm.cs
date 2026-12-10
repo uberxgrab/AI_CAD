@@ -100,7 +100,8 @@ namespace HvacAiCadAddin.Commands
         private readonly TextBox fillBox = new TextBox { Width = 90 };
         private readonly CheckBox scaleBox = new CheckBox { AutoSize = true, Text = "Scale the terminals to the fan's flow (when the fan has one)" };
         private readonly CheckBox tagBox = new CheckBox { AutoSize = true, Text = "Tag every duct with HVACAI_FLOW (CMH, Pa/m, m/s)" };
-        private readonly CheckBox labelBox = new CheckBox { AutoSize = true, Text = "Label each segment \"500x400 / 3600 CMH\" on EIA_1 Airflow+velocity" };
+        private readonly CheckBox labelBox = new CheckBox { AutoSize = true, Text = "Label the ducts on EIA_1 Airflow+velocity" };
+        private readonly ComboBox labelTextBox = new ComboBox { Width = 240, DropDownStyle = ComboBoxStyle.DropDownList };
         private readonly TextBox labelHeightBox = new TextBox { Width = 70 };
         private readonly Label errorLabel = new Label { AutoSize = true, ForeColor = Color.Firebrick };
 
@@ -145,6 +146,7 @@ namespace HvacAiCadAddin.Commands
             AddCheck(table, scaleBox);
             AddCheck(table, tagBox);
             AddCheck(table, labelBox);
+            AddRow(table, "Label text", labelTextBox);
             AddRow(table, "Label text height (mm)", labelHeightBox);
             table.Controls.Add(errorLabel);
             table.SetColumnSpan(errorLabel, 2);
@@ -173,7 +175,12 @@ namespace HvacAiCadAddin.Commands
             fillBox.Text = last.FillCmh.HasValue ? Number(last.FillCmh.Value) : "";
             scaleBox.Checked = last.ScaleToFan;
             tagBox.Checked = last.WriteFlowTag;
+            labelTextBox.Items.Add("Size and airflow: 500x400 / 3600 CMH");
+            labelTextBox.Items.Add("Size only: 500x400");
+            labelTextBox.SelectedIndex = last.LabelFlow ? 0 : 1;
             labelBox.Checked = last.WriteLabels;
+            labelBox.CheckedChanged += (s, e) => labelTextBox.Enabled = labelBox.Checked;
+            labelTextBox.Enabled = labelBox.Checked;
             labelHeightBox.Text = Number(last.LabelHeight);
             presetBox.SelectedIndex = Array.IndexOf(Presets, preset);
         }
@@ -270,6 +277,7 @@ namespace HvacAiCadAddin.Commands
                 Round = roundBox.Checked,
                 WriteFlowTag = tagBox.Checked,
                 WriteLabels = labelBox.Checked,
+                LabelFlow = labelTextBox.SelectedIndex != 1,
                 LabelHeight = labelHeight,
                 ScaleToFan = scaleBox.Checked,
                 FillCmh = fill

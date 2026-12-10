@@ -110,7 +110,8 @@ namespace HvacAiCadAddin.Ducts
         public Vec2 TapOutward;
         public RouteResult Result;
         public string Error;
-        /// <summary>Pieces inserted so a reducer starts clear of a tap / inline diffuser (indices in Sizes; no label).</summary>
+        /// <summary>Pieces in the size of the duct before them, so a reducer starts clear of taps / inline diffusers (indices in Sizes; no
+        /// airflow label).</summary>
         public readonly HashSet<int> ExtraPieces = new HashSet<int>();
         /// <summary>The flexible duct at the run's leaf end (FlexToTerminals), else null.</summary>
         public DuctLineFlex Flex;
@@ -1053,6 +1054,7 @@ namespace HvacAiCadAddin.Ducts
             foreach (int i in carried)
             {
                 int k = passed[i].Segment;
+                run.ExtraPieces.Add(k);
                 run.Flows[k] = ShiftFlow(run.Flows[k], run.Sizes[k], wanted[k]);
                 foreach (DuctLineRun branch in passed[i + 1].Taps)
                 {
@@ -1085,7 +1087,7 @@ namespace HvacAiCadAddin.Ducts
         {
             if (shifts.Count == 0 || run.Points.Count < 2 || run.Sizes.Count != run.Points.Count - 1)
                 return;
-            List<int> extra = new List<int>();
+            List<int> extra = new List<int>(run.ExtraPieces);
             foreach (ReducerShift shift in shifts.OrderByDescending(s => s.Segment))
             {
                 int k = shift.Segment;
@@ -1128,6 +1130,7 @@ namespace HvacAiCadAddin.Ducts
                 }
             }
 
+            run.ExtraPieces.Clear();
             run.ExtraPieces.UnionWith(extra);
         }
 
@@ -1158,6 +1161,48 @@ namespace HvacAiCadAddin.Ducts
         private static double HydraulicDiameter(DuctSize size)
         {
             return size.IsRound ? size.Width : 2 * size.Width * size.Height / Math.Max(1e-9, size.Width + size.Height);
+        }
+
+        /// <summary>
+        /// The labels of a run: piece (index in Sizes) -> text. With the airflow: "500x400 / 3600 CMH" for each piece that has one,
+        /// except the ExtraPieces. Size only (N2 of docs/DUCTLINE_OFFSET_PLAN.md): "500x400" once per straight stretch of one size, on
+        /// its longest piece, because the branches do not change it.
+        /// </summary>
+        public static List<KeyValuePair<int, string>> Labels(DuctLineRun run, bool withFlow)
+        {
+            List<KeyValuePair<int, string>> labels = new List<KeyValuePair<int, string>>();
+            if (withFlow)
+            {
+                for (int k = 0; k < run.Sizes.Count && k < run.Flows.Count; k++)
+                {
+                    if (run.Flows[k] != null && !run.ExtraPieces.Contains(k))
+                        labels.Add(new KeyValuePair<int, string>(k,
+                            run.Sizes[k].Label + " / " + run.Flows[k].CmH.ToString("0", CultureInfo.InvariantCulture) + " CMH"));
+                }
+
+                return labels;
+            }
+
+            Func<int, Vec2> axis = k => run.Points[k + 1] - run.Points[k];
+            int first = 0;
+            while (first < run.Sizes.Count)
+            {
+                int longest = first;
+                int next = first + 1;
+                while (next < run.Sizes.Count && run.Sizes[next].Equals(run.Sizes[first])
+                    && axis(next).Normalized().Dot(axis(next - 1).Normalized()) > 0.999)
+                {
+                    if (axis(next).Length > axis(longest).Length + 1e-6)
+                        longest = next;
+                    next++;
+                }
+
+                if (axis(longest).Length > 1e-6)
+                    labels.Add(new KeyValuePair<int, string>(longest, run.Sizes[longest].Label));
+                first = next;
+            }
+
+            return labels;
         }
 
         /// <summary>
@@ -1322,6 +1367,9 @@ namespace HvacAiCadAddin.Ducts
         public double FlexMm = 1500;
         /// <summary>Its diameter in the tags / fixed modes, and for a terminal without airflow in the calculate mode (mm).</summary>
         public double FlexDiameter = 250;
+        /// <summary>Tags / fixed modes: label the ducts with their size (the calculate mode has its own choice in its dialog).</summary>
+        public bool SizeLabels;
+        public double LabelHeight = 150;
 
         public const double MinFlexMm = 300;
         public const double MaxFlexMm = 3000;
@@ -1345,6 +1393,8 @@ namespace HvacAiCadAddin.Ducts
                 error = "The flexible duct length must be between 300 and 3000 mm.";
             else if (!(FlexDiameter >= MinFlexDiameter && FlexDiameter <= MaxFlexDiameter))
                 error = "The flexible duct diameter must be between 50 and 1250 mm.";
+            else if (!(LabelHeight >= 10 && LabelHeight <= 2000))
+                error = "The label height must be between 10 and 2000 mm.";
             return error == null;
         }
 
@@ -1356,7 +1406,9 @@ namespace HvacAiCadAddin.Ducts
                 + "\nmode=" + SizeMode.ToString().ToLowerInvariant()
                 + "\nflex_to_terminals=" + (FlexToTerminals ? "1" : "0")
                 + "\nflex_mm=" + FlexMm.ToString("R", CultureInfo.InvariantCulture)
-                + "\nflex_diameter=" + FlexDiameter.ToString("R", CultureInfo.InvariantCulture) + "\n";
+                + "\nflex_diameter=" + FlexDiameter.ToString("R", CultureInfo.InvariantCulture)
+                + "\nsize_labels=" + (SizeLabels ? "1" : "0")
+                + "\nlabel_height=" + LabelHeight.ToString("R", CultureInfo.InvariantCulture) + "\n";
         }
 
         private static string OneLine(string value)
@@ -1412,6 +1464,14 @@ namespace HvacAiCadAddin.Ducts
                         if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out number)
                             && number >= MinFlexDiameter && number <= MaxFlexDiameter)
                             options.FlexDiameter = number;
+                        break;
+                    case "size_labels":
+                        options.SizeLabels = value == "1";
+                        break;
+                    case "label_height":
+                        if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out number)
+                            && number >= 10 && number <= 2000)
+                            options.LabelHeight = number;
                         break;
                 }
             }

@@ -101,6 +101,7 @@ namespace HvacAiCadAddin.Commands
                 if (options2.SizeMode == DuctLineSizeMode.Fixed)
                     DuctLineOperation.IgnoreTags(curves);
                 plan = DuctLineOperation.Plan(db, curves, new Vec2(rootWcs.X, rootWcs.Y), settings, log);
+                extras = DuctLineOperation.SizeLabelExtras(options2);
             }
 
             if (!plan.Ok)
@@ -289,9 +290,18 @@ namespace HvacAiCadAddin.Commands
             {
                 FlowTag = outcome.Options.WriteFlowTag,
                 Labels = outcome.Options.WriteLabels,
+                LabelFlow = outcome.Options.LabelFlow,
                 LabelHeight = outcome.Options.LabelHeight
             };
             return plan;
+        }
+
+        /// <summary>Tags / fixed modes: the size labels when the option is on, else null (nothing besides the ducts).</summary>
+        internal static DuctLineWriteExtras SizeLabelExtras(DuctLineOptions options)
+        {
+            return options.SizeLabels
+                ? new DuctLineWriteExtras { Labels = true, LabelFlow = false, LabelHeight = options.LabelHeight }
+                : null;
         }
 
         /// <summary>Preview of the ducts and fittings (runs that do not fit in red), then Yes/No.</summary>
