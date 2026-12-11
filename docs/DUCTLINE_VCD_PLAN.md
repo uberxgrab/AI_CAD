@@ -33,5 +33,6 @@ Same sources, no `#if ZWCAD`. `propose_ductline` has neither option (always off 
   `ductline*`, `flexduct*`, `bridge_ductline` ones pass.
 - Found, not changed: `loadunits_reconnect` fails two checks on AutoCAD (unit 5.1 mm from the expected place, and the flexible duct that follows from it);
   the same on commit `cafc8ad`, so the expectation is older than the template or the unit samples.
-- ZWCAD: the sources build; `bin\Zw` not rebuilt and the scenarios not run (the user's ZWCAD was open), together with those of `docs/DUCTLINE_SHOE_PLAN.md`.
-- Left: ZWCAD build and scenarios; manual T135-T137.
+- ZWCAD 2026 (11/12, later the same day): `bin\Zw` rebuilt and registered; the 21 duct, flexible duct and riser scenarios pass,
+  `ductline_vcd` and `flexduct_flat_end` included (run together with those of `docs/DUCTLINE_SHOE_PLAN.md`).
+- Left: manual T135-T137.

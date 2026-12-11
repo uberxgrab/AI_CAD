@@ -36,5 +36,5 @@ Same sources, no `#if ZWCAD`. The AI tools are unchanged (the AI never decides a
   scenarios pass; `DuctAcadTests` 516 checks, 0 failed (it had not built since N3 of 10/12: `DuctLineCore.cs` is now linked, also in `ZwDuctTests`).
 - Found, not changed: `NormAcadTests` and `ZwNormTests` have not built since the flexible ducts of 07/12 (`DuctLineWriter` calls
   `HvacFlexDuctCommand.FlexPartIds` / `AppendFlex`; these two belong in a writer class without command code).
-- ZWCAD: the sources build; `bin\Zw` not rebuilt and the scenarios not run (the user's ZWCAD was open).
-- Left: ZWCAD build and scenarios; manual T132-T134.
+- ZWCAD 2026 (11/12, later the same day): `bin\Zw` rebuilt and registered; the 21 duct, flexible duct and riser scenarios pass.
+- Left: manual T132-T134.
