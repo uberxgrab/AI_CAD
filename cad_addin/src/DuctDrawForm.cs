@@ -135,9 +135,9 @@ namespace HvacAiCadAddin.Commands
             AddFactor(main, "Eccentric transition L / delta W", "eccentricSlope", f.EccentricSlope);
             AddFactor(main, "Shoe tap lead / Wb", "tapFactor", f.TapLeadFactor);
             AddFactor(main, "Shoe tap minimum lead (mm)", "tapMin", f.TapMinLead);
-            AddFactor(main, "Round tap base extra (mm)", "roundTapExtra", f.RoundTapBaseExtra);
-            AddFactor(main, "Round tap cone length (mm)", "roundTapCone", f.RoundTapConeLength);
-            AddFactor(main, "Round tap collar (mm)", "roundTapCollar", f.RoundTapCollar);
+            AddFactor(main, "Cone tap on a round main: base extra (mm)", "roundTapExtra", f.RoundTapBaseExtra);
+            AddFactor(main, "Cone tap on a round main: cone length (mm)", "roundTapCone", f.RoundTapConeLength);
+            AddFactor(main, "Cone tap on a round main: collar (mm)", "roundTapCollar", f.RoundTapCollar);
 
             errorLabel.Dock = DockStyle.Bottom;
             errorLabel.Height = 38;

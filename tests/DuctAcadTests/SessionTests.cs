@@ -248,20 +248,20 @@ namespace DuctAcadTests
             s = Look(db, session);
             TestLog.Equal("nothing left after undo", 0, s.Ducts.Count + s.Kinds.Count);
 
-            // A round branch gets the conical tap.
+            // A round branch on a rectangular main gets the shoe tap too (docs/DUCTLINE_SHOE_PLAN.md S1).
             DuctRouteSession roundSession = NewSession(db, DuctSize.Round(250));
             hit = DuctHitTest.Classify(main.Geometry, new Vec2(162000, 99700), 25);
             TestLog.True("right wall", hit.Kind == DuctHitKind.RightWall);
             TestLog.True("round tap start", roundSession.StartTap(main, hit, out error), error);
             TestLog.True("round branch point", Add(roundSession, 162000, 98000, out error), error);
             s = Look(db, roundSession);
-            TestLog.Near("round branch starts 203 from the wall", 99500 - 3, s.Ducts[0].Geometry.Start.Y, 1e-6);
+            TestLog.Near("round branch starts L = 125 from the wall", 99700 - 125, s.Ducts[0].Geometry.Start.Y, 1e-6);
             TestLog.Near("round branch runs -Y", -1, s.Ducts[0].Geometry.Axis.Y, 1e-9);
-            TestLog.Near("round branch length 1700 - 203", 1497, s.Ducts[0].Geometry.Length, 1e-6);
+            TestLog.Near("round branch length 1700 - 125", 1575, s.Ducts[0].Geometry.Length, 1e-6);
             using (Transaction transaction = db.TransactionManager.StartTransaction())
             {
-                Polyline cone = (Polyline)transaction.GetObject(s.FittingIds[0], OpenMode.ForRead);
-                TestLog.Equal("conical tap has six vertices", 6, cone.NumberOfVertices);
+                Polyline shoe = (Polyline)transaction.GetObject(s.FittingIds[0], OpenMode.ForRead);
+                TestLog.Equal("the shoe tap has four vertices", 4, shoe.NumberOfVertices);
                 transaction.Commit();
             }
 

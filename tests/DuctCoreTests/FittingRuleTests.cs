@@ -99,10 +99,18 @@ namespace DuctCoreTests
             Check.Case("round conical tap", () =>
             {
                 Check.Near("branch starts 152 + 51 = 203", 203, DuctFittings.RoundTapLead(f));
-                Check.Near("D250 opening d + 51", 301, DuctFittings.TapOpening(DuctSize.Round(250), f));
+                Check.Near("D250 on a round main: opening d + 51", 301, DuctFittings.TapOpening(DuctSize.Round(250), f, true));
+                Check.Near("D250 on a rectangular main: shoe opening d + L", 375, DuctFittings.TapOpening(DuctSize.Round(250), f));
                 Check.Near("rect branch opening via TapOpening", 525, DuctFittings.TapOpening(DuctSize.Rect(350, 250), f));
                 Check.Near("rect branch lead via TapLead", 175, DuctFittings.TapLead(DuctSize.Rect(350, 250), f));
-                Check.Near("round branch lead via TapLead", 203, DuctFittings.TapLead(DuctSize.Round(250), f));
+                Check.Near("round branch lead on a round main", 203, DuctFittings.TapLead(DuctSize.Round(250), f, true));
+                Check.Near("round branch lead on a rectangular main", 125, DuctFittings.TapLead(DuctSize.Round(250), f));
+                Check.Near("D200 shoe has the minimum lead", 102, DuctFittings.TapLead(DuctSize.Round(200), f));
+                Check.False("a rectangular branch on a round main has no cone", DuctFittings.IsConicalTap(DuctSize.Rect(350, 250), true));
+                double upstream, downstream;
+                DuctFittings.TapFits(1000, 500, DuctSize.Round(250), f, out upstream, out downstream);
+                Check.Near("D250 shoe upstream", 250, upstream);
+                Check.Near("D250 shoe downstream", 125, downstream);
             });
 
             Check.Case("adjusted tap factors", () =>

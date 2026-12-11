@@ -92,6 +92,7 @@ namespace HvacAiCadAddin.Commands
         private readonly TextBox frictionBox = new TextBox { Width = 70 };
         private readonly CheckBox frictionCheck = new CheckBox { AutoSize = true, Text = "Equal friction (otherwise the velocity caps alone)" };
         private readonly TextBox minBox = new TextBox { Width = 70 };
+        private readonly ComboBox stepBox = new ComboBox { Width = 240, DropDownStyle = ComboBoxStyle.DropDownList };
         private readonly TextBox heightBox = new TextBox { Width = 70 };
         private readonly TextBox widthBox = new TextBox { Width = 70 };
         private readonly TextBox aspectBox = new TextBox { Width = 70 };
@@ -137,6 +138,7 @@ namespace HvacAiCadAddin.Commands
             AddRow(table, "Friction R (Pa/m)", frictionBox);
             AddCheck(table, frictionCheck);
             AddRow(table, "Smallest side (mm)", minBox);
+            AddRow(table, "Duct size step (rectangular)", stepBox);
             AddRow(table, "Maximum height (mm, empty = none)", heightBox);
             AddRow(table, "Maximum width (mm, empty = none)", widthBox);
             AddRow(table, "Aspect ratio warning above", aspectBox);
@@ -167,6 +169,9 @@ namespace HvacAiCadAddin.Commands
                 presetBox.Items.Add(name);
             presetBox.SelectedIndexChanged += OnPresetChanged;
             minBox.Text = Number(last.MinSize);
+            stepBox.Items.Add("100 mm: 300, 400, 500");
+            stepBox.Items.Add("50 mm: 300, 350, 400");
+            stepBox.SelectedIndex = last.SizeStep == 50 ? 1 : 0;
             heightBox.Text = last.MaxHeight.HasValue ? Number(last.MaxHeight.Value) : "";
             widthBox.Text = last.MaxWidth.HasValue ? Number(last.MaxWidth.Value) : "";
             aspectBox.Text = Number(last.AspectWarn);
@@ -272,6 +277,7 @@ namespace HvacAiCadAddin.Commands
                 MaxHeight = maxHeight,
                 MaxWidth = maxWidth,
                 MinSize = min,
+                SizeStep = stepBox.SelectedIndex == 1 ? 50 : 100,
                 AspectWarn = aspect,
                 KeepHeight = keepBox.Checked,
                 Round = roundBox.Checked,

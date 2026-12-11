@@ -445,24 +445,33 @@ namespace HvacAiCadAddin.Ducts
             return settings.RoundTapConeLength + settings.RoundTapCollar;
         }
 
-        /// <summary>The opening along the main for the branch of this size.</summary>
-        public static double TapOpening(DuctSize branch, FittingSettings settings)
+        /// <summary>
+        /// Whether a branch gets the conical tap: only a round branch on a round main. On a rectangular main a round branch gets the 45
+        /// degree shoe tap too, as wide as its diameter (user decision 11/12, docs/DUCTLINE_SHOE_PLAN.md).
+        /// </summary>
+        public static bool IsConicalTap(DuctSize branch, bool roundMain)
         {
-            return branch.IsRound
+            return branch.IsRound && roundMain;
+        }
+
+        /// <summary>The opening along the main for the branch of this size.</summary>
+        public static double TapOpening(DuctSize branch, FittingSettings settings, bool roundMain = false)
+        {
+            return IsConicalTap(branch, roundMain)
                 ? branch.Width + settings.RoundTapBaseExtra
                 : RectTapOpening(branch.Width, settings);
         }
 
         /// <summary>Distance from the main wall to where the branch duct starts.</summary>
-        public static double TapLead(DuctSize branch, FittingSettings settings)
+        public static double TapLead(DuctSize branch, FittingSettings settings, bool roundMain = false)
         {
-            return branch.IsRound ? RoundTapLead(settings) : RectTapLead(branch.Width, settings);
+            return IsConicalTap(branch, roundMain) ? RoundTapLead(settings) : RectTapLead(branch.Width, settings);
         }
 
         /// <summary>
         /// Whether a tap whose branch centreline meets the main <paramref name="along"/> from the
-        /// main's start lies wholly on the main. A rectangular tap's 45 degree lead-in is upstream
-        /// (towards the main's start); a round tap's base is symmetric.
+        /// main's start lies wholly on the main. A shoe tap's 45 degree lead-in is upstream
+        /// (towards the main's start); a conical tap's base is symmetric.
         /// </summary>
         public static bool TapFits(
             double mainLength,
@@ -470,11 +479,12 @@ namespace HvacAiCadAddin.Ducts
             DuctSize branch,
             FittingSettings settings,
             out double upstream,
-            out double downstream)
+            out double downstream,
+            bool roundMain = false)
         {
-            if (branch.IsRound)
+            if (IsConicalTap(branch, roundMain))
             {
-                upstream = TapOpening(branch, settings) / 2;
+                upstream = TapOpening(branch, settings, true) / 2;
                 downstream = upstream;
             }
             else
@@ -651,9 +661,10 @@ namespace HvacAiCadAddin.Ducts
             Vec2 downstream,
             Vec2 outward,
             DuctSize branch,
-            FittingSettings settings)
+            FittingSettings settings,
+            bool roundMain = false)
         {
-            return branch.IsRound
+            return DuctFittings.IsConicalTap(branch, roundMain)
                 ? RoundTap(wallPoint, downstream, outward, branch.Width, settings)
                 : RectTap(
                     wallPoint,
@@ -1435,7 +1446,8 @@ namespace HvacAiCadAddin.Ducts
             DuctGeometry b,
             DuctSize branch,
             Vec2 referencePoint,
-            FittingSettings settings)
+            FittingSettings settings,
+            bool roundMain = false)
         {
             const double positionTolerance = 0.5;
             JoinPlan plan = new JoinPlan();
@@ -1480,7 +1492,7 @@ namespace HvacAiCadAddin.Ducts
 
             double upstream;
             double downstream;
-            if (!DuctFittings.TapFits(a.Length, along, branch, settings, out upstream, out downstream))
+            if (!DuctFittings.TapFits(a.Length, along, branch, settings, out upstream, out downstream, roundMain))
             {
                 plan.Reason = "the tap needs "
                     + upstream.ToString("0.#", CultureInfo.InvariantCulture)
@@ -1490,7 +1502,7 @@ namespace HvacAiCadAddin.Ducts
                 return plan;
             }
 
-            double lead = DuctFittings.TapLead(branch, settings);
+            double lead = DuctFittings.TapLead(branch, settings, roundMain);
             double newLength = (farOut - halfA - lead) / rate;
             if (newLength < MinimumJoinedLength)
             {
@@ -1505,7 +1517,7 @@ namespace HvacAiCadAddin.Ducts
             plan.NewLength = newLength;
             plan.FlatSide = side;
             plan.TapLead = lead;
-            plan.Tap = FittingShapes.Tap(wallPoint, a.Axis, outward, branch, settings);
+            plan.Tap = FittingShapes.Tap(wallPoint, a.Axis, outward, branch, settings, roundMain);
             return plan;
         }
     }

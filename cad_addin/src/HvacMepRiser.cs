@@ -875,6 +875,7 @@ namespace HvacAiCadAddin.Commands
                 MaxVelocityBranch = s.MaxVelocityBranch,
                 MaxVelocityEnd = s.MaxVelocityEnd,
                 MinSize = s.MinSize,
+                SizeStep = s.SizeStep,
                 MaxHeight = s.MaxHeight,
                 MaxWidth = s.MaxWidth,
                 AspectWarn = s.AspectWarn,

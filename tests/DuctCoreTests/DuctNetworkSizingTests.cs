@@ -419,7 +419,27 @@ namespace DuctCoreTests
                 Check.True("a2 bad preset ignored", bad.Preset == DuctPreset.Supply);
                 Check.Near("a2 bad label height ignored", 150, bad.LabelHeight);
 
+                // S2 (docs/DUCTLINE_SHOE_PLAN.md): calculated sides are multiples of 100 mm unless 50 is chosen; an old file gets 100.
+                Check.Near("s2 default step", 100, DuctSizingOptions.Deserialize("minsize=150\n").SizeStep);
+                Check.Near("s2 step kept", 50, DuctSizingOptions.Deserialize(new DuctSizingOptions { SizeStep = 50 }.Serialize()).SizeStep);
+                Check.Near("s2 bad step ignored", 100, DuctSizingOptions.Deserialize("sizestep=30\n").SizeStep);
+                foreach (double? limit in new double?[] { null, 300, 350 })
+                {
+                    DuctSizingSettings by100 = new DuctSizingOptions { MaxHeight = limit }.ToSettings(DuctPreset.Supply);
+                    foreach (double cmh in new double[] { 100, 300, 700, 1300, 2500, 4200, 7000, 12000 })
+                    {
+                        foreach (FlowRole role in new[] { FlowRole.Main, FlowRole.Branch, FlowRole.End })
+                        {
+                            DuctSizeResult size = DuctSizer.SizeRect(cmh / 3600.0, role, by100, 0, null);
+                            string name = "s2 " + cmh + " CMH " + role + " limit " + limit + ": " + size.Width + "x" + size.Height;
+                            Check.True(name, size.Width % 100 == 0 && size.Height % 100 == 0 && size.Height >= 200 && size.Height <= (limit ?? 5000)
+                                && !size.Has(DuctSizeFlags.VelocityOver) && !size.Has(DuctSizeFlags.FrictionOver));
+                        }
+                    }
+                }
+
                 string error;
+                Check.False("s2 step 75 refused", new DuctSizingOptions { SizeStep = 75 }.IsValid(out error));
                 Check.True("a2 defaults valid", new DuctSizingOptions().IsValid(out error));
                 Check.False("a2 max height under the minimum", new DuctSizingOptions { MaxHeight = 100 }.IsValid(out error));
 

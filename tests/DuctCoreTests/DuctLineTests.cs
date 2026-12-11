@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using HvacAiCadAddin.Ducts;
@@ -31,6 +32,10 @@ namespace DuctCoreTests
             OpenEnds();
             ContinueExisting();
             ContinueRefused();
+            AlignLines();
+            AlignKeepsBranches();
+            AlignLimits();
+            AlignRoundMain();
         }
 
         private static DuctLineCurve Curve(int id, string system, DuctSize size, params double[] xyb)
@@ -202,10 +207,131 @@ namespace DuctCoreTests
                     Curve(0, "SA", S600, 0, 0, 0, 5000, 0, 0),
                     Curve(1, "SA", S300, 5000, 0, 0, 5000, -4000, 0),
                     Curve(2, "SA", S400, 5000, 0, 0, 5000, 4000, 0));
+                // S1 (docs/DUCTLINE_SHOE_PLAN.md): the main goes on half the larger branch + 100 mm past the node; both branches have a tap.
                 DuctLineRun main = plan.Runs.First(r => r.Points[0].X == 0);
-                Check.Equal("dl follows the larger branch", "0,0 5000,0 5000,4000", Pts(main.Points));
-                Check.True("dl bullhead reported", plan.Reports.Any(r => r.Contains("bullhead")));
-                Check.False("dl other side without tap", plan.Runs.Any(r => r.StartsWithTap));
+                Check.Equal("dl the main ends past the tee", "0,0 5300,0", Pts(main.Points));
+                Check.Near("dl the main is one duct", 5300, main.Result.Straights.Single().Length);
+                Check.False("dl square tee end is no bullhead", plan.Reports.Any(r => r.Contains("bullhead")));
+                Check.Equal("dl both branches tapped", 2, plan.Runs.Count(r => r.StartsWithTap && r.Ok));
+                Check.Equal("dl tee branches from the walls", "5000,-300 5000,-4000 5000,300 5000,4000",
+                    string.Join(" ", plan.Runs.Where(r => r.StartsWithTap).OrderBy(r => r.Points[0].Y).Select(r => Pts(r.Points))));
+
+                // Not square: the run still follows the larger branch.
+                DuctLinePlan angled = Plan(new Vec2(0, 0),
+                    Curve(0, "SA", S600, 0, 0, 0, 5000, 0, 0),
+                    Curve(1, "SA", S300, 5000, 0, 0, 8000, -4000, 0),
+                    Curve(2, "SA", S400, 5000, 0, 0, 5000, 4000, 0));
+                Check.True("dl angled bullhead reported", angled.Reports.Any(r => r.Contains("bullhead")));
+            });
+
+            Check.Case("dl tee end after a reducer", () =>
+            {
+                // 400 mm between the last branch and the tee end: too short for the 600 to 400 reducer, so the main keeps 600 to its end.
+                DuctLinePlan plan = Plan(new Vec2(0, 0),
+                    Curve(0, "SA", S600, 0, 0, 0, 5000, 0, 0),
+                    Curve(1, "SA", S400, 5000, 0, 0, 5400, 0, 0),
+                    Curve(2, "SA", S300, 5000, 0, 0, 5000, 4000, 0),
+                    Curve(3, "SA", S300, 5400, 0, 0, 5400, -4000, 0),
+                    Curve(4, "SA", S300, 5400, 0, 0, 5400, 4000, 0));
+                DuctLineRun main = plan.Runs.First(r => r.Points[0].X == 0);
+                Check.True("dl tee end solved", plan.Runs.All(r => r.Ok), string.Join("|", plan.Reports));
+                Check.Equal("dl tee end keeps 600", "600x300 600x300", string.Join(" ", main.Sizes.Select(s => s.Label)));
+                Check.Equal("dl tee end points", "0,0 5000,0 5650,0", Pts(main.Points));
+                Check.Equal("dl tee end taps on the 600 walls", "-300 300",
+                    string.Join(" ", plan.Runs.Where(r => r.StartsWithTap && r.Points[0].X == 5400).Select(r => r.Points[0].Y).OrderBy(y => y)));
+            });
+        }
+
+        private static string Main(DuctLinePlan plan)
+        {
+            DuctLineRun main = plan.Runs.First(r => !r.StartsWithTap);
+            return Pts(main.Points) + (main.Ok ? "" : " " + main.Error) + (main.Result.Fittings.Count > 0 ? " fittings" : "");
+        }
+
+        // S3 (docs/DUCTLINE_SHOE_PLAN.md): lines a little off each other end up on one centre line.
+        private static void AlignLines()
+        {
+            Check.Case("dl align", () =>
+            {
+                Check.Equal("dl align 30 mm", "0,0 5000,0 10000,0",
+                    Main(Plan(new Vec2(0, 0), Curve(0, "SA", S400, 0, 0, 0, 5000, 0, 0), Curve(1, "SA", S400, 5000, 30, 0, 10000, 30, 0))));
+                Check.Equal("dl align 90 mm, no small elbow", "0,0 5000,0 10000,0",
+                    Main(Plan(new Vec2(0, 0), Curve(0, "SA", S400, 0, 0, 0, 5000, 0, 0), Curve(1, "SA", S400, 5000, 90, 0, 10000, 90, 0))));
+                Check.Equal("dl align a 60 mm step in one polyline", "0,0 5000,0 10000,0",
+                    Main(Plan(new Vec2(0, 0), Curve(0, "SA", S400, 0, 0, 0, 5000, 0, 0, 5000, 60, 0, 10000, 60, 0))));
+                Check.Equal("dl align a slanted step 80 mm over 300", "0,0 5000,0 5300,0 10000,0",
+                    Main(Plan(new Vec2(0, 0), Curve(0, "SA", S400, 0, 0, 0, 5000, 0, 0, 5300, 80, 0, 10000, 80, 0))));
+                Check.Equal("dl align a slightly tilted line", "0,0 5000,0 10000,0",
+                    Main(Plan(new Vec2(0, 0), Curve(0, "SA", S400, 0, 0, 0, 5000, 0, 0, 10000, 35, 0))));
+                Check.Equal("dl align follows a much longer line", "0,0 500,9 10500,184",
+                    Main(Plan(new Vec2(0, 0), Curve(0, "SA", S400, 0, 0, 0, 500, 0, 0), Curve(1, "SA", S400, 500, 0, 0, 10500, 175, 0))));
+                DuctLinePlan reducer = Plan(new Vec2(0, 0),
+                    Curve(0, "SA", S600, 0, 0, 0, 5000, 0, 0), Curve(1, "SA", S400, 5000, -40, 0, 10000, -40, 0));
+                Check.True("dl align sizes differ too", reducer.Runs[0].Points.All(p => Math.Abs(p.Y) < 1e-6), Pts(reducer.Runs[0].Points));
+                Check.True("dl align reported", reducer.Reports.Any(r => r.Contains("one centre line (moved up to 40 mm)")), string.Join("|", reducer.Reports));
+                DuctLinePlan exact = Plan(new Vec2(0, 0), Curve(0, "SA", S400, 0, 0, 0, 5000, 0, 0), Curve(1, "SA", S400, 5000, 0, 0, 10000, 0, 0));
+                Check.Equal("dl nothing to align", 0, exact.Reports.Count);
+            });
+        }
+
+        private static void AlignKeepsBranches()
+        {
+            Check.Case("dl align branches", () =>
+            {
+                // The branches keep their lines: the nodes slide along the main.
+                DuctLinePlan plan = Plan(new Vec2(0, 0),
+                    Curve(0, "SA", S600, 0, 0, 0, 5000, 0, 0),
+                    Curve(1, "SA", S600, 5000, 60, 0, 10000, 60, 0, 10000, 5000, 0),
+                    Curve(2, "SA", S300, 3000, 0, 0, 3000, -3000, 0),
+                    Curve(3, "SA", S300, 7000, 60, 0, 7000, -3000, 0),
+                    Curve(4, "SA", S300, 8000, 60, 0, 8000, 3000, 0));
+                DuctLineRun main = plan.Runs.First(r => !r.StartsWithTap);
+                Check.Equal("dl align main", "0,0 3000,0 5000,0 7000,0 8000,0 10000,0 10000,5000", Pts(main.Points));
+                Check.Equal("dl align branches straight", "3000,-300 3000,-3000 7000,-300 7000,-3000 8000,300 8000,3000",
+                    string.Join(" ", plan.Runs.Where(r => r.StartsWithTap).OrderBy(r => r.Points[0].X).Select(r => Pts(r.Points))));
+
+                // A turn whose next line starts 40 mm beside the end: both legs square, no tilt.
+                DuctLinePlan corner = Plan(new Vec2(0, 0),
+                    Curve(0, "SA", S400, 0, 0, 0, 5000, 0, 0), Curve(1, "SA", S400, 5040, 0, 0, 5040, 4000, 0));
+                Check.Equal("dl align corner", "0,0 5040,0 5040,4000", Pts(corner.Runs[0].Points));
+
+                // A flexible duct still reaches the end of the line as drawn.
+                DuctLinePlan flex = DuctLinePlanner.Plan(new[]
+                {
+                    Curve(0, "SA", S400, 0, 0, 0, 5000, 0, 0), Curve(1, "SA", S400, 5000, 80, 0, 10000, 80, 0)
+                }, new Vec2(0, 0), new DuctLineSettings { FlexToTerminals = true, FlexMm = 1000 });
+                Check.Equal("dl align flex", "9000,0 10000,80", Pts(new[] { flex.Runs[0].Flex.Start, flex.Runs[0].Flex.End }));
+                Check.True("dl align flex leaves along the duct", flex.Runs[0].Flex.StartDir.HasValue && flex.Runs[0].Flex.StartDir.Value.X > 0.999);
+            });
+        }
+
+        private static void AlignLimits()
+        {
+            Check.Case("dl align limits", () =>
+            {
+                // A 300 mm offset may be on purpose: as drawn.
+                DuctLinePlan offset = Plan(new Vec2(0, 0), Curve(0, "SA", S300, 0, 0, 0, 5000, 0, 0, 6000, 300, 0, 10000, 300, 0));
+                Check.Equal("dl 300 mm offset kept", "0,0 5000,0 6000,300 10000,300", Pts(offset.Runs[0].Points));
+                DuctLinePlan tilted = Plan(new Vec2(0, 0), Curve(0, "SA", S400, 0, 0, 0, 5000, 0, 0, 10000, 150, 0));
+                Check.Equal("dl 150 mm off at the end kept", "0,0 5000,0 10000,150", Pts(tilted.Runs[0].Points));
+                Check.True("dl 150 mm off reported", tilted.Reports.Any(r => r.Contains("150 mm off each other")), string.Join("|", tilted.Reports));
+            });
+        }
+
+        private static void AlignRoundMain()
+        {
+            Check.Case("dl round main keeps the cone", () =>
+            {
+                DuctLinePlan plan = Plan(new Vec2(0, 0),
+                    Curve(0, "SA", DuctSize.Round(500), 0, 0, 0, 10000, 0, 0), Curve(1, "SA", DuctSize.Round(250), 5000, 0, 0, 5000, 4000, 0));
+                DuctLineRun branch = plan.Runs.Single(r => r.StartsWithTap);
+                Check.True("dl round main flagged", branch.TapMainRound);
+                Check.Near("dl cone lead 203", 250 + 203, branch.Result.Straights[0].Start.Y);
+                DuctLinePlan shoe = Plan(new Vec2(0, 0),
+                    Curve(0, "SA", S600, 0, 0, 0, 10000, 0, 0), Curve(1, "SA", DuctSize.Round(250), 5000, 0, 0, 5000, 4000, 0));
+                branch = shoe.Runs.Single(r => r.StartsWithTap);
+                Check.False("dl rectangular main not flagged", branch.TapMainRound);
+                Check.Near("dl shoe lead 125", 300 + 125, branch.Result.Straights[0].Start.Y);
             });
         }
 

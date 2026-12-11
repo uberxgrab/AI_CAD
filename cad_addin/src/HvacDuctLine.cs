@@ -351,7 +351,7 @@ namespace HvacAiCadAddin.Commands
                     if (run.StartsWithTap)
                     {
                         preview.AddOutline(FittingShapes.Tap(run.TapWallPoint, run.TapMainAxis, run.TapOutward,
-                            run.Sizes[0], fittingSettings), run.Elevation, 4, 0);
+                            run.Sizes[0], fittingSettings, run.TapMainRound), run.Elevation, 4, 0);
                     }
 
                     if (run.Flex != null)

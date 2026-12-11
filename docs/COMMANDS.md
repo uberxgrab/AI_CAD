@@ -397,6 +397,13 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
     parallel (0.5 degrees) and at the same elevation: the straight part moves onto its centre line and starts at its face, with a concentric
     reducer to another size; branches keep their lines. The existing duct is not changed. An angle or another elevation is reported.
   - Tests `DuctLineTests` (core), scenarios `ductline_offset`, `ductline_continue`, `ductline_flex`, `bridge_ductline_labels`; manual T128-T130.
+- `HVACDUCTLINE` shoe taps, size step, one centre line (S1-S3, 11/12, `docs/DUCTLINE_SHOE_PLAN.md`; replaces the statements above that differ):
+  - A round branch on a rectangular main has the 45 degree shoe tap (also `HVACDUCT`, `HVACDUCTALIGN`); the cone only on a round main. An all-flexible
+    branch starts on a shoe of its own diameter; drawn at an angle, the shoe is square and the flexible duct curves. A main that ends in a square tee goes on
+    half the larger branch + 100 mm past it, both branches tapped.
+  - Calculated sides are multiples of 100 mm ("Duct size step" in the sizing dialog, 50 possible; also `HVACMEPRISER`).
+  - Lines of one straight part up to the weld tolerance off each other go on one centre line, from the fan side (`AlignStraights`); branches keep their line.
+  - Tests `DuctLineTests`, `DuctLineFlexTests`, `DuctNetworkSizingTests`, scenario `ductline_shoe`; manual T132-T134.
 - `HVACSTRETCH`: works in AutoCAD and (by hand) ZWCAD.
 
 ## `HVACSTRETCH` design decisions

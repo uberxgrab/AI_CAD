@@ -1,0 +1,6 @@
+; HVACDUCTLINE on the ductline_shoe drawing, with the flexible duct option on (the settings of ductline_flex).
+HVACDUCTLINE
+ALL
+
+0,0
+Yes

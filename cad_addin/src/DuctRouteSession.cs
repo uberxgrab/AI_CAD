@@ -181,7 +181,7 @@ namespace HvacAiCadAddin.Ducts
             double upstream;
             double downstream;
             if (!DuctFittings.TapFits(
-                main.Geometry.Length, hit.Along, branch, _settings, out upstream, out downstream))
+                main.Geometry.Length, hit.Along, branch, _settings, out upstream, out downstream, main.Size.IsRound))
             {
                 error = "The tap needs " + Num(upstream) + " mm of the main upstream of the point and "
                     + Num(downstream) + " mm downstream; the main is too short there.";
@@ -217,7 +217,7 @@ namespace HvacAiCadAddin.Ducts
                 input.PreviousLength = _previousLength;
             }
 
-            input.StartLead = _tap != null ? DuctFittings.TapLead(input.Sizes[0], _settings) : 0;
+            input.StartLead = _tap != null ? DuctFittings.TapLead(input.Sizes[0], _settings, _tap.Main.Size.IsRound) : 0;
             input.EndLead = endLead;
             input.CornerReduced = _cornerReduced;
             input.FrozenCorners = Math.Max(0, _points.Count - 1);
@@ -260,7 +260,7 @@ namespace HvacAiCadAddin.Ducts
         private Outline TapOutline(WallTarget target, DuctSize branch)
         {
             return FittingShapes.Tap(
-                target.Hit.Point, target.Main.Geometry.Axis, target.Hit.Outward, branch, _settings);
+                target.Hit.Point, target.Main.Geometry.Axis, target.Hit.Outward, branch, _settings, target.Main.Size.IsRound);
         }
 
         // ------------------------------------------------------------------ committing
@@ -297,7 +297,7 @@ namespace HvacAiCadAddin.Ducts
             WallTarget target = new WallTarget { Main = main, Hit = hit };
             return Commit(
                 hit.Point,
-                DuctFittings.TapLead(CurrentSize, _settings),
+                DuctFittings.TapLead(CurrentSize, _settings, main.Size.IsRound),
                 target,
                 out error,
                 out notes);

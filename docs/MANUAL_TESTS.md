@@ -1629,3 +1629,24 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 - Ghi chú:
 
 - Các bước và mong đợi: (1) Chọn các dàn lạnh có tổng index khoảng 940: hộp thoại đề xuất 40 HP, hiện "total index ... = ... kW", "40 HP (index 1000, 112.0 kW)" và hai block `ODU-20 HP + ODU-20 HP`; danh sách HP chỉ có số chẵn 6-60 (gõ 4 hoặc 5 thì lấy cỡ mặc định). (2) Preview vẽ khung từng module, `Rotate90` xoay cả cụm quanh điểm giữa cạnh trên của cụm; Yes: 2 block `ODU-20 HP` cách nhau 200 mm, mép trên thẳng hàng, một nhãn "ODU-40 HP (20+20)" bên phải module cuối; một lần `U` mất cả cụm và nhãn. (3) Tổng index khoảng 1480: 60 HP = 3 block `ODU-20 HP`, một nhãn. (4) `Replace`, bấm vào module THỨ HAI của cụm 40 HP, Enter giữ vị trí: cả cụm cũ và nhãn cũ mất, cụm mới nằm đúng chỗ cũ. (5) `COPY` cả cụm kèm nhãn sang bên cạnh rồi `Replace` bản copy: bản gốc và nhãn gốc còn nguyên; làm ngược lại (thay bản gốc) thì bản copy còn nguyên. (6) `HVACQTO` trên cụm 40 HP: đếm 2 `ODU-20 HP`, không có dòng 24 HP hay 40 HP. (7) `HVACRISER`, bấm vào module bất kỳ: báo "Outdoor unit: 40 HP". Tự động: `OduRiserCoreTests`, `OduRiserCoreTests/Acad` (ghi, thay, copy; chưa chạy trên ZWCAD). (8) Chọn dàn lạnh 5.0 kW (không phải công suất danh định): được tính là index 50 (làm tròn lên, danh định 5.6 kW) và có ghi chú "rounded up to index 50"; 4 dàn 5.0 kW cho tổng index 200 và 8 HP.
+
+## Phần 26. `HVACDUCTLINE`: chân rẽ ống tròn, khổ ống chẵn trăm, kéo thẳng hàng (`docs/DUCTLINE_SHOE_PLAN.md`, 11/12)
+
+### T132. Chân rẽ cho ống tròn (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: `HVACDUCTLINE` bật "Flexible duct to diffusers", L 1000; trục có nhánh ngắn (dưới 1 m), một nhánh ngắn vẽ xiên, cuối trục là T hai bên.
+- Các bước và mong đợi: (1) Nhánh ngắn: chân rẽ 45° đúng bằng đường kính ống mềm, ống mềm đi thẳng từ miệng chân rẽ. (2) Nhánh xiên: chân rẽ vuông góc với trục, ống mềm uốn tới đúng tâm miệng gió. (3) Cuối trục: trục dài qua T khoảng 100 mm, hai bên đều có chân rẽ. (4) `HVACDUCT` vẽ nhánh `Round` từ thành ống chữ nhật: chân rẽ 45°; từ ống tròn: vẫn là miệng côn.
+
+### T133. Khổ ống chẵn trăm (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) `HVACDUCTLINE` chế độ tính từ lưu lượng: hộp thoại có "Duct size step (rectangular)" = 100 mm; bảng cỡ không còn 250, 350, 450. (2) Đổi sang 50 mm: có lại cỡ lẻ 50; lần chạy sau nhớ lựa chọn. (3) Gõ tay 350x300 trong bảng: giữ nguyên. (4) `HVACMEPRISER` ống gió: cỡ cũng chẵn trăm.
+
+### T134. Kéo các đoạn về một đường tâm (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) Trục vẽ bằng hai line nối tiếp lệch nhau 60 mm, có nhánh: ống vẽ ra thẳng một đường theo đoạn phía quạt, nhánh giữ nguyên đường, dòng lệnh báo "put on one centre line". (2) Lệch 200 mm có đoạn nối: giữ đúng nét vẽ. (3) Đầu ống mềm vẫn đúng tâm miệng gió.

@@ -123,7 +123,13 @@ namespace HvacAiCadAddin.Ducts
         /// <summary>The flexible duct symbol of a run's leaf end (FlexDuctCore, as HVACFLEXDUCT draws it straight).</summary>
         internal static Units.FlexDuct BuildFlex(DuctLineFlex flex)
         {
-            return Units.FlexDuctCore.Build(new[] { flex.Start.X, flex.Start.Y }, new[] { flex.End.X, flex.End.Y }, flex.Diameter);
+            return Units.FlexDuctCore.Build(new Units.FlexEnds
+            {
+                Start = new[] { flex.Start.X, flex.Start.Y },
+                StartDir = flex.StartDir.HasValue ? new[] { flex.StartDir.Value.X, flex.StartDir.Value.Y } : null,
+                End = new[] { flex.End.X, flex.End.Y },
+                Diameter = flex.Diameter
+            });
         }
 
         internal static DuctLineWriteSummary Write(
@@ -154,7 +160,7 @@ namespace HvacAiCadAddin.Ducts
                 }
 
                 bool ok = true;
-                foreach (DuctSize size in run.Sizes.Distinct())
+                foreach (DuctSize size in run.Result.Straights.Where(s => s.Length > 1e-6).Select(s => s.Size).Distinct())
                 {
                     if (blocks.ContainsKey(size.BlockName))
                         continue;
@@ -201,7 +207,7 @@ namespace HvacAiCadAddin.Ducts
                     summary.Runs++;
                     if (run.StartsWithTap)
                     {
-                        Outline tap = FittingShapes.Tap(run.TapWallPoint, run.TapMainAxis, run.TapOutward, run.Sizes[0], fittings);
+                        Outline tap = FittingShapes.Tap(run.TapWallPoint, run.TapMainAxis, run.TapOutward, run.Sizes[0], fittings, run.TapMainRound);
                         DuctBlockLibrary.AddFitting(db, transaction, space, tap, run.Elevation, layer,
                             RouteFitting.TapKind, run.Sizes[0].Label);
                         summary.Taps++;

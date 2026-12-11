@@ -30,6 +30,7 @@
   <ItemGroup>
     <Compile Include="*.cs" />
     <Compile Include="..\..\cad_addin\src\DuctGeometryCore.cs" Link="DuctGeometryCore.cs" />
+    <Compile Include="..\..\cad_addin\src\DuctLineCore.cs" Link="DuctLineCore.cs" />
     <Compile Include="..\..\cad_addin\src\DuctBlockLibrary.cs" Link="DuctBlockLibrary.cs" />
     <Compile Include="..\..\cad_addin\src\DuctRouteSession.cs" Link="DuctRouteSession.cs" />
     <Compile Include="..\..\cad_addin\src\DuctAligner.cs" Link="DuctAligner.cs" />

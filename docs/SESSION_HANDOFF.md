@@ -706,6 +706,9 @@ Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_P
    - Cũng để sau (06/12): `HVACWATERSIZE` nước giải nhiệt nhân 1 + 1/COP thêm lần nữa vào lưu lượng đọc dạng LPM / m³/h của dàn.
 9. **3 điểm của `HVACDUCTLINE` người dùng báo 10/12: ĐÃ LÀM XONG 10/12** (`docs/DUCTLINE_OFFSET_PLAN.md`, N1–N4): nhánh hai bên lệch nhau, nhãn chỉ
    ghi cỡ ống, ống mới nối tiếp ống cũ theo tâm. Kịch bản đạt trên cả hai CAD, `bin\Zw` đã build. Còn lại: thử tay T128–T130.
+10. **3 điểm của `HVACDUCTLINE` người dùng báo 11/12: ĐÃ LÀM XONG 11/12** (`docs/DUCTLINE_SHOE_PLAN.md`, S1–S3): ống tròn vào trục vuông dùng chân rẽ,
+   khổ ống chẵn trăm, các nét lệch nhẹ kéo về một đường tâm. Kịch bản đạt trên AutoCAD 2023. Còn lại: build `bin\Zw` và chạy kịch bản trên ZWCAD
+   (phải đóng ZWCAD trước), thử tay T132–T134; dự án test `NormAcadTests` / `ZwNormTests` không build được từ 07/12 (cần tách phần ghi ống mềm).
 
 ### 4.3 Trục đứng ống gió và ống nước: ĐÃ LÀM XONG 02/12
 

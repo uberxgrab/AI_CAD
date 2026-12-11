@@ -1,0 +1,18 @@
+{
+ "scenario": "ductline_shoe",
+ "about": "HVACDUCTLINE, 300x300 ducts with 1500 mm of D250 flexible duct at the ends (docs/DUCTLINE_SHOE_PLAN.md S1, S3). The main is drawn as 0,0 -> 5000,0 and 5000,60 -> 10000,60: both parts stand on y = 0. The branch up at 3000 (1300 mm) is all flexible: a D250 shoe tap on the rectangular main (lead 125) and the flexible duct from its mouth. The branch drawn at an angle from 7000,60 to 7600,-1000 meets the main at 7033.96: a square shoe tap and a curved flexible duct. The main ends in a tee at 10000 and goes on 300 / 2 + 100 mm past it; up a D250 shoe and all flexible duct, down a 300x300 shoe, 1200 mm of rigid duct and the flexible one.",
+ "checks": [
+  {"name": "19 entities: 6 lines, 5 ducts, 4 taps, 4 flexible ducts", "where": {}, "count": 19},
+  {"name": "five ducts", "where": {"type": "INSERT", "layer": "EIA_1 SUPPLY AIR"}, "count": 5},
+  {"name": "main, first piece", "where": {"block": "REC_300x300", "pos": [0, 0, 0], "rot": 0, "dyn": {"Distance3": 3000}}, "count": 1},
+  {"name": "main to the end of the first line", "where": {"block": "REC_300x300", "pos": [3000, 0, 0], "rot": 0, "dyn": {"Distance3": 2000}}, "count": 1},
+  {"name": "main of the second line, on the same centre line", "where": {"block": "REC_300x300", "pos": [5000, 0, 0], "rot": 0, "dyn": {"Distance3": 2033.96}}, "count": 1},
+  {"name": "main to 250 mm past the tee", "where": {"block": "REC_300x300", "pos": [7033.96, 0, 0], "rot": 0, "dyn": {"Distance3": 3216.04}}, "count": 1},
+  {"name": "rigid part of the branch down", "where": {"block": "REC_300x300", "pos": [10000, -300, 0], "rot": 270, "dyn": {"Distance3": 1200}}, "count": 1},
+  {"name": "D250 shoe tap at 3000", "where": {"type": "LWPOLYLINE", "closed": true, "vertices": [[2750, 150, 0], [3125, 150, 0], [3125, 275, 0], [2875, 275, 0]], "xdata": {"HVACAI_FITTING": ["TAP", "<handle>"]}}, "count": 1},
+  {"name": "three D250 shoe taps (the dump masks D250, which reads as a handle)", "where": {"type": "LWPOLYLINE", "xdata": {"HVACAI_FITTING": ["TAP", "<handle>"]}}, "count": 3},
+  {"name": "one 300x300 shoe tap at the tee", "where": {"type": "LWPOLYLINE", "vertices": [[9700, -150, 0], [10150, -150, 0], [10150, -300, 0], [9850, -300, 0]], "xdata": {"HVACAI_FITTING": ["TAP", "300x300"]}}, "count": 1},
+  {"name": "no elbow, no reducer", "where": {"type": "LWPOLYLINE", "xdata": {"HVACAI_FITTING": ["re:ELBOW|TRANSITION", "re:.*"]}}, "count": 0},
+  {"name": "four flexible ducts", "where": {"type": "LWPOLYLINE", "layer": "EIA_1 SUPPLY AIR", "xdata_without": ["HVACAI_FITTING"]}, "count": 4}
+ ]
+}

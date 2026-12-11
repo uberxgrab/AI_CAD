@@ -47,6 +47,7 @@ namespace HvacAiCadAddin.Ducts
         {
             Fluid = FluidProps.Air;
             MinSize = 150;
+            SizeStep = 50;
             AspectWarn = 4;
             KeepHeight = true;
             KeepHeightAreaSlack = 1.15;
@@ -66,6 +67,8 @@ namespace HvacAiCadAddin.Ducts
 
         /// <summary>Smallest side (mm) of a rectangular duct.</summary>
         public double MinSize { get; set; }
+        /// <summary>The sides of a rectangular duct are multiples of this (50 or 100 mm). The commands use DuctSizingOptions.SizeStep (100).</summary>
+        public double SizeStep { get; set; }
         /// <summary>Hard limit on the height (mm) or null. Wins over the aspect ratio.</summary>
         public double? MaxHeight { get; set; }
         /// <summary>Hard limit on the width (mm) or null.</summary>
@@ -220,18 +223,19 @@ namespace HvacAiCadAddin.Ducts
         private const double SearchMaxWidth = 6000;
         private const double PreferredAspect = 2.0;
 
-        /// <summary>Smallest size on the grid (50 mm to 1000, 100 mm above) that is at least mm.</summary>
-        public static double StepUp(double mm)
+        /// <summary>Smallest size on the grid (step to 1000, at least 100 mm above) that is at least mm.</summary>
+        public static double StepUp(double mm, double step = 50)
         {
             if (mm <= 1000 + Eps)
-                return Math.Ceiling(mm / 50.0 - Eps) * 50.0;
-            return 1000.0 + Math.Ceiling((mm - 1000.0) / 100.0 - Eps) * 100.0;
+                return Math.Ceiling(mm / step - Eps) * step;
+            double large = Math.Max(step, 100.0);
+            return 1000.0 + Math.Ceiling((mm - 1000.0) / large - Eps) * large;
         }
 
         /// <summary>The next size on the grid.</summary>
-        public static double StepNext(double mm)
+        public static double StepNext(double mm, double step = 50)
         {
-            return mm < 1000 - Eps ? mm + 50.0 : mm + 100.0;
+            return mm < 1000 - Eps ? mm + step : mm + Math.Max(step, 100.0);
         }
 
         /// <summary>
@@ -314,7 +318,7 @@ namespace HvacAiCadAddin.Ducts
             }
             else
             {
-                for (double h = StepUp(s.MinSize); h <= maxHeight + Eps; h = StepNext(h))
+                for (double h = StepUp(s.MinSize, s.SizeStep); h <= maxHeight + Eps; h = StepNext(h, s.SizeStep))
                     heights.Add(h);
                 if (heights.Count == 0)
                     heights.Add(maxHeight);
@@ -352,12 +356,12 @@ namespace HvacAiCadAddin.Ducts
                 needed = Math.Max(needed, flowM3s / (vmax * heightMm / 1000.0) * 1000.0);
             if (floorM2 > 0)
                 needed = Math.Max(needed, floorM2 * 1.0e6 / heightMm);
-            double w = StepUp(needed);
+            double w = StepUp(needed, s.SizeStep);
             if (s.UseFriction && flowM3s > 0)
             {
                 while (w <= maxWidth + Eps && FluidMath.RectPressureGradient(flowM3s, w, heightMm, s.Fluid)
                     > s.FrictionPaPerM * (1 + 1e-9))
-                    w = StepNext(w);
+                    w = StepNext(w, s.SizeStep);
             }
 
             return w <= maxWidth + Eps ? w : 0;
@@ -499,6 +503,8 @@ namespace HvacAiCadAddin.Ducts
         public double? MaxHeight;
         public double? MaxWidth;
         public double MinSize = 150;
+        /// <summary>The calculated sides are multiples of this: 100 mm, so 350 and 450 become 400 and 500 (user decision 11/12), or 50 mm.</summary>
+        public double SizeStep = 100;
         public double AspectWarn = 4;
         public bool KeepHeight = true;
         public bool Round;
@@ -522,6 +528,8 @@ namespace HvacAiCadAddin.Ducts
             error = null;
             if (!(MinSize >= 50 && MinSize <= 2000))
                 error = "The smallest size must be between 50 and 2000 mm.";
+            else if (SizeStep != 50 && SizeStep != 100)
+                error = "The size step must be 50 or 100 mm.";
             else if (MaxHeight.HasValue && !(MaxHeight.Value >= MinSize && MaxHeight.Value <= 5000))
                 error = "The maximum height must be at least the smallest size.";
             else if (MaxWidth.HasValue && !(MaxWidth.Value >= MinSize && MaxWidth.Value <= 10000))
@@ -542,6 +550,7 @@ namespace HvacAiCadAddin.Ducts
             settings.MaxHeight = MaxHeight;
             settings.MaxWidth = MaxWidth;
             settings.MinSize = MinSize;
+            settings.SizeStep = SizeStep;
             settings.AspectWarn = AspectWarn;
             settings.KeepHeight = KeepHeight;
             settings.Round = Round;
@@ -559,6 +568,7 @@ namespace HvacAiCadAddin.Ducts
                 + "\nmaxheight=" + Number(MaxHeight)
                 + "\nmaxwidth=" + Number(MaxWidth)
                 + "\nminsize=" + Number(MinSize)
+                + "\nsizestep=" + Number(SizeStep)
                 + "\naspect=" + Number(AspectWarn)
                 + "\nkeepheight=" + (KeepHeight ? "1" : "0")
                 + "\nround=" + (Round ? "1" : "0")
@@ -599,6 +609,10 @@ namespace HvacAiCadAddin.Ducts
                     case "minsize":
                         if (isNumber && number >= 50 && number <= 2000)
                             options.MinSize = number;
+                        break;
+                    case "sizestep":
+                        if (isNumber && (number == 50 || number == 100))
+                            options.SizeStep = number;
                         break;
                     case "aspect":
                         if (isNumber && number >= 1 && number <= 20)

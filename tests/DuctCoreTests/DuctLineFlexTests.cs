@@ -22,6 +22,8 @@ namespace DuctCoreTests
             InlineDiffuser();
             ReducerShift();
             Bullhead();
+            FlexOnlyBranch();
+            AngledFlexBranch();
             Options();
         }
 
@@ -306,6 +308,56 @@ namespace DuctCoreTests
                     string.Join(" ", flexed.OrderBy(r => r.Flex.End.Y).Select(r => P(r.Flex.End))));
                 foreach (DuctLineRun run in flexed)
                     Check.Near("dlf bullhead flex length", 1500, run.Flex.Length);
+            });
+        }
+
+        // S1 (docs/DUCTLINE_SHOE_PLAN.md): a branch that is one flexible duct starts on a shoe tap of its own diameter.
+        private static void FlexOnlyBranch()
+        {
+            Check.Case("dlf flexible-only branch", () =>
+            {
+                DuctLineCurve main = Curve(0, S600, 0, 0, 10000, 0);
+                DuctLinePlan plan = Plan(Flex(1000), main, Curve(1, S300, 5000, 0, 5000, 1300));
+                DuctLineRun branch = plan.Runs.Single(r => r.StartsWithTap);
+                Check.True("dlf only ok", branch.Ok, branch.Error);
+                Check.Equal("dlf only tap D250", "D250", branch.Sizes[0].Label.Replace("Round ", ""));
+                Check.Equal("dlf only from the shoe to the end", "5000,425 5000,1300", P(branch.Flex.Start) + " " + P(branch.Flex.End));
+                Check.True("dlf only straight", !branch.Flex.StartDir.HasValue);
+                Check.Near("dlf only no rigid duct", 0, branch.Result.Straights.Sum(s => s.Length));
+
+                // Longer than the flexible duct: the rigid part and the tap keep the size of the line.
+                branch = Plan(Flex(1000), main, Curve(1, S300, 5000, 0, 5000, 2000)).Runs.Single(r => r.StartsWithTap);
+                Check.Equal("dlf rigid part keeps its size", "300x300", branch.Sizes[0].Label);
+                Check.Near("dlf rigid length", 2000 - 1000 - 300 - 150, branch.Result.Straights.Sum(s => s.Length));
+
+                // The main grows over the branch (its reducer goes after it) and the rest gets too short: rigid, in the size of the line.
+                DuctLinePlan tight = Plan(Flex(1000), Curve(0, S600, 0, 0, 5000, 0), Curve(1, S400, 5000, 0, 5200, 0, 10000, 0),
+                    Curve(2, S300, 5000, 0, 5000, -3000), Curve(3, S300, 5200, 0, 5200, 660));
+                branch = tight.Runs.Single(r => r.StartsWithTap && r.TapOutward.Y > 0);
+                Check.Equal("dlf too short after the main grew", "300x300", branch.Sizes[0].Label);
+                Check.True("dlf too short has no flex", branch.Flex == null);
+            });
+        }
+
+        private static void AngledFlexBranch()
+        {
+            Check.Case("dlf angled flexible branch", () =>
+            {
+                DuctLineCurve main = Curve(0, S600, 0, 0, 10000, 0);
+                DuctLinePlan plan = Plan(Flex(1500), main, Curve(1, S300, 5000, 0, 5800, 1200));
+                DuctLineRun branch = plan.Runs.Single(r => r.Flex != null && r.StartsWithTap);
+                Check.True("dlf angled ok", branch.Ok, branch.Error);
+                Check.Equal("dlf angled square tap", "5000,300", P(branch.TapWallPoint));
+                Check.Equal("dlf angled mouth to end", "5000,425 5800,1200", P(branch.Flex.Start) + " " + P(branch.Flex.End));
+                Check.Equal("dlf angled leaves square", "0,1", P(branch.Flex.StartDir.Value));
+                Check.Equal("dlf angled done", 2, plan.DoneCurves.Count);
+                Check.False("dlf angled not reported", Reported(plan, "leaves at an angle"));
+                Check.Equal("dlf angled both ends flexible", 2, plan.Runs.Count(r => r.Flex != null));
+
+                DuctLinePlan far = Plan(Flex(1500), main, Curve(1, S300, 5000, 0, 8000, 4000));
+                Check.True("dlf long angled branch as before", Reported(far, "leaves at an angle"));
+                DuctLinePlan rigid = Plan(new DuctLineSettings(), main, Curve(1, S300, 5000, 0, 5800, 1200));
+                Check.True("dlf angled rigid branch as before", Reported(rigid, "leaves at an angle"));
             });
         }
 

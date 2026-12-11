@@ -13,6 +13,7 @@
   <ItemGroup>
     <ZwMapInput Include="..\..\DuctAcadTests\*.cs" Link="t\%(Filename)%(Extension)" />
     <ZwMapInput Include="..\..\..\cad_addin\src\DuctGeometryCore.cs" Link="DuctGeometryCore.cs" />
+    <ZwMapInput Include="..\..\..\cad_addin\src\DuctLineCore.cs" Link="DuctLineCore.cs" />
     <ZwMapInput Include="..\..\..\cad_addin\src\DuctBlockLibrary.cs" Link="DuctBlockLibrary.cs" />
     <ZwMapInput Include="..\..\..\cad_addin\src\DuctRouteSession.cs" Link="DuctRouteSession.cs" />
     <ZwMapInput Include="..\..\..\cad_addin\src\DuctAligner.cs" Link="DuctAligner.cs" />

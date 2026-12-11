@@ -560,7 +560,7 @@ namespace HvacAiCadAddin.Risers
             DuctSideCap cap = DuctCap(shaft, count);
             if (!double.IsPositiveInfinity(cap.MaxHeight))
             {
-                double h = Math.Max(cap.MaxHeight, DuctSizer.StepUp(settings.MinSize));
+                double h = Math.Max(cap.MaxHeight, DuctSizer.StepUp(settings.MinSize, settings.SizeStep));
                 settings.MaxHeight = settings.MaxHeight.HasValue ? Math.Min(settings.MaxHeight.Value, h) : h;
                 double w = Math.Max(cap.MaxWidth, settings.MaxHeight.Value);
                 settings.MaxWidth = settings.MaxWidth.HasValue ? Math.Min(settings.MaxWidth.Value, w) : w;

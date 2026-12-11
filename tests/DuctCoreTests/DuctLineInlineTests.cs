@@ -245,7 +245,7 @@ namespace DuctCoreTests
                     Curve(2, "SA", round, 5000, 0, 5000, 4000)
                 }, new Vec2(0, 0), settings.Settings);
                 DuctLineRun main = plan.Runs.Single(r => !r.StartsWithTap);
-                double d = (300 + settings.Settings.Fittings.RoundTapBaseExtra) / 2 + settings.Settings.ReducerClearance;
+                double d = 300 / 2 + settings.Settings.ReducerClearance; // the shoe's square side is downstream
                 Check.Equal("dli round tap shift", "0,0 5000,0 " + (5000 + d).ToString("0.#") + ",0 10000,0", Pts(main.Points));
                 Check.True("dli round solved", main.Ok, main.Error);
             });

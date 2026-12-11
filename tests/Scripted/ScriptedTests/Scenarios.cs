@@ -411,6 +411,9 @@ namespace ScriptedTests
             new Scenario { Name = "ductline_offset", Build = BuildDuctLineOffset },
             // N3 + N2: a first run, then a second one whose line starts 100 mm after and 60 mm beside the end of the first duct.
             new Scenario { Name = "ductline_continue", Build = BuildDuctLineContinue },
+            // docs/DUCTLINE_SHOE_PLAN.md: lines 60 mm off each other on one centre line, shoe taps for the flexible-only branches (one drawn
+            // at an angle), the main ending in a tee.
+            new Scenario { Name = "ductline_shoe", Build = BuildDuctLineShoe },
 
             // HVACWATERSIZE (phase B2 of docs/SIZING_REVIEW_PLAN.md): a rough chilled water network (trunk, two taps, a fork, one
             // branch with a corner) with terminals read from a Water-FCU block (2.2 kW in its name), an AHU block (15 kw in its text),
@@ -742,6 +745,18 @@ namespace ScriptedTests
             b.Line(ScenarioBuilder.RoughLayer, 0, 0, 12000, 0);
             b.Line(ScenarioBuilder.RoughLayer, 5000, 0, 5000, 3000);
             b.Line(ScenarioBuilder.RoughLayer, 5102, 0, 5102, -3000);
+        }
+
+        // A main in two lines 60 mm off each other, a short branch up at 3000, a short one at an angle near 7000 and a tee at its end.
+        private static void BuildDuctLineShoe(ScenarioBuilder b)
+        {
+            b.PlainLayer(ScenarioBuilder.RoughLayer);
+            b.Line(ScenarioBuilder.RoughLayer, 0, 0, 5000, 0);
+            b.Line(ScenarioBuilder.RoughLayer, 5000, 60, 10000, 60);
+            b.Line(ScenarioBuilder.RoughLayer, 3000, 0, 3000, 1300);
+            b.Line(ScenarioBuilder.RoughLayer, 7000, 60, 7600, -1000);
+            b.Line(ScenarioBuilder.RoughLayer, 10000, 60, 10000, 1500);
+            b.Line(ScenarioBuilder.RoughLayer, 10000, 60, 10000, -3000);
         }
 
         // The first run (selected by a window) is 0,0 -> 3000,0; the second starts at 3100,60 and has a branch down at 5000.

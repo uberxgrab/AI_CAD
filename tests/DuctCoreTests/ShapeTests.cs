@@ -247,12 +247,15 @@ namespace DuctCoreTests
                 Check.Near("area", (301 + 250) / 2.0 * 152 + 250 * 51, t.Area());
             });
 
-            Check.Case("Tap() picks the shape from the branch", () =>
+            Check.Case("Tap() picks the shape from the branch and the main", () =>
             {
                 FittingSettings f = new FittingSettings();
                 Outline round = FittingShapes.Tap(
+                    new Vec2(0, 0), new Vec2(1, 0), new Vec2(0, 1), DuctSize.Round(250), f, true);
+                Check.Equal("round on round has 6 vertices", 6, round.Vertices.Count);
+                Outline shoe = FittingShapes.Tap(
                     new Vec2(0, 0), new Vec2(1, 0), new Vec2(0, 1), DuctSize.Round(250), f);
-                Check.Equal("round has 6 vertices", 6, round.Vertices.Count);
+                Equal4(shoe, -250, 0, 125, 0, 125, 125, -125, 125);
                 Outline rect = FittingShapes.Tap(
                     new Vec2(0, 0), new Vec2(1, 0), new Vec2(0, 1), DuctSize.Rect(350, 250), f);
                 Equal4(rect, -350, 0, 175, 0, 175, 175, -175, 175);

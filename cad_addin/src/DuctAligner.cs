@@ -151,7 +151,7 @@ namespace HvacAiCadAddin.Ducts
                 // An end face of B against a side wall of A: B is a branch, joined with a tap.
                 if (a != null && a.Id != b.Id)
                 {
-                    plan.Join = DuctAlignMath.PlanTap(a.Geometry, b.Geometry, b.Size, referenceFrom, settings);
+                    plan.Join = DuctAlignMath.PlanTap(a.Geometry, b.Geometry, b.Size, referenceFrom, settings, a.Size.IsRound);
                     if (plan.Join.Kind == JoinKind.Tap)
                         return plan;
                     plan.Error = "No tap can be added: " + plan.Join.Reason + ".";

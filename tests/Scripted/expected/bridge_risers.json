@@ -11,9 +11,9 @@
    "floors": [{"name": "Floor 1", "height_mm": 3600, "demand": "1200", "source": "1 terminals"},
               {"name": "Floor 2", "height_mm": 3600, "demand": "1200", "source": "1 terminals"},
               {"name": "Floor 3", "height_mm": 4200, "demand": "600", "source": "typed (AI)"}],
-   "blocks": [{"id": "SA-1", "floor": "Floor 1", "size": "450x200", "length_mm": 3600}, {"id": "SA-1", "floor": "Floor 2", "size": "400x350", "length_mm": 3600},
-              {"id": "SA-1", "floor": "Floor 3", "size": "450x350", "length_mm": 4200}, {"id": "RA-1", "floor": "Floor 1", "size": "450x200", "length_mm": 3600},
-              {"id": "RA-1", "floor": "Floor 2", "size": "450x350", "length_mm": 3600}, {"id": "RA-1", "floor": "Floor 3", "size": "500x350", "length_mm": 4200}],
+   "blocks": [{"id": "SA-1", "floor": "Floor 1", "size": "300x300", "length_mm": 3600}, {"id": "SA-1", "floor": "Floor 2", "size": "400x400", "length_mm": 3600},
+              {"id": "SA-1", "floor": "Floor 3", "size": "400x400", "length_mm": 4200}, {"id": "RA-1", "floor": "Floor 1", "size": "300x300", "length_mm": 3600},
+              {"id": "RA-1", "floor": "Floor 2", "size": "400x400", "length_mm": 3600}, {"id": "RA-1", "floor": "Floor 3", "size": "500x400", "length_mm": 4200}],
    "warnings": [], "written": {"blocks": 6, "duct_blocks": 6, "pipe_blocks": 0, "labels": 6, "schedule": "table"}, "undo": "U once"}}
  ]
 }
