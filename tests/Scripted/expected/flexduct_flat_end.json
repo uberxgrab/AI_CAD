@@ -1,0 +1,11 @@
+{
+ "scenario": "flexduct_flat_end",
+ "about": "HVACFLEXDUCT with end_shape=flat (the [Flat] keyword; user request 11/12): 300 mm of D250 from 0,0 to 300,0. The far end is a cap 75 mm long past the last rung, like the cap behind the start, instead of the round end: 5 n + 9 vertices. HVACQTO counts the 300 mm of the centre line only.",
+ "checks": [
+  {"name": "the flexible duct with a cap at both ends", "where": {"type": "LWPOLYLINE", "layer": "EIA_1 SUPPLY AIR", "vertices": [[0.0, -125.0, 0], [0.0, 125.0, 0], [-75.0, 125.0, 0], [-75.0, -125.0, 0], [0.0, -125.0, 0.5], [75.0, -125.0, 0.15], [75.0, 125.0, 0.5], [0.0, 125.0, -0.15], [0.0, -125.0, 0.5], [75.0, -125.0, 0.5], [150.0, -125.0, 0.15], [150.0, 125.0, 0.5], [75.0, 125.0, -0.15], [75.0, -125.0, 0.5], [150.0, -125.0, 0.5], [225.0, -125.0, 0.15], [225.0, 125.0, 0.5], [150.0, 125.0, -0.15], [150.0, -125.0, 0.5], [225.0, -125.0, 0.5], [300.0, -125.0, 0.15], [300.0, 125.0, 0.5], [225.0, 125.0, -0.15], [225.0, -125.0, 0.5], [300.0, -125.0, 0], [375.0, -125.0, 0], [375.0, 125.0, 0], [300.0, 125.0, 0], [300.0, -125.0, 0]], "xdata": {"HVACAI_UNITPART": ["", 0, "flex", "x1"]}}, "count": 1},
+  {"name": "nothing else", "where": {}, "count": 1}
+ ],
+ "xml_checks": [
+  {"name": "HVACQTO: 0.3 m", "sheet": "DIEU HOA THONG GIO", "row": [null, "Ống gió mềm cấp", null, null, "m", 0.3]}
+ ]
+}

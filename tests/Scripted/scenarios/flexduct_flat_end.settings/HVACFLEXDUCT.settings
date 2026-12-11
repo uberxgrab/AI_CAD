@@ -1,0 +1,5 @@
+start=0,0
+end=300,0
+diameter=250
+role=supply
+end_shape=flat

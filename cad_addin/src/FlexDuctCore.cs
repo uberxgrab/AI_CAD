@@ -13,7 +13,8 @@ namespace HvacAiCadAddin.Units
     //   - a cap behind the start: A0, B0, B0 - p t, A0 - p t (straight);
     //   - per cell k = 1..n: A(k-1) 0.5, A(k) 0.15, B(k) 0.5, B(k-1) -0.15, A(k-1) 0.5 (the bulge of the segment that starts there);
     //   - the end: A(n) 1.0, B(n) -0.4, A(n) 0;
-    //   so 5 n + 7 vertices. A(k) / B(k) are the two ends of rung k; A lies on the right of the flow (a mirrored copy has A on the
+    //   so 5 n + 7 vertices; with a flat end (user request 11/12) the end is a cap like the one behind the start: A(n), A(n) + p t, B(n) + p t,
+    //   B(n), A(n) (straight), 5 n + 9 vertices. A(k) / B(k) are the two ends of rung k; A lies on the right of the flow (a mirrored copy has A on the
     //   left and every bulge negated). The pitch p is the centre-line length / n, with n = floor(length / (D / 4)) (at least 1).
     // Lengths: HVACQTO counts the centre line (CentreLength, read back from the rungs; user decision 10/12). The 300-3000 mm limits of the unit
     // assemblies stay on the chord, the distance between the first and the last vertex (A0, A(n)); those of HVACFLEXDUCT are on the centre line.
@@ -35,11 +36,15 @@ namespace HvacAiCadAddin.Units
         /// <summary>A mirrored symbol: the A side of the rungs on the left of the flow, every bulge negated.</summary>
         public bool LeftHanded;
 
+        /// <summary>The end is drawn flat, a cap like the one behind the start, instead of round.</summary>
+        public bool FlatEnd;
+
         public FlexEnds Copy()
         {
             return new FlexEnds
             {
-                Start = Clone(Start), StartDir = Clone(StartDir), End = Clone(End), EndDir = Clone(EndDir), Diameter = Diameter, LeftHanded = LeftHanded
+                Start = Clone(Start), StartDir = Clone(StartDir), End = Clone(End), EndDir = Clone(EndDir), Diameter = Diameter, LeftHanded = LeftHanded,
+                FlatEnd = FlatEnd
             };
         }
 
@@ -116,7 +121,8 @@ namespace HvacAiCadAddin.Units
     /// <summary>
     /// The test-mode input of HVACFLEXDUCT (HVACAI_TEST_SETTINGS\HVACFLEXDUCT.settings), so a scripted test needs no pick, one `key=value` per line:
     /// start=x,y  end=x,y  bend=x,y (optional, one line per bend point in order), or line=x,y (a point on the curve to follow)  diameter=mm
-    /// (optional: else from the objects at the ends)  role=supply|return (optional: when the layer of the picked objects does not tell it).
+    /// (optional: else from the objects at the ends)  role=supply|return (optional: when the layer of the picked objects does not tell it)
+    /// end_shape=flat (optional: else round).
     /// </summary>
     public sealed class FlexDuctInput
     {
@@ -128,6 +134,7 @@ namespace HvacAiCadAddin.Units
         public double[] Line;
         public double Diameter;
         public string Role;
+        public bool FlatEnd;
 
         /// <summary>Start, bends and end in order; null when the start or the end is missing.</summary>
         public List<double[]> Points()
@@ -164,6 +171,8 @@ namespace HvacAiCadAddin.Units
                     input.Diameter = number;
                 else if (key == "role")
                     input.Role = value.ToLowerInvariant();
+                else if (key == "end_shape")
+                    input.FlatEnd = string.Equals(value, "flat", StringComparison.OrdinalIgnoreCase);
             }
 
             return input;
@@ -215,7 +224,8 @@ namespace HvacAiCadAddin.Units
             if (ends == null || ends.Start == null || ends.End == null)
                 throw new ArgumentException("A flexible duct needs a start and an end.");
             CheckDiameter(ends.Diameter);
-            FlexDuct flex = Symbol(Path.Curve(ends.Start, ends.StartDir, ends.End, ends.EndDir), ends.Diameter, ends.LeftHanded);
+            FlexDuct flex = Symbol(Path.Curve(ends.Start, ends.StartDir, ends.End, ends.EndDir), ends.Diameter, ends.LeftHanded,
+                ends.FlatEnd);
             flex.Warnings.AddRange(Limits(flex.ChordMm));
             return flex;
         }
@@ -225,7 +235,7 @@ namespace HvacAiCadAddin.Units
         /// legs that meet at an angle are joined by an arc of radius D (less when the legs are short), arcs are followed as they are. The length
         /// limits are checked on the centre line; a bend tighter than D / 2, where the rungs cross, gives a warning.
         /// </summary>
-        public static FlexDuct BuildAlong(IList<double[]> points, double diameter)
+        public static FlexDuct BuildAlong(IList<double[]> points, double diameter, bool flatEnd = false)
         {
             CheckDiameter(diameter);
             List<double[]> clean = new List<double[]>();
@@ -237,7 +247,7 @@ namespace HvacAiCadAddin.Units
             }
 
             Path path = clean.Count < 2 ? null : Path.Along(clean, diameter * BendRadiusPerDiameter);
-            FlexDuct flex = Symbol(path, diameter, false);
+            FlexDuct flex = Symbol(path, diameter, false, flatEnd);
             flex.Warnings.AddRange(Limits(flex.PathMm));
             if (path.TightestRadius < diameter / 2 - 1e-6)
                 flex.Warnings.Add("Góc uốn bán kính " + Mm(path.TightestRadius) + " mm, gấp hơn D/2 = " + Mm(diameter / 2) + " mm.");
@@ -276,7 +286,7 @@ namespace HvacAiCadAddin.Units
         }
 
         // The rungs D wide along the path (no warnings yet).
-        private static FlexDuct Symbol(Path path, double d, bool leftHanded)
+        private static FlexDuct Symbol(Path path, double d, bool leftHanded, bool flatEnd)
         {
             if (path == null || path.Length < 1e-6)
                 throw new ArgumentException("The start and the end of the flexible duct are the same point.");
@@ -288,13 +298,14 @@ namespace HvacAiCadAddin.Units
             int n = Math.Max(1, (int)cells);
             double pitch = length / n;
             double[][] a = new double[n + 1][], b = new double[n + 1][];
-            double[] t0 = null;
+            double[] t0 = null, tn = null;
             for (int k = 0; k <= n; k++)
             {
                 double[] c, t;
                 path.At(k == n ? length : k * pitch, out c, out t);
                 if (k == 0)
                     t0 = t;
+                tn = t;
                 double[] side = Side(t, leftHanded);
                 a[k] = new[] { c[0] + side[0] * d / 2, c[1] + side[1] * d / 2 };
                 b[k] = new[] { c[0] - side[0] * d / 2, c[1] - side[1] * d / 2 };
@@ -316,8 +327,20 @@ namespace HvacAiCadAddin.Units
                 Add(flex, a[k - 1], sign * 0.5);
             }
 
-            Add(flex, a[n], sign * 1.0);
-            Add(flex, b[n], -sign * 0.4);
+            if (flatEnd)
+            {
+                double ex = tn[0] * pitch, ey = tn[1] * pitch;
+                Add(flex, a[n], 0);
+                Add(flex, new[] { a[n][0] + ex, a[n][1] + ey }, 0);
+                Add(flex, new[] { b[n][0] + ex, b[n][1] + ey }, 0);
+                Add(flex, b[n], 0);
+            }
+            else
+            {
+                Add(flex, a[n], sign * 1.0);
+                Add(flex, b[n], -sign * 0.4);
+            }
+
             Add(flex, a[n], 0);
             flex.ChordMm = Distance(a[0], a[n]);
             return flex;
@@ -336,11 +359,15 @@ namespace HvacAiCadAddin.Units
 
         /// <summary>
         /// The ends of a drawn symbol (a sample or a duct drawn by <see cref="Build(FlexEnds)"/>): first rung A0 B0 and the cap behind it,
-        /// last rung A(n) B(n). Null when the vertices are not the symbol (fewer than 12, not 5 n + 7, no cap).
+        /// last rung A(n) B(n), flat when a cap stands there too. Null when the vertices are not the symbol (fewer than 12, not 5 n + 7 or 5 n + 9
+        /// with a flat end, no cap).
         /// </summary>
         public static FlexEnds EndsOf(IList<double[]> vertices)
         {
-            if (vertices == null || vertices.Count < MinVertices || (vertices.Count - 7) % 5 != 0)
+            if (vertices == null || vertices.Count < MinVertices)
+                return null;
+            bool flat = vertices.Count >= MinVertices + 2 && (vertices.Count - 9) % 5 == 0;
+            if (!flat && (vertices.Count - 7) % 5 != 0)
                 return null;
             double[] v0 = vertices[0], v1 = vertices[1], v2 = vertices[2];
             int m = vertices.Count;
@@ -357,12 +384,22 @@ namespace HvacAiCadAddin.Units
                 return null;
             bool left = along > 0;
             double[] rn = { (an[0] - bn[0]) / dn, (an[1] - bn[1]) / dn };
+            if (flat)
+            {
+                // the cap past the end: B(n) + p t, square to the last rung, on the flow side
+                double[] cap = { vertices[m - 3][0] - bn[0], vertices[m - 3][1] - bn[1] };
+                double past = (cap[0] * -rn[1] + cap[1] * rn[0]) * (left ? -1 : 1);
+                if (past < 1e-6 || Math.Abs(cap[0] * rn[0] + cap[1] * rn[1]) > 0.1 * past + 1e-6 || Distance(vertices[m - 5], an) > 1e-3 * d + 1e-6)
+                    return null;
+            }
+
             // the centres from the A ends and the width of the first rung, so a duct drawn again between these ends has exactly the same
             // first and last vertex (the last rung of a drawing may be a little wider or narrower than the first)
             return new FlexEnds
             {
                 Diameter = d,
                 LeftHanded = left,
+                FlatEnd = flat,
                 Start = new[] { (v0[0] + v1[0]) / 2, (v0[1] + v1[1]) / 2 },
                 StartDir = left ? new[] { r[1], -r[0] } : right,
                 End = new[] { an[0] - rn[0] * d / 2, an[1] - rn[1] * d / 2 },
@@ -493,7 +530,11 @@ namespace HvacAiCadAddin.Units
             }
 
             if (now != null)
+            {
                 ends.Diameter = now.Diameter;
+                ends.FlatEnd = now.FlatEnd;
+            }
+
             FlexDuct result = Build(ends);
             if (maxFlexMm != AssemblyLibrary.MaxFlexMm)
             {

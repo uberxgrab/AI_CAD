@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Autodesk.AutoCAD.DatabaseServices;
+using Autodesk.AutoCAD.Geometry;
 using HvacAiCadAddin.Commands;
 using HvacAiCadAddin.Norm;
 
@@ -15,6 +17,8 @@ namespace HvacAiCadAddin.Ducts
         public int Taps;
         /// <summary>Flexible ducts at the leaf ends (L6 of docs/DUCTLINE_FIX_PLAN.md).</summary>
         public int Flexes;
+        /// <summary>Volume dampers (VCD blocks) at the branches.</summary>
+        public int Dampers;
         public int LinesErased;
         public int TagsCleared;
         public readonly List<string> Notes = new List<string>();
@@ -110,6 +114,180 @@ namespace HvacAiCadAddin.Ducts
         }
     }
 
+    /// <summary>A volume damper block (VCD) and where its body stands in the block's own frame.</summary>
+    internal sealed class DamperBlock
+    {
+        public ObjectId Id;
+        /// <summary>The centre of the body (its closed outline; the handle of a rectangular damper sticks out of it).</summary>
+        public Vec2 BodyCentre;
+    }
+
+    // The volume dampers HVACDUCTLINE puts at its branches: the template's VCD blocks, or the same drawing in a size it has not.
+    internal static class DuctDamperWriter
+    {
+        /// <summary>
+        /// The block `VCD D250` / `VCD 500x300` of the drawing, else of the template, else made here with the template's geometry for that size.
+        /// Round: the duct runs along +X; rectangular: along -Y (the template's blocks). Call with no transaction open.
+        /// </summary>
+        internal static DamperBlock EnsureDamperBlock(Database db, DuctSize size, TemplateSource template, out string note)
+        {
+            note = null;
+            string name = DuctLineDamper.BlockName(size);
+            ObjectId id = FindBlock(db, name);
+            if (id.IsNull && template != null && template.HasBlock(name))
+            {
+                List<string> missing;
+                template.ImportBlocks(db, new[] { name }, out missing).TryGetValue(name, out id);
+                if (!id.IsNull)
+                    note = "Imported " + name + " from the template.";
+            }
+
+            if (id.IsNull)
+            {
+                id = CreateDamper(db, name, size);
+                note = "Created " + name + " like the dampers of the template.";
+            }
+
+            return new DamperBlock { Id = id, BodyCentre = BodyCentre(db, id, size) };
+        }
+
+        private static ObjectId FindBlock(Database db, string name)
+        {
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                BlockTable table = (BlockTable)transaction.GetObject(db.BlockTableId, OpenMode.ForRead);
+                ObjectId id = table.Has(name) ? table[name] : ObjectId.Null;
+                transaction.Commit();
+                return id;
+            }
+        }
+
+        private static Vec2 BodyCentre(Database db, ObjectId id, DuctSize size)
+        {
+            double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                foreach (ObjectId part in (BlockTableRecord)transaction.GetObject(id, OpenMode.ForRead))
+                {
+                    Polyline outline = transaction.GetObject(part, OpenMode.ForRead) as Polyline;
+                    if (outline == null || !outline.Closed)
+                        continue;
+                    for (int i = 0; i < outline.NumberOfVertices; i++)
+                    {
+                        Point2d p = outline.GetPoint2dAt(i);
+                        minX = Math.Min(minX, p.X);
+                        minY = Math.Min(minY, p.Y);
+                        maxX = Math.Max(maxX, p.X);
+                        maxY = Math.Max(maxY, p.Y);
+                    }
+                }
+
+                transaction.Commit();
+            }
+
+            if (minX > maxX)
+                return size.IsRound ? new Vec2(-size.Width / 2, 0) : new Vec2(0, -DuctLineDamper.RectLength / 2);
+            return new Vec2((minX + maxX) / 2, (minY + maxY) / 2);
+        }
+
+        // Measured on `VCD D250` and `VCD 400x300` of CAD/MEP_DWT_3.dwg.
+        private static ObjectId CreateDamper(Database db, string name, DuctSize size)
+        {
+            double w = size.Width, l = DuctLineDamper.RectLength;
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                BlockTable table = (BlockTable)transaction.GetObject(db.BlockTableId, OpenMode.ForWrite);
+                BlockTableRecord block = new BlockTableRecord { Name = name, Units = UnitsValue.Millimeters };
+                ObjectId id = table.Add(block);
+                transaction.AddNewlyCreatedDBObject(block, true);
+                if (size.IsRound)
+                {
+                    AddLine(db, transaction, block, true, 256, 0, -w, w / 2, 0, w / 2, 0, -w / 2, -w, -w / 2);
+                    AddLine(db, transaction, block, false, 256, 0, -0.8 * w, -0.3 * w, -0.2 * w, 0.3 * w);
+                    Circle hub = new Circle(new Point3d(-w / 2, 0, 0), Vector3d.ZAxis, 0.1 * w);
+                    hub.SetDatabaseDefaults(db);
+                    hub.Layer = "0";
+                    block.AppendEntity(hub);
+                    transaction.AddNewlyCreatedDBObject(hub, true);
+                }
+                else
+                {
+                    double left = -w / 2 - 50.8, right = w / 2 + 25.1;
+                    AddLine(db, transaction, block, true, 0, 0, w / 2, -l, w / 2, 0, -w / 2, 0, -w / 2, -l);
+                    AddLine(db, transaction, block, false, 2, 10, left, -75, right, -75);
+                    AddLine(db, transaction, block, false, 2, 15, left, -126, left, -26);
+                    AddLine(db, transaction, block, false, 2, 5, right, -100, right, -50);
+                }
+
+                transaction.Commit();
+                return id;
+            }
+        }
+
+        private static void AddLine(Database db, Transaction transaction, BlockTableRecord block, bool closed, short colour, double width,
+            params double[] xy)
+        {
+            Polyline line = new Polyline();
+            line.SetDatabaseDefaults(db);
+            line.Layer = "0";
+            line.ColorIndex = colour;
+            for (int i = 0; i + 1 < xy.Length; i += 2)
+                line.AddVertexAt(i / 2, new Point2d(xy[i], xy[i + 1]), 0, width, width);
+            line.Closed = closed;
+            block.AppendEntity(line);
+            transaction.AddNewlyCreatedDBObject(line, true);
+        }
+
+        /// <summary>The highest n of the ids v<n> of the dampers of no unit in the space (0 when there is none).</summary>
+        internal static int LastDamperId(Transaction transaction, BlockTableRecord space)
+        {
+            int last = 0;
+            foreach (ObjectId id in space)
+            {
+                if (id.IsErased || id.ObjectClass.DxfName != "INSERT")
+                    continue;
+                using (ResultBuffer data = ((Entity)transaction.GetObject(id, OpenMode.ForRead)).GetXDataForApplication(Units.UnitSettings.PartApp))
+                {
+                    TypedValue[] values = data == null ? null : data.AsArray();
+                    string part = values != null && values.Length >= 5 ? values[4].Value as string : null;
+                    int n;
+                    if (part != null && part.Length > 1 && part[0] == 'v'
+                        && int.TryParse(part.Substring(1), NumberStyles.None, CultureInfo.InvariantCulture, out n))
+                        last = Math.Max(last, n);
+                }
+            }
+
+            return last;
+        }
+
+        /// <summary>The damper on the branch, its body in the gap between the tap and the duct, tagged as a part of no unit so HVACQTO counts it.</summary>
+        internal static ObjectId InsertDamper(Database db, Transaction transaction, BlockTableRecord space, DamperBlock damper,
+            DuctLineDamper at, double elevation, string layer, string partId)
+        {
+            DuctLineWriter.EnsureApp(transaction, db, Units.UnitSettings.PartApp);
+            double rotation = at.Direction.Angle + (at.Size.IsRound ? 0 : Math.PI / 2);
+            double c = Math.Cos(rotation), s = Math.Sin(rotation);
+            Vec2 body = damper.BodyCentre;
+            Vec2 position = at.Centre - new Vec2(body.X * c - body.Y * s, body.X * s + body.Y * c);
+            BlockReference block = new BlockReference(new Point3d(position.X, position.Y, elevation), damper.Id);
+            block.Rotation = rotation;
+            block.Layer = layer;
+            space.AppendEntity(block);
+            transaction.AddNewlyCreatedDBObject(block, true);
+            using (ResultBuffer data = new ResultBuffer(
+                new TypedValue((int)DxfCode.ExtendedDataRegAppName, Units.UnitSettings.PartApp),
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, ""),
+                new TypedValue((int)DxfCode.ExtendedDataInteger16, (short)0),
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, "vcd"),
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, partId)))
+            {
+                block.XData = data;
+            }
+
+            return block.ObjectId;
+        }
+    }
+
     // HVACDUCTLINE writer. Layers and duct blocks are made available first, with no transaction open (the
     // HVACDUCT library imports them from the template, or clones the nearest size); then, in one
     // transaction, each solved run gets its REC_/Round D blocks (Distance3 = straight length), its elbows
@@ -117,7 +295,8 @@ namespace HvacAiCadAddin.Ducts
     // The single lines of the drawn runs are erased, or kept with their HVACNORM size tag removed so that
     // HVACQTO does not count them next to the new blocks. A run with a flexible duct at its leaf end (L6 of docs/DUCTLINE_FIX_PLAN.md)
     // gets the HVACFLEXDUCT zigzag on its layer, tagged HVACAI_UNITPART [""][0][flex][x<n>] as HVACFLEXDUCT tags a duct outside any unit,
-    // so HVACQTO counts its chord. Needs only AcDbMgd and AcCoreMgd.
+    // so HVACQTO counts its length. A branch with a damper gets the
+    // template's VCD block after the tap (made here when the template has not that size), tagged HVACAI_UNITPART [""][0][vcd][v<n>]. Needs only AcDbMgd and AcCoreMgd.
     internal static class DuctLineWriter
     {
         /// <summary>The flexible duct symbol of a run's leaf end (FlexDuctCore, as HVACFLEXDUCT draws it straight).</summary>
@@ -128,7 +307,8 @@ namespace HvacAiCadAddin.Ducts
                 Start = new[] { flex.Start.X, flex.Start.Y },
                 StartDir = flex.StartDir.HasValue ? new[] { flex.StartDir.Value.X, flex.StartDir.Value.Y } : null,
                 End = new[] { flex.End.X, flex.End.Y },
-                Diameter = flex.Diameter
+                Diameter = flex.Diameter,
+                FlatEnd = flex.FlatEnd
             });
         }
 
@@ -146,6 +326,7 @@ namespace HvacAiCadAddin.Ducts
             DuctLineWriteSummary summary = new DuctLineWriteSummary();
             Dictionary<string, ObjectId> blocks = new Dictionary<string, ObjectId>(StringComparer.Ordinal);
             Dictionary<DuctLineRun, string> layers = new Dictionary<DuctLineRun, string>();
+            Dictionary<string, DamperBlock> dampers = new Dictionary<string, DamperBlock>(StringComparer.Ordinal);
             HashSet<int> skippedCurves = new HashSet<int>();
 
             foreach (DuctLineRun run in plan.Runs.Where(r => r.Ok))
@@ -178,6 +359,14 @@ namespace HvacAiCadAddin.Ducts
                     blocks[size.BlockName] = id;
                 }
 
+                if (ok && run.Damper != null && !dampers.ContainsKey(run.Damper.Size.Label))
+                {
+                    string note;
+                    dampers[run.Damper.Size.Label] = DuctDamperWriter.EnsureDamperBlock(db, run.Damper.Size, template, out note);
+                    if (note != null)
+                        summary.Notes.Add(note);
+                }
+
                 if (ok)
                     layers[run] = layer;
                 else
@@ -200,6 +389,7 @@ namespace HvacAiCadAddin.Ducts
                     EnsureApp(transaction, db, DuctLineWriteExtras.FlowApp);
                 List<string> flexIds = layers.Keys.Any(r => r.Flex != null)
                     ? HvacFlexDuctCommand.FlexPartIds(transaction, space, Units.UnitSettings.PartApp, "", 0) : null;
+                int damperId = layers.Keys.Any(r => r.Damper != null) ? DuctDamperWriter.LastDamperId(transaction, space) : 0;
                 foreach (KeyValuePair<DuctLineRun, string> pair in layers)
                 {
                     DuctLineRun run = pair.Key;
@@ -211,6 +401,14 @@ namespace HvacAiCadAddin.Ducts
                         DuctBlockLibrary.AddFitting(db, transaction, space, tap, run.Elevation, layer,
                             RouteFitting.TapKind, run.Sizes[0].Label);
                         summary.Taps++;
+                    }
+
+                    if (run.Damper != null)
+                    {
+                        damperId++;
+                        DuctDamperWriter.InsertDamper(db, transaction, space, dampers[run.Damper.Size.Label], run.Damper, run.Elevation, layer,
+                            "v" + damperId.ToString(CultureInfo.InvariantCulture));
+                        summary.Dampers++;
                     }
 
                     foreach (RouteStraight straight in run.Result.Straights)
@@ -284,7 +482,7 @@ namespace HvacAiCadAddin.Ducts
             return summary;
         }
 
-        private static void EnsureApp(Transaction transaction, Database db, string name)
+        internal static void EnsureApp(Transaction transaction, Database db, string name)
         {
             RegAppTable table = (RegAppTable)transaction.GetObject(db.RegAppTableId, OpenMode.ForRead);
             if (table.Has(name))

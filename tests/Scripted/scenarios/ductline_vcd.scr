@@ -1,0 +1,9 @@
+; HVACDUCTLINE with a volume damper at every branch and flat ends on the flexible ducts; then HVACQTO on everything.
+HVACDUCTLINE
+ALL
+
+0,0
+Yes
+HVACQTO
+ALL
+

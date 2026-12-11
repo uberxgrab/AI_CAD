@@ -18,7 +18,8 @@ namespace HvacAiCadAddin.Commands
     //     (PointMonitor + transient graphics as in HVACDUCT, so osnap, ortho and typed points work). Legs are joined by arcs of radius D.
     //   - [Line]: a picked LINE / LWPOLYLINE / ARC / SPLINE becomes the centre line of the duct and is erased; repeats until Enter.
     // The diameter comes from a `VCD D250` block at a picked point (the template's diffusers carry no neck size) or a flexible duct at the
-    // start, else it is the last value of the session (250 mm at first); [Diameter] sets it by hand. The layer is the air layer (EIA_1 SUPPLY
+    // start, else it is the last value of the session (250 mm at first); [Diameter] sets it by hand. [Flat] / [Round] chooses the shape of the
+    // far end, a flat cap like the start's or the round end (the first one), remembered in the session. The layer is the air layer (EIA_1 SUPPLY
     // AIR / RETURN AIR ...) of the followed line, else of the object at the start, else at the end, else asked [Supply/Return].
     // The duct is tagged HVACAI_UNITPART [room][unit][flex][x<n>] like a flexible duct of an assembly, so HVACQTO counts its centre line; when
     // a picked object belongs to a unit (its assembly part or the unit itself) the duct joins that unit's assembly (moves with it, a draft in
@@ -32,6 +33,22 @@ namespace HvacAiCadAddin.Commands
         private const string Undrawn = "\nNothing was drawn.";
 
         private static double _lastDiameter = FlexDuctCore.DefaultDiameter;
+
+        // The far end is a flat cap like the start's (user request 11/12). The keyword is not "End", which is the osnap typed at a point prompt.
+        private static bool _flatEnd;
+
+        private static string EndKeyword { get { return _flatEnd ? "Round" : "Flat"; } }
+
+        private static string EndText { get { return _flatEnd ? ", flat end" : ""; } }
+
+        private static bool SwitchEnd(Editor editor, string keyword)
+        {
+            if (keyword != EndKeyword)
+                return false;
+            _flatEnd = !_flatEnd;
+            editor.WriteMessage(_flatEnd ? "\nThe far end is now flat, like the start." : "\nThe far end is now round.");
+            return true;
+        }
 
         [CommandMethod("HVACFLEXDUCT", CommandFlags.Modal)]
         public void HvacFlexDuct()
@@ -113,7 +130,8 @@ namespace HvacAiCadAddin.Commands
             while (true)
             {
                 PromptPointResult first = editor.GetPoint(new PromptPointOptions(string.Format(CultureInfo.InvariantCulture,
-                    "\nFlexible duct D{0:0}. Start point (box outlet, VCD or duct end) or [Line/Diameter]: ", size.Value), "Line Diameter")
+                    "\nFlexible duct D{0:0}{1}. Start point (box outlet, VCD or duct end) or [Line/Diameter/{2}]: ", size.Value, EndText, EndKeyword),
+                    "Line Diameter " + EndKeyword)
                 {
                     AllowNone = true
                 });
@@ -123,6 +141,8 @@ namespace HvacAiCadAddin.Commands
                     continue;
                 }
 
+                if (first.Status == PromptStatus.Keyword && SwitchEnd(editor, first.StringResult))
+                    continue;
                 if (first.Status == PromptStatus.Keyword)
                     FollowLines(db, editor, size);
                 else if (first.Status == PromptStatus.OK)
@@ -143,8 +163,9 @@ namespace HvacAiCadAddin.Commands
                 {
                     double[] last = points[points.Count - 1];
                     PromptPointOptions next = new PromptPointOptions(string.Format(CultureInfo.InvariantCulture,
-                        points.Count > 1 ? "\nNext point (D{0:0}), Enter to finish, or [Undo/Diameter]: " : "\nNext point (D{0:0}) or [Undo/Diameter]: ",
-                        size.Value), "Undo Diameter")
+                        points.Count > 1 ? "\nNext point (D{0:0}{1}), Enter to finish, or [Undo/Diameter/{2}]: "
+                            : "\nNext point (D{0:0}{1}) or [Undo/Diameter/{2}]: ",
+                        size.Value, EndText, EndKeyword), "Undo Diameter " + EndKeyword)
                     {
                         UseBasePoint = true, BasePoint = new Point3d(last[0], last[1], start.Z).TransformBy(ucs.Inverse()), UseDashedLine = true,
                         AllowNone = true
@@ -164,6 +185,8 @@ namespace HvacAiCadAddin.Commands
                     {
                         if (picked.StringResult == "Diameter")
                             size.Ask(editor);
+                        else if (SwitchEnd(editor, picked.StringResult))
+                            continue;
                         else if (points.Count > 1)
                             points.RemoveAt(points.Count - 1);
                         else
@@ -272,7 +295,7 @@ namespace HvacAiCadAddin.Commands
                     if (length <= MaxDiameters * _size.Value)
                     {
                         outline = new Outline { Closed = false };
-                        foreach (double[] vertex in FlexDuctCore.BuildAlong(points, _size.Value).Vertices)
+                        foreach (double[] vertex in FlexDuctCore.BuildAlong(points, _size.Value, _flatEnd).Vertices)
                             outline.Add(new Vec2(vertex[0], vertex[1]), vertex[2]);
                     }
 
@@ -299,7 +322,8 @@ namespace HvacAiCadAddin.Commands
             while (true)
             {
                 PromptEntityOptions options = new PromptEntityOptions(string.Format(CultureInfo.InvariantCulture,
-                    "\nFlexible duct D{0:0}. Select a line to follow (it is erased), Enter to finish, or [Diameter]: ", typed.Value), "Diameter")
+                    "\nFlexible duct D{0:0}{1}. Select a line to follow (it is erased), Enter to finish, or [Diameter/{2}]: ", typed.Value, EndText,
+                    EndKeyword), "Diameter " + EndKeyword)
                 {
                     AllowNone = true
                 };
@@ -311,7 +335,8 @@ namespace HvacAiCadAddin.Commands
                 PromptEntityResult picked = editor.GetEntity(options);
                 if (picked.Status == PromptStatus.Keyword)
                 {
-                    typed.Ask(editor);
+                    if (!SwitchEnd(editor, picked.StringResult))
+                        typed.Ask(editor);
                     continue;
                 }
 
@@ -421,7 +446,7 @@ namespace HvacAiCadAddin.Commands
             FlexDuct flex;
             try
             {
-                flex = FlexDuctCore.BuildAlong(points, diameter);
+                flex = FlexDuctCore.BuildAlong(points, diameter, _flatEnd);
             }
             catch (ArgumentException ex)
             {
@@ -463,10 +488,10 @@ namespace HvacAiCadAddin.Commands
             Picked owner = atStart != null && atStart.InUnit ? atStart : atEnd != null && atEnd.InUnit ? atEnd : null;
             string partId = Write(db, editor, flex, layer, owner, elevation, line == null ? ObjectId.Null : line.Id);
             editor.WriteMessage(string.Format(CultureInfo.InvariantCulture,
-                "\nHVACFLEXDUCT: flexible duct D{0:0} on {1}, {2:0} mm along its centre line ({3} cells), part {4}{5}{6}.",
+                "\nHVACFLEXDUCT: flexible duct D{0:0}{7} on {1}, {2:0} mm along its centre line ({3} cells), part {4}{5}{6}.",
                 diameter, layer, flex.PathMm, flex.Cells, partId,
                 owner == null ? " (no unit)" : " of unit " + owner.Unit.ToString(CultureInfo.InvariantCulture) + " in room " + owner.RoomId,
-                line == null ? "" : "; the line was erased"));
+                line == null ? "" : "; the line was erased", EndText));
             foreach (string warning in flex.Warnings)
                 editor.WriteMessage("\nWarning: " + warning);
             return true;
@@ -476,6 +501,7 @@ namespace HvacAiCadAddin.Commands
         private static void RunInput(Database db, Editor editor, FlexDuctInput input)
         {
             Size size = new Size();
+            _flatEnd = input.FlatEnd;
             if (input.Diameter > 0)
             {
                 size.Value = input.Diameter;
@@ -624,8 +650,12 @@ namespace HvacAiCadAddin.Commands
             TypedValue[] values = Tag(entity, UnitSettings.PartApp);
             if (values != null && values.Length >= 5)
             {
-                picked.RoomId = values[1].Value as string ?? "";
-                picked.Unit = Convert.ToInt32(values[2].Value, CultureInfo.InvariantCulture);
+                string room = values[1].Value as string ?? "";
+                int number = Convert.ToInt32(values[2].Value, CultureInfo.InvariantCulture);
+                if (room.Length == 0 && number == 0)
+                    return;     // a flexible duct or VCD of no unit (HVACFLEXDUCT, HVACDUCTLINE)
+                picked.RoomId = room;
+                picked.Unit = number;
                 return;
             }
 

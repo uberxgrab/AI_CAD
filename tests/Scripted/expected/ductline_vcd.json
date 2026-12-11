@@ -1,0 +1,21 @@
+{
+ "scenario": "ductline_vcd",
+ "about": "HVACDUCTLINE on the ductline_shoe drawing plus a 600 mm branch down at 1500, with a volume damper at every branch and flat ends on the flexible ducts (user request 11/12). Each damper stands right after its shoe tap and the duct starts after it: the template's VCD D250 (250 mm long) on the all-flexible branches, up at 3000, at an angle from 7033.96 and up at the tee, and VCD 300x300 (150 mm long, not in the template, so made like its dampers) on the rigid branch down at the tee. The branch at 1500 has 325 mm after its tap: no damper, reported. The flexible ducts end in a cap like the one behind their start. HVACQTO counts three round dampers and one rectangular.",
+ "checks": [
+  {"name": "27 entities: 7 lines, 6 ducts, 4 dampers, 5 taps, 5 flexible ducts", "where": {}, "count": 27},
+  {"name": "main to the first branch", "where": {"block": "REC_300x300", "pos": [0, 0, 0], "rot": 0, "dyn": {"Distance3": 1500}}, "count": 1},
+  {"name": "main past the tee", "where": {"block": "REC_300x300", "pos": [7033.96, 0, 0], "rot": 0, "dyn": {"Distance3": 3216.04}}, "count": 1},
+  {"name": "rigid part of the branch down starts after the damper", "where": {"block": "REC_300x300", "pos": [10000, -450, 0], "rot": 270, "dyn": {"Distance3": 1050}}, "count": 1},
+  {"name": "damper of the branch at 3000: from the mouth 275 to 525", "where": {"block": "VCD D250", "layer": "EIA_1 SUPPLY AIR", "pos": [3000, 525, 0], "rot": 90}, "count": 1},
+  {"name": "damper of the angled branch: from -275 to -525, square to the main", "where": {"block": "VCD D250", "layer": "EIA_1 SUPPLY AIR", "pos": [7033.96, -525, 0], "rot": 270}, "count": 1},
+  {"name": "damper up at the tee", "where": {"block": "VCD D250", "layer": "EIA_1 SUPPLY AIR", "pos": [10000, 525, 0], "rot": 90}, "count": 1},
+  {"name": "damper down at the tee, 300x300: from -300 to -450", "where": {"block": "VCD 300x300", "layer": "EIA_1 SUPPLY AIR", "pos": [10000, -300, 0], "rot": 0}, "count": 1},
+  {"name": "four dampers, tagged as vcd parts of no unit", "where": {"type": "INSERT", "xdata": {"HVACAI_UNITPART": ["", 0, "vcd", "re:v[1-4]"]}}, "count": 4},
+  {"name": "no damper on the 600 mm branch at 1500: its flexible duct starts at the tap", "where": {"type": "LWPOLYLINE", "vertices": [[1375.0, -275.0, 0], [1625.0, -275.0, 0], [1625.0, -210.0, 0], [1375.0, -210.0, 0], [1375.0, -275.0, 0.5], [1375.0, -340.0, 0.15], [1625.0, -340.0, 0.5], [1625.0, -275.0, -0.15], [1375.0, -275.0, 0.5], [1375.0, -340.0, 0.5], [1375.0, -405.0, 0.15], [1625.0, -405.0, 0.5], [1625.0, -340.0, -0.15], [1375.0, -340.0, 0.5], [1375.0, -405.0, 0.5], [1375.0, -470.0, 0.15], [1625.0, -470.0, 0.5], [1625.0, -405.0, -0.15], [1375.0, -405.0, 0.5], [1375.0, -470.0, 0.5], [1375.0, -535.0, 0.15], [1625.0, -535.0, 0.5], [1625.0, -470.0, -0.15], [1375.0, -470.0, 0.5], [1375.0, -535.0, 0.5], [1375.0, -600.0, 0.15], [1625.0, -600.0, 0.5], [1625.0, -535.0, -0.15], [1375.0, -535.0, 0.5], [1375.0, -600.0, 0], [1375.0, -665.0, 0], [1625.0, -665.0, 0], [1625.0, -600.0, 0], [1375.0, -600.0, 0]], "xdata": {"HVACAI_UNITPART": ["", 0, "flex", "re:x\\d+"]}}, "count": 1},
+  {"name": "five flexible ducts", "where": {"type": "LWPOLYLINE", "layer": "EIA_1 SUPPLY AIR", "xdata_without": ["HVACAI_FITTING"]}, "count": 5}
+ ],
+ "xml_checks": [
+  {"name": "HVACQTO: three D250 dampers", "sheet": "DIEU HOA THONG GIO", "row": [null, "Van điều chỉnh lưu lượng gió (VCD) Ø250 mm", null, null, "cái", 3.0]},
+  {"name": "HVACQTO: one 300x300 damper", "sheet": "DIEU HOA THONG GIO", "row": [null, "Van điều chỉnh lưu lượng gió (VCD) 300 x 300 mm", null, null, "cái", 1.0]}
+ ]
+}

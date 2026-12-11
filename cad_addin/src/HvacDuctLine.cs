@@ -209,6 +209,8 @@ namespace HvacAiCadAddin.Commands
                 FlexToTerminals = options.FlexToTerminals,
                 FlexMm = options.FlexMm,
                 FlexDiameter = options.FlexDiameter,
+                FlexFlatEnd = options.FlexFlatEnd,
+                BranchDampers = options.BranchDampers,
                 ContinueExisting = options.ContinueExisting
             };
         }
@@ -323,10 +325,12 @@ namespace HvacAiCadAddin.Commands
             int ducts = plan.Runs.Where(run => run.Ok).Sum(run => run.Result.Straights.Count(s => s.Length > 1e-6));
             int fittings = plan.Runs.Where(run => run.Ok).Sum(run => run.Result.Fittings.Count);
             int flexes = plan.Runs.Count(run => run.Ok && run.Flex != null);
+            int dampers = plan.Runs.Count(run => run.Ok && run.Damper != null);
             string message = string.Format(CultureInfo.InvariantCulture,
                 "\n{0} runs: {1} ducts, {2} elbows/transitions, {3} tees{5}; {4} runs do not fit (red). Draw them? [Yes/No] <Yes>: ",
                 plan.Runs.Count - failed, ducts, fittings, plan.Tees, failed,
-                flexes > 0 ? ", " + flexes.ToString(CultureInfo.InvariantCulture) + " flexible ducts (magenta)" : "");
+                (flexes > 0 ? ", " + flexes.ToString(CultureInfo.InvariantCulture) + " flexible ducts (magenta)" : "")
+                    + (dampers > 0 ? ", " + dampers.ToString(CultureInfo.InvariantCulture) + " volume dampers (yellow)" : ""));
             return ProposalConfirm.Ask(editor, message, preview =>
             {
                 foreach (DuctLineRun run in plan.Runs)
@@ -352,6 +356,12 @@ namespace HvacAiCadAddin.Commands
                     {
                         preview.AddOutline(FittingShapes.Tap(run.TapWallPoint, run.TapMainAxis, run.TapOutward,
                             run.Sizes[0], fittingSettings, run.TapMainRound), run.Elevation, 4, 0);
+                    }
+
+                    if (run.Damper != null)
+                    {
+                        foreach (Outline shape in run.Damper.Shapes())
+                            preview.AddOutline(shape, run.Elevation, 2, 0);
                     }
 
                     if (run.Flex != null)
@@ -395,7 +405,8 @@ namespace HvacAiCadAddin.Commands
                     options.EraseLines
                         ? written.LinesErased + " erased"
                         : "kept (" + written.TagsCleared + " size tags removed so HVACQTO counts only the blocks)",
-                    written.Flexes > 0 ? ", " + written.Flexes.ToString(CultureInfo.InvariantCulture) + " flexible ducts" : ""));
+                    (written.Flexes > 0 ? ", " + written.Flexes.ToString(CultureInfo.InvariantCulture) + " flexible ducts" : "")
+                        + (written.Dampers > 0 ? ", " + written.Dampers.ToString(CultureInfo.InvariantCulture) + " volume dampers (VCD)" : "")));
                 return written;
             }
             finally

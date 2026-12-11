@@ -791,6 +791,36 @@ namespace UnitCoreTests
             Check.True("curve: end direction kept", Math.Abs(curvedEnds.EndDir[1] + 1) < 1e-9 && Math.Abs(curvedEnds.EndDir[0]) < 1e-9);
             Check.Near("curve: end centre", 0, Dist(curvedEnds.End, new[] { 800.0, -1200.0 }), 1e-9);
 
+            // flat end (user request 11/12): a cap like the one behind the start instead of the round end
+            foreach (bool left in new[] { false, true })
+            {
+                string name = left ? "flat end, mirrored: " : "flat end: ";
+                FlexDuct flat = FlexDuctCore.Build(new FlexEnds
+                {
+                    Start = new[] { 0.0, 0.0 }, End = new[] { 1000.0, 0.0 }, Diameter = 250, LeftHanded = left, FlatEnd = true
+                });
+                double a = left ? 125 : -125;
+                Check.Equal(name + "5 n + 9 vertices", 89, flat.Vertices.Count);
+                double[][] cap = { new[] { 1000.0, a }, new[] { 1062.5, a }, new[] { 1062.5, -a }, new[] { 1000.0, -a }, new[] { 1000.0, a } };
+                Check.Near(name + "the cap is past the end", 0, flat.Vertices.Skip(84).Select((p, i) => Dist(p, cap[i])).Max(), 1e-9);
+                Check.True(name + "the cap is straight", flat.Vertices.Skip(84).All(p => p[2] == 0));
+                FlexEnds flatEnds = FlexDuctCore.EndsOf(flat.Vertices);
+                Check.True(name + "reads back", flatEnds != null && flatEnds.FlatEnd && flatEnds.LeftHanded == left
+                    && Dist(flatEnds.End, new[] { 1000.0, 0.0 }) < 1e-9 && Math.Abs(flatEnds.EndDir[0] - 1) < 1e-9);
+                Check.Near(name + "the cap is not counted", 1000, FlexDuctCore.CentreLength(flat.Vertices), 1e-6);
+                Check.Near(name + "chord", 1000, FlexDuctCore.Chord(flat.Vertices), 1e-6);
+                Check.Equal(name + "a copy redraws the same", flat.Vertices.Count, FlexDuctCore.Build(flatEnds.Copy()).Vertices.Count);
+                flat.Vertices[86] = new[] { 900.0, -a, 0 };
+                Check.True(name + "no cap, no symbol", FlexDuctCore.EndsOf(flat.Vertices) == null);
+            }
+
+            Check.False("the round end reads back as round", FlexDuctCore.EndsOf(straight.Vertices).FlatEnd);
+            FlexDuct flatBend = FlexDuctCore.BuildAlong(new[] { new[] { 0.0, 0.0 }, new[] { 1500.0, 0.0 }, new[] { 1500.0, 1500.0 } }, 250, true);
+            Check.Near("flat end after a bend: the cap points along the last leg", 0, Dist(flatBend.Vertices[flatBend.Vertices.Count - 3],
+                new[] { 1375.0, 1500.0 + flatBend.Pitch }), 1e-6);
+            Check.Near("flat end after a bend: the centre length read back", flatBend.PathMm, FlexDuctCore.CentreLength(flatBend.Vertices), flatBend.PathMm * 0.002);
+            Check.True("flat end in the test settings", FlexDuctInput.Parse("start=0,0\nend=1,1\nend_shape=flat").FlatEnd && !FlexDuctInput.Parse("start=0,0").FlatEnd);
+
             // mirrored: the A side on the left, every bulge negated, and it reads back as mirrored
             FlexDuct mirrored = FlexDuctCore.Build(new FlexEnds { Start = new[] { 0.0, 0.0 }, End = new[] { 1000.0, 0.0 }, Diameter = 250, LeftHanded = true });
             Check.Near("mirrored: first vertex y", 125, mirrored.Vertices[0][1], 1e-9);

@@ -1650,3 +1650,23 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 - Ghi chú:
 
 - Các bước và mong đợi: (1) Trục vẽ bằng hai line nối tiếp lệch nhau 60 mm, có nhánh: ống vẽ ra thẳng một đường theo đoạn phía quạt, nhánh giữ nguyên đường, dòng lệnh báo "put on one centre line". (2) Lệch 200 mm có đoạn nối: giữ đúng nét vẽ. (3) Đầu ống mềm vẫn đúng tâm miệng gió.
+
+## Phần 27. Đầu ống mềm phẳng và van VCD ở nhánh (`docs/DUCTLINE_VCD_PLAN.md`, 11/12)
+
+### T135. `HVACFLEXDUCT`: đầu cuối phẳng (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) Gõ `F` (Flat) lúc lệnh hỏi điểm đầu hoặc điểm tiếp theo: dòng lệnh ghi "flat end", hình xem trước có nắp chữ nhật ở đầu cuối giống đầu đầu. (2) Gõ `R` (Round): trở lại đầu tròn. (3) Gõ `END` khi đang hỏi điểm: vẫn là bắt điểm cuối. (4) Chế độ `Line` với Flat: ống theo nét vẽ, đầu cuối phẳng. (5) Chạy lại lệnh: nhớ lựa chọn trước. (6) `HVACQTO`: chiều dài không tính phần nắp.
+
+### T136. `HVACDUCTLINE`: van VCD ở mọi nhánh (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) Tích "Volume damper (VCD) at every branch": hình xem trước có van màu vàng ngay sau mỗi chân rẽ. (2) Yes: block `VCD ...` đúng cỡ nhánh, đúng layer ống, ống cứng hoặc ống mềm bắt đầu sau van; nhánh con cũng có van; miệng gió nằm trên ống không có van. (3) Nhánh quá ngắn: vẽ không van, dòng lệnh báo vị trí. (4) `HVACQTO`: số van theo từng cỡ. (5) `U` một lần: mất hết. (6) Bỏ tích: như trước.
+
+### T137. `HVACDUCTLINE`: đầu ống mềm phẳng (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) Ô "Flat end at the diffuser, like the start" mờ khi chưa tích "Flexible duct to diffusers". (2) Tích cả hai: mọi ống mềm có đầu phẳng ở miệng gió. (3) Lần chạy sau nhớ lựa chọn; `HVACFLEXDUCT` không bị đổi theo.

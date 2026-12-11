@@ -81,6 +81,8 @@ namespace HvacAiCadAddin.Commands
         private readonly CheckBox flexBox = new CheckBox { AutoSize = true, Text = "Flexible duct to diffusers (a straight flexible duct at every line end)" };
         private readonly TextBox flexLengthBox = new TextBox { Width = 160 };
         private readonly TextBox flexDiameterBox = new TextBox { Width = 160 };
+        private readonly CheckBox flatEndBox = new CheckBox { AutoSize = true, Text = "Flat end at the diffuser, like the start (otherwise round)" };
+        private readonly CheckBox damperBox = new CheckBox { AutoSize = true, Text = "Volume damper (VCD) at every branch" };
         private readonly CheckBox labelBox = new CheckBox { AutoSize = true, Text = "Label the duct sizes \"500x400\" on EIA_1 Airflow+velocity" };
         private readonly TextBox labelHeightBox = new TextBox { Width = 160 };
         private readonly Label errorLabel = new Label { AutoSize = true, ForeColor = Color.Firebrick };
@@ -117,6 +119,10 @@ namespace HvacAiCadAddin.Commands
             table.Controls.Add(flexBox);
             AddRow(table, "Flexible duct length L (mm, 300-3000)", flexLengthBox);
             AddRow(table, "Flexible duct diameter (mm; calculate mode: terminals without airflow)", flexDiameterBox);
+            table.Controls.Add(new Label());
+            table.Controls.Add(flatEndBox);
+            table.Controls.Add(new Label());
+            table.Controls.Add(damperBox);
             table.Controls.Add(new Label());
             table.Controls.Add(labelBox);
             AddRow(table, "Label text height (mm; calculate mode: its own dialog)", labelHeightBox);
@@ -162,6 +168,8 @@ namespace HvacAiCadAddin.Commands
             flexBox.Checked = last.FlexToTerminals;
             flexLengthBox.Text = last.FlexMm.ToString("0.###", CultureInfo.InvariantCulture);
             flexDiameterBox.Text = last.FlexDiameter.ToString("0.###", CultureInfo.InvariantCulture);
+            flatEndBox.Checked = last.FlexFlatEnd;
+            damperBox.Checked = last.BranchDampers;
             flexBox.CheckedChanged += (s, e) => EnableFlex();
             EnableFlex();
             labelBox.Checked = last.SizeLabels;
@@ -182,6 +190,7 @@ namespace HvacAiCadAddin.Commands
         {
             flexLengthBox.Enabled = flexBox.Checked;
             flexDiameterBox.Enabled = flexBox.Checked;
+            flatEndBox.Enabled = flexBox.Checked;
         }
 
         private static void AddRow(TableLayoutPanel table, string label, Control control)
@@ -238,6 +247,8 @@ namespace HvacAiCadAddin.Commands
                 FlexToTerminals = flexBox.Checked,
                 FlexMm = flexMm,
                 FlexDiameter = flexDiameter,
+                FlexFlatEnd = flatEndBox.Checked,
+                BranchDampers = damperBox.Checked,
                 SizeLabels = labelBox.Checked,
                 LabelHeight = labelHeight
             };

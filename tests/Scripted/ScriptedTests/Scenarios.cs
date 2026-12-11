@@ -414,6 +414,9 @@ namespace ScriptedTests
             // docs/DUCTLINE_SHOE_PLAN.md: lines 60 mm off each other on one centre line, shoe taps for the flexible-only branches (one drawn
             // at an angle), the main ending in a tee.
             new Scenario { Name = "ductline_shoe", Build = BuildDuctLineShoe },
+            // User request 11/12: the ductline_shoe drawing with a VCD at every branch (one branch too short for it) and flat ends on the
+            // flexible ducts; then HVACQTO counts the dampers.
+            new Scenario { Name = "ductline_vcd", Build = BuildDuctLineVcd },
 
             // HVACWATERSIZE (phase B2 of docs/SIZING_REVIEW_PLAN.md): a rough chilled water network (trunk, two taps, a fork, one
             // branch with a corner) with terminals read from a Water-FCU block (2.2 kW in its name), an AHU block (15 kw in its text),
@@ -542,6 +545,8 @@ namespace ScriptedTests
             // User request 10/12: many bend points, and a drawn polyline followed and erased; HVACQTO counts the centre line.
             new Scenario { Name = "flexduct_points", Build = b => b.ImportLayers(ScenarioBuilder.SupplyLayer) },
             new Scenario { Name = "flexduct_line", Build = BuildFlexLine },
+            // User request 11/12: the far end flat like the start.
+            new Scenario { Name = "flexduct_flat_end", Build = b => b.ImportLayers(ScenarioBuilder.SupplyLayer) },
             new Scenario { Name = "loadunits_reconnect", Build = BuildLoadUnitsDucted },
             // Plan P3: the Reach mm column (op set_reach) of HVACLOADUNITS: the supply diffuser of the draft assembly set 2500 mm from the unit, then commit.
             new Scenario { Name = "loadunits_reach", Build = BuildLoadUnitsDucted },
@@ -757,6 +762,12 @@ namespace ScriptedTests
             b.Line(ScenarioBuilder.RoughLayer, 7000, 60, 7600, -1000);
             b.Line(ScenarioBuilder.RoughLayer, 10000, 60, 10000, 1500);
             b.Line(ScenarioBuilder.RoughLayer, 10000, 60, 10000, -3000);
+        }
+
+        private static void BuildDuctLineVcd(ScenarioBuilder b)
+        {
+            BuildDuctLineShoe(b);
+            b.Line(ScenarioBuilder.RoughLayer, 1500, 0, 1500, -600);
         }
 
         // The first run (selected by a window) is 0,0 -> 3000,0; the second starts at 3100,60 and has a branch down at 5000.

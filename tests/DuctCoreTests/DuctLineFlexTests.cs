@@ -24,6 +24,8 @@ namespace DuctCoreTests
             Bullhead();
             FlexOnlyBranch();
             AngledFlexBranch();
+            Dampers();
+            DamperTooShort();
             Options();
         }
 
@@ -361,10 +363,115 @@ namespace DuctCoreTests
             });
         }
 
+        private static DuctLineSettings Damper(DuctLineSettings settings)
+        {
+            settings.BranchDampers = true;
+            return settings;
+        }
+
+        private static string Dampered(DuctLineRun run)
+        {
+            return run.Damper == null ? "none"
+                : DuctLineDamper.BlockName(run.Damper.Size) + " at " + P(run.Damper.Start) + " long " + run.Damper.Length.ToString("0.#");
+        }
+
+        // The VCD of a branch: right after the tap, the duct (rigid or flexible) starts after it (user request 11/12).
+        private static void Dampers()
+        {
+            Check.Case("dlf dampers", () =>
+            {
+                DuctLineCurve main = Curve(0, S600, 0, 0, 10000, 0);
+                DuctLineCurve rigidCurve = Curve(1, S300, 5000, 0, 5000, 2000);
+                DuctLinePlan plan = Plan(Damper(new DuctLineSettings()), main, rigidCurve);
+                DuctLineRun branch = plan.Runs.Single(r => r.StartsWithTap);
+                Check.Equal("dlf damper after the shoe", "VCD 300x300 at 5000,450 long 150", Dampered(branch));
+                Check.Equal("dlf damper direction", "0,1", P(branch.Damper.Direction));
+                Check.Equal("dlf damper centre", "5000,525", P(branch.Damper.Centre));
+                Check.Equal("dlf duct after the damper", "5000,600", P(branch.Result.Straights[0].Start));
+                Check.Near("dlf duct length after the damper", 1400, branch.Result.Straights[0].Length);
+                Check.True("dlf no damper on the main", plan.Runs.Single(r => !r.StartsWithTap).Damper == null);
+                Check.True("dlf dampers off", Plan(new DuctLineSettings(), main, rigidCurve).Runs.All(r => r.Damper == null));
+
+                // Rigid duct, then the flexible one.
+                branch = Plan(Damper(Flex(1000)), main, rigidCurve).Runs.Single(r => r.StartsWithTap);
+                Check.Equal("dlf damper before rigid and flexible", "VCD 300x300 at 5000,450 long 150", Dampered(branch));
+                Check.Near("dlf rigid length after the damper", 400, branch.Result.Straights.Sum(s => s.Length));
+
+                // All flexible: the damper has the diameter of the flexible duct and is as long as that.
+                DuctLineSettings flat = Damper(Flex(1000));
+                flat.FlexFlatEnd = true;
+                branch = Plan(flat, main, Curve(1, S300, 5000, 0, 5000, 1300)).Runs.Single(r => r.StartsWithTap);
+                Check.Equal("dlf round damper", "VCD D250 at 5000,425 long 250", Dampered(branch));
+                Check.Equal("dlf flexible duct after it", "5000,675 5000,1300", P(branch.Flex.Start) + " " + P(branch.Flex.End));
+                Check.True("dlf flat end passed on", branch.Flex.FlatEnd);
+
+                // The damper makes room: what is left after it is one flexible duct.
+                branch = Plan(Damper(Flex(1000)), main, Curve(1, S300, 5000, 0, 5000, 1600)).Runs.Single(r => r.StartsWithTap);
+                Check.Equal("dlf all flexible after the damper", "VCD D250 at 5000,425 long 250", Dampered(branch));
+                Check.Equal("dlf from the damper", "5000,675", P(branch.Flex.Start));
+
+                // Drawn at an angle.
+                branch = Plan(flat, main, Curve(1, S300, 5000, 0, 5600, 1200)).Runs.Single(r => r.StartsWithTap);
+                Check.Equal("dlf angled damper", "VCD D250 at 5000,425 long 250", Dampered(branch));
+                Check.Equal("dlf angled flexible after it", "5000,675 5600,1200", P(branch.Flex.Start) + " " + P(branch.Flex.End));
+                Check.True("dlf angled flat end", branch.Flex.FlatEnd);
+
+                // A tee at the end of the main, and a branch of a branch: every tap has its damper.
+                plan = Plan(Damper(new DuctLineSettings()), Curve(0, S600, 0, 0, 5000, 0), Curve(1, S400, 5000, 0, 5000, 6000),
+                    Curve(2, S400, 5000, 0, 5000, -3000), Curve(3, S300, 5000, 4000, 8000, 4000));
+                Check.Equal("dlf tee and sub-branch", "5000,-500 5000,500 5350,4000",
+                    string.Join(" ", plan.Runs.Where(r => r.Damper != null).OrderBy(r => r.Damper.Start.X).ThenBy(r => r.Damper.Start.Y).Select(r => P(r.Damper.Start))));
+                Check.False("dlf nothing reported", Reported(plan, "volume damper"));
+            });
+        }
+
+        private static void DamperTooShort()
+        {
+            Check.Case("dlf damper too short", () =>
+            {
+                DuctLineCurve main = Curve(0, S600, 0, 0, 10000, 0);
+
+                // 675 - 425 = 250 mm after the shoe: no room for the damper and 300 mm of flexible duct.
+                DuctLinePlan plan = Plan(Damper(Flex()), main, Curve(1, S300, 5000, 0, 5000, 900));
+                DuctLineRun branch = plan.Runs.Single(r => r.StartsWithTap);
+                Check.Equal("dlf short: none", "none", Dampered(branch));
+                Check.Equal("dlf short: the flexible duct from the shoe", "5000,425", P(branch.Flex.Start));
+                Check.True("dlf short: reported", Reported(plan, "too short for a volume damper"), string.Join("|", plan.Reports));
+
+                plan = Plan(Damper(Flex()), main, Curve(1, S300, 5000, 0, 5200, 900));
+                branch = plan.Runs.Single(r => r.StartsWithTap);
+                Check.Equal("dlf short angled: none", "none", Dampered(branch));
+                Check.True("dlf short angled: still drawn", branch.Flex != null);
+                Check.True("dlf short angled: reported", Reported(plan, "too short for a volume damper"));
+
+                // Rigid, 100 mm after the shoe.
+                plan = Plan(Damper(new DuctLineSettings()), main, Curve(1, S300, 5000, 0, 5000, 550));
+                branch = plan.Runs.Single(r => r.StartsWithTap);
+                Check.True("dlf short rigid: drawn", branch.Ok, branch.Error);
+                Check.Equal("dlf short rigid: none", "none", Dampered(branch));
+                Check.True("dlf short rigid: reported", Reported(plan, "too short for a volume damper"));
+
+                // Too short for its tap: not drawn, and nothing about the damper.
+                plan = Plan(Damper(new DuctLineSettings()), main, Curve(1, S300, 5000, 0, 5000, 350));
+                Check.False("dlf no room for the tap", plan.Runs.Single(r => r.StartsWithTap).Ok);
+                Check.False("dlf no room: no damper report", Reported(plan, "volume damper"));
+
+                // A sub-branch close to the tap: its shoe would stand on the damper.
+                plan = Plan(Damper(new DuctLineSettings()), main, Curve(1, S300, 5000, 0, 5000, 800, 5000, 4000), Curve(2, S300, 5000, 800, 8000, 800));
+                branch = plan.Runs.Single(r => r.StartsWithTap && r.TapOutward.Y > 0.5);
+                Check.Equal("dlf sub-branch too close: none", "none", Dampered(branch));
+                Check.True("dlf sub-branch has its own", plan.Runs.Single(r => r.StartsWithTap && r.TapOutward.X > 0.5).Damper != null);
+            });
+        }
+
         private static void Options()
         {
             Check.Case("dlf options round trip", () =>
             {
+                DuctLineOptions both = DuctLineOptions.Deserialize(new DuctLineOptions { FlexFlatEnd = true, BranchDampers = true }.Serialize());
+                Check.True("dlf flat end and dampers round trip", both.FlexFlatEnd && both.BranchDampers);
+                both = DuctLineOptions.Deserialize("flex_to_terminals=1\n");
+                Check.False("dlf flat end and dampers off by default", both.FlexFlatEnd || both.BranchDampers);
                 DuctLineOptions options = new DuctLineOptions { FlexToTerminals = true, FlexMm = 1200, FlexDiameter = 315.5 };
                 string text = options.Serialize();
                 Check.True("dlf serialize keys", text.Contains("flex_to_terminals=1") && text.Contains("flex_mm=1200")

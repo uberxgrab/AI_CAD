@@ -78,6 +78,54 @@ namespace HvacAiCadAddin.Ducts
         public double ContinueGap = 500;
         /// <summary>The shortest flexible duct (mm; AssemblyLibrary.MinFlexMm): a shorter straight end stays rigid.</summary>
         public double FlexMinMm = 300;
+        /// <summary>The far end of the flexible ducts is a flat cap like their start, instead of round (user request 11/12).</summary>
+        public bool FlexFlatEnd;
+        /// <summary>A volume damper (VCD) at every branch, right after its tap (user request 11/12).</summary>
+        public bool BranchDampers;
+    }
+
+    /// <summary>
+    /// The volume damper of a branch: one `VCD D250` / `VCD 500x300` block between the mouth of the tap and the branch's duct (rigid or
+    /// flexible), which starts after it, as in the user's template drawing.
+    /// </summary>
+    public sealed class DuctLineDamper
+    {
+        /// <summary>Length along the duct of a rectangular damper (mm; the template's VCD WxH blocks). A round one is as long as its diameter.</summary>
+        public const double RectLength = 150;
+
+        /// <summary>The centre of the face at the tap's mouth.</summary>
+        public Vec2 Start;
+        /// <summary>Unit vector along the branch, away from the main.</summary>
+        public Vec2 Direction;
+        public DuctSize Size;
+        public double Length { get { return LengthOf(Size); } }
+        public Vec2 Centre { get { return Start + Direction * (Length / 2); } }
+
+        public static double LengthOf(DuctSize size)
+        {
+            return size.IsRound ? size.Width : RectLength;
+        }
+
+        /// <summary>The template's block name: `VCD D250`, `VCD 500x300`.</summary>
+        public static string BlockName(DuctSize size)
+        {
+            return "VCD " + size.Label;
+        }
+
+        /// <summary>The symbol for the preview: the body and the blade.</summary>
+        public Outline[] Shapes()
+        {
+            double half = Size.Width / 2;
+            Vec2 side = Direction.Left, end = Start + Direction * Length;
+            Outline body = new Outline { Closed = true }, blade = new Outline { Closed = false };
+            body.Add(Start + side * half);
+            body.Add(end + side * half);
+            body.Add(end - side * half);
+            body.Add(Start - side * half);
+            blade.Add(Centre + (Size.IsRound ? side * (0.3 * Length) - Direction * (0.3 * Length) : side * (half + 50)));
+            blade.Add(Centre - (Size.IsRound ? side * (0.3 * Length) - Direction * (0.3 * Length) : side * (half + 50)));
+            return new[] { body, blade };
+        }
     }
 
     /// <summary>The straight flexible duct at the leaf end of a run (L5): from the end of the rigid duct to the leaf point.</summary>
@@ -90,6 +138,8 @@ namespace HvacAiCadAddin.Ducts
         /// <summary>The direction the duct leaves Start when that is not straight at End (off the axis, or from a square tap); else null.</summary>
         public Vec2? StartDir;
         public double Diameter;
+        /// <summary>The far end is drawn flat (DuctLineSettings.FlexFlatEnd).</summary>
+        public bool FlatEnd;
         /// <summary>Index in DuctLineNetwork.Terminals of the leaf.</summary>
         public int Terminal;
 
@@ -148,6 +198,10 @@ namespace HvacAiCadAddin.Ducts
         internal DuctSize FlexOnlySize;
         /// <summary>The flexible duct leaves the square tap and curves to a line drawn at an angle (S1 of docs/DUCTLINE_SHOE_PLAN.md).</summary>
         internal bool AngledFlex;
+        /// <summary>What the damper of the branch takes between the tap and the duct (mm; 0 = none).</summary>
+        internal double DamperMm;
+        /// <summary>The volume damper after the tap (BranchDampers, when the branch is long enough), else null.</summary>
+        public DuctLineDamper Damper;
         public RouteResult Result;
         public string Error;
         /// <summary>Pieces in the size of the duct before them, so a reducer starts clear of taps / inline diffusers (indices in Sizes; no
@@ -1181,6 +1235,8 @@ namespace HvacAiCadAddin.Ducts
                     passed.Add(new RunNode { Node = run.Points[0] }); // the joint: its reducer may go after the first branches too
                 List<KeyValuePair<Vec2, DuctSize>> taps = new List<KeyValuePair<Vec2, DuctSize>>();
                 bool merge = false;
+                bool turned = false;
+                double firstBlock = double.MaxValue; // from the run's start to the first tap / inline diffuser on its first straight
                 int lastNode = -1;
                 while (edge != null)
                 {
@@ -1239,8 +1295,20 @@ namespace HvacAiCadAddin.Ducts
                             // All flexible duct: a square tap on that side, and the duct curves from it to the end of the line.
                             Vec2 across = dir.Cross(outward) >= 0 ? dir.Left : -dir.Left;
                             Vec2 mouth = nodes[to] + across * (size.Width / 2 + DuctFittings.TapLead(flexible, settings.Fittings, size.IsRound));
-                            Vec2 rest = network.Terminals[leafTerminal[side.Other(to)]].Point - mouth;
-                            branch.AngledFlex = rest.Dot(across) > 0 && rest.Length >= settings.FlexMinMm && rest.Length <= settings.FlexMm + 1;
+                            Vec2 end = network.Terminals[leafTerminal[side.Other(to)]].Point;
+                            double damper = settings.BranchDampers ? DuctLineDamper.LengthOf(flexible) : 0;
+                            if (damper > 0 && AngledFits(end - mouth - across * damper, across, settings))
+                            {
+                                branch.AngledFlex = true;
+                                branch.DamperMm = damper;
+                            }
+                            else
+                            {
+                                branch.AngledFlex = AngledFits(end - mouth, across, settings);
+                                if (branch.AngledFlex && damper > 0)
+                                    ReportNoDamper(plan, nodes[to]);
+                            }
+
                             if (branch.AngledFlex)
                                 outward = across;
                         }
@@ -1258,7 +1326,9 @@ namespace HvacAiCadAddin.Ducts
                             {
                                 double rest = nodes[to].DistanceTo(nodes[side.Other(to)]) - size.Width / 2
                                     - DuctFittings.TapLead(flexible, settings.Fittings, size.IsRound);
-                                if (rest >= settings.FlexMinMm && rest <= settings.FlexMm + 1)
+                                double damper = settings.BranchDampers ? DuctLineDamper.LengthOf(flexible) : 0;
+                                if (rest - damper >= settings.FlexMinMm && rest - damper <= settings.FlexMm + 1
+                                    || rest >= settings.FlexMinMm && rest <= settings.FlexMm + 1)
                                     branch.FlexOnlySize = branchSize;
                             }
 
@@ -1319,6 +1389,9 @@ namespace HvacAiCadAddin.Ducts
                         }
                     }
 
+                    if (!turned && here.Upstream > 0)
+                        firstBlock = Math.Min(firstBlock, run.Points[0].DistanceTo(nodes[to]) - here.Upstream);
+                    turned = turned || straight == null || go != straight;
                     from = to;
                     edge = go;
                 }
@@ -1327,7 +1400,15 @@ namespace HvacAiCadAddin.Ducts
                 if (run.FlexOnlySize != null && run.Points[0].DistanceTo(run.Points[1])
                     - DuctFittings.TapLead(run.Sizes[0], settings.Fittings, run.TapMainRound) < settings.FlexMinMm)
                     run.Sizes[0] = run.FlexOnlySize;
+                if (settings.BranchDampers && run.StartsWithTap)
+                    run.DamperMm = DuctLineDamper.LengthOf(run.Sizes[0]);
                 CarrySizes(run, passed, settings, plan);
+                if (run.DamperMm > 0 && !DamperFits(run, firstBlock, leafTerminal.ContainsKey(lastNode), settings))
+                {
+                    run.DamperMm = 0;
+                    ReportNoDamper(plan, run.TapWallPoint);
+                }
+
                 List<ReducerShift> shifts = new List<ReducerShift>();
                 foreach (RunNode node in passed)
                 {
@@ -1337,6 +1418,18 @@ namespace HvacAiCadAddin.Ducts
 
                 ApplyShifts(run, shifts, settings, plan);
                 Solve(run, settings);
+                if (!run.Ok && run.DamperMm > 0)
+                {
+                    double damper = run.DamperMm;
+                    run.DamperMm = 0;
+                    run.Error = null;
+                    Solve(run, settings);
+                    if (run.Ok)
+                        ReportNoDamper(plan, run.TapWallPoint);
+                    else
+                        run.DamperMm = damper;
+                }
+
                 if (!run.Ok && run.Previous != null)
                 {
                     DuctLineOpenEnd previous = run.Previous;
@@ -1363,6 +1456,7 @@ namespace HvacAiCadAddin.Ducts
                 else
                 {
                     CheckTaps(run, taps, settings, plan);
+                    PlaceDamper(run, settings);
                     int terminal;
                     if (settings.FlexToTerminals && leafTerminal.TryGetValue(lastNode, out terminal))
                         AddFlex(run, terminal, network.Terminals[terminal].Point, network.FlexDiameterOf(terminal) ?? settings.FlexDiameter, settings, plan);
@@ -1377,6 +1471,56 @@ namespace HvacAiCadAddin.Ducts
             if (!plan.Ok && plan.Error == null)
                 plan.Error = "No run could be drawn.";
             return plan;
+        }
+
+        /// <summary>An angled flexible branch: the rest from the mouth to the end goes away from the main and is as long as a flexible duct.</summary>
+        private static bool AngledFits(Vec2 rest, Vec2 across, DuctLineSettings settings)
+        {
+            return rest.Dot(across) > 0 && rest.Length >= settings.FlexMinMm && rest.Length <= settings.FlexMm + 1;
+        }
+
+        /// <summary>
+        /// Whether the branch is long enough for its damper: the run solves with it (or does not solve without it either), it ends before the
+        /// first tap / inline diffuser of the branch, and a straight branch to a diffuser still has its flexible duct.
+        /// </summary>
+        private static bool DamperFits(DuctLineRun run, double firstBlock, bool endsAtLeaf, DuctLineSettings settings)
+        {
+            if (run.Points.Count < 2 || run.Sizes.Count != run.Points.Count - 1)
+                return true;
+            double taken = DuctFittings.TapLead(run.Sizes[0], settings.Fittings, run.TapMainRound) + run.DamperMm;
+            if (firstBlock - taken < -1e-6)
+                return false;
+            if (settings.FlexToTerminals && endsAtLeaf && run.Sizes.Count == 1)
+            {
+                double rest = run.Points[0].DistanceTo(run.Points[1]) - taken;
+                if (rest < settings.FlexMinMm - 1e-6 && rest + run.DamperMm >= settings.FlexMinMm - 1e-6)
+                    return false;
+            }
+
+            if (SolveLists(run, run.Points, run.Sizes, settings).Ok)
+                return true;
+            double damper = run.DamperMm;
+            run.DamperMm = 0;
+            bool without = SolveLists(run, run.Points, run.Sizes, settings).Ok;
+            run.DamperMm = damper;
+            return !without;
+        }
+
+        private static void PlaceDamper(DuctLineRun run, DuctLineSettings settings)
+        {
+            if (!(run.DamperMm > 0))
+                return;
+            run.Damper = new DuctLineDamper
+            {
+                Start = run.TapWallPoint + run.TapOutward * DuctFittings.TapLead(run.Sizes[0], settings.Fittings, run.TapMainRound),
+                Direction = run.TapOutward, Size = run.Sizes[0]
+            };
+        }
+
+        private static void ReportNoDamper(DuctLinePlan plan, Vec2 at)
+        {
+            plan.Reports.Add("The branch at " + Format(at) + " is too short for a volume damper: it is drawn without one.");
+            plan.ReportPoints.Add(at);
         }
 
         private static void Solve(DuctLineRun run, DuctLineSettings settings)
@@ -1398,7 +1542,7 @@ namespace HvacAiCadAddin.Ducts
             input.Points.AddRange(points);
             input.Sizes.AddRange(sizes);
             if (run.StartsWithTap)
-                input.StartLead = DuctFittings.TapLead(sizes[0], settings.Fittings, run.TapMainRound);
+                input.StartLead = DuctFittings.TapLead(sizes[0], settings.Fittings, run.TapMainRound) + run.DamperMm;
             if (run.Previous != null)
             {
                 input.PreviousSize = run.Previous.Size;
@@ -1706,7 +1850,8 @@ namespace HvacAiCadAddin.Ducts
             bool off = drawnEnd.DistanceTo(leaf) > 1;
             run.Flex = new DuctLineFlex
             {
-                Start = start, End = off ? drawnEnd : leaf, StartDir = off ? last.Direction : (Vec2?)null, Diameter = diameter, Terminal = terminal
+                Start = start, End = off ? drawnEnd : leaf, StartDir = off ? last.Direction : (Vec2?)null, Diameter = diameter,
+                FlatEnd = settings.FlexFlatEnd, Terminal = terminal
             };
         }
 
@@ -1726,16 +1871,18 @@ namespace HvacAiCadAddin.Ducts
         {
             int leaf = leafTerminal.ContainsKey(edge.A) ? edge.A : edge.B;
             DuctSize size = Flexible(network, leafTerminal, leaf, settings);
-            Vec2 mouth = run.TapWallPoint + run.TapOutward * DuctFittings.TapLead(size, settings.Fittings, run.TapMainRound);
+            Vec2 mouth = run.TapWallPoint
+                + run.TapOutward * (DuctFittings.TapLead(size, settings.Fittings, run.TapMainRound) + run.DamperMm);
             run.Points.Add(mouth);
             run.Sizes.Add(size);
+            PlaceDamper(run, settings);
             run.Flows.Add(edge.Flow);
             run.Curves.Add(edge.Curve);
             run.Result = new RouteResult { Ok = true };
             run.Flex = new DuctLineFlex
             {
                 Start = mouth, StartDir = run.TapOutward, End = network.Terminals[leafTerminal[leaf]].Point,
-                Diameter = size.Width, Terminal = leafTerminal[leaf]
+                Diameter = size.Width, FlatEnd = settings.FlexFlatEnd, Terminal = leafTerminal[leaf]
             };
         }
 
@@ -1823,6 +1970,10 @@ namespace HvacAiCadAddin.Ducts
         public double LabelHeight = 150;
         /// <summary>Continue an existing duct whose open end is near the start (N3 of docs/DUCTLINE_OFFSET_PLAN.md).</summary>
         public bool ContinueExisting = true;
+        /// <summary>The far end of the flexible ducts is flat like their start (off: round).</summary>
+        public bool FlexFlatEnd;
+        /// <summary>A volume damper (VCD) at every branch (off by default).</summary>
+        public bool BranchDampers;
 
         public const double MinFlexMm = 300;
         public const double MaxFlexMm = 3000;
@@ -1862,7 +2013,9 @@ namespace HvacAiCadAddin.Ducts
                 + "\nflex_diameter=" + FlexDiameter.ToString("R", CultureInfo.InvariantCulture)
                 + "\nsize_labels=" + (SizeLabels ? "1" : "0")
                 + "\nlabel_height=" + LabelHeight.ToString("R", CultureInfo.InvariantCulture)
-                + "\ncontinue=" + (ContinueExisting ? "1" : "0") + "\n";
+                + "\ncontinue=" + (ContinueExisting ? "1" : "0")
+                + "\nflex_flat_end=" + (FlexFlatEnd ? "1" : "0")
+                + "\nbranch_dampers=" + (BranchDampers ? "1" : "0") + "\n";
         }
 
         private static string OneLine(string value)
@@ -1924,6 +2077,12 @@ namespace HvacAiCadAddin.Ducts
                         break;
                     case "continue":
                         options.ContinueExisting = value != "0";
+                        break;
+                    case "flex_flat_end":
+                        options.FlexFlatEnd = value == "1";
+                        break;
+                    case "branch_dampers":
+                        options.BranchDampers = value == "1";
                         break;
                     case "label_height":
                         if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out number)

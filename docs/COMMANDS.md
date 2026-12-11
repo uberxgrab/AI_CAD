@@ -312,6 +312,8 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
   carry no neck size); layer from the air layer of the followed line, else of the picked object, else `[Supply/Return]`; picks in any UCS; tag
   `HVACAI_UNITPART` [room][unit][flex][x<n>] (the picked part's / unit's room and unit, else "" / 0; draft tag in an open review); test mode
   `HVACFLEXDUCT.settings` (start, bend..., end or line; diameter, role). Scenarios `flexduct_points`, `flexduct_line`; manual T82, T125.
+  Far end (11/12, `docs/DUCTLINE_VCD_PLAN.md`): keyword `[Flat]` / `[Round]` at every prompt, remembered in the session, first round; flat = a cap like the start's
+  (5 n + 9 vertices), kept by every redraw. Test key `end_shape=flat`, scenario `flexduct_flat_end`, manual T135.
   The prompts keep `AppendKeywordsToMessage` at its default: set to false, AutoCAD hides the `[keywords]`; text after them is never shown (10/12).
   Flex length (05/12): each diffuser moves along the flow axis only (local +Y supply, -Y return), never sideways; all diffusers of a role stand at the same local Y (`AssemblyPlacer.RoleRows`): the candidate nearest the unit makes the most splayed flex equal the target, the others are shorter; if the shortest flex would be under 300 mm the row moves out until it is 300 (the others exceed the target, warning "cách đều máy"). Diffusers more than `RowGapMm` (1000 mm) apart along the axis form separate rows (big IDU samples spread diffusers along a long duct: one row would stretch flexes to 10+ m). A flex drawn with more sideways run than the target stays at its run. `AssemblyFit.ChordShortenedBy` bisects the target so the outermost row moves back by the excess.
   `HVACLOADUNITS`: op `move_part` {id, index, part, x, y} (a draft
@@ -404,6 +406,10 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
   - Calculated sides are multiples of 100 mm ("Duct size step" in the sizing dialog, 50 possible; also `HVACMEPRISER`).
   - Lines of one straight part up to the weld tolerance off each other go on one centre line, from the fan side (`AlignStraights`); branches keep their line.
   - Tests `DuctLineTests`, `DuctLineFlexTests`, `DuctNetworkSizingTests`, scenario `ductline_shoe`; manual T132-T134.
+- `HVACDUCTLINE` dampers and flat flexible duct ends (F1-F3, 11/12, `docs/DUCTLINE_VCD_PLAN.md`), both dialog checkboxes, off at first, not in `propose_ductline`:
+  - "Volume damper (VCD) at every branch": the template's `VCD D<n>` / `VCD <W>x<H>` (a missing size is made alike, `DuctDamperWriter`) right after each tap, the duct
+    starts after it; tagged as a `vcd` part of no unit, so `HVACQTO` counts it. A branch too short for it is drawn without one and reported.
+  - "Flat end at the diffuser, like the start": for every flexible duct of the run. Tests `DuctLineFlexTests`, scenario `ductline_vcd`; manual T136-T137.
 - `HVACSTRETCH`: works in AutoCAD and (by hand) ZWCAD.
 
 ## `HVACSTRETCH` design decisions

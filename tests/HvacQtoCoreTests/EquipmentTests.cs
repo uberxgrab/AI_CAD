@@ -280,6 +280,7 @@ namespace HvacQtoCoreTests
             Describe("u6 return box with a variant suffix", Part("Ra box 400x500x300", "box", "return"), "Hộp gió hồi 400 x 500 x 300 mm", "cái");
             Describe("u6 air box takes its role from the layer", Part("Air box-500x1700x500", "box", "supply"), "Hộp gió cấp 500 x 1700 x 500 mm", "cái");
             Describe("u6 VCD with a diameter", Part("VCD D350", "vcd", "supply"), "Van điều chỉnh lưu lượng gió (VCD) Ø350 mm", "cái");
+            Describe("u6 rectangular VCD of HVACDUCTLINE", Part("VCD 500x300", "vcd", "supply"), "Van điều chỉnh lưu lượng gió (VCD) 500 x 300 mm", "cái");
             Describe("u6 VCD without a size", Part("HVAC_VCD", "vcd", "return"), "Van điều chỉnh lưu lượng gió (VCD)", "cái");
             Describe("u6 supply diffuser", Part("Supply Air Diffuser", "diffuser", "supply"), "Miệng gió cấp Supply Air Diffuser", "cái");
             Describe("u6 diffuser size from its dynamic state", new TakeoffBlockInput("Supply Air Diffuser") { Part = new TakeoffUnitPartInput("diffuser", "supply") }

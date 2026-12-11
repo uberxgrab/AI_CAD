@@ -1,0 +1,5 @@
+; HVACFLEXDUCT with a flat far end (flexduct_flat_end.settings), 300 mm of D250; then HVACQTO counts the centre line.
+HVACFLEXDUCT
+HVACQTO
+ALL
+
