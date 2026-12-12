@@ -195,11 +195,20 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
   stays open per tick) and "Hien tat ca"; the hidden ones are kept by column NAME in `%APPDATA%\HvacAiCadAddin\HVACLOADUNITS.settings`
   (`hidden_columns=wall,gapalong`; `LoadUnitsColumnSettings` in `ReviewPalette.cs`; unknown names ignored, unreadable file = all visible;
   test mode reads `HVACAI_TEST_SETTINGS` only and never writes). Hidden columns keep their edits (`review_edit`, Commit).
-- `HVACQTO`: also counts `HVACAI_MEPRISER` riser blocks (R3) and the unit-families output (U6: units of 9 families, local
+- `HVACQTO`: also counts `HVACAI_MEPRISER` riser blocks (R3) and the unit-families output (U6: units of 9 families, 10 since `FCU-CES` 12/12, local
   outdoor units, assembly boxes / grilles / VCDs, flexible duct length).
 - `HVACPLACEUNITS`: since U3a (02/12) any of 9 families per room (wall units on the WC / exterior wall, ducted units with the
   assembly cloned from the template, tag `HVACAI_UNITPART`). Verified headless on both CADs (`units`, `units_wall`,
   `units_ducted`); T68-T69.
+- `FCU-CES` (12/12), the 10th family: Daikin VRV ceiling-suspended `FCU-CES-3.6 / 7.1 / 11.2 / 14.1 / 15.5 kW` (FXHQ32MAVE, 63MAVE,
+  100MAVE, FXHQ125AVM, 140AVM; index 32 / 63 / 100 / 125 / 140; selection by the kW of the block name, so 14.1 and 15.5, not 14 / 16).
+  `UnitCatalog.VrvCeiling`: Mount CeilingSuspended, base point at the middle of the back edge, body 960-1590 x 681 (y = -681..0, front
+  -Y), no assembly; placed back to the chosen wall by `UnitWalls.PlaceBacked` like `IU-AP-TRAN`, at the non-wall default of 2000 mm
+  (reduced in a shallow room; `wall_mm` / the dialog's Wall mm set it). `HVACLOADUNITS` Model list = the five kW, pinned by the index.
+  `HVACQTO`: "Dàn lạnh VRV áp trần Inverter n kW", bộ. `HVACROUTEDRAFT` default rule `FCU-CES`: both ports at the insertion point,
+  no direction (ASSUMPTION; wall units have no rule). `HVACPLACEODU` / `HVACREFRIG` / `HVACDRAIN` read an untagged block by its name
+  as before (14.1 kW rounds up to index 140); units placed by the commands carry their index in `HVACAI_PLACED`. Scenario
+  `units_ceiling_vrv` (both CADs); T138.
 - `HVACLOADUNITS` (05/12): the Model cell lists `auto` + the models of THAT row's family (`LoadUnitsModel.ModelChoices`, `LoadUnitsRowView.Models`, per-cell Items in `LoadUnitsPalette.Fill`), not only the project default's; a label maps to its pin key through the row's family; `set_family` already resets the pin to auto (T90).
 - `HVACLOADUNITS` multi-row edit (07/12): the grid has `MultiSelect`; an edit of one cell of a selected row (F2, typing, a drop-down, or a plain click on an editable cell of a row already in a multi-row selection, `MultiEditGrid` / `KeepSelectionClick`) goes to that column of every selected row: the text is parsed once, each row gets its own op, rows with a read-only cell or without that Model / Var. entry are skipped, status "Edited X rows, skipped Y."; all ops go through `LoadUnitsApp.Batch` into ONE queued write (one `HVACREVIEWDO`, one `U`), and the next fill keeps every selected row. `review_edit` already runs inside one bridge command (one undo group) and is unchanged. ReviewSpike checks "D1 multi"; manual T114.
 - `HVACLOADUNITS`: since U3b (02/12) Family / Var. / Flex mm columns, ducted drafts with `HVACAI_UNITPARTDRAFT` parts

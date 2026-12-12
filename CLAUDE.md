@@ -52,7 +52,7 @@ Tầng 0 (no AI; ezdxf + shapely): `tcvn3.py`, `arch_extract.py`, `unit_profiles
 - `hosts/`: `setup-ai-hosts.ps1 [-Target] [-Claude] [-Codex] [-WriteCodexConfig]` builds the AI host folder (default `C:\Users\Admin\HVAC_AI_HOST`, outside the repo: Vietnamese brief generated from `mcp_server.py`, read-only permissions, `/hvac`) for Claude Code and OpenAI Codex; plan `docs/AI_HOSTS_PLAN.md`; test `tests/test_ai_hosts.py`.
 - `docs/`: `SESSION_HANDOFF.md` (past sessions, user decisions, setup on a new machine; read when resuming), `AI_MCP_PLAN.md`
   (4-phase AI plan), `PHASE2_PLAN.md` (named-pipe bridge; steps 1-7 done), `SIZING_REVIEW_PLAN.md` (duct/pipe sizing and the
-  review windows, complete), `MEP_RISER_PLAN.md` (`HVACMEPRISER`, complete), `UNIT_FAMILIES_PLAN.md` (9 indoor-unit families and
+  review windows, complete), `MEP_RISER_PLAN.md` (`HVACMEPRISER`, complete), `UNIT_FAMILIES_PLAN.md` (10 indoor-unit families and
   their assemblies, complete; open options in section 6), `AI_HOSTS_PLAN.md` (`hosts/`), `AI_BRIDGE_GUIDE.md` (Vietnamese user
   guide), `MANUAL_TESTS.md` (Vietnamese checklist of every manual test owed, by priority), `COMMANDS.md`, `TESTING.md`.
   `.claude/agents/research.md`: read-only `research` subagent (treats this file as authoritative).
@@ -107,7 +107,7 @@ The add-in registers these commands in `cad_addin/src/`:
 | `HVACCTRLWIRE` | Control wires from a thermostat to many units, parallel offsets from one template route. |
 | `HVACROOMS` | Rooms from a selected floor plan and ticked wall layers (separate python.exe); default is the review window. |
 | `HVACLOAD` | Area x W/m² x safety factor per room (PLACEHOLDER table); writes `HVACAI_LOAD` xdata and a CSV. |
-| `HVACPLACEUNITS` | Chooses indoor units of 9 families per room from the load and places them (ducted units with template assemblies, `HVACAI_UNITPART`). |
+| `HVACPLACEUNITS` | Chooses indoor units of 10 families per room from the load and places them (ducted units with template assemblies, `HVACAI_UNITPART`). |
 | `HVACFLEXDUCT` | Flexible ducts as the template's zigzag (`FlexDuctCore`): start + many bend points with a live preview, or `[Line]` follows a drawn line and erases it; `HVACQTO` counts the centre line (scenarios pass on both CADs 10/12; manual T82, T125). |
 | `HVACROUTEDRAFT` | Rough orthogonal trees from units to a target or shaft (unit port offsets are ASSUMPTIONS unless picked); every mode leaves a port straight along its direction for 500 mm (dialog) and goes round the unit (10/12; manual T126); mode "line" joins the units to a trunk the user picks (erased on Yes) or draws (10/12; manual T127). |
 | `HVACPLACEODU` | Places the VRV outdoor unit for selected indoor units (6-60 HP, above 24 HP as the template's 2-3 module blocks with one label), or one plan-view outdoor unit per local indoor unit. |
@@ -139,7 +139,7 @@ manually. Counts and history: `docs/TESTING.md` ("Latest counts").
    - `docs/SIZING_REVIEW_PLAN.md` (sizing and review windows): complete.
    - `docs/MEP_RISER_PLAN.md` (`HVACMEPRISER`): R1-R4 done.
    - `docs/AI_EDIT_FLEX_PLAN.md` (AI edits, flex ducts): P1-P4 done (old P4 dropped by the user); left: P5 = the one full two-CAD run on machine Admin; scenarios `loadunits_reach`, `loadunits_keep_diffusers`, `bridge_review_hand_*` not run; manual T84-T89.
-   - `docs/UNIT_FAMILIES_PLAN.md` (9 unit families): U1-U6 done, milestone run passed; left: manual T68-T73, T81.
+   - `docs/UNIT_FAMILIES_PLAN.md` (unit families): U1-U6 done, milestone run passed; 12/12 a 10th family `FCU-CES` (VRV ceiling-suspended, scenario `units_ceiling_vrv` passes on both CADs); left: manual T68-T73, T81, T138.
    - `docs/UNIT_SPACING_PLAN.md` (unit spacing): S0-S7 done; left: S8 scenarios + S9 two-CAD run on machine Admin; manual T92-T98.
    - `docs/REVIEW_REOPEN_PLAN.md` (`HVACREVIEW` reopen): V1-V5 done; left: scenarios `review_reopen`, `review_reopen_cancel`, `bridge_rooms_reopen`, `bridge_rooms_reopen_cancel`, `bridge_rooms_reopen_refused` not run; manual T99-T101.
    - `docs/ROOM_ORDER_PLAN.md` (room order, floor ids): O0-O5 done; left: regenerate scripted expectations with `R<n>` / `U<n>` ids on machine Admin; manual T107-T112.

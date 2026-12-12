@@ -185,7 +185,7 @@ Gõ `U` một lần sau mỗi bước là bỏ đúng bước đó (ví dụ sau
 > "Đặt dàn cho các phòng đã chọn; phòng ngủ R1 dùng máy giấu trần FCU-DUCT, cụm 2 miệng gió, ống mềm 1,5 m; còn lại cassette."
 
 Copilot gọi `propose_units` hoặc `propose_load_units` với `family` (họ chung, mặc định cassette `FCU-CAS`) và `rooms` = id phòng + họ
-(`FCU-CAS`, `FCU-WALL`, `FCU-DUCT`, `IU-CAS`, `IU-WALL`, `IU-DUCT`, `IU-AP-TRAN`, `IU-TU-DUNG`, `IDU`), `variant` (số miệng gió cấp của cụm
+(`FCU-CAS`, `FCU-WALL`, `FCU-DUCT`, `FCU-CES` (VRV áp trần), `IU-CAS`, `IU-WALL`, `IU-DUCT`, `IU-AP-TRAN`, `IU-TU-DUNG`, `IDU`), `variant` (số miệng gió cấp của cụm
 mẫu) và `flex_mm` (ống mềm 300-3000 mm). Không nêu thì lấy hồ sơ của loại phòng. Bạn vẫn quyết định trong CAD: Yes/No (`propose_units`) hoặc cửa sổ
 duyệt (`propose_load_units`, các cột Family / Var. / Flex đã điền sẵn).
 

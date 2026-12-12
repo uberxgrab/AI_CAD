@@ -1670,3 +1670,13 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 - Ghi chú:
 
 - Các bước và mong đợi: (1) Ô "Flat end at the diffuser, like the start" mờ khi chưa tích "Flexible duct to diffusers". (2) Tích cả hai: mọi ống mềm có đầu phẳng ở miệng gió. (3) Lần chạy sau nhớ lựa chọn; `HVACFLEXDUCT` không bị đổi theo.
+
+## Phần 28. Họ dàn lạnh thứ 10 `FCU-CES` (VRV áp trần, 12/12)
+
+### T138. `FCU-CES` trong `HVACPLACEUNITS`, `HVACLOADUNITS` và `HVACQTO` (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: bản sao `TPL` mới (có các block `FCU-CES-3.6 / 7.1 / 11.2 / 14.1 / 15.5 kW`), vài phòng `HVAC-ROOM` đã có tải (`HVACLOAD`), một phòng ngủ giáp WC.
+- Các bước và mong đợi: (1) `HVACPLACEUNITS`: ô "Unit block" và cột "Family" có `FCU-CES` ngay sau `FCU-DUCT`; ô "Largest unit" mờ khi chọn `FCU-CES` (họ này dùng mọi model). (2) Chọn `FCU-CES` cho phòng ngủ, OK, xem preview, Yes: block `FCU-CES-n kW` thật của bản mẫu (không phải khung chữ X tạm), lưng máy quay về tường giáp WC, mặt máy quay vào phòng, cách tường 2000 mm như `IU-AP-TRAN` (phòng nông hơn thì sát lại, có cảnh báo); ô "Wall mm" = 0 thì lưng máy sát tường. Phòng tải 12-14,5 kW chọn 14.1 kW, 14,6-15,5 kW chọn 15.5 kW. (3) `HVACLOADUNITS`: đổi Family của một dòng sang `FCU-CES`: dàn nháp đổi thành `FCU-CES`; cột Model liệt kê đúng 3.6, 7.1, 11.2, 14.1, 15.5 kW; ghim 15.5 kW, Commit: block `FCU-CES-15.5 kW`, `HVACAI_PLACED` có chỉ số 140. (4) `HVACQTO` trên các dàn vừa đặt: dòng "Dàn lạnh VRV áp trần Inverter n kW", đơn vị "bộ", nằm cùng nhóm các dàn lạnh, đếm đúng số. (5) `HVACROUTEDRAFT` chế độ "Connection port of the block": ống gas / nước ngưng dừng đúng điểm chèn (giữa cạnh lưng, đây là GIẢ ĐỊNH), không có đoạn thẳng 500 mm ra khỏi cổng; bảng quy tắc cổng có dòng `FCU-CES` (máy đã lưu bảng quy tắc riêng thì phải tự thêm dòng này). `U` một lần hủy mỗi lệnh.
+- Đã kiểm tự động: catalog, chọn theo kW, ghim theo chỉ số, đặt dựa lưng (`UnitCoreTests`, `LoadCoreTests`), mô tả `HVACQTO` (`HvacQtoCoreTests`), quy tắc cổng (`RouteCoreTests`), kịch bản `units_ceiling_vrv` (hai CAD, kèm `HVACQTO`).
