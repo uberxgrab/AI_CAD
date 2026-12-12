@@ -978,6 +978,26 @@ namespace LoadCoreTests
             Check.Equal("empty family: the project default", null, PlanOk(model, new LoadUnitsOp { Op = "set_family", Id = "R1", Family = "" }).Row.Family);
             string error;
             Check.True("an unknown family is refused", model.Plan(new LoadUnitsOp { Op = "set_family", Id = "R1", Family = "nope" }, out error) == null);
+            // 12/12: the VRV ceiling-suspended family; its Model list is the five FCU-CES blocks, pinned by the Daikin index, no assembly
+            LoadUnitsEdit cesEdit = PlanOk(model, new LoadUnitsOp { Op = "set_family", Id = "R1", Family = "fcu-ces" });
+            Check.Equal("FCU-CES family set (catalog spelling)", "FCU-CES", cesEdit.Row.Family);
+            Check.True("the choice is a FCU-CES block", cesEdit.Row.Choice != null && cesEdit.Row.Choice.Model.BlockName.StartsWith("FCU-CES-"));
+            List<KeyValuePair<int, string>> cesList = LoadUnitsModel.ModelChoices(UnitCatalog.VrvCeiling);
+            Check.Equal("FCU-CES Model list", "3.6 kW,7.1 kW,11.2 kW,14.1 kW,15.5 kW", string.Join(",", cesList.Select(m => m.Value)));
+            Check.Equal("FCU-CES pin keys are the Daikin indexes", "32,63,100,125,140", string.Join(",", cesList.Select(m => m.Key.ToString())));
+            Check.True("a FCU-CES pin key is a FCU-CES model", model.ModelOf(125, UnitCatalog.VrvCeiling).BlockName == "FCU-CES-14.1 kW");
+            Check.False("FCU-CES has no assembly", LoadUnitsModel.IsAssemblyFamily(UnitCatalog.VrvCeiling));
+            string r1FamilyWas = model.Find("R1").Family;
+            model.Find("R1").Family = "FCU-CES";
+            model.Compute(model.Find("R1"));
+            Check.True("variant of a FCU-CES row is refused", model.Plan(new LoadUnitsOp { Op = "set_variant", Id = "R1", Variant = "2" }, out error) == null);
+            Check.True("flex of a FCU-CES row is refused", model.Plan(new LoadUnitsOp { Op = "set_flex", Id = "R1", Value = 1500 }, out error) == null);
+            LoadUnitsEdit cesModel = PlanOk(model, new LoadUnitsOp { Op = "set_model", Id = "R1", Model = 15.5 });
+            Check.Equal("FCU-CES model by kW 15.5 pins index 140", 140, cesModel.Row.PinIndex);
+            Check.True("FCU-CES model 16 kW is refused with the list", model.Plan(new LoadUnitsOp { Op = "set_model", Id = "R1", Model = 16.0 }, out error) == null
+                && error != null && error.Contains("14.1, 15.5 kW"));
+            model.Find("R1").Family = r1FamilyWas;
+            model.Compute(model.Find("R1"));
 
             // the manual Model list is per row's family (default FCU-WALL, a row set to FCU-DUCT lists up to 28 kW)
             model.Settings.Family = UnitCatalog.VrvWall.Name;

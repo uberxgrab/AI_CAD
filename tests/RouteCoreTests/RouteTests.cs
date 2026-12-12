@@ -583,6 +583,14 @@ namespace RouteCoreTests
                 Check.Equal(cassette + ": drain leaves along -X", "-X", d.DrainDir);
             }
 
+            // 12/12: the VRV ceiling-suspended FCU-CES-n kW connects at the insertion point (assumption), no leaving direction (back on the wall)
+            PortRule ces = RoutePorts.Find(rules, "FCU-CES-14.1 kW");
+            Check.True("FCU-CES has a default rule", ces != null && ces.Pattern == "FCU-CES");
+            Check.True("FCU-CES: both ports at the insertion point", ces != null && ces.RefrigX == 0 && ces.RefrigY == 0 && ces.DrainX == 0 && ces.DrainY == 0);
+            Check.True("FCU-CES: no leaving direction", ces != null && ces.RefrigDir == "" && ces.DrainDir == "");
+            Check.True("FCU-CES default rule is valid", ces != null && PortRule.Parse(ces.Format()) != null);
+            Check.True("the VRV wall unit still has no rule", RoutePorts.Find(rules, "FCU - WALL - 2.8 kW") == null);
+
             rules.Add(new PortRule { Pattern = "FCU-CAS-16", RefrigX = 1, RefrigY = 2, DrainX = 3, DrainY = 4 });
             Check.Equal("longest pattern wins", "FCU-CAS-16", RoutePorts.Find(rules, "FCU-CAS-16 kW").Pattern);
 

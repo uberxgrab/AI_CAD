@@ -103,6 +103,7 @@ class UnitProfileTests(Base):
                 match = re.search(r"\b" + ident + r"\b[^;]*?Name = \"([^\"]+)\"", source, re.S)
             names[ident] = match.group(1)
         self.assertEqual(tuple(names.values()), units.FAMILY_NAMES)
+        self.assertEqual(units.family_name("fcu-ces"), "FCU-CES")  # VRV ceiling-suspended, 12/12
 
     def test_file_layout_is_stable_and_read(self):
         text = self.file.read_text(encoding="utf-8")

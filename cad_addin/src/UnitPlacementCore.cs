@@ -209,6 +209,24 @@ namespace HvacAiCadAddin.Units
             }
         };
 
+        /// <summary>
+        /// `FCU-CES-n kW`: Daikin VRV ceiling-suspended units (FXHQ32MAVE / 63MAVE / 100MAVE, FXHQ125AVM / 140AVM; blocks added to the template
+        /// by the user 12/12, not dynamic, no attributes). Base point at the middle of the back edge, body y = -681..0, front towards -Y (as
+        /// `FCU - WALL - n kW`), so it is placed back on the wall by UnitWalls.PlaceBacked like IU-AP-TRAN, with the same default wall distance (UnitGrid.DefaultWallMm(false)). The kW is the one in the block name (user decision
+        /// 12/12: 14.1 and 15.5, not the 14.0 / 16.0 of the other families); the index is the one of the model code.
+        /// </summary>
+        public static readonly UnitFamily VrvCeiling = new UnitFamily
+        {
+            Name = "FCU-CES", System = UnitSystem.Vrv, Mount = UnitMount.CeilingSuspended, Width = 1590, Height = 681, CentreY = -340.5,
+            BasePoint = "middle of the back edge, body y = -681..0",
+            Models = new[]
+            {
+                M(32, 3.6, "FCU-CES-3.6 kW", 960, 681, 0, -340.5), M(63, 7.1, "FCU-CES-7.1 kW", 1160, 681, 0, -340.5),
+                M(100, 11.2, "FCU-CES-11.2 kW", 1400, 681, 0, -340.5), M(125, 14.1, "FCU-CES-14.1 kW", 1590, 681, 0, -340.5),
+                M(140, 15.5, "FCU-CES-15.5 kW", 1590, 681, 0, -340.5)
+            }
+        };
+
         /// <summary>Capacities of the local `IU-` blocks (the template has no other sizes).</summary>
         private static readonly double[] LocalKw = { 5.0, 6.0, 7.1, 10.0, 12.5, 14.0 };
 
@@ -310,7 +328,7 @@ namespace HvacAiCadAddin.Units
         /// <summary>Every family of the catalog, VRV first.</summary>
         public static readonly UnitFamily[] AllFamilies =
         {
-            Cassette, VrvWall, VrvDucted, LocalCassette, LocalWall, LocalDucted, LocalCeiling, LocalFloor, Packaged
+            Cassette, VrvWall, VrvDucted, VrvCeiling, LocalCassette, LocalWall, LocalDucted, LocalCeiling, LocalFloor, Packaged
         };
 
         /// <summary>The family of a name (case-insensitive); the cassette when unknown.</summary>

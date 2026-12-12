@@ -129,7 +129,7 @@ namespace HvacAiCadAddin.Commands
             Text = "HVACROUTEDRAFT: draft routes to the units";
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(600, 735);
+            ClientSize = new Size(600, 750);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
@@ -179,12 +179,13 @@ namespace HvacAiCadAddin.Commands
             {
                 Text = "Offsets are in the block's own coordinates (before scale, rotation and mirroring). The longest "
                     + "matching block-name part wins; blocks without a rule end at the insertion point. The template "
-                    + "cassettes (FCU-CAS) connect at the insertion point, leaving -X. A pipe leaves straight along its "
+                    + "cassettes (FCU-CAS) connect at the insertion point, leaving -X; the ceiling-suspended FCU-CES "
+                    + "at the insertion point with no direction (an assumption). A pipe leaves straight along its "
                     + "direction for the length above, then runs on or turns aside, never back through the unit. The "
                     + "power wire always ends at the insertion point.",
                 AutoSize = false,
                 Width = 560,
-                Height = 78,
+                Height = 92,
                 Margin = new Padding(3, 3, 3, 3)
             };
             AddWide(main, portNote);

@@ -1,0 +1,92 @@
+{
+ "scenario": "units_ceiling_vrv",
+ "about": "HVACPLACEUNITS with family FCU-CES (units_ceiling_vrv.settings; VRV ceiling-suspended, added 12/12), then HVACQTO on everything. The plan of units_wall: R1 bedroom 5.94 kW, R2 WC without load (a neighbour only, 200 mm of wall behind R1's east edge), R3 office 3 kW. R1: FCU-CES-7.1 kW (index 63; 3.6 x 1.03 < 5.94), on the east wall (shared with the WC), front to the west (block rotation 270); the default wall distance of a non-wall family is 2000 mm (as IU-AP-TRAN), so the back edge (the base point, body y = -681..0) is 2000 mm off the wall: insertion (3000, 2000). R3: FCU-CES-3.6 kW (index 32), no WC neighbour: the longest exterior wall is the north one (y = 8200), centred on x = 2500, rotation 0, back edge 2000 mm below it: insertion (2500, 6200). Blocks on EIA_1 MECHANICAL EQUIPMENT, HVACAI_PLACED [room][index][kW][1][1]. HVACQTO: one row per capacity, 'Dàn lạnh VRV áp trần Inverter n kW', unit bộ.",
+ "checks": [
+  {
+   "name": "R1: one FCU-CES-7.1 kW backed to the WC (east) wall at 2000 mm, facing west",
+   "where": {
+    "type": "INSERT",
+    "block": "FCU-CES-7.1 kW",
+    "layer": "EIA_1 MECHANICAL EQUIPMENT",
+    "pos": [
+     3000,
+     2000,
+     0
+    ],
+    "rot": 270,
+    "xdata": {
+     "HVACAI_PLACED": [
+      "R1",
+      63,
+      7.1,
+      1,
+      1
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "R3: one FCU-CES-3.6 kW backed to the longest exterior (north) wall at 2000 mm",
+   "where": {
+    "type": "INSERT",
+    "block": "FCU-CES-3.6 kW",
+    "layer": "EIA_1 MECHANICAL EQUIPMENT",
+    "pos": [
+     2500,
+     6200,
+     0
+    ],
+    "rot": 0,
+    "xdata": {
+     "HVACAI_PLACED": [
+      "R3",
+      32,
+      3.6,
+      1,
+      1
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "the WC (R2, no load) got no unit: only two INSERTs",
+   "where": {
+    "type": "INSERT"
+   },
+   "count": 2
+  },
+  {
+   "name": "rooms unchanged: 3 outlines, 3 labels, 2 units",
+   "where": {},
+   "count": 8
+  }
+ ],
+ "xml_checks": [
+  {
+   "name": "1 VRV ceiling-suspended unit 3.6 kW",
+   "sheet": "DIEU HOA THONG GIO",
+   "row": [
+    null,
+    "Dàn lạnh VRV áp trần Inverter 3.6 kW",
+    null,
+    null,
+    "bộ",
+    1
+   ]
+  },
+  {
+   "name": "1 VRV ceiling-suspended unit 7.1 kW",
+   "sheet": "DIEU HOA THONG GIO",
+   "row": [
+    null,
+    "Dàn lạnh VRV áp trần Inverter 7.1 kW",
+    null,
+    null,
+    "bộ",
+    1
+   ]
+  }
+ ]
+}

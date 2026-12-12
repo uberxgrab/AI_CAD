@@ -14,7 +14,7 @@ from pathlib import Path
 PROFILES_PATH = Path(__file__).resolve().parent.parent / "unit_profiles.json"
 
 # UnitCatalog.AllFamilies of cad_addin/src/UnitPlacementCore.cs, VRV first (the cassette is the default family).
-FAMILY_NAMES = ("FCU-CAS", "FCU-WALL", "FCU-DUCT", "IU-CAS", "IU-WALL", "IU-DUCT", "IU-AP-TRAN", "IU-TU-DUNG", "IDU")
+FAMILY_NAMES = ("FCU-CAS", "FCU-WALL", "FCU-DUCT", "FCU-CES", "IU-CAS", "IU-WALL", "IU-DUCT", "IU-AP-TRAN", "IU-TU-DUNG", "IDU")
 MIN_FLEX_MM = 300.0
 MAX_FLEX_MM = 3000.0
 MAX_OFFSET_MM = 5000.0

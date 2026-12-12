@@ -263,6 +263,10 @@ namespace HvacQtoCoreTests
             Describe("u6 VRV wall", Unit("FCU - WALL - 2.8 kW", "FCU-WALL", 2.8), "Dàn lạnh VRV treo tường Inverter 2.8 kW", "bộ");
             Describe("u6 VRV ducted", Unit("FCU-7.1 kW", "FCU-DUCT", 7.1), "Dàn lạnh VRV giấu trần nối ống gió Inverter 7.1 kW", "bộ");
             Describe("u6 VRV cassette keeps its text", Unit("FCU-CAS-16 kW", "FCU-CAS", 16), "Dàn lạnh VRV Cassette âm trần Inverter 16 kW", "bộ");
+            // 12/12: the VRV ceiling-suspended family, kW as in the block name
+            Describe("VRV ceiling-suspended", Unit("FCU-CES-7.1 kW", "FCU-CES", 7.1), "Dàn lạnh VRV áp trần Inverter 7.1 kW", "bộ");
+            Describe("VRV ceiling-suspended 14.1", Unit("FCU-CES-14.1 kW", "FCU-CES", 14.1), "Dàn lạnh VRV áp trần Inverter 14.1 kW", "bộ");
+            Describe("VRV ceiling-suspended 15.5", Unit("FCU-CES-15.5 kW", "FCU-CES", 15.5), "Dàn lạnh VRV áp trần Inverter 15.5 kW", "bộ");
             Describe("u6 local cassette", Unit("IU-CAS 5.0 kW", "IU-CAS", 5.0), "Dàn lạnh cục bộ Cassette âm trần 5 kW", "bộ");
             Describe("u6 local wall by kW", Unit("HVAC-WALL MOUNTED UNIT FOR SCHEMATIC", "IU-WALL", 3.5), "Dàn lạnh cục bộ treo tường 3.5 kW", "bộ");
             Describe("u6 local wall by visibility", Unit("HVAC-WALL MOUNTED UNIT FOR SCHEMATIC", "IU-WALL", 0, 0, "9000/12000 btu/h"),
@@ -301,6 +305,21 @@ namespace HvacQtoCoreTests
                         "Hộp gió cấp 500 x 800 x 400 mm", "Miệng gió cấp Supply Air Diffuser" },
                     result.EquipmentRows.Select(row => row.Description));
                 Check.True("u6 every row counts two", result.EquipmentRows.All(row => row.Count == 2));
+            });
+
+            Check.Case("FCU-CES rows sort with the other indoor units, not with the other equipment", () =>
+            {
+                TakeoffResult result = Blocks(
+                    new TakeoffBlockInput("X-1"), Unit("FCU-CES-14.1 kW", "FCU-CES", 14.1), Unit("FCU-CES-14.1 kW", "FCU-CES", 14.1),
+                    new TakeoffBlockInput("ODU-10 HP"), Unit("FCU-7.1 kW", "FCU-DUCT", 7.1), new TakeoffBlockInput("FCU-CAS-2.8 kW"));
+                List<string> rows = result.EquipmentRows.Select(row => row.Description).ToList();
+                int ces = rows.IndexOf("Dàn lạnh VRV áp trần Inverter 14.1 kW");
+                Check.True("the FCU-CES row is there", ces >= 0, string.Join(" | ", rows));
+                Check.Equal("the outdoor unit first", "Dàn nóng ODU 10 HP", rows[0]);
+                Check.Equal("the generic block last", "X-1", rows[rows.Count - 1]);
+                Check.True("FCU-CES between them, among the indoor units", ces > 0 && ces < rows.Count - 1, string.Join(" | ", rows));
+                Check.Equal("FCU-CES counts two sets", 2, (int)result.EquipmentRows[ces].Count);
+                Check.Equal("FCU-CES unit", "bộ", result.EquipmentRows[ces].Unit);
             });
 
             Check.Case("u6 a REC_ duct part is a duct, not an equipment row", () =>

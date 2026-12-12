@@ -3522,13 +3522,18 @@ namespace HvacAiCadAddin.Routes
         /// have a 950 x 950 body, x = 0..950 and y = -475..475 in block coordinates; the base point (0, 0), the middle of the body's
         /// -X edge, is the pipe connection (user answer 06/12; a pipe stub is drawn toward -X). So both the refrigerant and the drain
         /// port are at the insertion point, pipes leaving along -X. Change them in the dialog.
+        /// FCU-CES-n kW (VRV ceiling-suspended, added 12/12): refrigerant and drain at the insertion point, the middle of the back edge
+        /// (an ASSUMPTION, user decision 12/12: the real FXHQ connections are not drawn in the block). The back edge is on the wall, so no
+        /// leaving direction is given (out of the back is into the wall, out of the front through the body); like the wall units, which
+        /// have no rule, the pipe simply ends at the insertion point.
         /// </summary>
         public static List<PortRule> DefaultRules()
         {
             return new List<PortRule>
             {
                 new PortRule { Pattern = "FCU-CAS", RefrigX = 0, RefrigY = 0, RefrigDir = "-X", DrainX = 0, DrainY = 0, DrainDir = "-X" },
-                new PortRule { Pattern = "IU-CAS", RefrigX = 0, RefrigY = 0, RefrigDir = "-X", DrainX = 0, DrainY = 0, DrainDir = "-X" }
+                new PortRule { Pattern = "IU-CAS", RefrigX = 0, RefrigY = 0, RefrigDir = "-X", DrainX = 0, DrainY = 0, DrainDir = "-X" },
+                new PortRule { Pattern = "FCU-CES", RefrigX = 0, RefrigY = 0, RefrigDir = "", DrainX = 0, DrainY = 0, DrainDir = "" }
             };
         }
 

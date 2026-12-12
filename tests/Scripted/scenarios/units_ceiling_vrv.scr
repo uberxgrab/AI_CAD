@@ -1,0 +1,6 @@
+; HVACPLACEUNITS with family FCU-CES (units_ceiling_vrv.settings): VRV ceiling-suspended units back to the WC wall and to the longest exterior wall, then HVACQTO on everything.
+HVACPLACEUNITS
+Yes
+HVACQTO
+ALL
+

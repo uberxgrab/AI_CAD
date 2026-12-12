@@ -1135,8 +1135,39 @@ namespace UnitCoreTests
 
         private static void FamilyCatalog()
         {
-            Check.Equal("nine families", 9, UnitCatalog.AllFamilies.Length);
-            Check.Equal("dialogs offer every family", 9, UnitCatalog.Families.Length);
+            Check.Equal("ten families (FCU-CES added 12/12)", 10, UnitCatalog.AllFamilies.Length);
+            Check.Equal("dialogs offer every family", 10, UnitCatalog.Families.Length);
+            Check.True("FCU-CES comes after FCU-DUCT (VRV families together)",
+                Array.IndexOf(UnitCatalog.AllFamilies, UnitCatalog.VrvCeiling) == Array.IndexOf(UnitCatalog.AllFamilies, UnitCatalog.VrvDucted) + 1);
+            UnitFamily ces = UnitCatalog.VrvCeiling;
+            Check.Equal("FCU-CES name", "FCU-CES", ces.Name);
+            Check.True("FCU-CES found by name", ReferenceEquals(UnitCatalog.TryFind("fcu-ces"), ces));
+            Check.Equal("FCU-CES is VRV", UnitSystem.Vrv, ces.System);
+            Check.Equal("FCU-CES is ceiling-suspended", UnitMount.CeilingSuspended, ces.Mount);
+            Check.False("FCU-CES offers every model (no max index)", ces.UsesMaxIndex);
+            Check.Equal("FCU-CES models", 5, ces.Models.Length);
+            string[] cesBlocks = { "FCU-CES-3.6 kW", "FCU-CES-7.1 kW", "FCU-CES-11.2 kW", "FCU-CES-14.1 kW", "FCU-CES-15.5 kW" };
+            int[] cesIndex = { 32, 63, 100, 125, 140 };
+            double[] cesKw = { 3.6, 7.1, 11.2, 14.1, 15.5 };
+            double[] cesWidth = { 960, 1160, 1400, 1590, 1590 };
+            for (int i = 0; i < 5; i++)
+            {
+                UnitModel m = ces.Models[i];
+                Check.Equal("FCU-CES block " + i, cesBlocks[i], m.BlockName);
+                Check.Equal("FCU-CES index " + cesBlocks[i], cesIndex[i], m.Index);
+                Check.Near("FCU-CES kW " + cesBlocks[i], cesKw[i], m.Kw);
+                Check.Near("FCU-CES width " + cesBlocks[i], cesWidth[i], ces.WidthOf(m));
+                Check.Near("FCU-CES depth " + cesBlocks[i], 681, ces.HeightOf(m));
+                Check.Near("FCU-CES centre x " + cesBlocks[i], 0, ces.CentreXOf(m));
+                Check.Near("FCU-CES centre y (back edge at y = 0) " + cesBlocks[i], -340.5, ces.CentreYOf(m));
+                Check.True("FCU-CES block maps to its family " + i, ReferenceEquals(UnitCatalog.FamilyOfBlock(cesBlocks[i]), ces));
+                Check.True("FCU-CES pin key is the Daikin index " + i, UnitCatalog.PinKeyOf(m) == cesIndex[i] && ReferenceEquals(UnitCatalog.ModelOfPin(ces, cesIndex[i]), m));
+            }
+            Check.Equal("FCU-CES kW list", "3.6, 7.1, 11.2, 14.1, 15.5 kW", UnitCatalog.KwListText(ces));
+            Check.True("FCU-CES 14.1 by kW", ReferenceEquals(UnitCatalog.ModelOfKw(ces, 14.1), ces.Models[3]));
+            Check.True("FCU-CES 14.0 is none (the block says 14.1)", UnitCatalog.ModelOfKw(ces, 14.0) == null);
+            UnitFamily cesLocal;
+            Check.True("not a local unit (no local outdoor pairing)", LocalOutdoorLayout.Identify("FCU-CES-7.1 kW", 0, out cesLocal) == null && cesLocal == null);
             Check.True("the cassette is the first (default) family", ReferenceEquals(UnitCatalog.Families[0], UnitCatalog.Cassette));
             Check.True("every name is found", UnitCatalog.AllFamilies.All(f => ReferenceEquals(UnitCatalog.TryFind(f.Name), f)));
             Check.True("unknown name has no family", UnitCatalog.TryFind("nope") == null);
@@ -1210,6 +1241,24 @@ namespace UnitCoreTests
             // 100000 BTUH = 29.31 kW, with the 3 percent tolerance it covers up to 30.19 kW.
             Check.Equal("packaged 31 kW is 120000", "IDU-120000 BTUH", UnitSelector.Choose(31.0, UnitCatalog.Packaged, s, 0).Model.BlockName);
             Check.True("packaged 70 kW is undersized", UnitSelector.Choose(70.0, UnitCatalog.Packaged, new UnitSettings { MaxUnitsPerRoom = 1 }, 0).Undersized);
+            // FCU-CES (12/12): selection by the kW of the block name, 14.1 and 15.5 included
+            UnitFamily ces = UnitCatalog.VrvCeiling;
+            Check.Equal("FCU-CES 3.0 kW is 3.6", "FCU-CES-3.6 kW", UnitSelector.Choose(3.0, ces, s, 0).Model.BlockName);
+            Check.Equal("FCU-CES 5.0 kW is 7.1", "FCU-CES-7.1 kW", UnitSelector.Choose(5.0, ces, s, 0).Model.BlockName);
+            Check.Equal("FCU-CES 12.0 kW is 14.1", "FCU-CES-14.1 kW", UnitSelector.Choose(12.0, ces, s, 0).Model.BlockName);
+            Check.Equal("FCU-CES 14.5 kW is 14.1 (3 percent tolerance: 14.52)", "FCU-CES-14.1 kW", UnitSelector.Choose(14.5, ces, s, 0).Model.BlockName);
+            Check.Equal("FCU-CES 14.6 kW is 15.5", "FCU-CES-15.5 kW", UnitSelector.Choose(14.6, ces, s, 0).Model.BlockName);
+            Check.Equal("FCU-CES 15.5 kW is 15.5, one unit", 1, UnitSelector.Choose(15.5, ces, s, 0).Units);
+            Check.Equal("FCU-CES 20 kW needs two", 2, UnitSelector.Choose(20.0, ces, s, 0).Units);
+            Check.Equal("FCU-CES 20 kW: two 11.2", "FCU-CES-11.2 kW", UnitSelector.Choose(20.0, ces, s, 0).Model.BlockName);
+            Check.Equal("FCU-CES ignores a low max index", "FCU-CES-15.5 kW",
+                UnitSelector.Choose(15.0, ces, new UnitSettings { MaxIndex = 50 }, 0).Model.BlockName);
+            UnitChoice cesPin = UnitSelector.ChoosePinned(20.0, ces, s, UnitCatalog.ModelOfPin(ces, 125), 0);
+            Check.True("FCU-CES pinned index 125: two 14.1 kW", cesPin.Units == 2 && cesPin.Model.BlockName == "FCU-CES-14.1 kW" && !cesPin.Undersized);
+            Check.True("FCU-CES as the project default", ReferenceEquals(UnitCatalog.FamilyFor(null, new UnitSettings { Family = "FCU-CES" }), ces));
+            Check.True("FCU-CES settings round trip", UnitSettings.Deserialize(new UnitSettings { Family = "FCU-CES" }.Serialize()).Family == "FCU-CES");
+            string cesError;
+            Check.True("FCU-CES settings are valid", new UnitSettings { Family = "FCU-CES" }.IsValid(out cesError));
             UnitSettings wall = new UnitSettings { Family = "FCU-WALL" };
             Check.True("project default family", ReferenceEquals(UnitCatalog.FamilyFor(null, wall), UnitCatalog.VrvWall));
             Check.True("room family wins", ReferenceEquals(UnitCatalog.FamilyFor("FCU-DUCT", wall), UnitCatalog.VrvDucted));
@@ -2346,6 +2395,31 @@ namespace UnitCoreTests
             // a ceiling / floor family is backed the same way
             PlacedUnitPose floor = UnitWalls.PlaceBacked(south, UnitCatalog.LocalFloor, UnitCatalog.LocalFloor.Models[0], 1)[0];
             Check.Near("floor-standing unit: half its depth in front of the wall", 300, floor.Y, 1e-6);
+            // FCU-CES (12/12): back on the wall like FCU-WALL, base point at the middle of the back edge
+            UnitFamily ces = UnitCatalog.VrvCeiling;
+            UnitModel ces141 = ces.Models[3];
+            PlacedUnitPose cp = UnitWalls.PlaceBacked(south, ces, ces141, 1)[0];
+            double[] cat = UnitPlacer.InsertionPoint(cp, ces, ces141);
+            Check.Near("FCU-CES centred on the edge", 2500, cat[0], 1e-6);
+            Check.Near("FCU-CES back on the wall: insertion y is the wall", 0, cat[1], 1e-6);
+            Check.Near("FCU-CES body centre half its depth in front", 340.5, cp.Y, 1e-6);
+            Check.Near("FCU-CES front into the room: rotation 180 on the south wall", Math.PI, Math.Abs(cp.Rotation), 1e-9);
+            PlacedUnitPose cWest = UnitWalls.PlaceBacked(west, ces, ces141, 1)[0];
+            double[] cWestAt = UnitPlacer.InsertionPoint(cWest, ces, ces141);
+            Check.Near("FCU-CES west wall: insertion x on the wall", 0, cWestAt[0], 1e-6);
+            Check.Near("FCU-CES west wall: centred", 2000, cWestAt[1], 1e-6);
+            List<PlacedUnitPose> cTwo = UnitWalls.PlaceBacked(south, ces, ces141, 2);
+            Check.Near("FCU-CES two units: a quarter of the edge", 1250, cTwo[0].X, 1e-6);
+            Check.False("four 1590 mm units on 5000 mm do not fit", UnitWalls.PlaceBacked(south, ces, ces141, 4)[0].Fits);
+            // the default wall distance is the one of the other non-wall families (IU-AP-TRAN): 2000, reduced in a shallow room
+            UnitSettings d = new UnitSettings();
+            Check.Near("FCU-CES default wall distance as IU-AP-TRAN", d.WallFor(UnitCatalog.LocalCeiling), d.WallFor(ces));
+            Check.Near("FCU-CES default wall distance 2000", 2000, d.WallFor(ces));
+            PlacedUnitPose cOff = UnitWalls.PlaceBacked(south, ces, ces141, 1, 2000, 0, 0, 0, room)[0];
+            Check.Near("FCU-CES 2000 off the wall", 2000 + 340.5, cOff.Y, 1e-6);
+            PlacedUnitPose cShallow = UnitWalls.PlaceBacked(south, ces, ces141, 1, 2000, 0, 0, 0, Rect(0, 0, 5000, 2200))[0];
+            Check.Near("FCU-CES shallow room: wall distance reduced", 2200 - 340.5, cShallow.Y, 1e-6);
+            Check.True("FCU-CES shallow room warns", cShallow.Warning.Contains("khoang cach tuong giam con 1519 mm"), cShallow.Warning);
         }
 
         private static void CassetteGridCase()

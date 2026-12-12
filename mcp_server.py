@@ -505,8 +505,8 @@ def propose_units(max_kw: float | None = None, max_units: int | None = None, cle
     load within tolerance_pct (default 3), split into equal units above max_kw (default 16 kW, index 140) up to
     max_units (default 6), placed wall_mm (= clearance, non-ducted) from the walls; CAD previews them and the user answers
     Yes/No there (one undo group; earlier units of the same rooms are replaced). Values not passed keep the dialog's
-    remembered ones. family = the project default unit family (FCU-CAS cassette, FCU-WALL, FCU-DUCT, IU-CAS, IU-WALL,
-    IU-DUCT, IU-AP-TRAN, IU-TU-DUNG, IDU; default the dialog's, the cassette); rooms = [{room: id, family, variant,
+    remembered ones. family = the project default unit family (FCU-CAS cassette, FCU-WALL, FCU-DUCT, FCU-CES
+    ceiling-suspended VRV, IU-CAS, IU-WALL, IU-DUCT, IU-AP-TRAN, IU-TU-DUNG, IDU; default the dialog's, the cassette); rooms = [{room: id, family, variant,
     flex_mm}] gives a room its own family, and for a ducted / packaged unit the assembly variant (1, 2, ...; default the
     room type's profile) and the flexible duct length (300-3000 mm); also model (unit kW of the room's family, e.g. 7.1; smaller
     than the load = placed with a warning), units (count), offset_mm (ducted unit to wall), wall_mm / gap_along_mm / gap_across_mm / gap_back_mm / rows / row_facing (this room's spacing, see below) and reach_mm (300-30000: distance
@@ -795,12 +795,11 @@ Làm việc trên bản vẽ ĐANG MỞ trong CAD (cầu nối AI):
       (committed = đã ghi tải + dàn, mới sang bước d). Không có đường Yes/No cho tool này (review=false bị từ chối):
       muốn Yes/No thì dùng propose_loads rồi propose_units.
    c2. Họ dàn lạnh theo phòng: propose_units / propose_load_units nhận family (họ chung: FCU-CAS cassette, FCU-WALL,
-      FCU-DUCT, IU-CAS, IU-WALL, IU-DUCT, IU-AP-TRAN, IU-TU-DUNG, IDU) và rooms=[room, family, variant, flex_mm] cho từng
+      FCU-DUCT, FCU-CES, IU-CAS, IU-WALL, IU-DUCT, IU-AP-TRAN, IU-TU-DUNG, IDU) và rooms=[room, family, variant, flex_mm] cho từng
       phòng (máy giấu trần: variant = số miệng gió cấp, flex_mm = ống mềm 300-3000 mm; không nêu thì lấy hồ sơ của loại
       phòng). Người dùng vẫn quyết định trong CAD (Yes/No hoặc cửa sổ duyệt). get_unit_profiles xem hồ sơ từng loại phòng
       (bedroom, living, office, meeting, corridor, other); set_unit_profile(room_type, family, variant, flex_mm, offset_mm,
-      reach_mm + bố trí)
-      sửa file unit_profiles.json trong kho (nói rõ với người dùng; áp dụng cho lần đặt kế tiếp, không làm lại dàn đã đặt).
+      reach_mm + bố trí) sửa file unit_profiles.json trong kho (nói rõ với người dùng; áp dụng cho lần đặt kế tiếp, không làm lại dàn đã đặt).
       Theo từng phòng (chỉ lần gọi này): propose_loads rooms=[room, type, w_per_m2]; propose_units rooms thêm model (kW của
       họ dàn), units, offset_mm, reach_mm (khoảng cách máy tới miệng gió cấp xa nhất, 300-30000 mm: kéo dài ống gió cứng
       trước, rồi ống mềm, trong giới hạn phòng; trong cửa sổ duyệt là op set_reach, cột Reach mm); propose_load_units nhận

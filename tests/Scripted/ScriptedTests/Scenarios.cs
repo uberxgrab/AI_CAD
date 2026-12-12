@@ -471,6 +471,8 @@ namespace ScriptedTests
             // it. units_wall (HVACPLACEUNITS.settings family=IU-WALL) puts the local wall units on the WC wall and on the longest exterior
             // wall; units_ducted (family=FCU-DUCT) places a ducted unit with its assembly cloned from the template, in a bigger bedroom.
             new Scenario { Name = "units_wall", Build = BuildUnitFamilies },
+            // 12/12: the same plan with the VRV ceiling-suspended family FCU-CES (backed like IU-AP-TRAN, default wall distance 2000), then HVACQTO.
+            new Scenario { Name = "units_ceiling_vrv", Build = BuildUnitFamilies },
             new Scenario { Name = "units_ducted", Build = BuildDuctedRoom },
             new Scenario { Name = "units_ducted_shallow", Build = BuildDuctedShallowRoom },
             // UNIT_FACING_PLAN F4: two rows (rows=2, maxindex=50) with row_facing face / back in the bedroom of units_ducted; cassettes back to back.

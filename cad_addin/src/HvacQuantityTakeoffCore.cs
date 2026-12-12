@@ -998,6 +998,7 @@ namespace HvacAiCadAddin.Takeoff
                 case "FCU-CAS": kind = "Dàn lạnh VRV Cassette âm trần Inverter"; break;
                 case "FCU-WALL": kind = "Dàn lạnh VRV treo tường Inverter"; break;
                 case "FCU-DUCT": kind = "Dàn lạnh VRV giấu trần nối ống gió Inverter"; break;
+                case "FCU-CES": kind = "Dàn lạnh VRV áp trần Inverter"; break;
                 case "IU-CAS": kind = "Dàn lạnh cục bộ Cassette âm trần"; break;
                 case "IU-WALL": kind = "Dàn lạnh cục bộ treo tường"; break;
                 case "IU-DUCT": kind = "Dàn lạnh cục bộ giấu trần nối ống gió"; break;
