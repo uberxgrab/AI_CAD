@@ -256,8 +256,11 @@ below were checked on 2026-11-28 by `tests\Zw\run-zw-tests.ps1`; "unverified" is
 
 - **A read transaction left without `Commit` (10/12, `flexduct_line`).** `HvacFlexDuct.CurveAt` returned from inside its
   `StartOpenCloseTransaction` without `Commit`; the next transaction of the command drew the duct, erased the line and committed, yet on ZWCAD
-  the drawing was back as before when the command ended (AutoCAD kept the result). `Commit` before the return fixed it. Not every such place fails
-  (`HvacRouteDraft.LineVertices` passes `routedraft_line`), but commit read transactions before leaving them.
+  the drawing was back as before when the command ended (AutoCAD kept the result). `Commit` before the return fixed it. 12/12, the same cause one command later: `HvacRouteDraft.LineVertices`
+  (the picked trunk) never committed; `routedraft_line` still passed (its dump comes right after the command, and a plain command such as
+  `-LAYER` keeps the drafts), but on ZWCAD the next dialog that opened (the settings of `HVACREFRIG`) undid the whole `HVACROUTEDRAFT` result:
+  drafts gone, the picked trunk back, and `HVACREFRIG` stopped on the pipes it had selected (`eWasErased`; the user saw "Object reference not
+  set"). `Commit` fixed it. Rule: commit every transaction before leaving it, read-only ones too. Audit: `docs/ZW_COMMIT_AUDIT_PLAN.md`.
 
 ## Scripted end-to-end tests
 

@@ -765,6 +765,9 @@ namespace HvacAiCadAddin.Commands
                         vertices.Add(new Vec2(p.X, p.Y));
                     }
                 }
+
+                // ZWCAD: without it the drafts written later were undone as soon as a dialog opened (HVACREFRIG, 12/12; docs/TESTING.md)
+                transaction.Commit();
             }
 
             return vertices;
