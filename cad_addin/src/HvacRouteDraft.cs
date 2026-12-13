@@ -323,6 +323,10 @@ namespace HvacAiCadAddin.Commands
                     Describe(set.Kind), r.Polylines.Count, r.TotalLength / 1000.0, Farthest(r) / 1000.0, r.ModeUsed,
                     r.CellSizeUsed > 0 ? string.Format(CultureInfo.InvariantCulture, ", {0:0} mm cells, cost {1:0}",
                         r.CellSizeUsed, r.RouteCost) : ""));
+                if (r.FacingCrosses > 0)
+                    log(string.Format(CultureInfo.InvariantCulture,
+                        "\n  {0} pair(s) of facing units joined at one cross (at most {1:0} mm apart along the trunk; the wire ends inside each block on the cross).",
+                        r.FacingCrosses, settings.CrossToleranceMm));
                 foreach (string warning in r.Warnings)
                     log("\n  Warning: " + warning);
             }
@@ -386,7 +390,14 @@ namespace HvacAiCadAddin.Commands
         {
             List<Vec2> touch = units.ConvertAll(u => u.Insertion);
             foreach (RouteDraftSet set in sets)
+            {
                 touch.AddRange(set.Points);
+                foreach (Vec2 end in set.Ends)
+                {
+                    if (!touch.Contains(end))
+                        touch.Add(end);
+                }
+            }
             // The handles let a new run replace the branches that end at an earlier port of the same unit.
             List<string> handles = units.ConvertAll(u => u.Id.IsNull ? "" : u.Id.Handle.ToString());
             int trunks, lockedTrunks;
