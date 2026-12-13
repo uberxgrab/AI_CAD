@@ -571,6 +571,19 @@ namespace BridgeCoreTests
             Check.True("kinds left out stay unset (the dialog's remembered ticks apply)", a.Kinds == null && a.Mode == null && !a.MinStub.HasValue);
             Check.Near("point x", 1, a.Point[0]);
             Check.True("pick_ports left out stays unset (none)", a.PickPorts == null);
+            Check.True("cross_tolerance_mm left out stays unset (the remembered value applies)", !a.CrossToleranceMm.HasValue);
+
+            // cross_tolerance_mm: 0..1000, anything else refused before the request is queued.
+            foreach (string value in new[] { "0", "300", "1000", "250.5" })
+            {
+                Check.Equal("cross_tolerance_mm " + value, "ack", Answer(hub, "propose_routes", "{\"target\":\"shaft\",\"cross_tolerance_mm\":" + value + "}"));
+                Check.Near("cross_tolerance_mm " + value + " parsed", double.Parse(value, System.Globalization.CultureInfo.InvariantCulture),
+                    BridgeJson.FromJson<BridgeRoutesArgs>("{\"cross_tolerance_mm\":" + value + "}").CrossToleranceMm.Value);
+            }
+
+            foreach (string value in new[] { "-1", "1001", "-0.5", "\"abc\"" })
+                Check.Equal("cross_tolerance_mm " + value + " refused", "bad_args", Code(hub, "propose_routes", "{\"cross_tolerance_mm\":" + value + "}"));
+            Check.Contains("cross_tolerance_mm message", Answer(hub, "propose_routes", "{\"cross_tolerance_mm\":2000}"), "cross_tolerance_mm must be between 0 and 1000");
 
             // pick_ports: none / missing / all, anything else refused before the request is queued.
             foreach (string value in new[] { "none", "missing", "all" })

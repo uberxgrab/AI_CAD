@@ -2708,6 +2708,9 @@ namespace HvacAiCadAddin.Bridge
         /// <summary>The shortest stub the target gets (mm).</summary>
         [DataMember(Name = "min_stub", EmitDefaultValue = false)] public double? MinStub;
 
+        /// <summary>Power wire: facing units this close along the trunk (mm, 0..1000) meet at one cross; left out = the remembered value (default 300).</summary>
+        [DataMember(Name = "cross_tolerance_mm", EmitDefaultValue = false)] public double? CrossToleranceMm;
+
         public const string PickPortsNone = "none";
         public const string PickPortsMissing = "missing";
         public const string PickPortsAll = "all";
@@ -3215,6 +3218,8 @@ namespace HvacAiCadAddin.Bridge
                 return "port_mode must be port or insertion.";
             if (args.MinStub.HasValue && !(Finite(args.MinStub.Value) && args.MinStub.Value >= 0 && args.MinStub.Value <= 20000))
                 return "min_stub must be between 0 and 20000 mm.";
+            if (args.CrossToleranceMm.HasValue && !(Finite(args.CrossToleranceMm.Value) && args.CrossToleranceMm.Value >= 0 && args.CrossToleranceMm.Value <= 1000))
+                return "cross_tolerance_mm must be between 0 and 1000 mm.";
             if (args.PickPorts != null && Array.IndexOf(PickPortsValues, args.PickPorts) < 0)
                 return "pick_ports must be none, missing or all.";
             return null;

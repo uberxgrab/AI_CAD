@@ -1300,7 +1300,8 @@ def _target_args(name: str, value, out: dict) -> None:
 
 def propose_routes(kinds: list[str] | None = None, target="pick", route_mode: str | None = None,
                    port_mode: str | None = None, min_stub: float | None = None, drain_target=None, power_target=None,
-                   session: int | None = None, mode: str | None = None, progress=None, pick_ports: str | None = None) -> dict:
+                   session: int | None = None, mode: str | None = None, progress=None, pick_ports: str | None = None,
+                   cross_tolerance_mm: float | None = None) -> dict:
     """HVACROUTEDRAFT on the unit blocks the user selected: rough orthogonal trees to the target ("pick": the user picks
     it in CAD; "shaft": the nearest HVACROOMS shaft; or [x, y]; route_mode "line": the user picks or draws the trunk), preview + Yes/No in CAD (one undo group). pick_ports =
     none | missing | all: the user picks the ports of each selected model (without a rule / every model) in CAD first."""
@@ -1308,6 +1309,7 @@ def propose_routes(kinds: list[str] | None = None, target="pick", route_mode: st
         pick_ports = str(pick_ports).strip().lower()
         if pick_ports not in PICK_PORTS:
             raise CadToolError("pick_ports must be \"none\", \"missing\" or \"all\".")
+    cross_tolerance_mm = _range("cross_tolerance_mm", cross_tolerance_mm, 0, 1000)
     mode = privacy.effective_mode(mode)
     sess = _session(session)
     args: dict = {}
@@ -1322,6 +1324,8 @@ def propose_routes(kinds: list[str] | None = None, target="pick", route_mode: st
         args["port_mode"] = port_mode
     if min_stub is not None:
         args["min_stub"] = float(min_stub)
+    if cross_tolerance_mm is not None:
+        args["cross_tolerance_mm"] = cross_tolerance_mm
     if pick_ports is not None and pick_ports != "none":
         args["pick_ports"] = pick_ports
     out = _done(sess, mode, _call(sess, "propose_routes", args, mode, progress), "propose_routes")
