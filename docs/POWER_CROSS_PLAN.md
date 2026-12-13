@@ -93,3 +93,23 @@ at a T end changes. The user still selects the rough wire and picks the supply e
 - W3 (W1 part) done 13/12: 46 checks in 9 `PipeCoreTests` cases (`PowerWireTests.TEndFacingUnits`), all pass under en-US / vi-VN /
   tr-TR (8133 each, was 8087); `COMMANDS.md` bullet; manual T138. W2 part (`RouteCoreTests`): not started.
 - W3 (W2 part) done 14/12: `tests/RouteCoreTests/PowerCrossTests.cs`, 8 cases (offsets 0 / 150 / 300 / 301 in corridor, best, trunk and line; off-grid corridor and T end; tolerance 0 and off; shared branch; spacing refusal and warning; refrigerant and drain unchanged; draft to `PowerWirePlanner`; settings and `EndUnits`): `RouteCoreTests` 160872 (was 158967), `PipeCoreTests` 24399. `propose_routes` `cross_tolerance_mm` (0-1000) + `facing_crosses` per draft: `BridgeCoreTests` 3168, Python `test_aitools` / `test_bridge` / `test_ai_hosts` 104 tests OK; add-in builds, 0 warnings. Manual T139. Left: scenario on machine Admin.
+
+## 8. Merge with machine Admin (recorded 14/12)
+
+Machine Admin has code changes made on 13/12 that are NOT pushed. W1-W3 were made on machine PC on top of origin/main
+(`efe3d42`), as commits `1616342`, `e0139d3`, `431c8fd`, `0c5e60e` (not pushed either on 14/12). Before any W step runs on Admin:
+
+1. On Admin: commit the 13/12 work first (`git status`, then a scoped commit); do not stash or discard it.
+2. Push the PC commits (the user pushes), then on Admin `git pull --no-rebase` (a merge commit, as `ef94dda` did) and resolve conflicts.
+3. Files changed by W1-W3 (`git diff --stat efe3d42..0c5e60e`), where an Admin edit may conflict: `cad_addin/src/PowerWireCore.cs`,
+   `RouteDraftCore.cs` (+656 lines: `AlignFacingPairs`, Corridor facing joins), `HvacRouteDraft.cs`, `RouteDraftForm.cs`,
+   `RouteDraftWriter.cs`, `BridgeCore.cs`, `BridgeHandlers.cs`, `mcp_server.py`, `aitools/cad_tools.py`, `tests/PipeCoreTests/PowerWireTests.cs`,
+   `tests/RouteCoreTests/PowerCrossTests.cs` + `Program.cs`, `tests/BridgeCoreTests/Step6ArgsTests.cs`, `tests/test_bridge.py`,
+   `docs/COMMANDS.md`, `docs/MANUAL_TESTS.md`, `CLAUDE.md`, this plan.
+4. Manual test numbers: W added T138 (T end) and T139 (near-symmetric crosses). If Admin's 13/12 work also added T138 or later,
+   renumber the later ones in `docs/MANUAL_TESTS.md` and in the docs that cite them.
+5. After the merge: build both add-ins; run only the related suites (Pipe, Route, Bridge core tests; `tests.test_bridge`,
+   `tests.test_aitools`, `tests.test_ai_hosts`); then regenerate the `routedraft` / `bridge_routes` expectations (Corridor power
+   trees changed with W2), add a power-cross scenario, run them on both CADs, and rerun `hosts\setup-ai-hosts.ps1` so the host brief
+   lists `cross_tolerance_mm`.
+
