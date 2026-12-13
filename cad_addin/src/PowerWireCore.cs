@@ -395,6 +395,12 @@ namespace HvacAiCadAddin.Pipes
             /// </summary>
             public List<Vec2> PreBranch;
             public PowerWireUnit PreUnit;
+
+            /// <summary>
+            /// A T at the end of the trunk with two facing units (user decision 13/12): no through wire, the chain ends at
+            /// the junction. <see cref="PreUnit"/> (right of the arrival) gets the reversed hook, <see cref="Unit"/> the drop.
+            /// </summary>
+            public bool TEnd;
         }
 
         private sealed class Chain
@@ -529,12 +535,13 @@ namespace HvacAiCadAddin.Pipes
                         return chain;
                     }
 
-                    List<Vec2> throughPoints = FromRoot(through);
+                    List<Vec2> throughPoints = through != null ? FromRoot(through) : null;
                     Station station = new Station
                     {
                         TrunkIndex = chain.Trunk.Count - 1,
                         Junction = junction,
-                        Along = (throughPoints[1] - junction).Normalized()
+                        Along = throughPoints != null ? (throughPoints[1] - junction).Normalized() : arrival,
+                        TEnd = through == null
                     };
 
                     if (pre != null)
@@ -565,6 +572,9 @@ namespace HvacAiCadAddin.Pipes
                     }
 
                     chain.Stations.Add(station);
+                    if (station.TEnd)
+                        break; // the wire ends at the T: both of its branches are units
+
                     for (int i = 1; i < throughPoints.Count; i++)
                         chain.Trunk.Add(throughPoints[i]);
                     current = through;
@@ -609,9 +619,30 @@ namespace HvacAiCadAddin.Pipes
                 return a.Dot(b) < 0 && Math.Abs(a.Cross(b)) <= _rightAngleLimit;
             }
 
+            // Two units facing each other at the end of the trunk (user decision 13/12): both outgoing wires of a T end at
+            // a unit, leave in opposite directions and each leaves the trunk at a right angle to the arrival.
+            private bool IsUnitTEnd(DrainSegment a, DrainSegment b, Vec2 junction, Vec2 arrival)
+            {
+                if (!EndsAtUnit(a) || !EndsAtUnit(b))
+                    return false;
+                Vec2 first = Leaving(a, junction);
+                Vec2 second = Leaving(b, junction);
+                return Opposite(first, second)
+                    && Math.Abs(arrival.Dot(first)) <= _rightAngleLimit
+                    && Math.Abs(arrival.Dot(second)) <= _rightAngleLimit;
+            }
+
+            // True when the wire goes on straight through a junction: <along> within the angle limit of <arrival>.
+            private bool StraightOn(Vec2 arrival, Vec2 along)
+            {
+                return arrival.Dot(along) > 0 && Math.Abs(arrival.Cross(along)) <= _rightAngleLimit;
+            }
+
             // The through wire (the one that goes on straighter) and the branch of a T. At a cross of two facing units
             // the branch on the left of the trunk is the ordinary hook and the one on the right (pre) is reached first,
-            // by a reversed hook whose slant comes before the unit. False for any other joint.
+            // by a reversed hook whose slant comes before the unit. At a T end of two facing units through is null (the
+            // wire ends there): pre is the unit on the right of the arrival, branch the one on the left. False for any
+            // other joint.
             private bool SplitJunction(DrainNode up, Vec2 arrival, out DrainSegment through, out DrainSegment branch, out DrainSegment pre)
             {
                 through = null;
@@ -624,6 +655,17 @@ namespace HvacAiCadAddin.Pipes
                 List<DrainSegment> kids = new List<DrainSegment>();
                 foreach (int s in up.UpSegments)
                     kids.Add(_tree.Segments[s]);
+
+                if (count == 2 && IsUnitTEnd(kids[0], kids[1], up.Point, arrival))
+                {
+                    // A T end of two facing units (user decision 13/12): no through wire; the unit on the right of the
+                    // arrival is reached first by the reversed hook, the one on the left by the closing drop.
+                    bool firstRight = arrival.Cross(Leaving(kids[0], up.Point)) < 0;
+                    pre = firstRight ? kids[0] : kids[1];
+                    branch = firstRight ? kids[1] : kids[0];
+                    return true;
+                }
+
                 int best = 0;
                 for (int i = 1; i < kids.Count; i++)
                 {
@@ -675,18 +717,43 @@ namespace HvacAiCadAddin.Pipes
                 int count = trunk.Count;
                 Station last = chain.Stations.Count > 0 ? chain.Stations[chain.Stations.Count - 1] : null;
 
-                // The trunk end is a unit unless it is a short overshoot past the last junction.
+                // The trunk end is a unit unless it is a short overshoot past the last junction. At a T end of two
+                // facing units the chain ends at the junction itself: there is no trunk end.
                 bool endUnit = true;
-                if (last != null)
+                PowerWireRun tailSpur = null;
+                if (last != null && last.TEnd)
+                {
+                    endUnit = false;
+                }
+                else if (last != null)
                 {
                     double tail = Length(trunk, last.TrunkIndex, count - 1);
                     double least = Math.Max(_settings.EndUnitTail, _settings.HookSize + PowerWireSettings.HookMargin);
                     endUnit = tail >= least - 1e-9;
-                    if (!endUnit)
+                    Vec2 arrival = (trunk[last.TrunkIndex] - trunk[last.TrunkIndex - 1]).Normalized();
+                    if (!endUnit && StraightOn(arrival, last.Along))
                     {
                         _result.Notes.Add(
                             "The trunk end " + Num(tail) + " mm beyond the junction at " + At(last.Junction)
                             + " is shorter than " + Num(least) + " mm: it is taken as an overshoot and trimmed there.");
+                    }
+                    else if (!endUnit)
+                    {
+                        // A short end that turns at the junction is a unit's branch, not an overshoot: keep the unit
+                        // wired by a plain drop (a spur, warned) rather than trimming it away.
+                        List<Vec2> path = trunk.GetRange(last.TrunkIndex, count - last.TrunkIndex);
+                        Station view = new Station { Junction = last.Junction, Along = arrival, Branch = path };
+                        chain.EndUnit = new PowerWireUnit
+                        {
+                            Kind = PowerWireUnitKind.Spur,
+                            Terminal = trunk[count - 1],
+                            Junction = last.Junction,
+                            Problem = "its branch turns off the end of the trunk and is " + Num(tail)
+                                + " mm, shorter than a trunk end (" + Num(least) + " mm)",
+                            Text = DropText(view)
+                        };
+                        tailSpur = new PowerWireRun { Kind = PowerWireRunKind.Spur };
+                        tailSpur.Points.AddRange(path);
                     }
                 }
 
@@ -710,6 +777,8 @@ namespace HvacAiCadAddin.Pipes
 
                 List<Vec2> wire = new List<Vec2>();
                 List<PowerWireRun> spurs = new List<PowerWireRun>();
+                if (tailSpur != null)
+                    spurs.Add(tailSpur);
                 for (int k = 0; k <= lastVertex; k++)
                 {
                     wire.Add(trunk[k]);
