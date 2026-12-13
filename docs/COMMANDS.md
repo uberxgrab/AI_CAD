@@ -254,6 +254,16 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
   follows. Without room before the joint (hook size + 50 mm, plus a hook size after an earlier hooked junction) the first unit
   keeps a plain drop (spur, warned). Other four-way joints are still refused. Tests: `RouteCoreTests` "power: facing units cross
   the trunk", `PipeCoreTests` "facing units ...".
+- `HVACPOWERWIRE`, facing units at a T end of the trunk (user decision 13/12, `docs/POWER_CROSS_PLAN.md` W1, T138). A joint of
+  three whose two outgoing wires each end at a unit, leave in opposite directions and are within the angle limit of
+  perpendicular to the arrival (`IsUnitTEnd`) has no through wire: the unit on the right of the arrival gets the reversed hook,
+  then the wire runs straight across the joint to the left unit (drop) and the run ends there (no trunk end unit, no overshoot
+  note). No room for the hook (right branch under hook size + 50 mm, or the trunk before the joint too short): the right unit is
+  a spur (warned), the left one is still wired. A short trunk end is trimmed as an overshoot only when it leaves the last
+  junction straight on (`StraightOn`); one that turns there is kept as a spur with the warning "turns off the end of the trunk"
+  instead of losing its unit. Tests: `PipeCoreTests` "T end: ...", "T end with longer branches ...", "T end after an ordinary
+  hook", "T end without room ...", "T end with a right branch too short ...", "T end arriving along -y ...", "a short end that
+  turns off the last junction is kept as a spur, not lost", "T end: branches 9 degrees off ...", "T end drawn as rough lines ...".
 - `HVACAIBRIDGE`: U5 (02/12) added `move_unit`, `propose_risers`, per-room family options and the unit profile tools. Headless on
   both CADs; the Idle path needs manual tests.
 - `HVACAIRUN` runs these bridge command tools: `apply_norm`, `propose_ductline`, `propose_water_sizes`, `export_boq`,

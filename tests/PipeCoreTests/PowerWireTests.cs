@@ -25,6 +25,7 @@ namespace PipeCoreTests
             HookGeometryProperties();
             BranchesOnBothSides();
             FacingUnits();
+            TEndFacingUnits();
             LastUnitDropOnly();
             SingleUnitCases();
             ShortBranchFallsBackToPlainDrop();
@@ -414,6 +415,186 @@ namespace PipeCoreTests
                 Check.True("the wire",
                     SamePoints(FirstWire(r).Points, 0, 0, 1700, 0, 1700, -700, 2000, -1000, 2000, 1500),
                     Show(FirstWire(r).Points));
+            });
+        }
+
+        // Two facing units at the END of the trunk (a T, user decision 13/12): the unit on the right of the arrival is
+        // reached by the reversed hook, then the wire runs straight across the joint to the left unit and ends there.
+        private static void TEndFacingUnits()
+        {
+            Check.Case("T end: reversed hook to the right unit, then the drop to the left unit ends the run", () =>
+            {
+                PowerWireResult r = Plan(
+                    Support.V(0, 0),
+                    Path(0, 0, 2000, 0),
+                    Path(2000, 0, 2000, 800),
+                    Path(2000, 0, 2000, -800));
+                Check.True("ok", r.Ok, r.Error);
+                Check.Equal("two units", 2, r.Units.Count);
+                Check.True("U1 is the right unit", Support.Near(Support.V(2000, -800), r.Units[0].Terminal));
+                Check.Equal("U1 hook", PowerWireUnitKind.Hook, r.Units[0].Kind);
+                Check.True("U2 is the left unit", Support.Near(Support.V(2000, 800), r.Units[1].Terminal));
+                Check.Equal("U2 drop", PowerWireUnitKind.Drop, r.Units[1].Kind);
+                Check.Equal("one hook", 1, r.Hooks);
+                Check.Equal("one run", 1, r.Runs.Count);
+                Check.True("the wire",
+                    SamePoints(FirstWire(r).Points, 0, 0, 1700, 0, 1700, -500, 2000, -800, 2000, 800),
+                    Show(FirstWire(r).Points));
+                Check.Equal("no warnings", 0, r.Warnings.Count);
+                foreach (string note in r.Notes)
+                    Check.False("no overshoot note", note.Contains("overshoot"), note);
+            });
+
+            Check.Case("T end with longer branches: no trunk end unit", () =>
+            {
+                PowerWireResult r = Plan(
+                    Support.V(0, 0),
+                    Path(0, 0, 2000, 0),
+                    Path(2000, 0, 2000, 1500),
+                    Path(2000, 0, 2000, -1500));
+                Check.True("ok", r.Ok, r.Error);
+                Check.True("the wire",
+                    SamePoints(FirstWire(r).Points, 0, 0, 1700, 0, 1700, -1200, 2000, -1500, 2000, 1500),
+                    Show(FirstWire(r).Points));
+                foreach (PowerWireUnit unit in r.Units)
+                    Check.False("no trunk end unit", unit.Kind == PowerWireUnitKind.TrunkEnd);
+            });
+
+            Check.Case("T end after an ordinary hook", () =>
+            {
+                PowerWireResult r = Plan(
+                    Support.V(0, 0),
+                    Path(0, 0, 2000, 0),
+                    Path(2000, 0, 4000, 0),
+                    Path(2000, 0, 2000, -1000),
+                    Path(4000, 0, 4000, 800),
+                    Path(4000, 0, 4000, -800));
+                Check.True("ok", r.Ok, r.Error);
+                Check.Equal("three units", 3, r.Units.Count);
+                Check.Equal("two hooks", 2, r.Hooks);
+                Check.Equal("U3 drop", PowerWireUnitKind.Drop, r.Units[2].Kind);
+                Check.True("the wire",
+                    SamePoints(FirstWire(r).Points,
+                        0, 0, 2000, 0, 2000, -1000, 2300, -700, 2300, 0, 3700, 0, 3700, -500, 4000, -800, 4000, 800),
+                    Show(FirstWire(r).Points));
+            });
+
+            Check.Case("T end without room before the joint: the right unit is a spur, both are wired", () =>
+            {
+                PowerWireResult r = Plan(
+                    Support.V(1800, 0),
+                    Path(1800, 0, 2000, 0),
+                    Path(2000, 0, 2000, 800),
+                    Path(2000, 0, 2000, -800));
+                Check.True("ok", r.Ok, r.Error);
+                Check.Equal("U1 spur", PowerWireUnitKind.Spur, r.Units[0].Kind);
+                Check.Equal("U2 drop", PowerWireUnitKind.Drop, r.Units[1].Kind);
+                Check.True("the message names both lengths",
+                    r.Units[0].Problem != null && r.Units[0].Problem.Contains("200 mm") && r.Units[0].Problem.Contains("350 mm"),
+                    r.Units[0].Problem);
+                Check.True("the wire", SamePoints(FirstWire(r).Points, 1800, 0, 2000, 0, 2000, 800), Show(FirstWire(r).Points));
+                int spurs = 0;
+                foreach (PowerWireRun run in r.Runs)
+                    spurs += run.Kind == PowerWireRunKind.Spur ? 1 : 0;
+                Check.Equal("one spur", 1, spurs);
+                Check.Equal("one warning", 1, r.Warnings.Count);
+            });
+
+            Check.Case("T end with a right branch too short for the hook: spur, the wire still reaches the left unit", () =>
+            {
+                PowerWireResult r = Plan(
+                    Support.V(0, 0),
+                    Path(0, 0, 2000, 0),
+                    Path(2000, 0, 2000, 800),
+                    Path(2000, 0, 2000, -300));
+                Check.True("ok", r.Ok, r.Error);
+                Check.Equal("U1 spur", PowerWireUnitKind.Spur, r.Units[0].Kind);
+                Check.True("the message",
+                    r.Units[0].Problem != null && r.Units[0].Problem.Contains("300 mm, shorter than the hook needs (350 mm)"),
+                    r.Units[0].Problem);
+                Check.True("the wire", SamePoints(FirstWire(r).Points, 0, 0, 2000, 0, 2000, 800), Show(FirstWire(r).Points));
+            });
+
+            Check.Case("T end arriving along -y: the right unit is on the -x side", () =>
+            {
+                PowerWireResult r = Plan(
+                    Support.V(0, 3000),
+                    Path(0, 3000, 0, 0),
+                    Path(0, 0, -800, 0),
+                    Path(0, 0, 800, 0));
+                Check.True("ok", r.Ok, r.Error);
+                Check.True("the wire",
+                    SamePoints(FirstWire(r).Points, 0, 3000, 0, 300, -500, 300, -800, 0, 800, 0),
+                    Show(FirstWire(r).Points));
+            });
+
+            Check.Case("a short end that turns off the last junction is kept as a spur, not lost", () =>
+            {
+                PowerWireResult r = Plan(
+                    Support.V(0, 0),
+                    Path(0, 0, 2000, 0),
+                    Path(2000, 0, 2000, 600),
+                    Path(2000, 0, 2000, -1000),
+                    Path(2000, -1000, 3500, -1000),
+                    Path(2000, -1000, 2000, -2500),
+                    Path(3500, -1000, 3500, -2000));
+                Check.True("ok", r.Ok, r.Error);
+                PowerWireUnit lost = null;
+                foreach (PowerWireUnit unit in r.Units)
+                {
+                    if (Support.Near(Support.V(2000, 600), unit.Terminal))
+                        lost = unit;
+                }
+
+                Check.True("the unit at (2000,600) is listed", lost != null);
+                Check.Equal("it is a spur", PowerWireUnitKind.Spur, lost.Kind);
+                Check.True("the warning text",
+                    lost.Problem != null && lost.Problem.Contains("turns off the end of the trunk") && lost.Problem.Contains("600 mm"),
+                    lost.Problem);
+                bool spurRun = false;
+                foreach (PowerWireRun run in r.Runs)
+                {
+                    if (run.Kind == PowerWireRunKind.Spur && SamePoints(run.Points, 2000, 0, 2000, 600))
+                        spurRun = true;
+                }
+
+                Check.True("its spur run (2000,0)(2000,600)", spurRun);
+                Check.True("a warning is reported", r.Warnings.Count >= 1);
+            });
+
+            Check.Case("T end: branches 9 degrees off the perpendicular still match, 15 degrees do not", () =>
+            {
+                PowerWireResult near = Plan(
+                    Support.V(0, 0),
+                    Path(0, 0, 2000, 0),
+                    Path(2000, 0, 2125, 790),
+                    Path(2000, 0, 1875, -790));
+                Check.True("ok at 9 degrees", near.Ok, near.Error);
+                Check.Equal("the right unit is hooked", PowerWireUnitKind.Hook, near.Units[0].Kind);
+                Check.Equal("the left unit is the drop", PowerWireUnitKind.Drop, near.Units[1].Kind);
+                Check.Equal("no trunk end unit", 2, near.Units.Count);
+
+                PowerWireResult far = Plan(
+                    Support.V(0, 0),
+                    Path(0, 0, 2000, 0),
+                    Path(2000, 0, 2207, 773),
+                    Path(2000, 0, 1793, -773));
+                bool tEndPattern = far.Ok && far.Units.Count == 2
+                    && far.Units[0].Kind == PowerWireUnitKind.Hook && far.Units[1].Kind == PowerWireUnitKind.Drop;
+                Check.False("no T end pattern at 15 degrees", tEndPattern);
+            });
+
+            Check.Case("T end drawn as rough lines passes the cleaner", () =>
+            {
+                List<PipeCurve> curves = Curves(
+                    0,
+                    new[] { 0.0, 0.0, 2000.0, 0.0 },
+                    new[] { 2000.0, 0.0, 2000.0, 800.0 },
+                    new[] { 2000.0, 0.0, 2000.0, -800.0 });
+                PowerWireResult r = PowerWirePlanner.Run(curves, Settings(), 0, Support.V(0, 0), 500);
+                Check.True("ok", r.Ok, r.Error);
+                Check.Equal("one hook", 1, r.Hooks);
+                Check.Equal("two units", 2, r.Units.Count);
             });
         }
 

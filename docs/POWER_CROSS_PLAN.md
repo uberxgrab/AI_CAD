@@ -59,4 +59,5 @@ at a T end changes. The user still selects the rough wire and picks the supply e
 - W1: done 13/12. `SplitJunction` / `BuildChain` / `Evaluate` in `PowerWireCore.cs`; add-in builds; `PipeCoreTests` and
   `RouteCoreTests` pass unchanged. New tests are W3.
 - W2: to be decided.
-- W3: not started.
+- W3 (W1 part) done 13/12: 46 checks in 9 `PipeCoreTests` cases (`PowerWireTests.TEndFacingUnits`), all pass under en-US / vi-VN /
+  tr-TR (8133 each, was 8087); `COMMANDS.md` bullet; manual T138. W2 part (`RouteCoreTests`): not started.

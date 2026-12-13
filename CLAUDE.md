@@ -150,6 +150,7 @@ manually. Counts and history: `docs/TESTING.md` ("Latest counts").
    - `docs/DUCTLINE_VCD_PLAN.md` (VCD at every branch of `HVACDUCTLINE`, flat far end of flexible ducts there and in `HVACFLEXDUCT`): F1-F3 done 11/12, scenarios pass on both CADs; left: manual T135-T137.
    - `docs/TEST_REPAIR_PLAN.md` (Norm in-CAD test projects do not build since 07/12; `loadunits_reconnect` about 5 mm off): recorded 11/12, NOT started, the user wants it later; do not fix without a go-ahead.
    - `docs/UNIT_BACKGAP_PLAN.md` (back-to-back row gap `gap_back_mm`, hideable HVACLOADUNITS columns, total unit kW): B1-B5 done; left: run scenarios `units_ducted_rows_back_gap`, `units_ducted_rows_face_gap`, `units_cassette_rows_back_gap`, `loadunits_set_gap_back` on machine Admin (host brief regenerated 10/12); manual T118-T124.
+   - `docs/POWER_CROSS_PLAN.md` (power wire: T end of two facing units, near-symmetric crosses): W1 + its W3 tests done 13/12; W2 (cross for pairs offset up to 300 mm, all draft modes) awaiting approval; manual T138.
 4. Define a common MEP object/quantity schema before expanding takeoff. Replace the placeholder W/m² values when the user sends
    their table. Establish labelled drawing-error examples before adding AI prediction.
 

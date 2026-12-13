@@ -1670,3 +1670,9 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 - Ghi chú:
 
 - Các bước và mong đợi: (1) Ô "Flat end at the diffuser, like the start" mờ khi chưa tích "Flexible duct to diffusers". (2) Tích cả hai: mọi ống mềm có đầu phẳng ở miệng gió. (3) Lần chạy sau nhớ lựa chọn; `HVACFLEXDUCT` không bị đổi theo.
+
+### T138. `HVACPOWERWIRE`: cặp dàn đối diện ở cuối trục, chữ T (AutoCAD 2023 và ZWCAD 2026, `docs/POWER_CROSS_PLAN.md`)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) Bản nháp có cặp dàn đối diện ở cuối trục (chữ T): dàn bên phải chiều đi của trục nối bằng móc ngược, dây chạy thẳng qua điểm nối xuống dàn bên kia và kết thúc tuyến (không có dàn cuối trục, không ghi chú cắt đầu thừa). (2) Thiếu chỗ cho móc (nhánh phải ngắn hoặc trục trước điểm nối ngắn): dàn bên phải là nhánh thả có cảnh báo, cả hai dàn vẫn có dây. (3) Không còn dàn nào bị mất dây, kể cả đoạn cuối ngắn rẽ ngang ở nút cuối (giữ làm nhánh thả, có cảnh báo).
