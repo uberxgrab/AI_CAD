@@ -15,7 +15,10 @@ namespace HvacAiCadAddin.Pipes
     //   slants 45 degrees to Q = P + s along - s down (s along the trunk, s back toward it), rises from Q
     //   to the trunk at T + s along (rise leg, parallel to the drop leg) and goes on along the trunk.
     //
-    // The last unit of a wire gets only the drop leg. Units are numbered in series order (depth first
+    // A branch with right-angle bends (docs/POWER_BENT_PLAN.md) gets the same hook along the bends: the drop follows
+    // the branch as drawn, the slant is on the last leg at the unit, and the rise runs back parallel to the branch, s
+    // off it on the side the trunk goes on, with mitred corners, to T + s along (BentHookPoints). The last unit of a
+    // wire gets only the drop leg. Units are numbered in series order (depth first
     // along the trunk, branches in order of distance along it). Straight segments only, plain doubles and
     // Vec2, so tests/PipeCoreTests compiles this file without AutoCAD.
     // See AGENTS.md, "HVACPOWERWIRE: draw the indoor-unit power wire".
@@ -367,6 +370,89 @@ namespace HvacAiCadAddin.Pipes
             Vec2 slantTop = terminal + along * size - toUnit * size;
             Vec2 riseTop = junction + along * size;
             return new List<Vec2> { junction, terminal, slantTop, riseTop };
+        }
+
+        /// <summary>
+        /// The hook along a bent branch (docs/POWER_BENT_PLAN.md): <paramref name="branch"/> runs from the junction T
+        /// through its bends B1 ... to the unit's terminal P (collinear points are dropped first). The wire goes down the
+        /// branch as drawn, slants 45 degrees on the last leg at the unit (Q = P + s n - s d) and rises back parallel to
+        /// the branch, a hook size s off it on the side the trunk goes on (<paramref name="along"/>), with mitred corners,
+        /// to R = T + s along. Returns T, B1, ..., P, Q, the rise corners from the unit back to the trunk (O(n-1) ... O1),
+        /// R. A branch without a bend gives exactly <see cref="HookPoints"/>. The planner refuses bends that are not
+        /// within the angle limit of a right angle before it calls this.
+        /// </summary>
+        public static List<Vec2> BentHookPoints(IList<Vec2> branch, Vec2 along, double size)
+        {
+            List<Vec2> path = Simplify(branch);
+            int n = path.Count - 1;
+            if (n < 1)
+                throw new ArgumentException("A branch needs two different points.", "branch");
+
+            Vec2 first = (path[1] - path[0]).Normalized();
+            if (n == 1)
+                return HookPoints(path[0], along, first, path[0].DistanceTo(path[1]), size);
+
+            // The rise is offset along the trunk direction beside the first leg (as in HookPoints) and on the same
+            // side, sigma * left(d), beside every later leg.
+            double sigma = first.Left.Dot(along) >= 0 ? 1 : -1;
+            Vec2[] d = new Vec2[n + 1];
+            Vec2[] offset = new Vec2[n + 1];
+            for (int i = 1; i <= n; i++)
+            {
+                d[i] = (path[i] - path[i - 1]).Normalized();
+                offset[i] = i == 1 ? along : d[i].Left * sigma;
+            }
+
+            List<Vec2> points = new List<Vec2>(path);
+            points.Add(path[n] + offset[n] * size - d[n] * size);
+            for (int i = n - 1; i >= 1; i--)
+                points.Add(OffsetCorner(path[i], d[i], offset[i], d[i + 1], offset[i + 1], size));
+            points.Add(path[0] + along * size);
+            return points;
+        }
+
+        // The rise corner at a bend: where the line s * offsetIn beside the leg coming in meets the line s * offsetOut
+        // beside the leg going out (the miter point; bend + s * nIn + s * nOut at an exact right angle).
+        private static Vec2 OffsetCorner(Vec2 bend, Vec2 dIn, Vec2 offsetIn, Vec2 dOut, Vec2 offsetOut, double size)
+        {
+            double denominator = dIn.Cross(dOut);
+            if (Math.Abs(denominator) < 1e-12)
+                return bend + offsetIn * size; // parallel legs: refused by the planner before this is called
+            Vec2 shift = (offsetOut - offsetIn) * size;
+            double t = shift.Cross(dOut) / denominator;
+            return bend + offsetIn * size + dIn * t;
+        }
+
+        // Drops the vertices that lie on a straight line between their neighbours.
+        private static List<Vec2> Simplify(IList<Vec2> source)
+        {
+            List<Vec2> kept = new List<Vec2>();
+            foreach (Vec2 point in source)
+            {
+                if (kept.Count > 0 && kept[kept.Count - 1].DistanceTo(point) < 1e-6)
+                    continue;
+                kept.Add(point);
+            }
+
+            bool changed = true;
+            while (changed)
+            {
+                changed = false;
+                for (int i = 1; i + 1 < kept.Count; i++)
+                {
+                    Vec2 a = kept[i] - kept[i - 1];
+                    Vec2 b = kept[i + 1] - kept[i];
+                    double scale = a.Length * b.Length;
+                    if (scale > 1e-12 && Math.Abs(a.Cross(b)) <= 1e-9 * scale && a.Dot(b) > 0)
+                    {
+                        kept.RemoveAt(i);
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+
+            return kept;
         }
 
         // ------------------------------------------------------------------------------------------
@@ -799,7 +885,8 @@ namespace HvacAiCadAddin.Pipes
                         continue;
                     }
 
-                    string problem = HookProblem(trunk, st, k);
+                    List<Vec2> bent;
+                    string problem = HookProblem(trunk, st, k, wire, out bent);
                     if (problem != null)
                     {
                         st.Unit.Kind = PowerWireUnitKind.Spur;
@@ -808,6 +895,20 @@ namespace HvacAiCadAddin.Pipes
                         PowerWireRun spur = new PowerWireRun { Kind = PowerWireRunKind.Spur };
                         spur.Points.AddRange(st.Branch);
                         spurs.Add(spur);
+                        continue;
+                    }
+
+                    if (bent != null)
+                    {
+                        // A bent branch (docs/POWER_BENT_PLAN.md): down the branch as drawn, the slant at the unit, the
+                        // rise parallel to the branch back to the trunk. The text goes beside the rise leg that meets the
+                        // trunk (O1 -> R), outside the hook (user decision 14/12).
+                        for (int i = 1; i < bent.Count; i++)
+                            wire.Add(bent[i]);
+                        Vec2 firstLeg = (bent[1] - bent[0]).Normalized();
+                        st.Unit.Kind = PowerWireUnitKind.Hook;
+                        st.Unit.Text = PlaceText(bent[bent.Count - 2], -firstLeg, st.Along);
+                        _result.Hooks++;
                         continue;
                     }
 
@@ -900,12 +1001,14 @@ namespace HvacAiCadAddin.Pipes
                 _result.Hooks++;
             }
 
-            // Why the hook cannot be drawn at a junction, or null when it can.
-            private string HookProblem(List<Vec2> trunk, Station st, int index)
+            // Why the hook cannot be drawn at a junction, or null when it can. For a branch with bends, <bent> gets the
+            // hook's points (BentHookPoints) when it can be drawn; a straight branch leaves it null.
+            private string HookProblem(List<Vec2> trunk, Station st, int index, List<Vec2> wire, out List<Vec2> bent)
             {
+                bent = null;
                 double least = _settings.HookSize + PowerWireSettings.HookMargin;
                 if (st.Branch.Count != 2)
-                    return "its branch has a bend";
+                    return BentHookProblem(trunk, st, index, wire, out bent);
 
                 double length = st.Junction.DistanceTo(st.Branch[1]);
                 if (length < least)
@@ -917,6 +1020,12 @@ namespace HvacAiCadAddin.Pipes
                 if (Math.Abs(st.Along.Dot(toUnit)) > _rightAngleLimit)
                     return "its branch does not leave the trunk at a right angle";
 
+                return NextJunctionProblem(trunk, index);
+            }
+
+            private string NextJunctionProblem(List<Vec2> trunk, int index)
+            {
+                double least = _settings.HookSize + PowerWireSettings.HookMargin;
                 double next = trunk[index].DistanceTo(trunk[index + 1]);
                 if (next < least)
                 {
@@ -925,6 +1034,100 @@ namespace HvacAiCadAddin.Pipes
                 }
 
                 return null;
+            }
+
+            // The rules of a hook along a bent branch (docs/POWER_BENT_PLAN.md section 2): the first leg at a right angle
+            // to the trunk, every bend within the angle limit of a right angle, every rise leg at least the margin long,
+            // room on the trunk, and the rise clear of every other wire.
+            private string BentHookProblem(List<Vec2> trunk, Station st, int index, List<Vec2> wire, out List<Vec2> bent)
+            {
+                bent = null;
+                double size = _settings.HookSize;
+                double margin = PowerWireSettings.HookMargin;
+                List<Vec2> branch = Simplify(st.Branch);
+                int n = branch.Count - 1;
+                if (n < 1)
+                    return "its branch has no length";
+
+                Vec2 first = (branch[1] - branch[0]).Normalized();
+                if (Math.Abs(st.Along.Dot(first)) > _rightAngleLimit)
+                    return "its branch does not leave the trunk at a right angle";
+
+                for (int i = 1; i < n; i++)
+                {
+                    Vec2 dIn = (branch[i] - branch[i - 1]).Normalized();
+                    Vec2 dOut = (branch[i + 1] - branch[i]).Normalized();
+                    double dot = dIn.Dot(dOut);
+                    if (Math.Abs(dot) > _rightAngleLimit)
+                    {
+                        double turn = Math.Acos(Math.Max(-1.0, Math.Min(1.0, dot))) * 180.0 / Math.PI;
+                        return "its branch bends by " + Num(turn) + " degrees at " + At(branch[i])
+                            + "; a hook needs right-angle bends";
+                    }
+                }
+
+                // The rise corners from the unit back to the trunk: X(n) = Q, X(n-1) ... X(1) = O(n-1) ... O1, X(0) = R;
+                // in the hook's points X(j) is at 2n + 1 - j. Rise leg k runs from X(k) to X(k-1), beside leg k.
+                List<Vec2> hook = BentHookPoints(branch, st.Along, size);
+                for (int k = 1; k <= n; k++)
+                {
+                    Vec2 d = (branch[k] - branch[k - 1]).Normalized();
+                    double legLength = branch[k - 1].DistanceTo(branch[k]);
+                    double rise = (hook[2 * n + 1 - k] - hook[2 * n + 2 - k]).Dot(d);
+                    if (rise >= margin - 1e-9)
+                        continue;
+                    if (n == 1)
+                    {
+                        return "its branch is " + Num(legLength) + " mm, shorter than the hook needs ("
+                            + Num(size + margin) + " mm)";
+                    }
+
+                    return "leg " + k.ToString(CultureInfo.InvariantCulture) + " of its branch is " + Num(legLength)
+                        + " mm, too short for the hook beside it (" + Num(legLength - rise + margin) + " mm)";
+                }
+
+                string next = NextJunctionProblem(trunk, index);
+                if (next != null)
+                    return next;
+
+                // Clearance: no rise leg within the margin of another wire. The last rise leg ends on the trunk at R, so
+                // it is tested short of R by the margin.
+                for (int k = n; k >= 1; k--)
+                {
+                    Vec2 from = hook[2 * n + 1 - k];
+                    Vec2 to = hook[2 * n + 2 - k];
+                    if (k == 1)
+                        to = to + (from - to).Normalized() * margin;
+                    Vec2 at;
+                    if (Touches(from, to, wire, margin, out at))
+                        return "the hook beside its bent branch would cross or touch another wire at " + At(at);
+                }
+
+                bent = hook;
+                return null;
+            }
+
+            // True when the segment comes closer than <limit> to any path of the tree or to the wire built so far.
+            private bool Touches(Vec2 from, Vec2 to, List<Vec2> wire, double limit, out Vec2 at)
+            {
+                at = from;
+                foreach (DrainSegment segment in _tree.Segments)
+                {
+                    for (int i = 0; i + 1 < segment.Points.Count; i++)
+                    {
+                        if (RefrigCleaner.SegmentDistance(from, to, segment.Points[i], segment.Points[i + 1], out at) < limit - 1e-6)
+                            return true;
+                    }
+                }
+
+                for (int i = 0; i + 1 < wire.Count; i++)
+                {
+                    if (RefrigCleaner.SegmentDistance(from, to, wire[i], wire[i + 1], out at) < limit - 1e-6)
+                        return true;
+                }
+
+                at = from;
+                return false;
             }
 
             // The text beside a unit's last leg: <base> is the end of the leg, <toward> the unit vector along the leg
@@ -955,38 +1158,6 @@ namespace HvacAiCadAddin.Pipes
                 Vec2 toward = (st.Branch[st.Branch.Count - 2] - terminal).Normalized();
                 Vec2 side = Math.Abs(toward.Dot(st.Along)) < 0.5 ? st.Along : toward.Left;
                 return PlaceText(terminal, toward, side);
-            }
-
-            // Drops the vertices that lie on a straight line between their neighbours.
-            private static List<Vec2> Simplify(IList<Vec2> source)
-            {
-                List<Vec2> kept = new List<Vec2>();
-                foreach (Vec2 point in source)
-                {
-                    if (kept.Count > 0 && kept[kept.Count - 1].DistanceTo(point) < 1e-6)
-                        continue;
-                    kept.Add(point);
-                }
-
-                bool changed = true;
-                while (changed)
-                {
-                    changed = false;
-                    for (int i = 1; i + 1 < kept.Count; i++)
-                    {
-                        Vec2 a = kept[i] - kept[i - 1];
-                        Vec2 b = kept[i + 1] - kept[i];
-                        double scale = a.Length * b.Length;
-                        if (scale > 1e-12 && Math.Abs(a.Cross(b)) <= 1e-9 * scale && a.Dot(b) > 0)
-                        {
-                            kept.RemoveAt(i);
-                            changed = true;
-                            break;
-                        }
-                    }
-                }
-
-                return kept;
             }
 
             // The units of a chain in series order: down the trunk, a branch's unit at its junction, a sub-trunk's

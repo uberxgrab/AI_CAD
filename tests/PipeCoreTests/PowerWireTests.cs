@@ -31,6 +31,7 @@ namespace PipeCoreTests
             ShortBranchFallsBackToPlainDrop();
             CloseNextJunctionFallsBack();
             BranchNotAtRightAngle();
+            BentBranchHooks();
             TrunkEndOvershootRule();
             SubTrunk();
             TextPlacement();
@@ -759,16 +760,316 @@ namespace PipeCoreTests
                 Check.Contains("the warning says why", r.Warnings[0], "right angle");
             });
 
-            Check.Case("a branch with a bend keeps a plain drop", () =>
+            Check.Case("a branch with a bend is hooked along the bend", () =>
             {
+                // a = +x, d1 = -y, d2 = +x: an inner bend. O1 = (2000,-1000) + (300,0) + (0,300) = (2300,-700),
+                // Q = (3000,-1000) + (0,300) - (300,0) = (2700,-700), R = (2300,0).
                 PowerWireResult r = Plan(
                     Support.V(0, 0),
                     Path(0, 0, 2000, 0),
                     Path(2000, 0, 6000, 0),
                     Path(2000, 0, 2000, -1000, 3000, -1000));
                 Check.True("ok", r.Ok, r.Error);
-                Check.Equal("U1 is a plain drop", PowerWireUnitKind.Spur, r.Units[0].Kind);
-                Check.Contains("the warning says why", r.Warnings[0], "bend");
+                Check.Equal("U1 is hooked", PowerWireUnitKind.Hook, r.Units[0].Kind);
+                Check.True("the wire",
+                    SamePoints(FirstWire(r).Points,
+                        0, 0, 2000, 0, 2000, -1000, 3000, -1000, 2700, -700, 2300, -700, 2300, 0, 6000, 0),
+                    Show(FirstWire(r).Points));
+                Check.Equal("no warnings", 0, r.Warnings.Count);
+            });
+        }
+
+        // The hook along a bent branch (docs/POWER_BENT_PLAN.md B1/B2): the drop follows the branch as drawn, the slant is
+        // on the last leg at the unit, Q = P + s n - s d, the rise runs parallel to the branch s off it on the side the
+        // trunk goes on, with mitred corners (Oi = Bi + s ni + s n(i+1) at a right angle), and meets the trunk at
+        // R = T + s a. Expected values are the plan's worked examples.
+        private static void BentBranchHooks()
+        {
+            // The user's L in TMB_DHTG.dwg: A -> C horizontal (3407), C -> E vertical (2284.7).
+            const double ax = 5097871.6, ay = -4544607.2;
+            const double cx = 5101278.6, cy = -4544607.2;
+            const double ex = 5101278.6, ey = -4542322.5;
+
+            Check.Case("bent branch: the user's L, trunk at E going +x (outer bend)", () =>
+            {
+                PowerWireResult r = Plan(
+                    Support.V(ex - 3000, ey),
+                    Path(ex - 3000, ey, ex, ey),
+                    Path(ex, ey, ex + 4000, ey),
+                    Path(ex, ey, cx, cy, ax, ay));
+                Check.True("ok", r.Ok, r.Error);
+                Check.Equal("U1 hooked", PowerWireUnitKind.Hook, r.Units[0].Kind);
+                Check.Equal("U2 trunk end", PowerWireUnitKind.TrunkEnd, r.Units[1].Kind);
+                Check.Equal("one hook", 1, r.Hooks);
+                Check.Equal("no warnings", 0, r.Warnings.Count);
+                Check.Equal("one run", 1, r.Runs.Count);
+                List<Vec2> p = FirstWire(r).Points;
+                Check.True("the wire: E, C, A, Q, O1, R",
+                    SamePoints(p,
+                        ex - 3000, ey, ex, ey, cx, cy, ax, ay,
+                        5098171.6, -4544907.2, 5101578.6, -4544907.2, 5101578.6, -4542322.5,
+                        ex + 4000, ey),
+                    Show(p));
+                Check.Near("rise leg Q-O1", 3407, p[4].DistanceTo(p[5]), 1e-6);
+                Check.Near("rise leg O1-R", 2584.7, p[5].DistanceTo(p[6]), 1e-6);
+                Check.Near("the slant is 45 degrees, s root two long", S * Math.Sqrt(2), p[3].DistanceTo(p[4]), 1e-6);
+            });
+
+            Check.Case("bent branch: the user's L, trunk at E going -x (inner bend)", () =>
+            {
+                PowerWireResult r = Plan(
+                    Support.V(ex + 3000, ey),
+                    Path(ex + 3000, ey, ex, ey),
+                    Path(ex, ey, ex - 4000, ey),
+                    Path(ex, ey, cx, cy, ax, ay));
+                Check.True("ok", r.Ok, r.Error);
+                Check.Equal("U1 hooked", PowerWireUnitKind.Hook, r.Units[0].Kind);
+                Check.Equal("no warnings", 0, r.Warnings.Count);
+                List<Vec2> p = FirstWire(r).Points;
+                Check.True("the wire",
+                    SamePoints(p,
+                        ex + 3000, ey, ex, ey, cx, cy, ax, ay,
+                        5098171.6, -4544307.2, 5100978.6, -4544307.2, 5100978.6, -4542322.5,
+                        ex - 4000, ey),
+                    Show(p));
+                Check.Near("rise leg Q-O1", 2807, p[4].DistanceTo(p[5]), 1e-6);
+                Check.Near("rise leg O1-R", 1984.7, p[5].DistanceTo(p[6]), 1e-6);
+            });
+
+            Check.Case("bent branch: the user's L, trunk at A going +y (inner bend)", () =>
+            {
+                PowerWireResult r = Plan(
+                    Support.V(ax, ay - 3000),
+                    Path(ax, ay - 3000, ax, ay),
+                    Path(ax, ay, ax, ay + 4000),
+                    Path(ax, ay, cx, cy, ex, ey));
+                Check.True("ok", r.Ok, r.Error);
+                Check.Equal("U1 hooked", PowerWireUnitKind.Hook, r.Units[0].Kind);
+                Check.Equal("no warnings", 0, r.Warnings.Count);
+                List<Vec2> p = FirstWire(r).Points;
+                Check.True("the wire",
+                    SamePoints(p,
+                        ax, ay - 3000, ax, ay, cx, cy, ex, ey,
+                        5100978.6, -4542622.5, 5100978.6, -4544307.2, 5097871.6, -4544307.2,
+                        ax, ay + 4000),
+                    Show(p));
+                Check.Near("rise leg Q-O1", 1684.7, p[4].DistanceTo(p[5]), 1e-6);
+                Check.Near("rise leg O1-R", 3107, p[5].DistanceTo(p[6]), 1e-6);
+            });
+
+            Check.Case("bent branch: the user's L, trunk at A going -y (outer bend)", () =>
+            {
+                PowerWireResult r = Plan(
+                    Support.V(ax, ay + 3000),
+                    Path(ax, ay + 3000, ax, ay),
+                    Path(ax, ay, ax, ay - 4000),
+                    Path(ax, ay, cx, cy, ex, ey));
+                Check.True("ok", r.Ok, r.Error);
+                Check.Equal("U1 hooked", PowerWireUnitKind.Hook, r.Units[0].Kind);
+                Check.Equal("no warnings", 0, r.Warnings.Count);
+                List<Vec2> p = FirstWire(r).Points;
+                Check.True("the wire",
+                    SamePoints(p,
+                        ax, ay + 3000, ax, ay, cx, cy, ex, ey,
+                        5101578.6, -4542622.5, 5101578.6, -4544907.2, 5097871.6, -4544907.2,
+                        ax, ay - 4000),
+                    Show(p));
+                Check.Near("rise leg Q-O1", 2284.7, p[4].DistanceTo(p[5]), 1e-6);
+                Check.Near("rise leg O1-R", 3707, p[5].DistanceTo(p[6]), 1e-6);
+            });
+
+            Check.Case("bent branch: cable text beside the rise leg that meets the trunk, outside the hook", () =>
+            {
+                // Trunk at E going +x: O1 = (5101578.6, -4544907.2), the leg O1 -> R runs up (+y), the text on the +x
+                // side (the side the trunk goes on, away from the drop at x = 5101278.6): two heights off the leg,
+                // starting 0.25 h above O1, reading up.
+                PowerWireResult r = Plan(
+                    Support.V(ex - 3000, ey),
+                    Path(ex - 3000, ey, ex, ey),
+                    Path(ex, ey, ex + 4000, ey),
+                    Path(ex, ey, cx, cy, ax, ay));
+                PowerWireText t = r.Units[0].Text;
+                Check.Near("rotation 90 degrees", Math.PI / 2, t.Rotation, 1e-9);
+                Check.False("starts at the anchor", t.RightJustified);
+                Check.Near("anchor x", 5101578.6 + 550, t.Anchor.X, 1e-6);
+                Check.Near("anchor y", -4544907.2 + 0.25 * 275, t.Anchor.Y, 1e-6);
+
+                // Trunk at A going +y: O1 = (5100978.6, -4544307.2), the leg O1 -> R runs -x; the text reads +x (upright),
+                // ends 0.25 h toward the trunk from O1, on the +y side one height off the leg.
+                PowerWireResult a = Plan(
+                    Support.V(ax, ay - 3000),
+                    Path(ax, ay - 3000, ax, ay),
+                    Path(ax, ay, ax, ay + 4000),
+                    Path(ax, ay, cx, cy, ex, ey));
+                PowerWireText u = a.Units[0].Text;
+                Check.Near("rotation 0", 0, u.Rotation, 1e-9);
+                Check.True("ends at the anchor", u.RightJustified);
+                Check.Near("anchor x", 5100978.6 - 0.25 * 275, u.Anchor.X, 1e-6);
+                Check.Near("anchor y", -4544307.2 + 275, u.Anchor.Y, 1e-6);
+            });
+
+            Check.Case("bent branch: a Z (inner then outer bend)", () =>
+            {
+                PowerWireResult r = Plan(
+                    Support.V(-2000, 0),
+                    Path(-2000, 0, 0, 0),
+                    Path(0, 0, 5000, 0),
+                    Path(0, 0, 0, -1000, 2000, -1000, 2000, -3000));
+                Check.True("ok", r.Ok, r.Error);
+                Check.Equal("U1 hooked", PowerWireUnitKind.Hook, r.Units[0].Kind);
+                Check.Equal("no warnings", 0, r.Warnings.Count);
+                List<Vec2> p = FirstWire(r).Points;
+                Check.True("the wire",
+                    SamePoints(p,
+                        -2000, 0, 0, 0, 0, -1000, 2000, -1000, 2000, -3000,
+                        2300, -2700, 2300, -700, 300, -700, 300, 0, 5000, 0),
+                    Show(p));
+                Check.Near("rise leg 3", 2000, p[5].DistanceTo(p[6]));
+                Check.Near("rise leg 2", 2000, p[6].DistanceTo(p[7]));
+                Check.Near("rise leg 1", 700, p[7].DistanceTo(p[8]));
+
+                List<Vec2> hook = PowerWirePlanner.BentHookPoints(
+                    new List<Vec2> { Support.V(0, 0), Support.V(0, -1000), Support.V(2000, -1000), Support.V(2000, -3000) },
+                    Support.V(1, 0), S);
+                Check.True("BentHookPoints: T, B1, B2, P, Q, O2, O1, R",
+                    SamePoints(hook, 0, 0, 0, -1000, 2000, -1000, 2000, -3000, 2300, -2700, 2300, -700, 300, -700, 300, 0),
+                    Show(hook));
+            });
+
+            Check.Case("bent branch: BentHookPoints of a straight branch is HookPoints", () =>
+            {
+                List<Vec2> expected = PowerWirePlanner.HookPoints(
+                    Support.V(100, 50), Support.V(1, 0), Support.V(0, -1), 922, 200);
+                List<Vec2> two = PowerWirePlanner.BentHookPoints(
+                    new List<Vec2> { Support.V(100, 50), Support.V(100, -872) }, Support.V(1, 0), 200);
+                List<Vec2> collinear = PowerWirePlanner.BentHookPoints(
+                    new List<Vec2> { Support.V(100, 50), Support.V(100, -400), Support.V(100, -872) }, Support.V(1, 0), 200);
+                Check.Equal("four points", 4, two.Count);
+                Check.Equal("collinear points dropped", 4, collinear.Count);
+                for (int i = 0; i < expected.Count; i++)
+                {
+                    Check.True("point " + i, Support.Near(expected[i], two[i], 1e-9), Show(two));
+                    Check.True("collinear point " + i, Support.Near(expected[i], collinear[i], 1e-9), Show(collinear));
+                }
+            });
+
+            Check.Case("bent branch: an inner-corner leg too short for the rise keeps a plain drop", () =>
+            {
+                // Leg 1 is 320: the rise beside it is 320 - 300 = 20, under the 50 margin; it needs 350.
+                PowerWireResult r = Plan(
+                    Support.V(-2000, 0),
+                    Path(-2000, 0, 0, 0),
+                    Path(0, 0, 4000, 0),
+                    Path(0, 0, 0, -320, 2000, -320));
+                Check.True("ok", r.Ok, r.Error);
+                Check.Equal("U1 spur", PowerWireUnitKind.Spur, r.Units[0].Kind);
+                Check.Equal("one warning", 1, r.Warnings.Count);
+                Check.Contains("the warning", r.Warnings[0],
+                    "U1: leg 1 of its branch is 320 mm, too short for the hook beside it (350 mm); its branch is kept as a plain drop.");
+                Check.True("the wire stays on the trunk", SamePoints(FirstWire(r).Points, -2000, 0, 4000, 0), Show(FirstWire(r).Points));
+                bool spur = false;
+                foreach (PowerWireRun run in r.Runs)
+                    spur |= run.Kind == PowerWireRunKind.Spur && SamePoints(run.Points, 0, 0, 0, -320, 2000, -320);
+                Check.True("the branch is kept as drawn", spur);
+                Check.Equal("no hook", 0, r.Hooks);
+            });
+
+            Check.Case("bent branch: a last leg too short beside the slant keeps a plain drop", () =>
+            {
+                // Leg 2 is 600 after an inner bend: the rise beside it is 600 - 300 (corner) - 300 (slant) = 0; it needs 650.
+                PowerWireResult r = Plan(
+                    Support.V(-2000, 0),
+                    Path(-2000, 0, 0, 0),
+                    Path(0, 0, 4000, 0),
+                    Path(0, 0, 0, -1000, 600, -1000));
+                Check.True("ok", r.Ok, r.Error);
+                Check.Equal("U1 spur", PowerWireUnitKind.Spur, r.Units[0].Kind);
+                Check.Contains("the warning", r.Warnings[0], "leg 2 of its branch is 600 mm, too short for the hook beside it (650 mm)");
+            });
+
+            Check.Case("bent branch: a bend of 73 degrees keeps a plain drop, 85 degrees is hooked", () =>
+            {
+                double t73 = 73 * Math.PI / 180.0;
+                PowerWireResult r = Plan(
+                    Support.V(0, 0),
+                    Path(0, 0, 2000, 0),
+                    Path(2000, 0, 6000, 0),
+                    Path(2000, 0, 2000, -1000, 2000 + 1000 * Math.Sin(t73), -1000 - 1000 * Math.Cos(t73)));
+                Check.True("ok", r.Ok, r.Error);
+                Check.Equal("U1 spur", PowerWireUnitKind.Spur, r.Units[0].Kind);
+                Check.Contains("the warning", r.Warnings[0],
+                    "its branch bends by 73 degrees at (2000, -1000); a hook needs right-angle bends");
+
+                double t85 = 85 * Math.PI / 180.0;
+                PowerWireResult near = Plan(
+                    Support.V(0, 0),
+                    Path(0, 0, 2000, 0),
+                    Path(2000, 0, 6000, 0),
+                    Path(2000, 0, 2000, -1000, 2000 + 1000 * Math.Sin(t85), -1000 - 1000 * Math.Cos(t85)));
+                Check.True("ok at 85", near.Ok, near.Error);
+                Check.Equal("U1 hooked at 85 degrees", PowerWireUnitKind.Hook, near.Units[0].Kind);
+                Check.Equal("no warnings at 85 degrees", 0, near.Warnings.Count);
+            });
+
+            Check.Case("bent branch: a neighbour's branch inside the inner corner refuses the hook", () =>
+            {
+                // U1's rise beside its second leg runs at y = -700 from x = 3700 to 2300; U2's branch at x = 3000 goes
+                // down to -800 and crosses it.
+                PowerWireResult r = Plan(
+                    Support.V(0, 0),
+                    Path(0, 0, 2000, 0),
+                    Path(2000, 0, 3000, 0),
+                    Path(3000, 0, 6000, 0),
+                    Path(2000, 0, 2000, -1000, 4000, -1000),
+                    Path(3000, 0, 3000, -800));
+                Check.True("ok", r.Ok, r.Error);
+                Check.Equal("U1 spur", PowerWireUnitKind.Spur, r.Units[0].Kind);
+                Check.Contains("the warning", r.Warnings[0],
+                    "the hook beside its bent branch would cross or touch another wire at (3000, -700)");
+                Check.Equal("U2 hooked", PowerWireUnitKind.Hook, r.Units[1].Kind);
+                Check.Equal("U3 trunk end", PowerWireUnitKind.TrunkEnd, r.Units[2].Kind);
+                Check.True("the wire",
+                    SamePoints(FirstWire(r).Points, 0, 0, 3000, 0, 3000, -800, 3300, -500, 3300, 0, 6000, 0),
+                    Show(FirstWire(r).Points));
+            });
+
+            Check.Case("bent branch next to a straight one: both hooked in order", () =>
+            {
+                // U1: outer bend, O1 = (2000,-1000) + (300,0) + (0,-300) = (2300,-1300), Q = (1000,-1000) + (0,-300)
+                // + (300,0) = (1300,-1300).
+                PowerWireResult r = Plan(
+                    Support.V(0, 0),
+                    Path(0, 0, 2000, 0),
+                    Path(2000, 0, 5000, 0),
+                    Path(5000, 0, 9000, 0),
+                    Path(2000, 0, 2000, -1000, 1000, -1000),
+                    Path(5000, 0, 5000, -1000));
+                Check.True("ok", r.Ok, r.Error);
+                Check.Equal("three units", 3, r.Units.Count);
+                Check.True("U1 the bent branch", Support.Near(Support.V(1000, -1000), r.Units[0].Terminal));
+                Check.True("U2 the straight branch", Support.Near(Support.V(5000, -1000), r.Units[1].Terminal));
+                Check.Equal("U3 trunk end", PowerWireUnitKind.TrunkEnd, r.Units[2].Kind);
+                Check.Equal("two hooks", 2, r.Hooks);
+                Check.Equal("no warnings", 0, r.Warnings.Count);
+                Check.True("the wire",
+                    SamePoints(FirstWire(r).Points,
+                        0, 0, 2000, 0, 2000, -1000, 1000, -1000, 1300, -1300, 2300, -1300, 2300, 0,
+                        5000, 0, 5000, -1000, 5300, -700, 5300, 0, 9000, 0),
+                    Show(FirstWire(r).Points));
+            });
+
+            Check.Case("bent branch: the reversed hook at a cross still keeps a bent branch a plain drop", () =>
+            {
+                PowerWireResult r = Plan(
+                    Support.V(0, 0),
+                    Path(0, 0, 2000, 0),
+                    Path(2000, 0, 6000, 0),
+                    Path(2000, 0, 2000, 1500),
+                    Path(2000, 0, 2000, -1000, 3000, -1000));
+                Check.True("ok", r.Ok, r.Error);
+                Check.Equal("U1 spur", PowerWireUnitKind.Spur, r.Units[0].Kind);
+                Check.Contains("the warning", r.Warnings[0], "its branch has a bend");
+                Check.Equal("U2 hooked", PowerWireUnitKind.Hook, r.Units[1].Kind);
             });
         }
 
