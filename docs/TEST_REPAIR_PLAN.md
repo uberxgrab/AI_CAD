@@ -1,4 +1,4 @@
-# Test repairs: Norm in-CAD projects and `loadunits_reconnect`
+# Test repairs: Norm in-CAD projects, `loadunits_reconnect`, `mepriser_drain`
 
 Recorded on 11/12 at the user's request ("write it into the plan, do not fix it yet"). NOT approved for work: no code is changed until the user says so.
 Implementation language: C# 7.3, same sources for AutoCAD 2023 and ZWCAD 2026.
@@ -27,10 +27,20 @@ Implementation language: C# 7.3, same sources for AutoCAD 2023 and ZWCAD 2026.
   expectations, reviewed by hand. An unintended one: report it to the user and fix the placement.
 - Check: the four scenarios pass on AutoCAD 2023 and ZWCAD 2026; `UnitCoreTests` when the placement changes.
 
-## 3. AutoCAD, ZWCAD, AI host
+## 3. T3: `mepriser_drain` fails 4 checks
+
+- Seen on AutoCAD 2023, 14/12: floor 3 gets D90 instead of the expected D48, and positions are about 21 mm off (4 checks). The same on `2af67dc`, the
+  commit before the round-series / multi-edit change `74e54f5`, so that change did not cause it. Not run on ZWCAD.
+- Cause: not known. Likely a stale expectation written before later changes to the condensate sizing factors or the riser gaps; not checked.
+- Work: find the commit that changed the result, then decide. An intended change: regenerate the expectation, reviewed by hand. An unintended one:
+  report it to the user and fix `HVACMEPRISER` drain sizing / placement.
+- Check: `mepriser_drain` (and the other `mepriser_*` / `bridge_risers*` scenarios) pass on AutoCAD 2023 and ZWCAD 2026; `OduRiserCoreTests` when the core changes.
+
+## 4. AutoCAD, ZWCAD, AI host
 
 Both CADs as above; ZWCAD must be closed by the user for its runs. No AI tool, setting or host brief changes.
 
-## 4. Progress
+## 5. Progress
 
 - T1, T2: recorded 11/12, not started, waiting for the user.
+- T3: recorded 14/12, not started, waiting for the user.
