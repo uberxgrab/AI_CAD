@@ -82,6 +82,11 @@ namespace HvacAiCadAddin.Ducts
         public bool FlexFlatEnd;
         /// <summary>A volume damper (VCD) at every branch, right after its tap (user request 11/12).</summary>
         public bool BranchDampers;
+        /// <summary>
+        /// Calculate mode with flexible ducts: the last duct before each flexible duct is round, its diameter from the sizing table
+        /// (R1 of docs/DUCTLINE_ROUND_PLAN.md); a duct too short for the transition keeps a rectangular size, reported.
+        /// </summary>
+        public bool RoundLast;
     }
 
     /// <summary>
@@ -348,10 +353,11 @@ namespace HvacAiCadAddin.Ducts
         public IList<DuctLineTerminal> Terminals { get { return terminals; } }
 
         /// <summary>Sets the size (and flow data) of a segment; Layout then draws it with this size.</summary>
-        public void SetSize(int segment, DuctSize size, DuctFlowData flow)
+        public void SetSize(int segment, DuctSize size, DuctFlowData flow, DuctSize fallback = null)
         {
             segmentEdges[segment].Size = size;
             segmentEdges[segment].Flow = flow;
+            segmentEdges[segment].Fallback = fallback;
         }
 
         /// <summary>Sets the diameter of the flexible duct at a terminal (calculate mode); a value of 0 or less clears it.</summary>
@@ -380,6 +386,8 @@ namespace HvacAiCadAddin.Ducts
             public DuctSize Size;
             /// <summary>The calculated flow of the segment (calculate mode), else null.</summary>
             public DuctFlowData Flow;
+            /// <summary>The rectangular size of a round last segment (RoundLast), used when the round one does not fit; else null.</summary>
+            public DuctSize Fallback;
             public int Curve;
             public string Group;
             public double Elevation;
@@ -1238,10 +1246,12 @@ namespace HvacAiCadAddin.Ducts
                 bool turned = false;
                 double firstBlock = double.MaxValue; // from the run's start to the first tap / inline diffuser on its first straight
                 int lastNode = -1;
+                Edge lastEdge = null;
                 while (edge != null)
                 {
                     int to = edge.Other(from);
                     lastNode = to;
+                    lastEdge = edge;
                     DuctSize size = run.FlexOnlySize != null ? run.Sizes.FirstOrDefault() ?? Flexible(network, leafTerminal, to, settings)
                         : edge.Size ?? settings.DefaultSize;
                     if (merge)
@@ -1418,6 +1428,9 @@ namespace HvacAiCadAddin.Ducts
 
                 ApplyShifts(run, shifts, settings, plan);
                 Solve(run, settings);
+                if (!run.Ok && settings.RoundLast && lastEdge != null && lastEdge.Fallback != null && run.FlexOnlySize == null
+                    && leafTerminal.ContainsKey(lastNode) && run.Sizes.Count > 0 && run.Sizes[run.Sizes.Count - 1].IsRound)
+                    RoundLastFallback(run, lastEdge.Fallback, settings, plan);
                 if (!run.Ok && run.DamperMm > 0)
                 {
                     double damper = run.DamperMm;
@@ -1460,6 +1473,7 @@ namespace HvacAiCadAddin.Ducts
                     int terminal;
                     if (settings.FlexToTerminals && leafTerminal.TryGetValue(lastNode, out terminal))
                         AddFlex(run, terminal, network.Terminals[terminal].Point, network.FlexDiameterOf(terminal) ?? settings.FlexDiameter, settings, plan);
+                    JoinStraights(run.Result);
                 }
             }
 
@@ -1471,6 +1485,63 @@ namespace HvacAiCadAddin.Ducts
             if (!plan.Ok && plan.Error == null)
                 plan.Error = "No run could be drawn.";
             return plan;
+        }
+
+        /// <summary>
+        /// R1 of docs/DUCTLINE_ROUND_PLAN.md: the round last duct of a run does not fit (its transition): it takes the rectangular size
+        /// of the sizing, or else the size of the duct before it (no transition), with a report; when neither fits the round one stays.
+        /// </summary>
+        private static void RoundLastFallback(DuctLineRun run, DuctSize rectangular, DuctLineSettings settings, DuctLinePlan plan)
+        {
+            int k = run.Sizes.Count - 1;
+            DuctSize round = run.Sizes[k];
+            string why = run.Error;
+            foreach (DuctSize other in new[] { rectangular, k > 0 ? run.Sizes[k - 1] : null })
+            {
+                if (other == null || other.IsRound)
+                    continue;
+                run.Sizes[k] = other;
+                run.Error = null;
+                Solve(run, settings);
+                if (run.Ok)
+                {
+                    plan.Reports.Add("The last duct before the flexible duct at " + Format(run.Points[k + 1]) + " is too short for the transition to "
+                        + round.Label + ": it stays " + other.Label + ".");
+                    plan.ReportPoints.Add(run.Points[k + 1]);
+                    return;
+                }
+            }
+
+            run.Sizes[k] = round;
+            run.Error = null;
+            Solve(run, settings);
+            if (run.Error == null)
+                run.Error = why;
+        }
+
+        /// <summary>
+        /// Plan item 2 of docs/DUCTLINE_ROUND_PLAN.md: pieces of one size that follow each other on one centre line with no fitting between
+        /// them (at a tap, an inline diffuser or a joint of two lines) become one duct block, as HVACDUCTALIGN joins coaxial ducts. The joined
+        /// piece keeps the first piece's segment (its flow tag is the upstream one). Pieces of no length are dropped.
+        /// </summary>
+        internal static void JoinStraights(RouteResult result)
+        {
+            if (result == null)
+                return;
+            List<RouteStraight> list = result.Straights;
+            list.RemoveAll(s => s.Length <= 1e-6);
+            for (int i = list.Count - 1; i > 0; i--)
+            {
+                RouteStraight a = list[i - 1];
+                RouteStraight b = list[i];
+                if (!a.Size.Equals(b.Size) || a.Direction.Dot(b.Direction) <= 0 || Math.Abs(a.Direction.Cross(b.Direction)) > 1e-6)
+                    continue;
+                if ((a.Start + a.Direction * a.Length).DistanceTo(b.Start) > 0.01)
+                    continue;
+                a.Length += b.Length;
+                a.CentreLength += b.CentreLength;
+                list.RemoveAt(i);
+            }
         }
 
         /// <summary>An angled flexible branch: the rest from the mouth to the end goes away from the main and is as long as a flexible duct.</summary>
@@ -1974,6 +2045,8 @@ namespace HvacAiCadAddin.Ducts
         public bool FlexFlatEnd;
         /// <summary>A volume damper (VCD) at every branch (off by default).</summary>
         public bool BranchDampers;
+        /// <summary>Calculate mode with flexible ducts: the last duct before each flexible duct is round (off by default).</summary>
+        public bool RoundLast;
 
         public const double MinFlexMm = 300;
         public const double MaxFlexMm = 3000;
@@ -2015,7 +2088,8 @@ namespace HvacAiCadAddin.Ducts
                 + "\nlabel_height=" + LabelHeight.ToString("R", CultureInfo.InvariantCulture)
                 + "\ncontinue=" + (ContinueExisting ? "1" : "0")
                 + "\nflex_flat_end=" + (FlexFlatEnd ? "1" : "0")
-                + "\nbranch_dampers=" + (BranchDampers ? "1" : "0") + "\n";
+                + "\nbranch_dampers=" + (BranchDampers ? "1" : "0")
+                + "\nround_last=" + (RoundLast ? "1" : "0") + "\n";
         }
 
         private static string OneLine(string value)
@@ -2083,6 +2157,9 @@ namespace HvacAiCadAddin.Ducts
                         break;
                     case "branch_dampers":
                         options.BranchDampers = value == "1";
+                        break;
+                    case "round_last":
+                        options.RoundLast = value == "1";
                         break;
                     case "label_height":
                         if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out number)

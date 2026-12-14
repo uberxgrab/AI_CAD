@@ -322,9 +322,15 @@ namespace HvacAiCadAddin.Commands
             DuctSize size;
             if (text.Length == 0)
                 manual.Remove(e.RowIndex);
-            else if (DuctSize.TryParseAny(text, roundShape, out size) && size.IsValid)
+            else if (DuctSize.TryParseAny(text, roundShape || RowIsRound(e.RowIndex), out size) && size.IsValid)
                 manual[e.RowIndex] = size;
             Recalculate();
+        }
+
+        // A row sized round in a rectangular network (the last duct before a flexible duct): a bare number is its diameter.
+        private bool RowIsRound(int row)
+        {
+            return FinalSizing != null && row < FinalSizing.Segments.Count && FinalSizing.Segments[row].Size.IsRound;
         }
 
         private void OnFill(object sender, EventArgs e)
@@ -441,7 +447,7 @@ namespace HvacAiCadAddin.Commands
         /// codes of the selected lines; they pick the preset (else the last one used).
         /// </summary>
         internal static DuctSizingOutcome Run(Editor editor, Database db, DuctLineNetwork network, IEnumerable<string> systems,
-            Action<string> log, DuctSizingAi ai = null, double? flexFallback = null)
+            Action<string> log, DuctSizingAi ai = null, double? flexFallback = null, bool roundLast = false)
         {
             DuctSizingOptions last = DuctSizingStore.Load();
             DuctPreset? fromTags = DuctSizingSettings.PresetForSystems(systems);
@@ -549,7 +555,8 @@ namespace HvacAiCadAddin.Commands
                     network.Segments.Count,
                     choice.Settings.Round,
                     (flows, manual, flexManual) =>
-                        DuctNetworkSizing.Compute(network, flows, choice.Settings, manual, fan.Cmh, choice.Options.ScaleToFan, flexManual),
+                        DuctNetworkSizing.Compute(network, flows, choice.Settings, manual, fan.Cmh, choice.Options.ScaleToFan, flexManual,
+                            roundLast),
                     () =>
                     {
                         DuctSizingChoice again = AskSettings(choice.Options, choice.Options.Preset, "");

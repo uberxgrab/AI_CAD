@@ -665,6 +665,11 @@ namespace HvacAiCadAddin.Ducts
         public DuctSizeResult Used;
         public DuctSize Size;
         public bool Manual;
+        /// <summary>
+        /// The last segment before a flexible duct sized round (RoundLast, docs/DUCTLINE_ROUND_PLAN.md): the rectangular size it would have
+        /// had, which HVACDUCTLINE draws when the round one does not fit; else null.
+        /// </summary>
+        public DuctSize Fallback;
         /// <summary>Warnings of the size in use, empty when there are none.</summary>
         public string Warning = "";
     }
@@ -716,12 +721,23 @@ namespace HvacAiCadAddin.Ducts
         /// <summary>
         /// Sizes the network. terminalCmh is parallel to network.Terminals (null = no reading yet); manual maps a
         /// segment index to a size the user typed; fanCmh is the flow read at the root, when there is one; flexManual maps
-        /// a terminal index to the flexible duct diameter the user typed (L5).
+        /// a terminal index to the flexible duct diameter the user typed (L5); roundLast sizes the segment that ends at each leaf
+        /// round (DuctSizer.SizeRound, its role), as the last duct before the flexible duct (docs/DUCTLINE_ROUND_PLAN.md).
         /// </summary>
         public static DuctNetworkSizing Compute(DuctLineNetwork network, IList<double?> terminalCmh,
             DuctSizingSettings settings, IDictionary<int, DuctSize> manual, double? fanCmh, bool scaleToFan,
-            IDictionary<int, double> flexManual = null)
+            IDictionary<int, double> flexManual = null, bool roundLast = false)
         {
+            HashSet<int> leafSegments = new HashSet<int>();
+            if (roundLast && !settings.Round)
+            {
+                foreach (DuctLineTerminal terminal in network.Terminals)
+                {
+                    if (!terminal.Inline)
+                        leafSegments.Add(terminal.Segment);
+                }
+            }
+
             DuctNetworkSizing result = new DuctNetworkSizing();
             List<KeyValuePair<int, int>> edges = new List<KeyValuePair<int, int>>();
             foreach (DuctLineSegment segment in network.Segments)
@@ -778,6 +794,15 @@ namespace HvacAiCadAddin.Ducts
                     Used = chosen,
                     Size = chosen.IsRound ? DuctSize.Round(chosen.Width) : DuctSize.Rect(chosen.Width, chosen.Height)
                 };
+                if (leafSegments.Contains(segment.Index) && !chosen.IsRound)
+                {
+                    DuctSizeResult round = DuctSizer.SizeRound(node.Flow * settings.FlowUnitToM3s, node.Role, settings, 0);
+                    row.Fallback = row.Size;
+                    row.Auto = round;
+                    row.Used = round;
+                    row.Size = DuctSize.Round(round.Width);
+                }
+
                 DuctSize own;
                 if (manual != null && manual.TryGetValue(segment.Index, out own) && own != null)
                 {
@@ -824,7 +849,7 @@ namespace HvacAiCadAddin.Ducts
                     CmH = row.FlowCmh,
                     PaPerM = row.Used.PaPerM,
                     Velocity = row.Used.Velocity
-                });
+                }, row.Size.IsRound ? row.Fallback : null);
             }
 
             foreach (DuctFlexSizing flex in Flexes)

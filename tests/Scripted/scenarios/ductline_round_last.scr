@@ -1,0 +1,9 @@
+; HVACDUCTLINE, calculate mode with flexible ducts and a round last duct before each of them (docs/DUCTLINE_ROUND_PLAN.md); then HVACQTO.
+HVACDUCTLINE
+ALL
+
+0,0
+Yes
+HVACQTO
+ALL
+

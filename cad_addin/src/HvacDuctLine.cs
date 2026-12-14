@@ -211,6 +211,7 @@ namespace HvacAiCadAddin.Commands
                 FlexDiameter = options.FlexDiameter,
                 FlexFlatEnd = options.FlexFlatEnd,
                 BranchDampers = options.BranchDampers,
+                RoundLast = options.RoundLast && options.FlexToTerminals && options.SizeMode == DuctLineSizeMode.Calculate,
                 ContinueExisting = options.ContinueExisting
             };
         }
@@ -290,7 +291,7 @@ namespace HvacAiCadAddin.Commands
 
             DuctSizingOutcome outcome = DuctSizingSession.Run(editor, db, network,
                 curves.Where(c => c.System.Length > 0).Select(c => c.System), log, ai,
-                settings.FlexToTerminals ? (double?)settings.FlexDiameter : null);
+                settings.FlexToTerminals ? (double?)settings.FlexDiameter : null, settings.RoundLast);
             if (outcome == null)
             {
                 log("\nNothing was drawn.");

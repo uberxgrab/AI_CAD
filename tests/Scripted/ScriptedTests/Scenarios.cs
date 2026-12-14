@@ -417,6 +417,9 @@ namespace ScriptedTests
             // User request 11/12: the ductline_shoe drawing with a VCD at every branch (one branch too short for it) and flat ends on the
             // flexible ducts; then HVACQTO counts the dampers.
             new Scenario { Name = "ductline_vcd", Build = BuildDuctLineVcd },
+            // docs/DUCTLINE_ROUND_PLAN.md: the drawing of "ductline" in the calculate mode (600 CMH at each end) with flexible ducts and the
+            // round last duct before each of them: a rectangular main, a transition to round on the main, a shoe tap for the branch.
+            new Scenario { Name = "ductline_round_last", Build = BuildDuctLine },
 
             // HVACWATERSIZE (phase B2 of docs/SIZING_REVIEW_PLAN.md): a rough chilled water network (trunk, two taps, a fork, one
             // branch with a corner) with terminals read from a Water-FCU block (2.2 kW in its name), an AHU block (15 kw in its text),

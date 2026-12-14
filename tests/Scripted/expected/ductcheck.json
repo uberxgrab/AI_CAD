@@ -1,14 +1,14 @@
 {
  "scenario": "ductcheck",
- "about": "HVACDUCTCHECK (phase E, docs/SIZING_REVIEW_PLAN.md) after HVACDUCTLINE in the calculate mode (ductline_sized drawing, settings ductline_sized.settings): the command is read-only, so the drawing keeps its 26 entities plus the extra untagged REC_500x300 duct block at 20000,20000 (27), and the eight drawn ducts keep their HVACAI_FLOW tag. The numbers it prints are checked in DuctCoreTests (DuctChecker); here the command must run on blocks of both kinds, ask the airflow of the untagged duct (typed 2300 CMH) and write nothing.",
+ "about": "HVACDUCTCHECK (phase E, docs/SIZING_REVIEW_PLAN.md) after HVACDUCTLINE in the calculate mode (ductline_sized drawing, settings ductline_sized.settings): the command is read-only, so the drawing keeps its 24 entities plus the extra untagged REC_500x300 duct block at 20000,20000 (25), and the six drawn ducts keep their HVACAI_FLOW tag. Since the joined straights of docs/DUCTLINE_ROUND_PLAN.md item 2 (14/12) a duct that goes on in the incoming size past a tap is one block with the duct before it and carries the upstream flow tag (600x300 3250 mm: 3500 CMH, 500x300 1825 mm: 2300 CMH), so HVACDUCTCHECK reads that flow for the whole block. The numbers it prints are checked in DuctCoreTests (DuctChecker); here the command must run on blocks of both kinds, ask the airflow of the untagged duct (typed 2300 CMH) and write nothing.",
  "checks": [
   {
-   "name": "27 entities: nothing was added or removed by the check",
+   "name": "25 entities: nothing was added or removed by the check",
    "where": {},
-   "count": 27
+   "count": 25
   },
   {
-   "name": "the ducts on EIA_1 SUPPLY AIR still tagged with HVACAI_FLOW",
+   "name": "the ducts on EIA_1 SUPPLY AIR still tagged with HVACAI_FLOW (the joined main from the fan, 3000 + 250 mm, carries the upstream 3500 CMH)",
    "where": {
     "type": "INSERT",
     "layer": "EIA_1 SUPPLY AIR",

@@ -1692,3 +1692,19 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 - Điều kiện: bản sao `TPL` mới (có các block `FCU-CES-3.6 / 7.1 / 11.2 / 14.1 / 15.5 kW`), vài phòng `HVAC-ROOM` đã có tải (`HVACLOAD`), một phòng ngủ giáp WC.
 - Các bước và mong đợi: (1) `HVACPLACEUNITS`: ô "Unit block" và cột "Family" có `FCU-CES` ngay sau `FCU-DUCT`; ô "Largest unit" mờ khi chọn `FCU-CES` (họ này dùng mọi model). (2) Chọn `FCU-CES` cho phòng ngủ, OK, xem preview, Yes: block `FCU-CES-n kW` thật của bản mẫu (không phải khung chữ X tạm), lưng máy quay về tường giáp WC, mặt máy quay vào phòng, cách tường 2000 mm như `IU-AP-TRAN` (phòng nông hơn thì sát lại, có cảnh báo); ô "Wall mm" = 0 thì lưng máy sát tường. Phòng tải 12-14,5 kW chọn 14.1 kW, 14,6-15,5 kW chọn 15.5 kW. (3) `HVACLOADUNITS`: đổi Family của một dòng sang `FCU-CES`: dàn nháp đổi thành `FCU-CES`; cột Model liệt kê đúng 3.6, 7.1, 11.2, 14.1, 15.5 kW; ghim 15.5 kW, Commit: block `FCU-CES-15.5 kW`, `HVACAI_PLACED` có chỉ số 140. (4) `HVACQTO` trên các dàn vừa đặt: dòng "Dàn lạnh VRV áp trần Inverter n kW", đơn vị "bộ", nằm cùng nhóm các dàn lạnh, đếm đúng số. (5) `HVACROUTEDRAFT` chế độ "Connection port of the block": ống gas / nước ngưng dừng đúng điểm chèn (giữa cạnh lưng, đây là GIẢ ĐỊNH), không có đoạn thẳng 500 mm ra khỏi cổng; bảng quy tắc cổng có dòng `FCU-CES` (máy đã lưu bảng quy tắc riêng thì phải tự thêm dòng này). `U` một lần hủy mỗi lệnh.
 - Đã kiểm tự động: catalog, chọn theo kW, ghim theo chỉ số, đặt dựa lưng (`UnitCoreTests`, `LoadCoreTests`), mô tả `HVACQTO` (`HvacQtoCoreTests`), quy tắc cổng (`RouteCoreTests`), kịch bản `units_ceiling_vrv` (hai CAD, kèm `HVACQTO`).
+
+## Phần 29. `HVACDUCTLINE`: ống tròn trước ống mềm, một block cho mỗi đoạn thẳng cùng cỡ (`docs/DUCTLINE_ROUND_PLAN.md`, 14/12)
+
+### T142. `HVACDUCTLINE`: ống tròn cho đoạn cuối trước ống mềm (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) Ô "Round duct for the last segment before the flexible duct ..." mờ khi chưa tích "Flexible duct to diffusers" hoặc khi chế độ cỡ không phải Calculate; tích cả ba thì ô sáng, lần chạy sau nhớ lựa chọn. (2) Trục chữ nhật có nhánh vuông góc và đầu trục đi tiếp, có lưu lượng ở các đầu: bảng cỡ ghi cỡ `D<n>` cho các đoạn cuối (ví dụ 600 CMH: D250), các đoạn khác vẫn chữ nhật; gõ một số trơn (ví dụ 315) vào dòng đó là đường kính; gõ 300x200 thì đoạn đó vẽ chữ nhật. (3) Yes: đoạn cuối là block `Round D<n>`, trên trục có côn chuyển chữ nhật sang tròn trước nó, nhánh tròn bắt vào trục bằng chân rẽ 45°, ống mềm nối tiếp ở đầu. (4) Đầu trục rất ngắn sau nhánh hoặc co (không đủ chỗ cho côn chuyển): đoạn đó giữ cỡ chữ nhật, dòng lệnh báo "The last duct before the flexible duct at (x, y) is too short for the transition to D...: it stays ...". (5) `HVACQTO`: ống tròn có dòng `Ø<n> mm` trong phụ lục ống gió. (6) `U` một lần: mất hết. (7) Copilot `propose_ductline`: không có tùy chọn này, ống vẽ như khi bỏ tích.
+- Đã kiểm tự động: `DuctLineFlexTests` (RoundLast, RoundLastTooShort), kịch bản `ductline_round_last` (AutoCAD, kèm `HVACQTO`).
+
+### T143. `HVACDUCTLINE`: trục thẳng cùng cỡ là một block (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) Trục thẳng từ quạt có vài nhánh, cùng một cỡ (chế độ cỡ cố định, hoặc Calculate với đoạn sau nhánh giữ cỡ cũ): trục là MỘT block `REC_...` từ quạt qua các chân rẽ tới co / côn thu / đầu ống, không bị cắt ở mỗi nhánh; grip kéo dài của block ở đúng đầu. (2) Trục vẽ bằng hai line nối tiếp thẳng hàng: vẫn một block. (3) Chỗ đổi cỡ: vẫn tách và có côn thu. (4) `HVACDUCTCHECK` trên block nối: đọc lưu lượng của đoạn đầu (phía quạt), không hỏi lại lưu lượng. (5) `HVACQTO`: tổng chiều dài không đổi so với trước.
+- Đã kiểm tự động: `DuctLineFlexTests` (JoinedStraights), các kịch bản `ductline*`, `bridge_ductline*`, `ductcheck` (AutoCAD).

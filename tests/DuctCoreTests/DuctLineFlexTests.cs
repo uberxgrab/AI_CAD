@@ -27,6 +27,130 @@ namespace DuctCoreTests
             Dampers();
             DamperTooShort();
             Options();
+            JoinedStraights();
+            RoundLast();
+            RoundLastTooShort();
+        }
+
+        // Plan item 2 of docs/DUCTLINE_ROUND_PLAN.md: one duct block along a main of one size past its taps.
+        private static void JoinedStraights()
+        {
+            Check.Case("dlr joined straights", () =>
+            {
+                DuctLinePlan plan = Plan(new DuctLineSettings(), TeeCurves());
+                Check.True("dlr join ok", plan.Ok, plan.Error);
+                DuctLineRun main = plan.Runs.Single(r => !r.StartsWithTap);
+                Check.Equal("dlr main: one piece to the elbow, one after it", 2, main.Result.Straights.Count);
+                RouteStraight first = main.Result.Straights[0];
+                Check.Equal("dlr joined piece starts at the root", "0,0", P(first.Start));
+                Check.Near("dlr joined piece runs to the elbow (10000 - 300 takeup)", 9700, first.Length);
+                Check.Equal("dlr joined piece keeps the first segment (its flow)", 0, first.Segment);
+
+                DuctLinePlan sizes = Plan(new DuctLineSettings(),
+                    Curve(0, S600, 0, 0, 5000, 0), Curve(1, S400, 5000, 0, 10000, 0), Curve(2, S300, 5000, 0, 5000, 4000));
+                DuctLineRun reduced = sizes.Runs.Single(r => !r.StartsWithTap);
+                Check.True("dlr a reducer still parts two sizes", reduced.Result.Straights.Select(s => s.Size.Label).Distinct().Count() == 2,
+                    string.Join(" ", reduced.Result.Straights.Select(s => s.Size.Label)));
+                Check.True("dlr no piece of no length", reduced.Result.Straights.All(s => s.Length > 1e-6));
+            });
+        }
+
+        // R1 of docs/DUCTLINE_ROUND_PLAN.md: the last duct before each flexible duct is round, its diameter from the sizing.
+        private static DuctLineCurve[] RoundCurves()
+        {
+            return new[]
+            {
+                Curve(0, null, 0, 0, 5000, 0),
+                Curve(1, null, 5000, 0, 5000, 4000),
+                Curve(2, null, 5000, 0, 12000, 0)
+            };
+        }
+
+        private static void RoundLast()
+        {
+            Check.Case("dlr round last duct", () =>
+            {
+                DuctLineSettings settings = Flex();
+                settings.RoundLast = true;
+                DuctLineNetwork network = DuctLinePlanner.BuildNetwork(RoundCurves(), new Vec2(0, 0), settings);
+                Check.True("dlr network ok", network.Ok, network.Error);
+                DuctSizingSettings sizing = DuctSizingSettings.ForPreset(DuctPreset.Supply);
+                double?[] flows = { 600, 600 };
+                DuctNetworkSizing off = DuctNetworkSizing.Compute(network, flows, sizing, null, null, false);
+                Check.True("dlr off: all rectangular", off.Segments.All(r => !r.Size.IsRound && r.Fallback == null));
+                DuctNetworkSizing on = DuctNetworkSizing.Compute(network, flows, sizing, null, null, false, null, true);
+                HashSet<int> leaves = new HashSet<int>(network.Terminals.Where(t => !t.Inline).Select(t => t.Segment));
+                foreach (DuctSegmentSizing row in on.Segments)
+                {
+                    if (leaves.Contains(row.Segment))
+                    {
+                        Check.True("dlr leaf row " + row.Segment + " round", row.Size.IsRound && row.Auto.IsRound, row.Size.Label);
+                        Check.True("dlr leaf row " + row.Segment + " keeps the rectangular size", row.Fallback != null && !row.Fallback.IsRound);
+                        Check.Equal("dlr leaf row " + row.Segment + " the round size of its own row (D250 for 600 CMH)", "D250", row.Size.Label);
+                    }
+                    else
+                    {
+                        Check.True("dlr main row rectangular", !row.Size.IsRound && row.Fallback == null, row.Size.Label);
+                    }
+                }
+
+                DuctSizingSettings allRound = DuctSizingSettings.ForPreset(DuctPreset.Supply);
+                allRound.Round = true;
+                Check.True("dlr round network: no fallback",
+                    DuctNetworkSizing.Compute(network, flows, allRound, null, null, false, null, true).Segments.All(r => r.Fallback == null));
+
+                DuctSize typed = DuctSize.Rect(300, 200);
+                int leaf = leaves.First();
+                DuctNetworkSizing hand = DuctNetworkSizing.Compute(network, flows, sizing, new Dictionary<int, DuctSize> { { leaf, typed } },
+                    null, false, null, true);
+                Check.Equal("dlr a typed size wins", "300x200", hand.Segments.Single(r => r.Segment == leaf).Size.Label);
+
+                on.ApplyTo(network);
+                DuctLinePlan plan = DuctLinePlanner.Layout(network, settings);
+                Check.True("dlr layout ok", plan.Ok, plan.Error + " " + string.Join("|", plan.Reports));
+                DuctLineRun branch = plan.Runs.Single(r => r.StartsWithTap);
+                Check.Equal("dlr branch round", "D250", branch.Sizes.Last().Label);
+                Check.True("dlr branch on a shoe of the rectangular main", !branch.TapMainRound);
+                Check.True("dlr branch flexible duct", branch.Flex != null);
+                DuctLineRun main = plan.Runs.Single(r => !r.StartsWithTap);
+                Check.Equal("dlr main ends round", "D250", main.Sizes.Last().Label);
+                Check.True("dlr main starts rectangular", !main.Sizes[0].IsRound);
+                Check.True("dlr main has the transition to round",
+                    main.Result.Fittings.Any(f => f.Kind == RouteFitting.TransitionKind && f.SizeText.EndsWith(">D250")),
+                    string.Join(" ", main.Result.Fittings.Select(f => f.Kind + ":" + f.SizeText)));
+                Check.True("dlr main flexible duct", main.Flex != null);
+                Check.True("dlr a round straight on the main", main.Result.Straights.Any(s => s.Size.IsRound && s.Length > 1e-6));
+
+                DuctLineSettings without = Flex();
+                DuctLinePlan plainPlan = DuctLinePlanner.Layout(network, without);
+                Check.True("dlr option off in the layout: no fallback taken", plainPlan.Ok);
+            });
+        }
+
+        private static void RoundLastTooShort()
+        {
+            Check.Case("dlr round last duct too short", () =>
+            {
+                DuctLineSettings settings = Flex(300);
+                settings.RoundLast = true;
+                DuctLineCurve[] curves =
+                {
+                    Curve(0, null, 0, 0, 5000, 0),
+                    Curve(1, null, 5000, 0, 5000, 4000),
+                    Curve(2, null, 5000, 0, 5150, 0)
+                };
+                DuctLineNetwork network = DuctLinePlanner.BuildNetwork(curves, new Vec2(0, 0), settings);
+                Check.True("dlr short network ok", network.Ok, network.Error);
+                DuctNetworkSizing on = DuctNetworkSizing.Compute(network, new double?[] { 2000, 2000 }, DuctSizingSettings.ForPreset(DuctPreset.Supply),
+                    null, null, false, null, true);
+                on.ApplyTo(network);
+                DuctLinePlan plan = DuctLinePlanner.Layout(network, settings);
+                Check.True("dlr short layout ok", plan.Ok, plan.Error + " " + string.Join("|", plan.Reports));
+                DuctLineRun main = plan.Runs.Single(r => !r.StartsWithTap);
+                Check.True("dlr short main drawn", main.Ok, main.Error + " " + string.Join("|", plan.Reports));
+                Check.True("dlr short end stays rectangular", !main.Sizes.Last().IsRound, string.Join(" ", main.Sizes.Select(z => z.Label)));
+                Check.True("dlr short report", Reported(plan, "too short for the transition to D"), string.Join("|", plan.Reports));
+            });
         }
 
         private static DuctLineCurve Curve(int id, DuctSize size, params double[] xy)
@@ -59,7 +183,8 @@ namespace DuctCoreTests
 
         private static double LastStraight(DuctLineRun run)
         {
-            return run.Result.Straights.Last(s => s.Segment == run.Sizes.Count - 1).Length;
+            // A piece of no length is dropped (DuctLinePlanner.JoinStraights): none left is 0.
+            return run.Result.Straights.Where(s => s.Segment == run.Sizes.Count - 1).Select(s => s.Length).DefaultIfEmpty(0).Last();
         }
 
         private static DuctLinePlan Plan(DuctLineSettings settings, params DuctLineCurve[] curves)

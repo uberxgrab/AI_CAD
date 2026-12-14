@@ -430,6 +430,12 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
   - "Volume damper (VCD) at every branch": the template's `VCD D<n>` / `VCD <W>x<H>` (a missing size is made alike, `DuctDamperWriter`) right after each tap, the duct
     starts after it; tagged as a `vcd` part of no unit, so `HVACQTO` counts it. A branch too short for it is drawn without one and reported.
   - "Flat end at the diffuser, like the start": for every flexible duct of the run. Tests `DuctLineFlexTests`, scenario `ductline_vcd`; manual T136-T137.
+- `HVACDUCTLINE` round last duct and joined straights (14/12, `docs/DUCTLINE_ROUND_PLAN.md`):
+  - "Round duct for the last segment before the flexible duct" (calculate mode with flexible ducts only, key `round_last`, off, not in `propose_ductline`):
+    the segment ending at each leaf is sized round in the table (`SizeRound`, its own role; a bare number typed there is a diameter), reached by the
+    rect-to-round transition or a shoe tap; too short for the transition = the rectangular size (else the size before it), reported.
+  - Pieces of one size on one centre line with no fitting between them are one block (`JoinStraights`), tagged with the upstream piece's flow (what
+    `HVACDUCTCHECK` reads). Tests `DuctLineFlexTests`, scenario `ductline_round_last`; manual T142-T143.
 - `HVACSTRETCH`: works in AutoCAD and (by hand) ZWCAD.
 
 ## `HVACSTRETCH` design decisions
