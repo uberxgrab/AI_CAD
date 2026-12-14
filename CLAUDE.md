@@ -139,7 +139,7 @@ manually. Counts and history: `docs/TESTING.md` ("Latest counts").
    - `docs/SIZING_REVIEW_PLAN.md` (sizing and review windows): complete.
    - `docs/MEP_RISER_PLAN.md` (`HVACMEPRISER`): R1-R4 done.
    - `docs/AI_EDIT_FLEX_PLAN.md` (AI edits, flex ducts): P1-P4 done (old P4 dropped by the user); left: P5 = the one full two-CAD run on machine Admin; scenarios `loadunits_reach`, `loadunits_keep_diffusers`, `bridge_review_hand_*` not run; manual T84-T89.
-   - `docs/UNIT_FAMILIES_PLAN.md` (unit families): U1-U6 done, milestone run passed; 12/12 a 10th family `FCU-CES` (VRV ceiling-suspended, scenario `units_ceiling_vrv` passes on both CADs); left: manual T68-T73, T81, T138.
+   - `docs/UNIT_FAMILIES_PLAN.md` (unit families): U1-U6 done, milestone run passed; 12/12 a 10th family `FCU-CES` (VRV ceiling-suspended, scenario `units_ceiling_vrv` passes on both CADs); left: manual T68-T73, T81, T140.
    - `docs/UNIT_SPACING_PLAN.md` (unit spacing): S0-S7 done; left: S8 scenarios + S9 two-CAD run on machine Admin; manual T92-T98.
    - `docs/REVIEW_REOPEN_PLAN.md` (`HVACREVIEW` reopen): V1-V5 done; left: scenarios `review_reopen`, `review_reopen_cancel`, `bridge_rooms_reopen`, `bridge_rooms_reopen_cancel`, `bridge_rooms_reopen_refused` not run; manual T99-T101.
    - `docs/ROOM_ORDER_PLAN.md` (room order, floor ids): O0-O5 done; left: regenerate scripted expectations with `R<n>` / `U<n>` ids on machine Admin; manual T107-T112.
@@ -151,6 +151,7 @@ manually. Counts and history: `docs/TESTING.md` ("Latest counts").
    - `docs/ZW_COMMIT_AUDIT_PLAN.md` (transactions left without `Commit`: on ZWCAD a later dialog undoes the command's result; `HVACROUTEDRAFT` trunk pick fixed 12/12): audit recorded 12/12, NOT started, the user wants it later.
    - `docs/TEST_REPAIR_PLAN.md` (Norm in-CAD test projects do not build since 07/12; `loadunits_reconnect` about 5 mm off): recorded 11/12, NOT started, the user wants it later; do not fix without a go-ahead.
    - `docs/UNIT_BACKGAP_PLAN.md` (back-to-back row gap `gap_back_mm`, hideable HVACLOADUNITS columns, total unit kW): B1-B5 done; left: run scenarios `units_ducted_rows_back_gap`, `units_ducted_rows_face_gap`, `units_cassette_rows_back_gap`, `loadunits_set_gap_back` on machine Admin (host brief regenerated 10/12); manual T118-T124.
+   - `docs/POWER_CROSS_PLAN.md` (power wire: T end of two facing units, facing units up to `cross_tolerance_mm` 300 apart meet at one cross in every draft mode): W1-W3 done 14/12; merged with Admin's 13/12 work on 14/12 (FCU-CES manual test renumbered T140); left: scenarios + regenerate `routedraft` / `bridge_routes` expectations (Corridor power trees changed) and ZWCAD build on machine Admin; manual T138-T139.
 4. Define a common MEP object/quantity schema before expanding takeoff. Replace the placeholder W/m² values when the user sends
    their table. Establish labelled drawing-error examples before adding AI prediction.
 

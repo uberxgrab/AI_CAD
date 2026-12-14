@@ -1099,6 +1099,11 @@ class Step6Tests(Base):
         self.assertIn("GIẢ ĐỊNH", routed["ports_assumption"])
         cad_tools.propose_routes()
         self.assertEqual(self.cad.requests[-1][1], {"target": "pick"})
+        self.assertNotIn("cross_tolerance_mm", self.cad.requests[-1][1])
+        cad_tools.propose_routes(kinds=["power"], cross_tolerance_mm=450)
+        self.assertEqual(self.cad.requests[-1][1], {"kinds": ["power"], "target": "pick", "cross_tolerance_mm": 450.0})
+        cad_tools.propose_routes(cross_tolerance_mm=0)
+        self.assertEqual(self.cad.requests[-1][1], {"target": "pick", "cross_tolerance_mm": 0.0})
         cad_tools.propose_routes(route_mode="line", drain_target="pick")
         self.assertEqual(self.cad.requests[-1][1], {"target": "pick", "drain_target": "pick", "mode": "line"})
         sent = len(self.cad.requests)
@@ -1106,6 +1111,9 @@ class Step6Tests(Base):
             cad_tools.propose_routes(target="roof")
         with self.assertRaises(cad_tools.CadToolError):
             cad_tools.propose_routes(power_target=[1, 2, 3])
+        for bad in (-1, 1001, "abc"):
+            with self.assertRaises(cad_tools.CadToolError):
+                cad_tools.propose_routes(cross_tolerance_mm=bad)
         self.assertEqual(len(self.cad.requests), sent)
 
     def test_routes_pick_ports(self):

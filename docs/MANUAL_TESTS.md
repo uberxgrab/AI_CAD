@@ -1671,9 +1671,21 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 
 - Các bước và mong đợi: (1) Ô "Flat end at the diffuser, like the start" mờ khi chưa tích "Flexible duct to diffusers". (2) Tích cả hai: mọi ống mềm có đầu phẳng ở miệng gió. (3) Lần chạy sau nhớ lựa chọn; `HVACFLEXDUCT` không bị đổi theo.
 
+### T138. `HVACPOWERWIRE`: cặp dàn đối diện ở cuối trục, chữ T (AutoCAD 2023 và ZWCAD 2026, `docs/POWER_CROSS_PLAN.md`)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) Bản nháp có cặp dàn đối diện ở cuối trục (chữ T): dàn bên phải chiều đi của trục nối bằng móc ngược, dây chạy thẳng qua điểm nối xuống dàn bên kia và kết thúc tuyến (không có dàn cuối trục, không ghi chú cắt đầu thừa). (2) Thiếu chỗ cho móc (nhánh phải ngắn hoặc trục trước điểm nối ngắn): dàn bên phải là nhánh thả có cảnh báo, cả hai dàn vẫn có dây. (3) Không còn dàn nào bị mất dây, kể cả đoạn cuối ngắn rẽ ngang ở nút cuối (giữ làm nhánh thả, có cảnh báo).
+
+### T139. `HVACROUTEDRAFT` power: cặp dàn đối diện lệch nhau 0-300 mm, một chữ thập (AutoCAD 2023 và ZWCAD 2026, `docs/POWER_CROSS_PLAN.md`)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) `HVACROUTEDRAFT`, chỉ bật Power; thử chế độ Corridor (bản vẽ có phòng) và Trunk / Line. (2) Các cặp dàn hai bên hành lang lệch nhau 0-300 mm dọc trục: dây nháp là một trục thẳng, mỗi cặp một chữ thập tại điểm giữa, hai nhánh thẳng vuông góc với trục, đầu dây nằm trong thân dàn (lệch điểm chèn d/2); cặp ở cuối trục thành chữ T. (3) Cặp lệch hơn giá trị "Power: facing units cross within (mm)" trong hộp thoại thì vẫn hai chữ T riêng. (4) Đổi giá trị trong hộp thoại (0, 500): kết quả đổi theo (0 chỉ nối cặp thẳng hàng tuyệt đối). (5) `HVACPOWERWIRE` trên bản nháp nối đủ mọi dàn, không cảnh báo. (6) Ống gas và ống nước ngưng (cùng bản vẽ) không đổi so với trước.
+
 ## Phần 28. Họ dàn lạnh thứ 10 `FCU-CES` (VRV áp trần, 12/12)
 
-### T138. `FCU-CES` trong `HVACPLACEUNITS`, `HVACLOADUNITS` và `HVACQTO` (AutoCAD 2023 và ZWCAD 2026)
+### T140. `FCU-CES` trong `HVACPLACEUNITS`, `HVACLOADUNITS` và `HVACQTO` (AutoCAD 2023 và ZWCAD 2026)
 - [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
 - Ghi chú:
 

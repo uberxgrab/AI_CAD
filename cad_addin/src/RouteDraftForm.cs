@@ -79,6 +79,7 @@ namespace HvacAiCadAddin.Commands
         private readonly ComboBox axisBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230 };
         private readonly TextBox stubBox = new TextBox { Width = 90 };
         private readonly TextBox leadBox = new TextBox { Width = 90 };
+        private readonly TextBox crossBox = new TextBox { Width = 90 };
         private readonly ComboBox portModeBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
         private readonly TextBox cellBox = new TextBox { Width = 90 };
         private readonly TextBox roomBox = new TextBox { Width = 90 };
@@ -129,7 +130,7 @@ namespace HvacAiCadAddin.Commands
             Text = "HVACROUTEDRAFT: draft routes to the units";
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(600, 750);
+            ClientSize = new Size(600, 780);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
@@ -152,6 +153,7 @@ namespace HvacAiCadAddin.Commands
             AddWide(main, powerCheck);
             AddWide(main, drainTargetCheck);
             AddWide(main, powerTargetCheck);
+            AddRow(main, "Power: facing units cross within (mm)", crossBox);
 
             AddHeader(main, "Route");
             modeBox.Items.AddRange(new object[]
@@ -251,6 +253,7 @@ namespace HvacAiCadAddin.Commands
             axisBox.SelectedIndex = Math.Max(0, Array.IndexOf(AxisValues, last.TrunkAxis));
             stubBox.Text = last.MinStub.ToString("0.###", CultureInfo.InvariantCulture);
             leadBox.Text = Num(last.PortLead);
+            crossBox.Text = Num(last.CrossToleranceMm);
             drainCheck.CheckedChanged += (sender, args) => UpdateControls();
             powerCheck.CheckedChanged += (sender, args) => UpdateControls();
             modeBox.SelectedIndexChanged += (sender, args) => UpdateControls();
@@ -262,6 +265,7 @@ namespace HvacAiCadAddin.Commands
         {
             drainTargetCheck.Enabled = drainCheck.Checked;
             powerTargetCheck.Enabled = powerCheck.Checked;
+            crossBox.Enabled = powerCheck.Checked;
             string mode = ModeValues[Math.Max(0, modeBox.SelectedIndex)];
             axisBox.Enabled = mode == RouteDraftSettings.ModeBest || mode == RouteDraftSettings.ModeTrunk;
             bool line = mode == RouteDraftSettings.ModeLine;
@@ -424,7 +428,7 @@ namespace HvacAiCadAddin.Commands
                 TrunkAxis = AxisValues[Math.Max(0, axisBox.SelectedIndex)]
             };
 
-            double stub, lead, cell, room, outside, boundary, bend;
+            double stub, lead, cross, cell, room, outside, boundary, bend;
             if (!TryNumber(stubBox, out stub))
             {
                 errorLabel.Text = "The shortest stub must be a number.";
@@ -434,6 +438,12 @@ namespace HvacAiCadAddin.Commands
             if (!TryNumber(leadBox, out lead))
             {
                 errorLabel.Text = "The straight pipe out of a port must be a number.";
+                return null;
+            }
+
+            if (!TryNumber(crossBox, out cross))
+            {
+                errorLabel.Text = "The power wire cross tolerance must be a number.";
                 return null;
             }
 
@@ -454,6 +464,7 @@ namespace HvacAiCadAddin.Commands
 
             settings.MinStub = stub;
             settings.PortLead = lead;
+            settings.CrossToleranceMm = cross;
             settings.CellSize = cell;
             settings.RoomPenalty = room;
             settings.OutsidePenalty = outside;

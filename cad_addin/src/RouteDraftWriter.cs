@@ -16,6 +16,19 @@ namespace HvacAiCadAddin.Routes
         /// <summary>The points the pipes end at (unit ports or insertion points), in unit order.</summary>
         public List<Vec2> Points = new List<Vec2>();
 
+        /// <summary>
+        /// Where each unit's pipe really ends, in unit order: <see cref="Points"/>, except the power wire ends of a facing
+        /// pair joined at a cross (<see cref="RouteDraftResult.UnitEnds"/>).
+        /// </summary>
+        public IList<Vec2> Ends
+        {
+            get
+            {
+                Vec2[] ends = Result == null ? null : Result.UnitEnds;
+                return ends != null && ends.Length == Points.Count ? (IList<Vec2>)ends : Points;
+            }
+        }
+
         /// <summary>The picked trunk line this tree replaces (line mode), or null.</summary>
         public ObjectId Line = ObjectId.Null;
     }
@@ -147,7 +160,7 @@ namespace HvacAiCadAddin.Routes
                         {
                             Kind = set.Kind,
                             Units = runUnits.Count <= DraftTag.MaxRunUnits ? runUnits : null,
-                            Ends = DraftReplace.EndUnits(line, set.Points, unitHandles, TouchTolerance)
+                            Ends = DraftReplace.EndUnits(line, set.Ends, unitHandles, TouchTolerance)
                         };
                         AddPolyline(transaction, db, space, line, tag);
                         written++;

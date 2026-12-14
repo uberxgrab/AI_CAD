@@ -1,5 +1,7 @@
 # Bàn giao các session Claude Code: hvac_ai (AI_CAD)
 
+**Mới 14/12/2026 (máy `PC`, session `4bb74512`):** dây điện `docs/POWER_CROSS_PLAN.md` W1–W3 xong (chữ T cuối trục; chữ thập cho hai dàn lệch nhau ≤ 300 mm ở mọi chế độ nháp; `propose_routes` thêm `cross_tolerance_mm`). **Máy `Admin` có code sửa ngày 13/12 CHƯA push**: trước khi làm tiếp trên `Admin`, gộp theo mục 8 của plan đó (mục 4.2 ý 11).
+
 **Mới 10/12/2026:** 3 điểm của `HVACDUCTLINE` (nhánh lệch nhau, nhãn chỉ ghi cỡ, nối tiếp ống cũ) đã xong trên cả hai CAD; còn thử tay: mục 4.2 ý 9.
 
 **Cập nhật mới nhất: 04/12/2026 chiều, máy `Admin`, session `a05b8068`.** Làm xong trong ngày 04/12 (chi tiết ở mục 4.0):
@@ -351,6 +353,8 @@ Agent con đang chạy dở **không** tiếp tục được trên máy khác; g
 | 05/12 – 06/12 | `76f36aa6` (máy `PC`) | Kế hoạch `docs/REVIEW_REOPEN_PLAN.md` (`HVACREVIEW` mở lại phòng đã Commit) V1–V5 xong (`739a8f5`, `d695004`, `a23b7d1`, `e638131`, `67dd59c`, review sửa lỗi `6f46464`, kịch bản + tài liệu `a48d370`). Sửa hai lỗi người dùng báo trong `HVACLOADUNITS` (`2c3023b`): Gap L / Gap W / Rows trở về mặc định khi Enter; W/m² trong `HVACAI_LOAD` bị đưa về 180. Quy tắc mới về agent (Opus / Sonnet, review diff). |
 | 06/12 | `76f36aa6` (máy `PC`, tiếp) | Kế hoạch hướng quay hàng máy `docs/UNIT_FACING_PLAN.md` (`e1194e3`, `2caee43`) F0–F4 xong (`5de1beb`, `de4646c`, `01c6a62`, `f75ee16`, `09e5635`): block cassette mới của template, `row_facing` same / face / back cho máy giấu trần và cassette. Cùng ngày, ngoài phiên này: `598a7ff` (nháp tuyến kết thúc ở cổng máy cũ), `6bce2bf` (T102 qua trên AutoCAD), `d3cb35f` / `5e322f4` (hệ số nước ngưng mặc định 6 L/h mỗi HP). |
 | 05/12 – 06/12 tối | `5673cecc` (máy `PC`, agent con Sonnet) | Sửa Model > 7,1 kW trong `HVACLOADUNITS` (`8ebd2fd`); cửa gió lệch ngang (`049a530`) và cửa gió cấp / hồi cách đều máy (`4fe34e0`); điều tra phía hồi không rút ống cứng: lỗi `IsStraightRec` ở FCU 22,4 / 28 kW biến thể 4, chưa quyết (`f9b8386`, mục 4.1 ý 15). Thứ tự phòng và mã theo tầng `docs/ROOM_ORDER_PLAN.md` O0–O4 (`811b3e3` … `b0bd3fc`, mã `101`, khung `HVAC-FLOOR`, Commit đánh lại mã, T107–T110). Build lại `bin` 22:20. |
+| 07/12 | `4bb74512` (máy `PC`; luồng chính chỉ điều phối agent con, xem lại diff rồi commit) | `/init`: rút gọn `CLAUDE.md` (Next steps mỗi plan một dòng, quy tắc test chỉ chạy suite liên quan, chi tiết pipeline Python sang `docs/COMMANDS.md`). Bảng `HVACREVIEW` / `HVACLOADUNITS` giữ vị trí cuộn sau khi sửa (`1509cc3`, T113). `HVACLOADUNITS` sửa nhiều dòng một lần (Shift / Ctrl, bấm chuột vào dòng đã chọn giữ nhóm, một undo group; `c7d5535`, T114). `docs/DUCTLINE_FIX_PLAN.md` L1–L8: cửa gió giữa đoạn ống (`IsDiffuserName`), côn thu cách chân rẽ / cửa gió 50 mm, ống mềm tới mọi đầu cuối (L 1500, cột Flex D), tham số `propose_ductline` (`87581e4`…`b38e2a0`, T115–T117). |
+| 13/12 – 14/12 | `4bb74512` (máy `PC`, tiếp) | Người dùng báo dây điện nháp ra chữ L thay vì chữ thập và lỗi ở chữ T cuối trục. Nguyên nhân: Corridor (mặc định khi có phòng) không thể tạo chữ thập; máy vẽ tay lệch nhau dọc trục. `docs/POWER_CROSS_PLAN.md`: W1 chữ T cuối trục trong `HVACPOWERWIRE` + sửa lỗi dàn mất dây (`1616342`, `e0139d3`, T138); W2 chữ thập cho cặp lệch ≤ `CrossToleranceMm` 300 ở mọi chế độ, sửa bộ dựng Corridor (`431c8fd`); W3 test + `cross_tolerance_mm` (`0c5e60e`, T139); mục 8 gộp với máy `Admin` (`f13fc0c`). |
 
 ## 4. Việc đang dở
 
@@ -710,6 +714,8 @@ Mục đã xong giữ một dòng để số mục không lệch (`docs/PHASE2_P
    khổ ống chẵn trăm, các nét lệch nhẹ kéo về một đường tâm. Kịch bản đạt trên AutoCAD 2023 và ZWCAD 2026
    (`bin\Zw` đã build lại 11/12). Còn lại: thử tay T132–T134; dự án test `NormAcadTests` / `ZwNormTests` không build được từ 07/12 (cần tách phần ghi ống mềm).
 
+11. **Dây điện chữ T / chữ thập (13–14/12): code xong, CHƯA gộp với máy `Admin`** (`docs/POWER_CROSS_PLAN.md`, W1–W3). Các commit `1616342`…`f13fc0c` chưa push (người dùng push). Máy `Admin` có code sửa 13/12 chưa push: làm theo mục 8 của plan (commit trên `Admin` trước, `git pull --no-rebase`, đánh số lại T nếu trùng T138/T139, chạy Pipe / Route / Bridge + Python bridge, tạo lại kết quả mong đợi `routedraft` / `bridge_routes` vì tuyến dây điện Corridor đã đổi, thêm kịch bản chữ thập, chạy hai CAD, chạy lại `hosts\setup-ai-hosts.ps1`). Build `bin\Zw` trên `Admin`. Thử tay T138–T139. Add-in AutoCAD trên máy `PC` đã build lại 00:35 14/12.
+
 ### 4.3 Trục đứng ống gió và ống nước: ĐÃ LÀM XONG 02/12
 
 Phần dưới là bản nháp cũ ngày 01/12, giữ để tra cứu. Kế hoạch thật, câu trả lời của người dùng và tiến độ nằm ở
@@ -951,6 +957,17 @@ chưa lưu. Cần: người dùng lưu template (hoặc chỉ ra file chứa hai
   (tài liệu, test theo mẫu có sẵn, đổi tên). Sau mỗi agent, review diff ở luồng chính trước khi báo xong. Brief có checklist.
 - Không mở agent Plan tìm tự do (tốn usage): tìm bằng Grep giới hạn ở luồng chính trước; brief agent liệt kê đúng file / dòng được đọc.
 
+**HVACDUCTLINE (07/12, `docs/DUCTLINE_FIX_PLAN.md` mục 3)**
+- Cửa gió giữa đoạn nhận theo tên block như phần đặt dàn lạnh (`IsDiffuserName`: diffuser / linear / grill), không bắt buộc layer, trong 400 mm.
+- Không lọc miệng gió hồi / thải dưới ống cấp (chấp nhận rủi ro; sửa dòng trong bảng sizing). Côn thu cách chân rẽ / cửa gió 50 mm.
+- Ống mềm tới cửa gió: mọi đầu cuối, dài cố định L (1500), đường kính theo lưu lượng (cột Flex D) hoặc hộp thoại (250), không vẽ phụ kiện chỗ nối.
+
+**HVACLOADUNITS (07/12)**: sửa nhiều dòng chỉ ở `HVACLOADUNITS` (không ở `HVACREVIEW`); bấm chuột vào dòng đã chọn giữ nhóm; không thêm `HVACREVIEWDO` / `HVACREVIEWTEST` vào bảng lệnh của `CLAUDE.md`.
+
+**Dây điện (13–14/12, `docs/POWER_CROSS_PLAN.md` mục 3)**
+- Chữ T cuối trục: dàn bên phải chiều đi của trục nối bằng móc ngược, dây đi thẳng sang dàn kia và kết thúc tuyến; thiếu chỗ thì nhánh thả có cảnh báo.
+- Hai dàn đối diện lệch nhau ≤ 300 mm (ô trong hộp thoại, 0 = chỉ thẳng hàng): chữ thập tại điểm giữa, hai nhánh thẳng, đầu dây dừng trong thân dàn (không gấp về điểm chèn), ở mọi chế độ nháp; ống ga / nước ngưng không đổi.
+
 ## 6. Memory của Claude (để tạo lại trên máy mới)
 
 Memory hiện có trên máy `PC` (thư mục ở mục 1):
@@ -1007,6 +1024,10 @@ Memory mới trên máy `Admin` (01–02/12), tạo lại trên máy khác:
 Memory mới trên máy `PC` (03/12), tạo lại trên máy khác:
 18. **plan-for-ai-host** (feedback, 03/12): mọi kế hoạch tính năng có mục "AI host": tool MCP / bridge nào điều khiển (mới hay thêm
     tham số vào tool có sẵn; người dùng thích gộp vào tool có sẵn), người dùng làm gì trong CAD, test Python + bridge.
+
+Memory cập nhật trên máy `PC` (07/12 – 14/12), tạo lại trên máy khác:
+23. **delegate-to-agents** (feedback) thêm 07/12: luồng chính là người điều phối (nhận lệnh, giao agent, xem lại diff, commit, báo cáo); chỉ tự làm tra cứu nhỏ.
+24. **admin-unpushed-1312** (project, 14/12): máy `Admin` có code 13/12 chưa push; gộp với W1–W3 của máy `PC` theo mục 8 `docs/POWER_CROSS_PLAN.md` trước khi làm trên `Admin`.
 
 ## 7. Kết quả nghiên cứu và đề xuất
 

@@ -208,7 +208,7 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
   `HVACQTO`: "Dàn lạnh VRV áp trần Inverter n kW", bộ. `HVACROUTEDRAFT` default rule `FCU-CES`: both ports at the insertion point,
   no direction (ASSUMPTION; wall units have no rule). `HVACPLACEODU` / `HVACREFRIG` / `HVACDRAIN` read an untagged block by its name
   as before (14.1 kW rounds up to index 140); units placed by the commands carry their index in `HVACAI_PLACED`. Scenario
-  `units_ceiling_vrv` (both CADs); T138.
+  `units_ceiling_vrv` (both CADs); T140.
 - `HVACLOADUNITS` (05/12): the Model cell lists `auto` + the models of THAT row's family (`LoadUnitsModel.ModelChoices`, `LoadUnitsRowView.Models`, per-cell Items in `LoadUnitsPalette.Fill`), not only the project default's; a label maps to its pin key through the row's family; `set_family` already resets the pin to auto (T90).
 - `HVACLOADUNITS` multi-row edit (07/12): the grid has `MultiSelect`; an edit of one cell of a selected row (F2, typing, a drop-down, or a plain click on an editable cell of a row already in a multi-row selection, `MultiEditGrid` / `KeepSelectionClick`) goes to that column of every selected row: the text is parsed once, each row gets its own op, rows with a read-only cell or without that Model / Var. entry are skipped, status "Edited X rows, skipped Y."; all ops go through `LoadUnitsApp.Batch` into ONE queued write (one `HVACREVIEWDO`, one `U`), and the next fill keeps every selected row. `review_edit` already runs inside one bridge command (one undo group) and is unchanged. ReviewSpike checks "D1 multi"; manual T114.
 - `HVACLOADUNITS`: since U3b (02/12) Family / Var. / Flex mm columns, ducted drafts with `HVACAI_UNITPARTDRAFT` parts
@@ -263,6 +263,17 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
   follows. Without room before the joint (hook size + 50 mm, plus a hook size after an earlier hooked junction) the first unit
   keeps a plain drop (spur, warned). Other four-way joints are still refused. Tests: `RouteCoreTests` "power: facing units cross
   the trunk", `PipeCoreTests` "facing units ...".
+- `HVACPOWERWIRE`, facing units at a T end of the trunk (user decision 13/12, `docs/POWER_CROSS_PLAN.md` W1, T138). A joint of
+  three whose two outgoing wires each end at a unit, leave in opposite directions and are within the angle limit of
+  perpendicular to the arrival (`IsUnitTEnd`) has no through wire: the unit on the right of the arrival gets the reversed hook,
+  then the wire runs straight across the joint to the left unit (drop) and the run ends there (no trunk end unit, no overshoot
+  note). No room for the hook (right branch under hook size + 50 mm, or the trunk before the joint too short): the right unit is
+  a spur (warned), the left one is still wired. A short trunk end is trimmed as an overshoot only when it leaves the last
+  junction straight on (`StraightOn`); one that turns there is kept as a spur with the warning "turns off the end of the trunk"
+  instead of losing its unit. Tests: `PipeCoreTests` "T end: ...", "T end with longer branches ...", "T end after an ordinary
+  hook", "T end without room ...", "T end with a right branch too short ...", "T end arriving along -y ...", "a short end that
+  turns off the last junction is kept as a spur, not lost", "T end: branches 9 degrees off ...", "T end drawn as rough lines ...".
+- `HVACROUTEDRAFT` power, facing units nearly opposite each other (user decision 14/12, `docs/POWER_CROSS_PLAN.md` W2/W3, T139). In every mode (`AlignFacingPairs` after the tree is chosen) two power units on opposite sides of one straight trunk run whose coordinates along it differ by at most the tolerance (`CrossToleranceMm`, default 300, 0..1000, 0 = only exactly opposite, options < 0 = off; remembered key `cross_tolerance_mm`; dialog row "Power: facing units cross within (mm)", enabled with Power) share one cross at the mean coordinate m: each wire is one straight piece ending at P + (m - s) * axis inside the block (no jog); a pair at the trunk end becomes a T end (W1 wires it). A branch shared with other units is left alone; a pair is refused with a warning naming both units when the cross would touch another wire, pass through another body, cross more room walls, or come closer than `LeadClearance` 300 mm to another joint. Corridor: the router joins a unit facing an already joined one straight to its joint and lets the trunk run on through the T. Result fields `UnitEnds` (where each wire ends) and `FacingCrosses` (pairs moved; an exactly opposite pair already is a cross and is not counted); the `ends` xdata (`DraftReplace.EndUnits`) uses the moved ends. Refrigerant and drain drafts are unchanged. AI host: `propose_routes` optional `cross_tolerance_mm` (0-1000, absent = the remembered value), echoed in `settings`, `facing_crosses` per draft. Tests: `RouteCoreTests` `PowerCrossTests.cs` (8 cases), `Step6ArgsTests`, `tests/test_bridge.py`.
 - `HVACAIBRIDGE`: U5 (02/12) added `move_unit`, `propose_risers`, per-room family options and the unit profile tools. Headless on
   both CADs; the Idle path needs manual tests.
 - `HVACAIRUN` runs these bridge command tools: `apply_norm`, `propose_ductline`, `propose_water_sizes`, `export_boq`,

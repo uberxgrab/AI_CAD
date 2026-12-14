@@ -32,6 +32,9 @@ namespace HvacAiCadAddin.Routes
     // crossed costs extra. The tree grows from the target: the cheapest remaining unit port is joined to
     // the tree by a multi-source Dijkstra (orthogonal moves, a penalty per bend), the cell path is
     // simplified to axis-aligned polylines, and each unit port is reached by a short exact stub.
+    // Power wire (AllowUnitCross): a unit facing an already joined one across the tree is joined straight to that unit's
+    // joint and the trunk may run on through it, and every mode's finished tree goes through AlignFacingPairs, which
+    // joins facing units nearly opposite each other (CrossToleranceMm) at one cross.
     // All coordinates are drawing units (mm).
 
     /// <summary>HVACROUTEDRAFT values remembered between runs.</summary>
@@ -105,6 +108,12 @@ namespace HvacAiCadAddin.Routes
         /// <summary>Corridor mode: extra cost of every bend (in cells), to favour long straight runs.</summary>
         public double BendPenalty = 2;
 
+        /// <summary>
+        /// Power wire: two units facing each other across a straight run of the tree, at most this far apart along it,
+        /// share one cross joint at their mean position (mm; 0 = only units exactly opposite each other).
+        /// </summary>
+        public double CrossToleranceMm = 300;
+
         public static bool IsMode(string mode)
         {
             return mode == ModeCorridor || mode == ModeBest || mode == ModeTrunk || mode == ModeMst || mode == ModeLine;
@@ -136,6 +145,8 @@ namespace HvacAiCadAddin.Routes
                 error = "The shortest stub must be between 0 and 100000 mm.";
             else if (!InRange(PortLead, 0, 5000))
                 error = "The straight pipe out of a port must be between 0 and 5000 mm.";
+            else if (!InRange(CrossToleranceMm, 0, 1000))
+                error = "The power wire cross tolerance must be between 0 and 1000 mm.";
             if (error == null)
             {
                 foreach (PortRule rule in PortRules)
@@ -171,6 +182,7 @@ namespace HvacAiCadAddin.Routes
             Add(text, "outsidepenalty", OutsidePenalty.ToString("R", CultureInfo.InvariantCulture));
             Add(text, "boundarypenalty", BoundaryPenalty.ToString("R", CultureInfo.InvariantCulture));
             Add(text, "bendpenalty", BendPenalty.ToString("R", CultureInfo.InvariantCulture));
+            Add(text, "cross_tolerance_mm", CrossToleranceMm.ToString("R", CultureInfo.InvariantCulture));
             Add(text, "portrules", PortRules.Count.ToString(CultureInfo.InvariantCulture));
             foreach (PortRule rule in PortRules)
                 Add(text, "port", rule.Format());
@@ -248,6 +260,10 @@ namespace HvacAiCadAddin.Routes
                     case "bendpenalty":
                         if (ParseIn(value, 0, 1000, out number))
                             settings.BendPenalty = number;
+                        break;
+                    case "cross_tolerance_mm":
+                        if (ParseIn(value, 0, 1000, out number))
+                            settings.CrossToleranceMm = number;
                         break;
                     case "portrules":
                         rulesSaved = true; // an explicit (possibly empty) list replaces the defaults
@@ -367,6 +383,13 @@ namespace HvacAiCadAddin.Routes
         /// </summary>
         public bool AllowUnitCross;
 
+        /// <summary>
+        /// With <see cref="AllowUnitCross"/>: two units on opposite sides of a straight run of the finished tree whose
+        /// coordinates along it differ by at most this (mm) are joined at one cross (user decision 13-14/12), see
+        /// RouteDraftCore.AlignFacingPairs. 0 = only units exactly opposite each other; negative = never.
+        /// </summary>
+        public double CrossToleranceMm = 300;
+
         public static RouteDraftOptions From(RouteDraftSettings settings)
         {
             return new RouteDraftOptions
@@ -379,7 +402,8 @@ namespace HvacAiCadAddin.Routes
                 RoomPenalty = settings.RoomPenalty,
                 OutsidePenalty = settings.OutsidePenalty,
                 BoundaryPenalty = settings.BoundaryPenalty,
-                BendPenalty = settings.BendPenalty
+                BendPenalty = settings.BendPenalty,
+                CrossToleranceMm = settings.CrossToleranceMm
             };
         }
     }
@@ -396,6 +420,15 @@ namespace HvacAiCadAddin.Routes
 
         /// <summary>Pipe length from the target to each input unit, in input order (mm).</summary>
         public double[] UnitPathLengths = new double[0];
+
+        /// <summary>
+        /// Where the pipe of each input unit ends, in input order: the input point, except for the units of a facing pair
+        /// joined at a cross (power wire), whose wire ends on the perpendicular from the joint, inside the block.
+        /// </summary>
+        public Vec2[] UnitEnds = new Vec2[0];
+
+        /// <summary>Pairs of facing units joined at a cross by <see cref="RouteDraftOptions.CrossToleranceMm"/> (power wire).</summary>
+        public int FacingCrosses;
 
         /// <summary>The heuristic that won, for example "trunk horizontal" or "mst".</summary>
         public string ModeUsed = "";
@@ -705,6 +738,11 @@ namespace HvacAiCadAddin.Routes
             if (best == null)
                 throw new InvalidOperationException("No route could be built.");
 
+            // The power wire: facing units nearly opposite each other across a run share one cross (any mode).
+            List<Vec2> ends = new List<Vec2>(unique);
+            if (options.AllowUnitCross)
+                result.FacingCrosses = AlignFacingPairs(best, target, ends, uniqueOut, uniqueBody, options);
+
             result.ModeUsed = best.Name;
             result.CellSizeUsed = best.CellSize;
             result.Warnings.AddRange(best.Notes);
@@ -712,11 +750,15 @@ namespace HvacAiCadAddin.Routes
             result.RootIsLeaf = best.RootDegree == 1;
             result.NonLeafUnits = best.NonLeafUnits;
             result.CrossJunctions = best.CrossJunctions;
-            result.Polylines.AddRange(best.Graph.ToPolylines(target, unique));
+            result.Polylines.AddRange(best.Graph.ToPolylines(target, ends));
 
             double[] distance = best.Graph.DistancesFrom(target);
+            result.UnitEnds = new Vec2[units.Count];
             for (int i = 0; i < units.Count; i++)
-                result.UnitPathLengths[i] = map[i] < 0 ? 0 : best.Graph.DistanceTo(distance, unique[map[i]]);
+            {
+                result.UnitPathLengths[i] = map[i] < 0 ? 0 : best.Graph.DistanceTo(distance, ends[map[i]]);
+                result.UnitEnds[i] = map[i] < 0 || Same(ends[map[i]], unique[map[i]]) ? units[i] : ends[map[i]];
+            }
 
             if (!result.RootIsLeaf)
                 result.Warnings.Add("The target lies on the route instead of at its end; pick a pipe end as the root of the cleaner.");
@@ -1153,6 +1195,392 @@ namespace HvacAiCadAddin.Routes
         private static bool Same(Vec2 a, Vec2 b)
         {
             return Math.Abs(a.X - b.X) <= SamePoint && Math.Abs(a.Y - b.Y) <= SamePoint;
+        }
+
+        // ------------------------------------------------------------------ facing units (power wire)
+
+        // A straight run of a tree: its pieces on one line (y = C when horizontal, x = C when vertical) that touch end to end.
+        private sealed class TreeRun
+        {
+            public bool Horizontal;
+            public double C, Lo, Hi;
+        }
+
+        private sealed class FacingPair
+        {
+            public int A, B;
+            public TreeRun Run;
+            public double Apart;
+
+            /// <summary>True when both already end straight at one joint: nothing to change.</summary>
+            public bool Crossed;
+
+            /// <summary>
+            /// True when both branches already arrive across the run at one joint (the corridor router joins facing units so):
+            /// only their jogs are taken out, so the room-wall and joint-spacing checks are skipped.
+            /// </summary>
+            public bool SameJoint;
+        }
+
+        /// <summary>
+        /// The power wire (user decision 13-14/12), after any mode has built its tree: two units on opposite sides of one
+        /// straight run whose coordinates along it differ by d &lt;= <see cref="RouteDraftOptions.CrossToleranceMm"/> are
+        /// joined at one cross. The joint moves to their mean coordinate m on the run; each unit gets one straight wire
+        /// perpendicular to the run, from the joint to P + (m - s) * axis (inside the block, d / 2 from the unit point, no
+        /// jog). The branch a unit had is removed up to the junction where it met the tree, so only a branch no other unit
+        /// uses is replaced. Pairs are taken greedily by the smallest d, one partner per unit. A cross that would touch
+        /// another wire, run through another unit's body, cross more room walls than the branches it replaces, come closer
+        /// than <see cref="RouteDraftOptions.LeadClearance"/> to another joint or leave a unit off a wire end is refused
+        /// with a note (the two branches stay); the wall and spacing checks are skipped for a pair already meeting at one
+        /// joint (the corridor router's FacingJoin), whose jogs are only taken out. Moves the wire ends in
+        /// <paramref name="ends"/>; returns the pairs joined.
+        /// </summary>
+        private static int AlignFacingPairs(Candidate best, Vec2 target, List<Vec2> ends, IList<Vec2> outs, IList<RouteBox> bodies,
+            RouteDraftOptions options)
+        {
+            double tolerance = options.CrossToleranceMm;
+            if (double.IsNaN(tolerance) || double.IsInfinity(tolerance) || tolerance < 0 || ends.Count < 2)
+                return 0;
+            RouteCostModel rooms = options.Rooms != null && options.Rooms.Count > 0
+                ? new RouteCostModel(options.Rooms, options.CellSize, options.RoomPenalty, options.OutsidePenalty,
+                    options.BoundaryPenalty, options.BendPenalty)
+                : null;
+
+            bool[] paired = new bool[ends.Count];
+            HashSet<Tuple<int, int>> refused = new HashSet<Tuple<int, int>>();
+            List<Tuple<int, int, string>> notes = new List<Tuple<int, int, string>>();
+            int joined = 0;
+            while (true)
+            {
+                FacingPair pair = NextFacingPair(best.Graph, ends, outs, paired, refused, tolerance, tolerance + best.CellSize);
+                if (pair == null)
+                    break;
+                if (pair.Crossed)
+                {
+                    paired[pair.A] = true;
+                    paired[pair.B] = true;
+                    continue;
+                }
+
+                Vec2 ea, eb;
+                string why;
+                Graph graph = CrossPair(best.Graph, target, ends, bodies, rooms, options, pair, out ea, out eb, out why);
+                if (graph == null)
+                {
+                    refused.Add(Tuple.Create(pair.A, pair.B));
+                    if (why != null)
+                        notes.Add(Tuple.Create(pair.A, pair.B, string.Format(CultureInfo.InvariantCulture,
+                            "The power wire units at {0:0},{1:0} and {2:0},{3:0} face each other {4:0} mm apart along the trunk but keep two joints: one cross {5}.",
+                            ends[pair.A].X, ends[pair.A].Y, ends[pair.B].X, ends[pair.B].Y, pair.Apart, why)));
+                    continue;
+                }
+
+                best.Graph = graph;
+                ends[pair.A] = ea;
+                ends[pair.B] = eb;
+                paired[pair.A] = true;
+                paired[pair.B] = true;
+                joined++;
+            }
+
+            // A refused pair is only reported when neither unit found another partner.
+            foreach (Tuple<int, int, string> note in notes)
+            {
+                if (!paired[note.Item1] && !paired[note.Item2] && !best.Notes.Contains(note.Item3))
+                    best.Notes.Add(note.Item3);
+            }
+
+            if (joined > 0)
+            {
+                best.RootDegree = best.Graph.DegreeOf(target);
+                best.CrossJunctions = best.Graph.CountJunctionsOver(3) - best.Graph.CountUnitCrosses(ends);
+                best.NonLeafUnits = CountNonLeaf(best.Graph, ends);
+            }
+
+            return joined;
+        }
+
+        // The facing pair with the smallest offset along its run (then the lowest unit numbers), or null. A unit may stand
+        // up to beyond past an end of the run (a T end; the corridor grid's jog next to a unit): the run is lengthened.
+        private static FacingPair NextFacingPair(Graph graph, List<Vec2> ends, IList<Vec2> outs, bool[] paired,
+            HashSet<Tuple<int, int>> refused, double tolerance, double beyond)
+        {
+            // A unit may move when its wire ends there and its port has no direction: where its own branch meets the tree.
+            Vec2?[] joins = new Vec2?[ends.Count];
+            Vec2[] before = new Vec2[ends.Count]; // the node before the join: where the branch arrives from
+            bool[] straight = new bool[ends.Count];
+            for (int k = 0; k < ends.Count; k++)
+            {
+                bool directed = outs != null && k < outs.Count && (outs[k].X != 0 || outs[k].Y != 0);
+                if (paired[k] || directed)
+                    continue;
+                List<Vec2> path;
+                graph.Branch(ends[k], out path);
+                if (path.Count < 2)
+                    continue;
+                joins[k] = path[path.Count - 1];
+                before[k] = path[path.Count - 2];
+                straight[k] = path.Count == 2;
+            }
+
+            FacingPair best = null;
+            foreach (TreeRun run in Runs(graph))
+            {
+                bool h = run.Horizontal;
+                List<int> near = new List<int>();
+                for (int k = 0; k < ends.Count; k++)
+                {
+                    if (!joins[k].HasValue || !OnRun(joins[k].Value, run) || Math.Abs(Across(ends[k], h) - run.C) <= SamePoint)
+                        continue;
+                    double s = Along(ends[k], h);
+                    if (s >= run.Lo - beyond - SamePoint && s <= run.Hi + beyond + SamePoint)
+                        near.Add(k);
+                }
+
+                for (int i = 0; i < near.Count; i++)
+                {
+                    for (int j = i + 1; j < near.Count; j++)
+                    {
+                        int a = near[i], b = near[j];
+                        if ((Across(ends[a], h) - run.C) * (Across(ends[b], h) - run.C) >= 0)
+                            continue;
+                        double apart = Math.Abs(Along(ends[a], h) - Along(ends[b], h));
+                        if (apart > tolerance + SamePoint || refused.Contains(Tuple.Create(a, b)))
+                            continue;
+                        if (best != null && (apart > best.Apart || apart == best.Apart
+                                && (a > best.A || a == best.A && b >= best.B)))
+                            continue;
+                        best = new FacingPair
+                        {
+                            A = a,
+                            B = b,
+                            Run = run,
+                            Apart = apart,
+                            Crossed = straight[a] && straight[b] && Same(joins[a].Value, joins[b].Value),
+                            SameJoint = Same(joins[a].Value, joins[b].Value) && Math.Abs(Across(before[a], h) - run.C) > SamePoint
+                                && Math.Abs(Across(before[b], h) - run.C) > SamePoint
+                        };
+                    }
+                }
+            }
+
+            return best;
+        }
+
+        // The straight runs of a tree.
+        private static List<TreeRun> Runs(Graph graph)
+        {
+            Dictionary<Tuple<bool, double>, List<double[]>> lines = new Dictionary<Tuple<bool, double>, List<double[]>>();
+            foreach (Seg s in graph.Pieces())
+            {
+                bool h = s.A.Y == s.B.Y;
+                Tuple<bool, double> key = Tuple.Create(h, Across(s.A, h) + 0.0);
+                List<double[]> pieces;
+                if (!lines.TryGetValue(key, out pieces))
+                {
+                    pieces = new List<double[]>();
+                    lines[key] = pieces;
+                }
+
+                pieces.Add(new[] { Math.Min(Along(s.A, h), Along(s.B, h)), Math.Max(Along(s.A, h), Along(s.B, h)) });
+            }
+
+            List<TreeRun> runs = new List<TreeRun>();
+            foreach (KeyValuePair<Tuple<bool, double>, List<double[]>> line in lines)
+            {
+                line.Value.Sort((p, q) => p[0].CompareTo(q[0]));
+                TreeRun run = null;
+                foreach (double[] piece in line.Value)
+                {
+                    if (run != null && piece[0] <= run.Hi + SamePoint)
+                    {
+                        run.Hi = Math.Max(run.Hi, piece[1]);
+                        continue;
+                    }
+
+                    run = new TreeRun { Horizontal = line.Key.Item1, C = line.Key.Item2, Lo = piece[0], Hi = piece[1] };
+                    runs.Add(run);
+                }
+            }
+
+            return runs;
+        }
+
+        private static bool OnRun(Vec2 p, TreeRun run)
+        {
+            double s = Along(p, run.Horizontal);
+            return Math.Abs(Across(p, run.Horizontal) - run.C) <= SamePoint && s >= run.Lo - SamePoint && s <= run.Hi + SamePoint;
+        }
+
+        private static bool OnRun(Seg s, TreeRun run)
+        {
+            return (s.A.Y == s.B.Y) == run.Horizontal && OnRun(s.A, run) && OnRun(s.B, run);
+        }
+
+        // The tree with the pair joined at one cross, or null (with the reason in why, or none when the run is no trunk).
+        private static Graph CrossPair(Graph graph, Vec2 target, List<Vec2> ends, IList<RouteBox> bodies, RouteCostModel rooms,
+            RouteDraftOptions options, FacingPair pair, out Vec2 ea, out Vec2 eb, out string why)
+        {
+            why = null;
+            TreeRun run = pair.Run;
+            bool h = run.Horizontal;
+            List<Vec2> pathA, pathB;
+            HashSet<int> gone = graph.Branch(ends[pair.A], out pathA);
+            gone.UnionWith(graph.Branch(ends[pair.B], out pathB));
+            List<Seg> kept = new List<Seg>();
+            List<Seg> trunk = new List<Seg>();
+            int index = 0;
+            foreach (Seg s in graph.Pieces())
+            {
+                if (!gone.Contains(index))
+                {
+                    kept.Add(s);
+                    if (OnRun(s, run))
+                        trunk.Add(s);
+                }
+
+                index++;
+            }
+
+            // The joint: the mean coordinate along the run (an end of what is left of the run when it is that close).
+            double sa = Along(ends[pair.A], h), sb = Along(ends[pair.B], h);
+            double m = sa == sb ? sa : (sa + sb) / 2;
+            foreach (Seg s in trunk)
+            {
+                foreach (double end in new[] { Along(s.A, h), Along(s.B, h) })
+                {
+                    if (Math.Abs(end - m) <= SamePoint)
+                        m = end;
+                }
+            }
+
+            Vec2 joint = Make(m, run.C, h);
+            ea = Make(m, Across(ends[pair.A], h), h);
+            eb = Make(m, Across(ends[pair.B], h), h);
+            if (trunk.Count == 0)
+                return null; // the run held only the two branches: no trunk between the units
+
+            // The joint lies on what is left of the run, or the run is lengthened to it from its nearer end.
+            bool covered = false;
+            Vec2 from = joint;
+            double gap = double.MaxValue;
+            foreach (Seg s in trunk)
+            {
+                double lo = Math.Min(Along(s.A, h), Along(s.B, h)), hi = Math.Max(Along(s.A, h), Along(s.B, h));
+                if (m >= lo && m <= hi)
+                {
+                    covered = true;
+                    break;
+                }
+
+                if (Math.Abs(lo - m) < gap)
+                {
+                    gap = Math.Abs(lo - m);
+                    from = Make(lo, run.C, h);
+                }
+
+                if (Math.Abs(hi - m) < gap)
+                {
+                    gap = Math.Abs(hi - m);
+                    from = Make(hi, run.C, h);
+                }
+            }
+
+            List<Seg> added = new List<Seg> { new Seg(joint, ea), new Seg(joint, eb) };
+            List<Vec2> allowed = new List<Vec2> { joint, joint };
+            if (!covered)
+            {
+                added.Add(new Seg(from, joint));
+                allowed.Add(from);
+            }
+
+            for (int i = 0; i < added.Count; i++)
+            {
+                foreach (Seg s in kept)
+                {
+                    if (TouchesBesides(added[i], s, allowed[i]))
+                    {
+                        why = "would touch another wire";
+                        return null;
+                    }
+                }
+            }
+
+            if (bodies != null)
+            {
+                for (int k = 0; k < bodies.Count && k < ends.Count; k++)
+                {
+                    if (k == pair.A || k == pair.B || bodies[k] == null)
+                        continue;
+                    foreach (Seg s in added)
+                    {
+                        if (bodies[k].Crosses(s.A, s.B))
+                        {
+                            why = "would run through another unit";
+                            return null;
+                        }
+                    }
+                }
+            }
+
+            if (rooms != null && !pair.SameJoint && (rooms.BoundaryCrossings(new[] { ea, joint }) > rooms.BoundaryCrossings(pathA)
+                || rooms.BoundaryCrossings(new[] { eb, joint }) > rooms.BoundaryCrossings(pathB)))
+            {
+                why = "would cross more room walls than the branches it replaces";
+                return null;
+            }
+
+            List<Vec2> moved = new List<Vec2>(ends);
+            moved[pair.A] = ea;
+            moved[pair.B] = eb;
+            kept.AddRange(added);
+            Graph result = Graph.Build(kept);
+            if (result != null && result.IsTree)
+                result = Graph.Build(result.WithoutLooseEnds(target, moved));
+            if (result == null || !result.IsTree || result.DegreeOf(target) != graph.DegreeOf(target)
+                || CountNonLeaf(result, moved) > CountNonLeaf(graph, ends)
+                || result.CountJunctionsOver(3) - result.CountUnitCrosses(moved) > graph.CountJunctionsOver(3) - graph.CountUnitCrosses(ends)
+                || result.DegreeOf(ea) != 1 || result.DegreeOf(eb) != 1 || result.DegreeOf(joint) < 3 || result.DegreeOf(joint) > 4)
+            {
+                why = "would not leave a tree with every unit at a wire end";
+                return null;
+            }
+
+            foreach (Vec2 other in result.NodesOver(2))
+            {
+                if (!pair.SameJoint && !Same(other, joint) && other.DistanceTo(joint) < options.LeadClearance - SamePoint)
+                {
+                    why = string.Format(CultureInfo.InvariantCulture, "would come closer than {0:0} mm to another joint", options.LeadClearance);
+                    return null;
+                }
+            }
+
+            return result;
+        }
+
+        // Whether two axis-aligned segments share any point other than the allowed one.
+        private static bool TouchesBesides(Seg n, Seg s, Vec2 allowed)
+        {
+            double xlo = Math.Max(Math.Min(n.A.X, n.B.X), Math.Min(s.A.X, s.B.X));
+            double xhi = Math.Min(Math.Max(n.A.X, n.B.X), Math.Max(s.A.X, s.B.X));
+            double ylo = Math.Max(Math.Min(n.A.Y, n.B.Y), Math.Min(s.A.Y, s.B.Y));
+            double yhi = Math.Min(Math.Max(n.A.Y, n.B.Y), Math.Max(s.A.Y, s.B.Y));
+            if (xlo > xhi + SamePoint || ylo > yhi + SamePoint)
+                return false;
+            bool point = xhi - xlo <= SamePoint && yhi - ylo <= SamePoint;
+            return !(point && Math.Abs(xlo - allowed.X) <= SamePoint && Math.Abs(ylo - allowed.Y) <= SamePoint);
+        }
+
+        private static int CountNonLeaf(Graph graph, IList<Vec2> ends)
+        {
+            int count = 0;
+            foreach (Vec2 e in ends)
+            {
+                if (graph.DegreeOf(e) != 1)
+                    count++;
+            }
+
+            return count;
         }
 
         // ------------------------------------------------------------------ ports with a direction
@@ -1876,6 +2304,15 @@ namespace HvacAiCadAddin.Routes
             private readonly List<int> _treeCells = new List<int>();
             private readonly Dictionary<int, List<int>> _anchorUnits = new Dictionary<int, List<int>>();
 
+            // The power wire (AllowUnitCross): each joined unit's own straight drop (the cell where it meets the rest of
+            // its pipe, the direction from there toward the unit, its length in cells), the units already paired with a
+            // facing unit, and the T cells of two facing drops, from which the trunk may go on straight to make a cross.
+            private int[] _dropJoint;
+            private int[] _dropDir;
+            private int[] _dropCells;
+            private bool[] _paired;
+            private bool[] _crossOk;
+
             // search
             private double[] _dist;
             private int[] _parent;
@@ -2033,6 +2470,17 @@ namespace HvacAiCadAddin.Routes
                 _locked = new bool[cells];
                 _spaced = new bool[cells];
                 _near = new bool[cells];
+                if (_options.AllowUnitCross)
+                {
+                    _crossOk = new bool[cells];
+                    _dropJoint = new int[_units.Count];
+                    _dropDir = new int[_units.Count];
+                    _dropCells = new int[_units.Count];
+                    _paired = new bool[_units.Count];
+                    for (int u = 0; u < _units.Count; u++)
+                        _dropJoint[u] = -1;
+                }
+
                 _dist = new double[cells * 4];
                 _parent = new int[cells * 4];
                 _hk = new double[1024];
@@ -2137,10 +2585,14 @@ namespace HvacAiCadAddin.Routes
 
                     int unit;
                     List<Vec2> cells;
+                    int partner = -1;
                     if (direct >= 0)
                     {
                         unit = direct;
                         cells = new List<Vec2> { CentreOf(CellAt(_anchor[unit])) };
+                    }
+                    else if (_crossOk != null && FacingJoin(remaining, out unit, out partner, out cells))
+                    {
                     }
                     else if (!Search(out unit, out cells))
                     {
@@ -2152,6 +2604,8 @@ namespace HvacAiCadAddin.Routes
                     Attach(unit, cells);
                     remaining.Remove(unit);
                     RemoveAnchor(unit);
+                    if (partner >= 0)
+                        SettlePair(partner, unit);
                 }
 
                 List<Seg> segments = new List<Seg>(_tree);
@@ -2341,7 +2795,154 @@ namespace HvacAiCadAddin.Routes
                         pts = candidate;
                 }
 
-                AddToTree(Truncate(pts), 0);
+                List<Vec2> path = Truncate(pts);
+                AddToTree(path, 0);
+                if (_dropJoint != null)
+                    RecordDrop(unit, path);
+            }
+
+            // ---- facing units of the power wire (user decision 13-14/12)
+
+            // The unit's own straight drop: the first piece of its pipe that ends on a cell centre and is at least two cells
+            // long (one is enough for the last piece), past the stub and jog the snap to the grid makes next to the unit.
+            private void RecordDrop(int unit, List<Vec2> path)
+            {
+                for (int i = 0; i + 1 < path.Count; i++)
+                {
+                    int joint = ExactCell(path[i + 1]);
+                    int dir = DirectionOf(path[i] - path[i + 1]);
+                    int cellsLong = (int)Math.Floor(path[i].DistanceTo(path[i + 1]) / _cs + Eps);
+                    if (joint < 0 || dir < 0 || cellsLong < 1 || cellsLong < 2 && i + 2 < path.Count)
+                        continue;
+                    _dropJoint[unit] = joint;
+                    _dropDir[unit] = dir;
+                    _dropCells[unit] = cellsLong;
+                    return;
+                }
+            }
+
+            private static int DirectionOf(Vec2 v)
+            {
+                if (v.Y == 0 && v.X != 0)
+                    return v.X > 0 ? 0 : 2;
+                if (v.X == 0 && v.Y != 0)
+                    return v.Y > 0 ? 1 : 3;
+                return -1;
+            }
+
+            // The cells of a joined unit's drop past its joint, or null when another pipe has joined it since.
+            private List<int> OwnDrop(int unit)
+            {
+                int joint = _dropJoint[unit], dir = _dropDir[unit];
+                List<int> cells = new List<int>();
+                int i = joint % _nx, j = joint / _nx;
+                for (int k = 1; k <= _dropCells[unit]; k++)
+                {
+                    int ni = i + Dx[dir] * k, nj = j + Dy[dir] * k;
+                    if (ni < 0 || nj < 0 || ni >= _nx || nj >= _ny)
+                        return null;
+                    int cell = nj * _nx + ni;
+                    if (!_isTree[cell] || _deg[cell] > 2)
+                        return null;
+                    cells.Add(cell);
+                }
+
+                return cells;
+            }
+
+            /// <summary>
+            /// A remaining unit that faces a joined one across the tree (opposite side of its drop's joint, at most
+            /// CrossToleranceMm apart along the trunk) is joined straight to that joint: the trunk then runs on through it
+            /// (<see cref="_crossOk"/>) and the two drops make a cross that RouteDraftCore.AlignFacingPairs straightens.
+            /// The closest pair wins; none when every such path meets the tree or the drop is shared.
+            /// </summary>
+            private bool FacingJoin(List<int> remaining, out int unit, out int partner, out List<Vec2> cells)
+            {
+                unit = -1;
+                partner = -1;
+                cells = null;
+                double tolerance = _options.CrossToleranceMm;
+                if (double.IsNaN(tolerance) || tolerance < 0)
+                    return false;
+                double bestApart = double.MaxValue;
+                foreach (int u in remaining)
+                {
+                    if (_out[u].X != 0 || _out[u].Y != 0)
+                        continue;
+                    int anchor = CellAt(_anchor[u]);
+                    if (_isTree[anchor])
+                        continue;
+                    int ui = anchor % _nx, uj = anchor / _nx;
+                    for (int a = 0; a < _units.Count; a++)
+                    {
+                        int joint = a == u || _paired[a] ? -1 : _dropJoint[a];
+                        if (joint < 0 || _locked[joint] || _deg[joint] > 3)
+                            continue;
+                        int d = _dropDir[a];
+                        bool acrossX = Dx[d] == 0; // a vertical drop: the trunk runs along x
+                        double apart = Math.Abs(acrossX ? _units[u].X - _units[a].X : _units[u].Y - _units[a].Y);
+                        if (apart > tolerance + Eps || apart >= bestApart)
+                            continue;
+                        int ji = joint % _nx, jj = joint / _nx;
+                        int depth = -(ui - ji) * Dx[d] - (uj - jj) * Dy[d];
+                        int lateral = acrossX ? ui - ji : uj - jj;
+                        if (depth < 1 || Math.Abs(lateral) * _cs > tolerance + _cs + Eps || OwnDrop(a) == null)
+                            continue;
+
+                        // Straight on from the joint away from the drop, then aside onto the unit's cell.
+                        List<Vec2> path = new List<Vec2>();
+                        bool free = true;
+                        int ci = ji, cj = jj;
+                        for (int k = 0; k < depth + Math.Abs(lateral) && free; k++)
+                        {
+                            if (k < depth)
+                            {
+                                ci -= Dx[d];
+                                cj -= Dy[d];
+                            }
+                            else if (acrossX)
+                            {
+                                ci += Math.Sign(lateral);
+                            }
+                            else
+                            {
+                                cj += Math.Sign(lateral);
+                            }
+
+                            free = ci >= 0 && cj >= 0 && ci < _nx && cj < _ny && !_isTree[cj * _nx + ci];
+                            path.Add(Centre(ci, cj));
+                        }
+
+                        if (!free)
+                            continue;
+                        path.Reverse();
+                        path.Add(CentreOf(joint));
+                        bestApart = apart;
+                        unit = u;
+                        partner = a;
+                        cells = path;
+                    }
+                }
+
+                return unit >= 0;
+            }
+
+            // After the facing unit joined: both drops take no other pipe, and a T of the two lets the trunk run on through it.
+            private void SettlePair(int a, int b)
+            {
+                _paired[a] = true;
+                _paired[b] = true;
+                int joint = _dropJoint[a];
+                if (_deg[joint] == 3)
+                    _crossOk[joint] = true;
+                foreach (int unit in new[] { a, b })
+                {
+                    List<int> drop = _dropJoint[unit] == joint ? OwnDrop(unit) : null;
+                    if (drop == null)
+                        continue;
+                    foreach (int cell in drop)
+                        _locked[cell] = true;
+                }
             }
 
             // Takes out the kinks (at most half a cell) where a pipe that runs straight on from its port steps onto the
@@ -2704,10 +3305,11 @@ namespace HvacAiCadAddin.Routes
                 int sources = 0;
                 foreach (int cell in _treeCells)
                 {
-                    if (_locked[cell] || _deg[cell] > 2)
+                    bool crossOk = _crossOk != null && _crossOk[cell] && _deg[cell] == 3; // the trunk runs on between two facing units
+                    if (_locked[cell] || _deg[cell] > 2 && !crossOk)
                         continue;
                     sources++;
-                    double start = _spaced[cell] ? _options.SpacingPenalty : 0;
+                    double start = _spaced[cell] && !crossOk ? _options.SpacingPenalty : 0;
                     for (int d = 0; d < 4; d++)
                     {
                         int state = cell * 4 + d;
@@ -3064,20 +3666,43 @@ namespace HvacAiCadAddin.Routes
             /// <summary>The pieces (numbers in the order of <see cref="Pieces"/>) from a pipe end to the first junction or end.</summary>
             public HashSet<int> Branch(Vec2 p)
             {
+                List<Vec2> path;
+                return Branch(p, out path);
+            }
+
+            /// <summary>
+            /// As <see cref="Branch(Vec2)"/>, with the nodes passed from the pipe end to the junction or end where the branch
+            /// stops (empty when the point is not a pipe end).
+            /// </summary>
+            public HashSet<int> Branch(Vec2 p, out List<Vec2> path)
+            {
                 HashSet<int> branch = new HashSet<int>();
+                path = new List<Vec2>();
                 int node;
                 if (!_index.TryGetValue(Key(p), out node) || _adjacent[node].Count != 1)
                     return branch;
+                path.Add(_nodes[node]);
                 int e = _adjacent[node][0];
                 while (branch.Add(e))
                 {
                     node = _edges[e][0] == node ? _edges[e][1] : _edges[e][0];
+                    path.Add(_nodes[node]);
                     if (_adjacent[node].Count != 2)
                         break;
                     e = _adjacent[node][0] == e ? _adjacent[node][1] : _adjacent[node][0];
                 }
 
                 return branch;
+            }
+
+            /// <summary>The nodes where more than <paramref name="degree"/> pipes meet.</summary>
+            public IEnumerable<Vec2> NodesOver(int degree)
+            {
+                for (int n = 0; n < _nodes.Count; n++)
+                {
+                    if (_adjacent[n].Count > degree)
+                        yield return _nodes[n];
+                }
             }
 
             /// <summary>
@@ -3397,6 +4022,30 @@ namespace HvacAiCadAddin.Routes
                 return _outsidePenalty;
             RouteRoom r = _rooms[room];
             return r.Corridor || r.Shaft ? 1.0 : _roomPenalty;
+        }
+
+        /// <summary>How many times the line passes from one room (or the outside) into another.</summary>
+        public int BoundaryCrossings(IList<Vec2> line)
+        {
+            int crossings = 0;
+            int previousRoom = int.MinValue;
+            for (int i = 0; i + 1 < line.Count; i++)
+            {
+                Vec2 a = line[i], b = line[i + 1];
+                double length = a.DistanceTo(b);
+                if (length <= 0)
+                    continue;
+                int steps = Math.Max(1, (int)Math.Ceiling(length / (_cell / 2)));
+                for (int s = 0; s < steps; s++)
+                {
+                    int room = RoomAt(a + (b - a) * ((s + 0.5) / steps));
+                    if (previousRoom != int.MinValue && room != previousRoom)
+                        crossings++;
+                    previousRoom = room;
+                }
+            }
+
+            return crossings;
         }
 
         public double CostOf(IEnumerable<List<Vec2>> polylines)

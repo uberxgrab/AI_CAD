@@ -2133,6 +2133,8 @@ namespace HvacAiCadAddin.Commands
                 settings.PortMode = args.PortMode;
             if (args.MinStub.HasValue)
                 settings.MinStub = args.MinStub.Value;
+            if (args.CrossToleranceMm.HasValue)
+                settings.CrossToleranceMm = args.CrossToleranceMm.Value;
             return settings.IsValid(out error) ? settings : null;
         }
 
@@ -2440,6 +2442,7 @@ namespace HvacAiCadAddin.Commands
                 .Prop("port_mode", settings.PortMode)
                 .Prop("min_stub", settings.MinStub)
                 .Prop("port_lead", settings.PortLead)
+                .Prop("cross_tolerance_mm", settings.CrossToleranceMm)
                 .EndObject()
                 .Name("drafts").BeginArray();
             foreach (RouteDraftSet set in sets)
@@ -2452,6 +2455,7 @@ namespace HvacAiCadAddin.Commands
                     .Prop("length_m", Math.Round(r.TotalLength / 1000.0, 2))
                     .Prop("farthest_m", Math.Round(RouteDraftOperation.Farthest(r) / 1000.0, 2))
                     .Prop("mode_used", r.ModeUsed)
+                    .Prop("facing_crosses", (long)r.FacingCrosses)
                     .Name("root").Numbers(Round(r.Root.X), Round(r.Root.Y));
                 WriteTexts(json, "warnings", r.Warnings);
                 json.EndObject();

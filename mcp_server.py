@@ -687,8 +687,8 @@ def set_unit_profile(room_type: str, family: str | None = None, variant: str | N
 def propose_routes(kinds: list[str] | None = None, target: str | list[float] = "pick", mode: str | None = None,
                    port_mode: str | None = None, min_stub: float | None = None,
                    drain_target: str | list[float] | None = None, power_target: str | list[float] | None = None,
-                   pick_ports: str | None = None, session: int | None = None, privacy_mode: str | None = None,
-                   ctx: Context | None = None) -> CadToolResult:
+                   pick_ports: str | None = None, cross_tolerance_mm: float | None = None, session: int | None = None,
+                   privacy_mode: str | None = None, ctx: Context | None = None) -> CadToolResult:
     """HVACROUTEDRAFT on the indoor-unit blocks the user selected in CAD: rough orthogonal draft trees (kinds = refrig,
     drain, power; default the dialog's remembered ticks) from each unit's port to the target, on HVAC-DRAFT-REFRIG /
     -DRAIN / -POWER, for HVACREFRIG / HVACDRAIN / HVACPOWERWIRE afterwards. target = "pick" (default: the USER PICKS
@@ -696,7 +696,8 @@ def propose_routes(kinds: list[str] | None = None, target: str | list[float] = "
     shaft) or [x, y] in mm; drain_target / power_target the same for those drafts (default: target). mode = corridor
     (follows corridor / lobby rooms) | best | trunk | mst | line (the USER picks a line / polyline in CAD near its riser
     end, or draws one, as the main trunk and the units join it; a picked line is ERASED on Yes; targets must be "pick", a
-    drain_target / power_target "pick" asks for a trunk of its own); port_mode = port | insertion; min_stub mm. In every mode a pipe
+    drain_target / power_target "pick" asks for a trunk of its own); port_mode = port | insertion; min_stub mm;
+    cross_tolerance_mm (0-1000, default 300): power wire, facing units this close along the trunk meet at one cross. In every mode a pipe
     leaves its port straight along the port's direction (settings.port_lead mm, set in the dialog, default 500) and goes
     round the unit when the target lies behind it; `warnings` tells where that was not possible.
     pick_ports = none (default) | missing | all (port_mode port only; ignored with insertion, the result says so): before
@@ -709,7 +710,7 @@ def propose_routes(kinds: list[str] | None = None, target: str | list[float] = "
     trees and the user answers Yes/No there (one undo group). Returns per draft the polylines, length, root and
     `answer`."""
     return cad_tools.propose_routes(kinds, target, mode, port_mode, min_stub, drain_target, power_target, session,
-                                    privacy_mode, _progress(ctx), pick_ports)
+                                    privacy_mode, _progress(ctx), pick_ports, cross_tolerance_mm)
 
 
 HVAC_ASSISTANT = """\
