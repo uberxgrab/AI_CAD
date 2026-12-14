@@ -1,0 +1,145 @@
+{
+ "scenario": "powerwire_bent",
+ "about": "HVACPOWERWIRE on a bent branch (docs/POWER_BENT_PLAN.md B3): a rough trunk from the supply end (0,0) to a unit at the trunk end (10000,0), an L branch drawn as one polyline like the user's TMB_DHTG.dwg draft (vertical leg 2284.7 mm from the trunk at x=4000, 90 degree bend at C (4000,-2284.7), horizontal leg 3407 mm into the unit at A (593,-2284.7)) and a straight branch at x=6990. Spec-derived (plan section 2, s = 300, trunk direction a = +x, the first row of the worked example): ONE polyline on EIA_5 SUPPLY WIRE and no spur (a unit that keeps a plain drop, i.e. a warning, would be a second polyline), so the L is hooked with no warning; the wire goes down the L as drawn (T, C, A), slants 45 degrees at the unit on the last leg (Q = A + s n2 - s d2 = (893,-2584.7)), rises parallel to the L 300 mm off it on the trunk-forward side (outer bend: O1 = C + s (n1 + n2) = (4300,-2584.7); rise legs Q-O1 3407 and O1-R 2584.7) and ends at R = T + 300 a = (4300,0); the straight branch keeps today's hook; the cable text of the bent hook sits beside the rise leg that meets the trunk (PlaceText(O1, -d1, a): reading up, one text height lead, 2 x 275 to the +x side = (4850,-2515.95)), the straight hook's beside its rise leg as in 'powerwire'. [run-derived]: the cleaned positions of the junctions and of the straight branch (x=4000 and 6990, trunk on y=0), from which the vertex list follows by the plan's formulas.",
+ "checks": [
+  {
+   "name": "no source line is left",
+   "where": {
+    "type": "LINE"
+   },
+   "count": 0
+  },
+  {
+   "name": "no source polyline is left on the rough layer",
+   "where": {
+    "type": "LWPOLYLINE",
+    "layer": "ROUGH"
+   },
+   "count": 0
+  },
+  {
+   "name": "one wire polyline on the supply wire layer and no spur (no unit kept a plain drop: 0 warnings)",
+   "where": {
+    "type": "LWPOLYLINE",
+    "layer": "EIA_5 SUPPLY WIRE"
+   },
+   "count": 1
+  },
+  {
+   "name": "[run-derived] the wire: the hook along the L (T, C, A, slant Q, rise corner O1, R = T + 300 a), the straight hook and the trunk end",
+   "where": {
+    "type": "LWPOLYLINE",
+    "layer": "EIA_5 SUPPLY WIRE",
+    "closed": false,
+    "vertices": [
+     [
+      0,
+      0,
+      0
+     ],
+     [
+      4000,
+      0,
+      0
+     ],
+     [
+      4000,
+      -2284.7,
+      0
+     ],
+     [
+      593,
+      -2284.7,
+      0
+     ],
+     [
+      893,
+      -2584.7,
+      0
+     ],
+     [
+      4300,
+      -2584.7,
+      0
+     ],
+     [
+      4300,
+      0,
+      0
+     ],
+     [
+      6990,
+      0,
+      0
+     ],
+     [
+      6990,
+      -2600,
+      0
+     ],
+     [
+      7290,
+      -2300,
+      0
+     ],
+     [
+      7290,
+      0,
+      0
+     ],
+     [
+      10000,
+      0,
+      0
+     ]
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "hooks are 45 degree slants of 300 mm, the rest axis-parallel",
+   "orthogonal": {
+    "type": "LWPOLYLINE"
+   },
+   "allow_45": true
+  },
+  {
+   "name": "three cable texts, height 275",
+   "where": {
+    "type": "TEXT",
+    "text": "2x1.5 MM2",
+    "height": 275,
+    "xdata": {
+     "HVACAI_POWERWIRE": [
+      "CABLETEXT"
+     ]
+    }
+   },
+   "count": 3
+  },
+  {
+   "name": "the bent hook's cable text beside the rise leg that meets the trunk (O1 -> R), outside the hook",
+   "where": {
+    "type": "TEXT",
+    "text": "2x1.5 MM2",
+    "pos": [
+     4850,
+     -2515.95
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "the straight hook's cable text beside its rise leg",
+   "where": {
+    "type": "TEXT",
+    "text": "2x1.5 MM2",
+    "pos": [
+     7840,
+     -2231.25
+    ]
+   },
+   "count": 1
+  }
+ ]
+}

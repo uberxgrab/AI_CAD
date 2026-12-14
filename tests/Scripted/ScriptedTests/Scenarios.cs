@@ -382,6 +382,20 @@ namespace ScriptedTests
                 b.Line(ScenarioBuilder.RoughLayer, 6000, -15, 5990, -2600);
             }},
 
+            // docs/POWER_BENT_PLAN.md B3: a rough trunk, an L branch like the user's TMB_DHTG.dwg draft (one polyline: a vertical leg
+            // of 2284.7 mm from the trunk, a 90 degree bend, a horizontal leg of 3407 mm into the unit) hooked along the bend, a
+            // straight branch hooked as in "powerwire", and a unit at the trunk end.
+            new Scenario { Name = "powerwire_bent", Build = b =>
+            {
+                b.ImportLayers(PowerSupplyLayer);
+                b.PlainLayer(ScenarioBuilder.RoughLayer);
+                b.Line(ScenarioBuilder.RoughLayer, 0, 0, 4000, 20);
+                b.Line(ScenarioBuilder.RoughLayer, 4000, 20, 7000, -15);
+                b.Line(ScenarioBuilder.RoughLayer, 7000, -15, 10000, 0);
+                b.Poly(ScenarioBuilder.RoughLayer, 4000, 20, 4000, -2284.7, 593, -2284.7);
+                b.Line(ScenarioBuilder.RoughLayer, 7000, -15, 6990, -2600);
+            }},
+
             // HVACCTRLWIRE: three cassettes in a row, a template route from the thermostat to the last one.
             new Scenario { Name = "ctrlwire", Build = b =>
             {

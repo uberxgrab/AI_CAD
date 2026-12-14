@@ -135,4 +135,11 @@ changes. No host brief regeneration.
   clearance, bent next to straight, reversed hook still refused); "a branch with a bend is hooked along the bend" replaces the
   plain-drop case. `run-core-tests.ps1 -Only Pipe,Route`: Pipe 24666 / 0, Route 160887 / 0. AutoCAD add-in builds. Docs:
   `COMMANDS.md` bullet, `MANUAL_TESTS.md` T141, `CLAUDE.md` line.
-- B3: not started.
+- B3 done 14/12 (machine Admin): scenario `powerwire_bent` in `tests/Scripted/ScriptedTests/Scenarios.cs` (rough trunk from
+  (0,0) to a trunk-end unit at (10000,0); the user's L as one polyline at x=4000: vertical leg 2284.7, outer bend, horizontal
+  leg 3407 into the unit; a straight branch at x=6990), `scenarios/powerwire_bent.scr`, `expected/powerwire_bent.json` (8 checks:
+  one wire polyline and no spur = 0 warnings, the vertex list T, C, A, Q (893,-2584.7), O1 (4300,-2584.7), R (4300,0) as in the
+  first row of section 2's table, 45 degree slants, the bent hook's text at (4850,-2515.95) beside O1 -> R, the straight hook's
+  text). The predicted vertices and texts matched the first run. `run-acad-scripted.ps1 -Scenario powerwire,powerwire_bent`:
+  13 / 0; `run-zw-tests.ps1 -Suite scripted -Scenario powerwire,powerwire_bent`: 13 / 0 (`powerwire` unchanged on both CADs);
+  ZWCAD autoload key unregistered around the run and registered again. Left: manual T141.
