@@ -12,8 +12,8 @@ User request and approval 14/12.
 - **R1 Round last duct.** Dialog checkbox "Round duct for the last segment before the flexible duct (calculate mode; size from the sizing
   table)", enabled only with "Flexible duct to diffusers" and size mode Calculate (`HvacDuctLine.Settings` forces it off otherwise);
   `DuctLineOptions.RoundLast` / `DuctLineSettings.RoundLast`, settings key `round_last`, off by default. `DuctNetworkSizing.Compute(...,
-  roundLast: true)` sizes the segment that ends at each leaf terminal round (`DuctSizer.SizeRound` with the segment's own role, e.g. 600 CMH
-  supply -> D250 when it is Main) and keeps the rectangular size as `Fallback`. The sizing table shows the D size (the user can type another;
+  roundLast: true)` sizes the segment that ends at each leaf terminal round (`DuctSizer.SizeRound` with the End role like the flexible duct,
+  user decision 14/12: the row's role is End, a size typed on it is checked with End; e.g. 600 CMH supply -> D315, the Flex D Auto) and keeps the rectangular size as `Fallback`. The sizing table shows the D size (the user can type another;
   a bare number on such a row is a diameter). Layout: a rectangular duct before it gets the existing rect-to-round transition; a branch
   starts on the 45 degree shoe tap of the rectangular main. A run that does not solve with the round size (`RoundLastFallback`) takes the
   rectangular size, else the size of the duct before it, and reports "The last duct before the flexible duct at (x, y) is too short for
@@ -37,7 +37,11 @@ where pieces were joined. The host brief needs no change.
   `bridge_ductline_labels`, `bridge_ductline_sized`, `ductcheck` reviewed against the 11/12 dumps: only joins, each joined block starts where
   the first piece did with the sum of the lengths (fewer blocks and entities, bridge "ducts" 4 -> 3 and 8 -> 6); `mepriser_duct`,
   `bridge_risers` unchanged.
-- Found, not changed: in `ductline_round_last` the two ends carry half the flow each, so their rigid segments are Main (cap 7 m/s, D250 at
-  3.40 m/s) while the Flex D column always uses the End cap (3 m/s, D315): the flexible duct is larger than the round duct it joins.
-- Left: ZWCAD 2026 run of the 14 scenarios plus `mepriser_water`, `bridge_risers_water` and the `bin\Zw` build (not run 14/12: the user's
-  ZWCAD was open); manual T142-T143.
+- User decision 14/12 (the first run found the round duct D250, Main at 3.40 m/s, smaller than its flexible duct D315, End): the round
+  last duct is sized like the flexible duct, End role (3 m/s supply), the same diameter as the Flex D Auto; a typed size on that row is
+  checked with End. Core: Duct 6 576 checks, 0 failed (RoundLast also checks the End role, the 600 CMH flow and leaf size = Flex D Auto).
+  AutoCAD 2023 scripted `ductline_round_last`, `ductline_sized`, `bridge_ductline_sized`, `ductcheck`, `ductline_vcd`: 66 checks, 0 failed;
+  only `ductline_round_last` changed (D315 round ducts at 2.14 m/s, 0.19 Pa/m; 300x200>D315 transition 157.5 long; D315 shoe tap 157.5
+  deep, so the 300x300 main is 3207.5 and the 300x200 2417.5; `HVACQTO` Ø315 2 x 3.311 m). ZWCAD 2026 scripted, the 14 scenarios plus
+  `mepriser_water`, `bridge_risers_water`: 157 checks, 0 failed; `bin\Zw` built and the autoload key registered again.
+- Left: manual T142-T143.

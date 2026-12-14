@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using HvacAiCadAddin.Ducts;
+using HvacAiCadAddin.Sizing;
 
 namespace DuctCoreTests
 {
@@ -86,7 +87,15 @@ namespace DuctCoreTests
                     {
                         Check.True("dlr leaf row " + row.Segment + " round", row.Size.IsRound && row.Auto.IsRound, row.Size.Label);
                         Check.True("dlr leaf row " + row.Segment + " keeps the rectangular size", row.Fallback != null && !row.Fallback.IsRound);
-                        Check.Equal("dlr leaf row " + row.Segment + " the round size of its own row (D250 for 600 CMH)", "D250", row.Size.Label);
+                        Check.Equal("dlr leaf row " + row.Segment + " sized like the flexible duct (End role, D315 for 600 CMH)", "D315", row.Size.Label);
+                        Check.True("dlr leaf row " + row.Segment + " End role", row.Role == FlowRole.End && row.Used.Role == FlowRole.End, row.Role.ToString());
+                        DuctLineTerminal terminal = network.Terminals.First(t => !t.Inline && t.Segment == row.Segment);
+                        DuctFlexSizing flex = on.Flexes.Single(f => f.Terminal == network.Terminals.IndexOf(terminal));
+                        Check.True("dlr leaf row " + row.Segment + " flow of its flexible duct", System.Math.Abs(row.FlowCmh - 600) < 1e-6,
+                            row.FlowCmh.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                        Check.True("dlr leaf row " + row.Segment + " equals the Flex D Auto",
+                            flex.Auto.HasValue && System.Math.Abs(flex.Auto.Value - row.Size.Width) < 1e-6,
+                            row.Size.Label + " vs " + flex.Auto);
                     }
                     else
                     {
@@ -104,19 +113,20 @@ namespace DuctCoreTests
                 DuctNetworkSizing hand = DuctNetworkSizing.Compute(network, flows, sizing, new Dictionary<int, DuctSize> { { leaf, typed } },
                     null, false, null, true);
                 Check.Equal("dlr a typed size wins", "300x200", hand.Segments.Single(r => r.Segment == leaf).Size.Label);
+                Check.True("dlr a typed size is checked with the End role", hand.Segments.Single(r => r.Segment == leaf).Used.Role == FlowRole.End);
 
                 on.ApplyTo(network);
                 DuctLinePlan plan = DuctLinePlanner.Layout(network, settings);
                 Check.True("dlr layout ok", plan.Ok, plan.Error + " " + string.Join("|", plan.Reports));
                 DuctLineRun branch = plan.Runs.Single(r => r.StartsWithTap);
-                Check.Equal("dlr branch round", "D250", branch.Sizes.Last().Label);
+                Check.Equal("dlr branch round", "D315", branch.Sizes.Last().Label);
                 Check.True("dlr branch on a shoe of the rectangular main", !branch.TapMainRound);
                 Check.True("dlr branch flexible duct", branch.Flex != null);
                 DuctLineRun main = plan.Runs.Single(r => !r.StartsWithTap);
-                Check.Equal("dlr main ends round", "D250", main.Sizes.Last().Label);
+                Check.Equal("dlr main ends round", "D315", main.Sizes.Last().Label);
                 Check.True("dlr main starts rectangular", !main.Sizes[0].IsRound);
                 Check.True("dlr main has the transition to round",
-                    main.Result.Fittings.Any(f => f.Kind == RouteFitting.TransitionKind && f.SizeText.EndsWith(">D250")),
+                    main.Result.Fittings.Any(f => f.Kind == RouteFitting.TransitionKind && f.SizeText.EndsWith(">D315")),
                     string.Join(" ", main.Result.Fittings.Select(f => f.Kind + ":" + f.SizeText)));
                 Check.True("dlr main flexible duct", main.Flex != null);
                 Check.True("dlr a round straight on the main", main.Result.Straights.Any(s => s.Size.IsRound && s.Length > 1e-6));

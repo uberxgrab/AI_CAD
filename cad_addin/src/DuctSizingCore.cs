@@ -722,7 +722,7 @@ namespace HvacAiCadAddin.Ducts
         /// Sizes the network. terminalCmh is parallel to network.Terminals (null = no reading yet); manual maps a
         /// segment index to a size the user typed; fanCmh is the flow read at the root, when there is one; flexManual maps
         /// a terminal index to the flexible duct diameter the user typed (L5); roundLast sizes the segment that ends at each leaf
-        /// round (DuctSizer.SizeRound, its role), as the last duct before the flexible duct (docs/DUCTLINE_ROUND_PLAN.md).
+        /// round (DuctSizer.SizeRound, the End role like the flexible duct), as the last duct before the flexible duct (docs/DUCTLINE_ROUND_PLAN.md).
         /// </summary>
         public static DuctNetworkSizing Compute(DuctLineNetwork network, IList<double?> terminalCmh,
             DuctSizingSettings settings, IDictionary<int, DuctSize> manual, double? fanCmh, bool scaleToFan,
@@ -796,7 +796,9 @@ namespace HvacAiCadAddin.Ducts
                 };
                 if (leafSegments.Contains(segment.Index) && !chosen.IsRound)
                 {
-                    DuctSizeResult round = DuctSizer.SizeRound(node.Flow * settings.FlowUnitToM3s, node.Role, settings, 0);
+                    // Sized like the flexible duct it feeds: the End role (user decision 14/12), so both get the same diameter.
+                    row.Role = FlowRole.End;
+                    DuctSizeResult round = DuctSizer.SizeRound(node.Flow * settings.FlowUnitToM3s, row.Role, settings, 0);
                     row.Fallback = row.Size;
                     row.Auto = round;
                     row.Used = round;
@@ -808,7 +810,7 @@ namespace HvacAiCadAddin.Ducts
                 {
                     row.Manual = true;
                     row.Size = own;
-                    row.Used = DuctSizer.Evaluate(own, node.Flow * settings.FlowUnitToM3s, node.Role, settings);
+                    row.Used = DuctSizer.Evaluate(own, node.Flow * settings.FlowUnitToM3s, row.Role, settings);
                 }
 
                 row.Warning = WarningText(row.Used, settings);
