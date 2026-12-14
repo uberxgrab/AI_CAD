@@ -273,6 +273,18 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
   instead of losing its unit. Tests: `PipeCoreTests` "T end: ...", "T end with longer branches ...", "T end after an ordinary
   hook", "T end without room ...", "T end with a right branch too short ...", "T end arriving along -y ...", "a short end that
   turns off the last junction is kept as a spur, not lost", "T end: branches 9 degrees off ...", "T end drawn as rough lines ...".
+- `HVACPOWERWIRE`, the hook on a bent branch (user decision 14/12, `docs/POWER_BENT_PLAN.md` B1/B2, T141). A branch with bends
+  (after `Simplify`) is hooked like a straight one: the drop follows the branch as drawn, the 45 degree slant is on the last leg
+  at the unit (Q = P + s n - s d), the rise runs back parallel to the branch, s off it on the side the trunk goes on, with mitred
+  corners, to R = T + s along (`PowerWirePlanner.BentHookPoints`; a branch without a bend gives `HookPoints`). Straight branches
+  keep the old code path and texts. Refused (plain drop, warned): first leg not at a right angle (old text); a bend more than
+  `AngleToleranceDegrees` off 90 degrees ("its branch bends by N degrees at (x, y); a hook needs right-angle bends"); a rise leg
+  under 50 mm ("leg k of its branch is N mm, too short for the hook beside it (M mm)"); the next trunk bend / junction too close
+  (old rule); a rise leg within 50 mm of any tree path or the wire built so far, the last rise leg tested short of R ("the hook
+  beside its bent branch would cross or touch another wire at (x, y)"). Cable text beside the rise leg that meets the trunk
+  (O1 -> R), outside the hook. The reversed hook at a cross / T end still refuses a bent branch ("its branch has a bend").
+  Tests: `PipeCoreTests` "bent branch: ..." (the user's L of `TMB_DHTG.dwg` in real coordinates, four trunk cases), "a branch
+  with a bend is hooked along the bend".
 - `HVACROUTEDRAFT` power, facing units nearly opposite each other (user decision 14/12, `docs/POWER_CROSS_PLAN.md` W2/W3, T139). In every mode (`AlignFacingPairs` after the tree is chosen) two power units on opposite sides of one straight trunk run whose coordinates along it differ by at most the tolerance (`CrossToleranceMm`, default 300, 0..1000, 0 = only exactly opposite, options < 0 = off; remembered key `cross_tolerance_mm`; dialog row "Power: facing units cross within (mm)", enabled with Power) share one cross at the mean coordinate m: each wire is one straight piece ending at P + (m - s) * axis inside the block (no jog); a pair at the trunk end becomes a T end (W1 wires it). A branch shared with other units is left alone; a pair is refused with a warning naming both units when the cross would touch another wire, pass through another body, cross more room walls, or come closer than `LeadClearance` 300 mm to another joint. Corridor: the router joins a unit facing an already joined one straight to its joint and lets the trunk run on through the T. Result fields `UnitEnds` (where each wire ends) and `FacingCrosses` (pairs moved; an exactly opposite pair already is a cross and is not counted); the `ends` xdata (`DraftReplace.EndUnits`) uses the moved ends. Refrigerant and drain drafts are unchanged. AI host: `propose_routes` optional `cross_tolerance_mm` (0-1000, absent = the remembered value), echoed in `settings`, `facing_crosses` per draft. Tests: `RouteCoreTests` `PowerCrossTests.cs` (8 cases), `Step6ArgsTests`, `tests/test_bridge.py`.
 - `HVACAIBRIDGE`: U5 (02/12) added `move_unit`, `propose_risers`, per-room family options and the unit profile tools. Headless on
   both CADs; the Idle path needs manual tests.

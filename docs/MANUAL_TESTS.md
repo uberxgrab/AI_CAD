@@ -1683,6 +1683,13 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 
 - Các bước và mong đợi: (1) `HVACROUTEDRAFT`, chỉ bật Power; thử chế độ Corridor (bản vẽ có phòng) và Trunk / Line. (2) Các cặp dàn hai bên hành lang lệch nhau 0-300 mm dọc trục: dây nháp là một trục thẳng, mỗi cặp một chữ thập tại điểm giữa, hai nhánh thẳng vuông góc với trục, đầu dây nằm trong thân dàn (lệch điểm chèn d/2); cặp ở cuối trục thành chữ T. (3) Cặp lệch hơn giá trị "Power: facing units cross within (mm)" trong hộp thoại thì vẫn hai chữ T riêng. (4) Đổi giá trị trong hộp thoại (0, 500): kết quả đổi theo (0 chỉ nối cặp thẳng hàng tuyệt đối). (5) `HVACPOWERWIRE` trên bản nháp nối đủ mọi dàn, không cảnh báo. (6) Ống gas và ống nước ngưng (cùng bản vẽ) không đổi so với trước.
 
+### T141. `HVACPOWERWIRE`: móc dây trên nhánh gấp khúc (AutoCAD 2023 và ZWCAD 2026, `docs/POWER_BENT_PLAN.md`)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) `HVACPOWERWIRE` trên bản sao `TMB_DHTG.dwg` (bản nháp trên layer `HVAC-DRAFT-POWER`): U1 có móc chạy theo nhánh chữ L, không còn cảnh báo "its branch has a bend". (2) Đoạn đi lên song song với nhánh, cách nhánh 300 mm, nằm về phía trục đi tiếp; đoạn xiên 45 độ ở ngay dàn (trên đoạn ngang đi vào dàn). (3) Chữ cáp nằm cạnh đoạn đi lên chạm trục, phía ngoài móc. (4) Nhánh gấp khúc có một đoạn quá ngắn (ví dụ đoạn đầu chỉ 320 mm rồi rẽ về phía trục đi tiếp): vẫn là nhánh thả, có cảnh báo "leg ... too short for the hook beside it". (5) `U` một lần: mất hết.
+- Đã kiểm tự động: `PipeCoreTests` "bent branch: ..." (chữ L của bản vẽ theo tọa độ thật, bốn trường hợp trục).
+
 ## Phần 28. Họ dàn lạnh thứ 10 `FCU-CES` (VRV áp trần, 12/12)
 
 ### T140. `FCU-CES` trong `HVACPLACEUNITS`, `HVACLOADUNITS` và `HVACQTO` (AutoCAD 2023 và ZWCAD 2026)
