@@ -13,7 +13,7 @@ User request and approval 14/12.
   table)", enabled only with "Flexible duct to diffusers" and size mode Calculate (`HvacDuctLine.Settings` forces it off otherwise);
   `DuctLineOptions.RoundLast` / `DuctLineSettings.RoundLast`, settings key `round_last`, off by default. `DuctNetworkSizing.Compute(...,
   roundLast: true)` sizes the segment that ends at each leaf terminal round (`DuctSizer.SizeRound` with the End role like the flexible duct,
-  user decision 14/12: the row's role is End, a size typed on it is checked with End; e.g. 600 CMH supply -> D315, the Flex D Auto) and keeps the rectangular size as `Fallback`. The sizing table shows the D size (the user can type another;
+  user decision 14/12: the row's role is End, a size typed on it is checked with End; e.g. 600 CMH supply -> D315, the Flex D Auto; D300 since the 50 mm round series of `docs/SIZING_TABLE_EDIT_PLAN.md`) and keeps the rectangular size as `Fallback`. The sizing table shows the D size (the user can type another;
   a bare number on such a row is a diameter). Layout: a rectangular duct before it gets the existing rect-to-round transition; a branch
   starts on the 45 degree shoe tap of the rectangular main. A run that does not solve with the round size (`RoundLastFallback`) takes the
   rectangular size, else the size of the duct before it, and reports "The last duct before the flexible duct at (x, y) is too short for

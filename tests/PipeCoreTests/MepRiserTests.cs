@@ -23,6 +23,69 @@ namespace PipeCoreTests
             Caps();
             Layout();
             Overlap();
+            TableEdit();
+        }
+
+        // docs/SIZING_TABLE_EDIT_PLAN.md: one typed text to the cells of one column on several floors (MepRiserTableEdit).
+        private static void TableEdit()
+        {
+            Check.Case("mr table edit", () =>
+            {
+                List<MepRiserFloor> floors = MepRiserFloors.Create(new[] { "L1", "L2", "L3" });
+                Dictionary<string, string> overrides = new Dictionary<string, string>();
+                Check.Equal("mr table key", "1:2", MepRiserTableEdit.OverrideKey(1, 2));
+
+                TableEditResult r = MepRiserTableEdit.Apply(MepRiserKind.Duct, MepRiserColumn.Height, "4200", floors, new[] { 0, 2 }, -1, overrides);
+                Check.True("mr table height", r.Valid && floors[0].HeightMm == 4200 && floors[1].HeightMm == 3600 && floors[2].HeightMm == 4200);
+                Check.Equal("mr table status", "Edited 2 rows, skipped 0.", r.Status());
+                Check.Equal("mr table status with cells of another column", "Edited 2 rows, skipped 3.", r.Status(3));
+                foreach (string bad in new[] { "", "-1", "0", "abc" })
+                {
+                    r = MepRiserTableEdit.Apply(MepRiserKind.Duct, MepRiserColumn.Height, bad, floors, new[] { 0, 1 }, -1, overrides);
+                    Check.True("mr table height '" + bad + "' is not valid", !r.Valid && floors[0].HeightMm == 4200 && floors[1].HeightMm == 3600);
+                }
+
+                r = MepRiserTableEdit.Apply(MepRiserKind.Duct, MepRiserColumn.Height, "3000", floors, new[] { 1, 7 }, -1, overrides);
+                Check.True("mr table floor out of range skipped", r.Edited.Count == 1 && r.Skipped.Count == 1 && floors[1].HeightMm == 3000);
+
+                r = MepRiserTableEdit.Apply(MepRiserKind.Duct, MepRiserColumn.Demand, "1200", floors, new[] { 0, 1 }, -1, overrides);
+                Check.True("mr table duct demand", r.Valid && floors[0].Demand == 1200 && floors[1].Demand == 1200 && floors[2].Demand == null);
+                r = MepRiserTableEdit.Apply(MepRiserKind.Duct, MepRiserColumn.Demand, "", floors, new[] { 1 }, -1, overrides);
+                Check.True("mr table demand empty clears", r.Valid && floors[1].Demand == null && floors[0].Demand == 1200);
+                r = MepRiserTableEdit.Apply(MepRiserKind.Duct, MepRiserColumn.Demand, "abc", floors, new[] { 0 }, -1, overrides);
+                Check.True("mr table demand 'abc' is not valid", !r.Valid && floors[0].Demand == 1200);
+                r = MepRiserTableEdit.Apply(MepRiserKind.Water, MepRiserColumn.Demand, "300 LPM", floors, new[] { 2 }, -1, overrides);
+                Check.True("mr table water demand in LPM", r.Valid && floors[2].DemandIsLpm && Math.Abs((floors[2].Demand ?? 0) - 300) < 1e-6,
+                    floors[2].Demand.ToString());
+                MepRiserTableEdit.Apply(MepRiserKind.Water, MepRiserColumn.Demand, "15", floors, new[] { 2 }, -1, overrides);
+                Check.True("mr table water demand in kW", !floors[2].DemandIsLpm && floors[2].Demand == 15);
+
+                r = MepRiserTableEdit.Apply(MepRiserKind.Duct, MepRiserColumn.Units, "2", floors, new[] { 0 }, -1, overrides);
+                Check.True("mr table units only for drain risers", !r.Valid && floors[0].Units == 0);
+                r = MepRiserTableEdit.Apply(MepRiserKind.Drain, MepRiserColumn.Units, "2", floors, new[] { 0, 1 }, -1, overrides);
+                Check.True("mr table drain units", r.Valid && floors[0].Units == 2 && floors[1].Units == 2 && floors[2].Units == 0);
+                r = MepRiserTableEdit.Apply(MepRiserKind.Drain, MepRiserColumn.Units, "-1", floors, new[] { 0 }, -1, overrides);
+                Check.True("mr table drain units -1 is not valid", !r.Valid && floors[0].Units == 2);
+
+                r = MepRiserTableEdit.Apply(MepRiserKind.Duct, MepRiserColumn.Size, "500x400", floors, new[] { 0, 1 }, 0, overrides);
+                Check.True("mr table duct size", r.Valid && overrides.Count == 2 && overrides["0:0"] == "500x400" && overrides["0:1"] == "500x400");
+                foreach (string bad in new[] { "D300", "abc", "DN80" })
+                {
+                    r = MepRiserTableEdit.Apply(MepRiserKind.Duct, MepRiserColumn.Size, bad, floors, new[] { 2 }, 0, overrides);
+                    Check.True("mr table duct size '" + bad + "' is not valid", !r.Valid && overrides.Count == 2);
+                }
+
+                r = MepRiserTableEdit.Apply(MepRiserKind.Duct, MepRiserColumn.Size, "", floors, new[] { 0 }, 0, overrides);
+                Check.True("mr table size empty = calculated", r.Valid && !overrides.ContainsKey("0:0") && overrides.ContainsKey("0:1"));
+                r = MepRiserTableEdit.Apply(MepRiserKind.Water, MepRiserColumn.Size, "DN80", floors, new[] { 0, 2 }, 1, overrides);
+                Check.True("mr table water size by owner", r.Valid && overrides["1:0"] == "DN80" && overrides["1:2"] == "DN80");
+                r = MepRiserTableEdit.Apply(MepRiserKind.Water, MepRiserColumn.Size, "DN47", floors, new[] { 1 }, 1, overrides);
+                Check.True("mr table water DN47 is not valid", !r.Valid && !overrides.ContainsKey("1:1"));
+                r = MepRiserTableEdit.Apply(MepRiserKind.Drain, MepRiserColumn.Size, "D34", floors, new[] { 1 }, 2, overrides);
+                Check.True("mr table drain D34", r.Valid && overrides["2:1"] == "D34");
+                r = MepRiserTableEdit.Apply(MepRiserKind.Drain, MepRiserColumn.Size, "D35", floors, new[] { 1 }, 2, overrides);
+                Check.True("mr table drain D35 is not valid", !r.Valid && overrides["2:1"] == "D34");
+            });
         }
 
         private static MepRiserFloor Floor(string name, double? demand)

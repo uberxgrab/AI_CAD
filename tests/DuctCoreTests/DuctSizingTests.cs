@@ -504,8 +504,20 @@ namespace DuctCoreTests
         {
             Check.Case("ds round sizes", () =>
             {
+                // The series (user decision 14/12): 100 to 1250 in 50 mm steps, nothing else.
+                Check.Equal("ds round series count", 24, DuctSizer.RoundSeries.Length);
+                Check.Near("ds round series smallest", 100, DuctSizer.RoundSeries[0]);
+                Check.Near("ds round series largest", 1250, DuctSizer.RoundSeries[DuctSizer.RoundSeries.Length - 1]);
+                for (int i = 0; i < DuctSizer.RoundSeries.Length; i++)
+                {
+                    Check.Near("ds round series step " + i, 100 + 50 * i, DuctSizer.RoundSeries[i]);
+                    Check.True("ds round series multiple of 50 " + i, Math.Abs(DuctSizer.RoundSeries[i] % 50) < 1e-9);
+                }
+
                 DuctSizingSettings s = DuctSizingSettings.ForPreset(DuctPreset.Supply);
                 s.Round = true;
+                Check.Near("ds round 600 CMH end is D300 (no D315 any more)", 300,
+                    DuctSizer.SizeRound(600 / 3600.0, FlowRole.End, s, 0).Width);
                 foreach (double cmh in new[] { 100.0, 500.0, 1500.0, 5000.0, 20000.0 })
                 {
                     double q = cmh / 3600.0;

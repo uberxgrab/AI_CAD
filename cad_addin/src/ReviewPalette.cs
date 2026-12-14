@@ -1662,6 +1662,104 @@ namespace HvacAiCadAddin.Review
                 return;
             base.OnMouseDown(e);
         }
+
+        // ---- opt-in for the sizing tables (docs/SIZING_TABLE_EDIT_PLAN.md); HVACLOADUNITS sets none of these and keeps its own click
+
+        /// <summary>Opt-in: Enter ends an edit of a multi-row (or multi-cell) selection without moving to the next row, so the selection stays.</summary>
+        internal bool KeepSelectionOnEnter;
+
+        /// <summary>True while KeepSelectionClick sets the selection again: the owner skips its SelectionChanged work.</summary>
+        internal bool Reselecting { get; private set; }
+
+        /// <summary>Selected rows (FullRowSelect) or selected cells (other modes).</summary>
+        internal int SelectionCount
+        {
+            get { return SelectionMode == DataGridViewSelectionMode.FullRowSelect ? SelectedRows.Count : SelectedCells.Count; }
+        }
+
+        // Enter while editing reaches the grid by either path (the editing control's key preview or the dialog key).
+        protected override bool ProcessDataGridViewKey(KeyEventArgs e)
+        {
+            if (EndEditKeepingSelection(e.KeyData))
+                return true;
+            return base.ProcessDataGridViewKey(e);
+        }
+
+        protected override bool ProcessDialogKey(Keys keyData)
+        {
+            if (EndEditKeepingSelection(keyData))
+                return true;
+            return base.ProcessDialogKey(keyData);
+        }
+
+        private bool EndEditKeepingSelection(Keys keyData)
+        {
+            if (!KeepSelectionOnEnter || keyData != Keys.Enter || !IsCurrentCellInEditMode || SelectionCount < 2)
+                return false;
+            EndEdit();
+            return true;
+        }
+
+        /// <summary>
+        /// The sizing tables' click (set as BeforeMouseDown): a plain left click on an editable cell that is already selected (its row in
+        /// FullRowSelect), while two or more rows / cells are selected, keeps the selection, makes that cell current and starts editing.
+        /// True: handled here and the grid's own mouse-down (which would select only the clicked cell) is skipped.
+        /// </summary>
+        internal bool KeepSelectionClick(MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left || (ModifierKeys & (Keys.Shift | Keys.Control)) != 0 || SelectionCount < 2)
+                return false;
+            bool rows = SelectionMode == DataGridViewSelectionMode.FullRowSelect;
+            HitTestInfo hit = HitTest(e.X, e.Y);
+            if (hit.Type != DataGridViewHitTestType.Cell || hit.RowIndex < 0 || hit.ColumnIndex < 0)
+                return false;
+            DataGridViewCell cell = Rows[hit.RowIndex].Cells[hit.ColumnIndex];
+            if (cell.ReadOnly || !(rows ? Rows[hit.RowIndex].Selected : cell.Selected))
+                return false;
+            try
+            {
+                // an edit open in another cell is committed first (it may be a multi-row edit itself)
+                if (IsCurrentCellInEditMode && !EndEdit())
+                    return false;
+                if (SelectionCount < 2 || !(rows ? Rows[hit.RowIndex].Selected : cell.Selected))
+                    return false;
+                List<DataGridViewRow> keepRows = new List<DataGridViewRow>();
+                List<DataGridViewCell> keepCells = new List<DataGridViewCell>();
+                if (rows)
+                {
+                    foreach (DataGridViewRow selected in SelectedRows)
+                        keepRows.Add(selected);
+                }
+                else
+                {
+                    foreach (DataGridViewCell selected in SelectedCells)
+                        keepCells.Add(selected);
+                }
+
+                Focus();
+                Reselecting = true;
+                try
+                {
+                    // the current cell selects only itself (its row in FullRowSelect): the selection is set again after it
+                    CurrentCell = cell;
+                    foreach (DataGridViewRow row in keepRows)
+                        row.Selected = true;
+                    foreach (DataGridViewCell other in keepCells)
+                        other.Selected = true;
+                }
+                finally
+                {
+                    Reselecting = false;
+                }
+
+                BeginEdit(true);
+                return true;
+            }
+            catch (InvalidOperationException)
+            {
+                return false;
+            }
+        }
     }
 
     /// <summary>Keeps the scroll position of a grid that is rebuilt (Rows.Clear + Add), so an edit does not jump to the top.</summary>

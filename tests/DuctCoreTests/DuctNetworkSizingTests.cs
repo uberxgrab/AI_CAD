@@ -24,6 +24,81 @@ namespace DuctCoreTests
             FanAndMissing();
             Layout();
             Options();
+            TableEdit();
+        }
+
+        // docs/SIZING_TABLE_EDIT_PLAN.md: one typed text to the same column of the selected rows (DuctTableEdit).
+        private static void TableEdit()
+        {
+            Check.Case("dns table edit flow", () =>
+            {
+                double?[] flows = { 100, null, 300, 400 };
+                TableEditResult r = DuctTableEdit.ApplyFlow("800", new[] { 1, 0, 2 }, flows);
+                Check.True("dns flow valid", r.Valid);
+                Check.Equal("dns flow edited", "1,0,2", string.Join(",", r.Edited));
+                Check.Equal("dns flow values", "800|800|800|400", string.Join("|", flows.Select(f => f.HasValue ? f.Value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) : "-")));
+                Check.Equal("dns flow status", "Edited 3 rows, skipped 0.", r.Status());
+                DuctTableEdit.ApplyFlow("250 L/s", new[] { 3 }, flows);
+                Check.Near("dns flow 250 L/s is 900 CMH", 900, flows[3] ?? -1);
+                r = DuctTableEdit.ApplyFlow("", new[] { 0, 3 }, flows);
+                Check.True("dns flow empty clears", r.Valid && flows[0] == null && flows[3] == null && flows[1] == 800);
+                foreach (string bad in new[] { "abc", "-5", "500x300" })
+                {
+                    r = DuctTableEdit.ApplyFlow(bad, new[] { 1, 2 }, flows);
+                    Check.True("dns flow '" + bad + "' is not valid", !r.Valid && r.Edited.Count == 0 && flows[1] == 800 && flows[2] == 800);
+                }
+
+                Check.Equal("dns flow invalid status", "Not a valid value for this column: nothing changed.", r.Status());
+                r = DuctTableEdit.ApplyFlow("500", new[] { 1, 9 }, flows);
+                Check.True("dns flow out of range skipped", r.Edited.Count == 1 && r.Skipped.Count == 1 && flows[1] == 500, r.Status());
+            });
+
+            Check.Case("dns table edit flex", () =>
+            {
+                bool[] inline = { false, true, false };
+                Dictionary<int, double> flex = new Dictionary<int, double>();
+                TableEditResult r = DuctTableEdit.ApplyFlexDiameter("250", new[] { 0, 1, 2 }, inline, flex);
+                Check.Equal("dns flex edited (inline skipped)", "0,2", string.Join(",", r.Edited));
+                Check.Equal("dns flex skipped", "1", string.Join(",", r.Skipped));
+                Check.True("dns flex values", flex.Count == 2 && flex[0] == 250 && flex[2] == 250 && !flex.ContainsKey(1));
+                Check.Equal("dns flex status", "Edited 2 rows, skipped 1.", r.Status());
+                DuctTableEdit.ApplyFlexDiameter("D300", new[] { 2 }, inline, flex);
+                DuctTableEdit.ApplyFlexDiameter("Ø350", new[] { 0 }, inline, flex);
+                Check.True("dns flex D300 and Ø350", flex[2] == 300 && flex[0] == 350);
+                r = DuctTableEdit.ApplyFlexDiameter("", new[] { 0, 1 }, inline, flex);
+                Check.True("dns flex empty = Auto", r.Valid && !flex.ContainsKey(0) && flex.ContainsKey(2) && r.Skipped.Count == 1);
+                foreach (string bad in new[] { "40", "1300", "500x300", "abc" })
+                {
+                    r = DuctTableEdit.ApplyFlexDiameter(bad, new[] { 2 }, inline, flex);
+                    Check.True("dns flex '" + bad + "' is not valid", !r.Valid && flex[2] == 300);
+                }
+            });
+
+            Check.Case("dns table edit size", () =>
+            {
+                // Rows 1 and 3 are round (the last ducts before flexible ducts in a rectangular network).
+                bool[] round = { false, true, false, true };
+                Dictionary<int, DuctSize> manual = new Dictionary<int, DuctSize>();
+                TableEditResult r = DuctTableEdit.ApplySize("500x300", new[] { 0, 1, 2 }, round, false, manual);
+                Check.True("dns size 500x300 to every row", r.Edited.Count == 3 && manual.Values.All(s => s.Label == "500x300"), r.Status());
+                r = DuctTableEdit.ApplySize("300", new[] { 0, 1, 2, 3 }, round, false, manual);
+                Check.Equal("dns size bare number: round rows only", "1,3", string.Join(",", r.Edited));
+                Check.Equal("dns size bare number: rectangular rows skipped", "0,2", string.Join(",", r.Skipped));
+                Check.Equal("dns size status", "Edited 2 rows, skipped 2.", r.Status());
+                Check.True("dns size round rows D300", manual[1].Label == "D300" && manual[3].Label == "D300");
+                Check.Equal("dns size skipped row kept", "500x300", manual[0].Label);
+                r = DuctTableEdit.ApplySize("300", new[] { 0, 2 }, round, true, manual);
+                Check.True("dns size bare number in a round network: every row", r.Edited.Count == 2 && manual[0].Label == "D300" && manual[2].Label == "D300");
+                r = DuctTableEdit.ApplySize("D250", new[] { 0 }, round, false, manual);
+                Check.Equal("dns size D250 on a rectangular row", "D250", manual[0].Label);
+                r = DuctTableEdit.ApplySize("", new[] { 0, 1 }, round, false, manual);
+                Check.True("dns size empty = Auto", r.Valid && r.Edited.Count == 2 && !manual.ContainsKey(0) && !manual.ContainsKey(1) && manual.Count == 2);
+                foreach (string bad in new[] { "abc", "500x", "x300" })
+                {
+                    r = DuctTableEdit.ApplySize(bad, new[] { 2, 3 }, round, false, manual);
+                    Check.True("dns size '" + bad + "' is not valid", !r.Valid && manual.Count == 2 && manual[2].Label == "D300");
+                }
+            });
         }
 
         private static DuctLineCurve Curve(int id, string system, DuctSize size, params double[] xy)

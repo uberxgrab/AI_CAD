@@ -9,6 +9,7 @@ using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.EditorInput;
 using HvacAiCadAddin.Ducts;
 using HvacAiCadAddin.Pipes;
+using HvacAiCadAddin.Review;
 using HvacAiCadAddin.Sizing;
 
 namespace HvacAiCadAddin.Commands
@@ -77,10 +78,13 @@ namespace HvacAiCadAddin.Commands
         private readonly double?[] flows;
         private bool roundShape;
         private bool busy;
+        /// <summary>Set when the user's text is committed to a cell (not after Esc or an unchanged cell): only then does an edit apply.</summary>
+        private bool committed;
 
-        private readonly DataGridView terminalGrid = NewGrid();
-        private readonly DataGridView segmentGrid = NewGrid();
+        private readonly MultiEditGrid terminalGrid = NewGrid();
+        private readonly MultiEditGrid segmentGrid = NewGrid();
         private readonly Label headerLabel = new Label { AutoSize = true, Margin = new Padding(3, 3, 3, 6) };
+        private readonly Label statusLabel = new Label { AutoSize = true, Margin = new Padding(3, 9, 12, 3) };
         private readonly TextBox fillBox = new TextBox { Width = 90 };
         private readonly TextBox warningBox = new TextBox
         {
@@ -139,8 +143,16 @@ namespace HvacAiCadAddin.Commands
 
             terminalGrid.CellEndEdit += OnTerminalEdited;
             segmentGrid.CellEndEdit += OnSegmentEdited;
-            terminalGrid.SelectionChanged += (s, e) => NotifyView();
-            segmentGrid.SelectionChanged += (s, e) => NotifyView();
+            foreach (MultiEditGrid grid in new[] { terminalGrid, segmentGrid })
+            {
+                grid.CellBeginEdit += (s, e) => committed = false;
+                grid.CellValueChanged += (s, e) =>
+                {
+                    if (!busy)
+                        committed = true;
+                };
+                grid.SelectionChanged += (s, e) => NotifyView();
+            }
             Shown += (s, e) =>
             {
                 terminalGrid.ClearSelection();
@@ -149,9 +161,11 @@ namespace HvacAiCadAddin.Commands
             };
         }
 
-        private static DataGridView NewGrid()
+        // Shift / Ctrl select rows; a plain click on an editable cell of a selected row keeps the selection and edits it; Enter applies
+        // the text to that column of every selected row (docs/SIZING_TABLE_EDIT_PLAN.md).
+        private static MultiEditGrid NewGrid()
         {
-            return new DataGridView
+            MultiEditGrid grid = new MultiEditGrid
             {
                 Dock = DockStyle.Fill,
                 AllowUserToAddRows = false,
@@ -161,8 +175,11 @@ namespace HvacAiCadAddin.Commands
                 SelectionMode = DataGridViewSelectionMode.FullRowSelect,
                 MultiSelect = true,
                 BackgroundColor = SystemColors.Window,
-                AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None
+                AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None,
+                KeepSelectionOnEnter = true
             };
+            grid.BeforeMouseDown = grid.KeepSelectionClick;
+            return grid;
         }
 
         private static DataGridViewTextBoxColumn Column(string header, int width, bool readOnly)
@@ -180,7 +197,7 @@ namespace HvacAiCadAddin.Commands
         {
             SplitContainer split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical };
 
-            GroupBox left = new GroupBox { Text = "Terminals (flow in CMH; type 250 L/s or 800)", Dock = DockStyle.Fill };
+            GroupBox left = new GroupBox { Text = "Terminals (flow in CMH; type 250 L/s or 800; select rows with Shift / Ctrl to type one value into all)", Dock = DockStyle.Fill };
             TableLayoutPanel leftTable = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
             leftTable.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             leftTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -214,7 +231,7 @@ namespace HvacAiCadAddin.Commands
             left.Controls.Add(leftTable);
             split.Panel1.Controls.Add(left);
 
-            GroupBox right = new GroupBox { Text = "Duct segments (S1 is next to the fan; type a size such as 500x400 or D300 to set it by hand, empty to go back)", Dock = DockStyle.Fill };
+            GroupBox right = new GroupBox { Text = "Duct segments (S1 is next to the fan; type a size such as 500x400 or D300 to set it by hand, empty to go back; Shift / Ctrl select many rows)", Dock = DockStyle.Fill };
             segmentGrid.Columns.Add(Column("#", 46, true));
             segmentGrid.Columns.Add(Column("Role", 64, true));
             segmentGrid.Columns.Add(Column("Flow (CMH)", 80, true));
@@ -268,6 +285,7 @@ namespace HvacAiCadAddin.Commands
             panel.Controls.Add(applyButton);
             panel.Controls.Add(recalculate);
             panel.Controls.Add(settings);
+            panel.Controls.Add(statusLabel);
             AcceptButton = applyButton;
             CancelButton = cancel;
             return panel;
@@ -275,62 +293,66 @@ namespace HvacAiCadAddin.Commands
 
         // ------------------------------------------------------------------ editing
 
+        // Every edit goes through DuctTableEdit (AutoCAD-free) with the edited row and, when it is one of two or more selected rows,
+        // the other selected rows: the same text to the same column, then one Recalculate. Esc or an unchanged cell does nothing.
         private void OnTerminalEdited(object sender, DataGridViewCellEventArgs e)
         {
-            if (!busy && e.RowIndex >= 0 && e.ColumnIndex == 3 && flexFallback.HasValue)
-            {
-                OnFlexEdited(e.RowIndex);
+            bool flex = e.ColumnIndex == 3 && flexFallback.HasValue;
+            if (busy || e.RowIndex < 0 || !committed || (e.ColumnIndex != 2 && !flex))
                 return;
-            }
-
-            if (busy || e.RowIndex < 0 || e.ColumnIndex != 2)
-                return;
-            string text = Convert.ToString(terminalGrid.Rows[e.RowIndex].Cells[2].Value, CultureInfo.InvariantCulture) ?? "";
-            double cmh;
-            if (text.Trim().Length == 0)
+            committed = false;
+            List<int> rows = EditRows(terminalGrid, e.RowIndex);
+            string text = Convert.ToString(terminalGrid.Rows[e.RowIndex].Cells[e.ColumnIndex].Value, CultureInfo.InvariantCulture) ?? "";
+            TableEditResult result;
+            if (flex)
             {
-                flows[e.RowIndex] = null;
+                // "Flex D": a diameter typed by hand (250, D250, Ø250), empty to go back to the calculated one; inline rows are skipped.
+                result = DuctTableEdit.ApplyFlexDiameter(text, rows, terminals.Select(t => t.Inline).ToList(), flexManual);
             }
-            else if (FlowText.TryTypedAirflow(text, out cmh))
+            else
             {
-                flows[e.RowIndex] = cmh;
-                if (string.IsNullOrEmpty(terminals[e.RowIndex].Source) || terminals[e.RowIndex].Source == "-")
-                    terminalGrid.Rows[e.RowIndex].Cells[1].Value = "typed";
+                result = DuctTableEdit.ApplyFlow(text, rows, flows);
+                if (text.Trim().Length > 0)
+                {
+                    foreach (int row in result.Edited)
+                    {
+                        if (string.IsNullOrEmpty(terminals[row].Source) || terminals[row].Source == "-")
+                            terminalGrid.Rows[row].Cells[1].Value = "typed";
+                    }
+                }
             }
 
-            Recalculate();
-        }
-
-        // "Flex D": a diameter typed by hand (250, D250, Ø250), empty to go back to the calculated one; other text is ignored.
-        private void OnFlexEdited(int row)
-        {
-            string text = (Convert.ToString(terminalGrid.Rows[row].Cells[3].Value, CultureInfo.InvariantCulture) ?? "").Trim();
-            DuctSize size;
-            if (text.Length == 0)
-                flexManual.Remove(row);
-            else if (DuctSize.TryParseAny(text, true, out size) && size.IsValid && size.IsRound
-                && size.Width >= DuctLineOptions.MinFlexDiameter && size.Width <= DuctLineOptions.MaxFlexDiameter)
-                flexManual[row] = size.Width;
-            Recalculate();
+            FinishEdit(rows, result);
         }
 
         private void OnSegmentEdited(object sender, DataGridViewCellEventArgs e)
         {
-            if (busy || e.RowIndex < 0 || e.ColumnIndex != 4)
+            if (busy || e.RowIndex < 0 || e.ColumnIndex != 4 || !committed)
                 return;
-            string text = (Convert.ToString(segmentGrid.Rows[e.RowIndex].Cells[4].Value, CultureInfo.InvariantCulture) ?? "").Trim();
-            DuctSize size;
-            if (text.Length == 0)
-                manual.Remove(e.RowIndex);
-            else if (DuctSize.TryParseAny(text, roundShape || RowIsRound(e.RowIndex), out size) && size.IsValid)
-                manual[e.RowIndex] = size;
-            Recalculate();
+            committed = false;
+            List<int> rows = EditRows(segmentGrid, e.RowIndex);
+            string text = Convert.ToString(segmentGrid.Rows[e.RowIndex].Cells[4].Value, CultureInfo.InvariantCulture) ?? "";
+            // A row sized round in a rectangular network (the last duct before a flexible duct): a bare number is its diameter.
+            List<bool> roundRows = Enumerable.Range(0, segmentGrid.Rows.Count)
+                .Select(i => FinalSizing != null && i < FinalSizing.Segments.Count && FinalSizing.Segments[i].Size.IsRound)
+                .ToList();
+            FinishEdit(rows, DuctTableEdit.ApplySize(text, rows, roundRows, roundShape, manual));
         }
 
-        // A row sized round in a rectangular network (the last duct before a flexible duct): a bare number is its diameter.
-        private bool RowIsRound(int row)
+        /// <summary>The edited row first, then the other selected rows when the edited row is one of two or more selected rows.</summary>
+        private static List<int> EditRows(DataGridView grid, int row)
         {
-            return FinalSizing != null && row < FinalSizing.Segments.Count && FinalSizing.Segments[row].Size.IsRound;
+            List<int> rows = new List<int> { row };
+            if (!grid.Rows[row].Selected || grid.SelectedRows.Count < 2)
+                return rows;
+            rows.AddRange(grid.SelectedRows.Cast<DataGridViewRow>().Select(r => r.Index).Where(i => i != row).OrderBy(i => i));
+            return rows;
+        }
+
+        private void FinishEdit(List<int> rows, TableEditResult result)
+        {
+            Recalculate();
+            statusLabel.Text = rows.Count > 1 || !result.Valid ? result.Status() : "";
         }
 
         private void OnFill(object sender, EventArgs e)
@@ -430,7 +452,7 @@ namespace HvacAiCadAddin.Commands
 
         private void NotifyView()
         {
-            if (busy || viewChanged == null)
+            if (busy || viewChanged == null || terminalGrid.Reselecting || segmentGrid.Reselecting)
                 return;
             viewChanged(
                 terminalGrid.SelectedRows.Cast<DataGridViewRow>().Select(r => r.Index).ToList(),

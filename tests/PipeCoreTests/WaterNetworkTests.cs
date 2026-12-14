@@ -28,6 +28,45 @@ namespace PipeCoreTests
             Check.Case("waternet: loop and unreached parts", LoopAndUnreached);
             Check.Case("waternet: root at a leaf", RootAtLeaf);
             Check.Case("waternet: options", Options);
+            Check.Case("waternet: table edit", TableEdit);
+        }
+
+        // docs/SIZING_TABLE_EDIT_PLAN.md: one typed text to the same column of the selected rows (WaterTableEdit).
+        private static void TableEdit()
+        {
+            WaterSizingSettings s = new WaterSizingSettings();
+            Func<string, double?> parse = t => WaterNetworkSizing.ParseLoad(t, s);
+            double?[] loads = { 1, 2, null };
+            TableEditResult r = WaterTableEdit.ApplyLoad("15", new[] { 0, 2 }, loads, parse);
+            Check.True("watertable load 15 to two rows", r.Valid && r.Edited.Count == 2 && loads[0] == 15 && loads[1] == 2 && loads[2] == 15, r.Status());
+            Check.Equal("watertable load status", "Edited 2 rows, skipped 0.", r.Status());
+            WaterTableEdit.ApplyLoad("6.3 LPM", new[] { 1 }, loads, parse);
+            // 6.3 L/min = 0.378 m3/h; the kW is that volume over the m3/h of one kW at the settings' delta T.
+            Check.Near("watertable load LPM in kW", 0.378 / WaterSizer.M3hPerKw(s), loads[1] ?? -1, 1e-9);
+            r = WaterTableEdit.ApplyLoad("", new[] { 0, 1 }, loads, parse);
+            Check.True("watertable load empty clears", r.Valid && loads[0] == null && loads[1] == null && loads[2] == 15);
+            foreach (string bad in new[] { "abc", "-3" })
+            {
+                r = WaterTableEdit.ApplyLoad(bad, new[] { 2 }, loads, parse);
+                Check.True("watertable load '" + bad + "' is not valid", !r.Valid && loads[2] == 15);
+            }
+
+            r = WaterTableEdit.ApplyLoad("4", new[] { 2, 5 }, loads, parse);
+            Check.True("watertable load out of range skipped", r.Edited.Count == 1 && r.Skipped.Count == 1 && loads[2] == 4, r.Status());
+
+            Dictionary<int, int> manual = new Dictionary<int, int>();
+            r = WaterTableEdit.ApplySize("DN50", new[] { 0, 2 }, 3, manual);
+            Check.True("watertable size DN50 to two rows", r.Valid && manual.Count == 2 && manual[0] == 50 && manual[2] == 50, r.Status());
+            r = WaterTableEdit.ApplySize("65", new[] { 1, 2, 7 }, 3, manual);
+            Check.True("watertable size 65, a row out of range skipped", manual[1] == 65 && manual[2] == 65 && r.Skipped.Count == 1, r.Status());
+            Check.Equal("watertable size status", "Edited 2 rows, skipped 1.", r.Status());
+            r = WaterTableEdit.ApplySize("", new[] { 0 }, 3, manual);
+            Check.True("watertable size empty = Auto", r.Valid && !manual.ContainsKey(0) && manual.Count == 2);
+            foreach (string bad in new[] { "DN47", "abc", "50x30" })
+            {
+                r = WaterTableEdit.ApplySize(bad, new[] { 1, 2 }, 3, manual);
+                Check.True("watertable size '" + bad + "' is not valid", !r.Valid && manual[1] == 65 && manual[2] == 65);
+            }
         }
 
         // The scenario: a trunk with two taps and a fork, one branch with a corner.

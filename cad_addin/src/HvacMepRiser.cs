@@ -205,13 +205,6 @@ namespace HvacAiCadAddin.Commands
     // ------------------------------------------------------------------------------------------------------------------------
     // The model of one run (no prompts, no dialogs): what the user chose, the floors, the shaft.
 
-    internal enum MepRiserKind
-    {
-        Duct,
-        Water,
-        Drain
-    }
-
     /// <summary>One floor the AI names (propose_risers): by order, the n-th floor the user picks. Only what is given is used; the rest is asked as before.</summary>
     internal sealed class MepRiserAiFloor
     {
@@ -294,7 +287,7 @@ namespace HvacAiCadAddin.Commands
 
         public static string OverrideKey(int owner, int floor)
         {
-            return owner.ToString(CultureInfo.InvariantCulture) + ":" + floor.ToString(CultureInfo.InvariantCulture);
+            return MepRiserTableEdit.OverrideKey(owner, floor);
         }
 
         public IEnumerable<int> Owners()
@@ -377,7 +370,7 @@ namespace HvacAiCadAddin.Commands
     internal static class MepRiserOperation
     {
         internal const string App = "HVACAI_MEPRISER";
-        private const double LpmToM3h = 0.06;
+        private const double LpmToM3h = MepRiserTableEdit.LpmToM3h;
 
         internal static string SystemCodeOfPreset(DuctPreset preset)
         {
@@ -743,37 +736,7 @@ namespace HvacAiCadAddin.Commands
         /// <summary>A demand typed in the table or the test settings: airflow for a duct; kW ("15", "15 kW") or LPM ("300 LPM") otherwise.</summary>
         internal static bool TryParseDemand(MepRiserKind kind, string text, out double value, out bool isLpm)
         {
-            value = 0;
-            isLpm = false;
-            string t = (text ?? "").Trim();
-            if (t.Length == 0)
-                return false;
-            if (kind == MepRiserKind.Duct)
-                return FlowText.TryTypedAirflow(t, out value);
-            foreach (FlowReading reading in FlowText.FindAll(t))
-            {
-                if (reading.Kind == FlowReadingKind.Kw)
-                {
-                    value = reading.Value;
-                    return true;
-                }
-
-                if (!reading.IsAir)
-                {
-                    value = Math.Round(reading.Value / LpmToM3h, 6);
-                    isLpm = true;
-                    return true;
-                }
-            }
-
-            double number;
-            if (double.TryParse(t.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out number) && number >= 0)
-            {
-                value = number;
-                return true;
-            }
-
-            return false;
+            return MepRiserTableEdit.TryParseDemand(kind, text, out value, out isLpm);
         }
 
         internal static string DemandText(MepRiserKind kind, MepRiserFloor floor)
@@ -1694,7 +1657,8 @@ namespace HvacAiCadAddin.Commands
         private readonly MepRiserInput input;
         private readonly Func<MepRiserPlan> recompute;
         private readonly List<int> owners;
-        private readonly System.Windows.Forms.DataGridView grid = new System.Windows.Forms.DataGridView
+        // Shift / Ctrl select cells of one column (also across rows); typing sets them all (docs/SIZING_TABLE_EDIT_PLAN.md).
+        private readonly HvacAiCadAddin.Review.MultiEditGrid grid = new HvacAiCadAddin.Review.MultiEditGrid
         {
             Dock = System.Windows.Forms.DockStyle.Fill,
             AllowUserToAddRows = false,
@@ -1702,8 +1666,10 @@ namespace HvacAiCadAddin.Commands
             AllowUserToResizeRows = false,
             RowHeadersVisible = false,
             SelectionMode = System.Windows.Forms.DataGridViewSelectionMode.CellSelect,
+            MultiSelect = true,
             BackgroundColor = System.Drawing.SystemColors.Window,
-            AutoSizeRowsMode = System.Windows.Forms.DataGridViewAutoSizeRowsMode.None
+            AutoSizeRowsMode = System.Windows.Forms.DataGridViewAutoSizeRowsMode.None,
+            KeepSelectionOnEnter = true
         };
         private readonly System.Windows.Forms.Label header = new System.Windows.Forms.Label
         {
@@ -1719,7 +1685,14 @@ namespace HvacAiCadAddin.Commands
             BackColor = System.Drawing.SystemColors.Window
         };
         private readonly System.Windows.Forms.Button applyButton = new System.Windows.Forms.Button { Text = "Apply", Width = 90 };
+        private readonly System.Windows.Forms.Label statusLabel = new System.Windows.Forms.Label
+        {
+            AutoSize = true,
+            Margin = new System.Windows.Forms.Padding(3, 9, 12, 3)
+        };
         private bool busy;
+        /// <summary>Set when the user's text is committed to a cell (not after Esc or an unchanged cell): only then does an edit apply.</summary>
+        private bool committed;
 
         internal MepRiserPlan Plan { get; private set; }
 
@@ -1761,6 +1734,13 @@ namespace HvacAiCadAddin.Commands
             Controls.Add(root);
 
             grid.CellEndEdit += OnCellEdited;
+            grid.BeforeMouseDown = grid.KeepSelectionClick;
+            grid.CellBeginEdit += (s, e) => committed = false;
+            grid.CellValueChanged += (s, e) =>
+            {
+                if (!busy)
+                    committed = true;
+            };
             Shown += (s, e) =>
             {
                 grid.ClearSelection();
@@ -1844,6 +1824,7 @@ namespace HvacAiCadAddin.Commands
             panel.Controls.Add(cancel);
             panel.Controls.Add(applyButton);
             panel.Controls.Add(recalculate);
+            panel.Controls.Add(statusLabel);
             AcceptButton = applyButton;
             CancelButton = cancel;
             return panel;
@@ -1851,8 +1832,16 @@ namespace HvacAiCadAddin.Commands
 
         private void OnCellEdited(object sender, System.Windows.Forms.DataGridViewCellEventArgs e)
         {
-            if (busy || e.RowIndex < 0 || e.RowIndex >= input.Floors.Count)
+            if (busy || e.RowIndex < 0 || e.RowIndex >= input.Floors.Count || !committed)
                 return;
+            committed = false;
+            if (grid.SelectedCells.Count > 1 && grid.Rows[e.RowIndex].Cells[e.ColumnIndex].Selected)
+            {
+                OnCellsEdited(e.RowIndex, e.ColumnIndex);
+                return;
+            }
+
+            statusLabel.Text = "";
             MepRiserFloorInput floor = input.Floors[e.RowIndex];
             string text = (Convert.ToString(grid.Rows[e.RowIndex].Cells[e.ColumnIndex].Value, CultureInfo.InvariantCulture) ?? "").Trim();
             if (e.ColumnIndex == 1)
@@ -1893,6 +1882,58 @@ namespace HvacAiCadAddin.Commands
             }
 
             Recalculate();
+        }
+
+        // Several cells selected: the text goes to the selected cells of the edited column (MepRiserTableEdit), cells of other columns are
+        // skipped, then one Recalculate.
+        private void OnCellsEdited(int rowIndex, int columnIndex)
+        {
+            MepRiserColumn column;
+            int owner = -1;
+            if (columnIndex == 1)
+            {
+                column = MepRiserColumn.Height;
+            }
+            else if (columnIndex == 2)
+            {
+                column = MepRiserColumn.Demand;
+            }
+            else if (columnIndex == 3)
+            {
+                column = MepRiserColumn.Units;
+            }
+            else if (columnIndex >= FixedColumns && (columnIndex - FixedColumns) % 2 == 0)
+            {
+                column = MepRiserColumn.Size;
+                owner = owners[(columnIndex - FixedColumns) / 2];
+            }
+            else
+            {
+                return;
+            }
+
+            List<int> rows = new List<int> { rowIndex };
+            int otherCells = 0;
+            foreach (System.Windows.Forms.DataGridViewCell cell in grid.SelectedCells)
+            {
+                if (cell.ColumnIndex != columnIndex || cell.ReadOnly)
+                    otherCells++;
+                else if (!rows.Contains(cell.RowIndex))
+                    rows.Add(cell.RowIndex);
+            }
+
+            rows.Sort(1, rows.Count - 1, null);
+            string text = Convert.ToString(grid.Rows[rowIndex].Cells[columnIndex].Value, CultureInfo.InvariantCulture) ?? "";
+            TableEditResult result = MepRiserTableEdit.Apply(input.Kind, column, text, input.Floors.Select(f => f.Core).ToList(), rows, owner,
+                input.SizeOverrides);
+            if (column == MepRiserColumn.Demand && text.Trim().Length > 0)
+            {
+                foreach (int k in result.Edited)
+                    input.Floors[k].Source = "typed";
+            }
+
+            Recalculate();
+            statusLabel.Text = result.Status(otherCells);
         }
 
         internal void Recalculate()
@@ -1937,7 +1978,8 @@ namespace HvacAiCadAddin.Commands
                 : string.Format(CultureInfo.InvariantCulture, "Shaft {0:0.#} x {1:0.#} mm.", input.Shaft.Width, input.Shaft.Depth);
             header.Text = input.Kind + " risers " + string.Join(", ", input.Specs.Select(s => s.Id)) + ". " + shaft + " "
                 + (Plan.AllFit ? Plan.ShaftText : "The risers do not fit the shaft.")
-                + "  Type a height, a demand or a size (500x400, DN80, D34) to change it; empty goes back to the calculated size.";
+                + "  Type a height, a demand or a size (500x400, DN80, D34) to change it; empty goes back to the calculated size;"
+                + " Shift / Ctrl select cells of one column to type one value into all.";
             warningBox.Text = string.Join(Environment.NewLine, Plan.Warnings);
             applyButton.Enabled = Plan.CanApply;
         }

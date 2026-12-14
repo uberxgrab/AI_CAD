@@ -448,6 +448,17 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
     rect-to-round transition or a shoe tap; too short for the transition = the rectangular size (else the size before it), reported.
   - Pieces of one size on one centre line with no fitting between them are one block (`JoinStraights`), tagged with the upstream piece's flow (what
     `HVACDUCTCHECK` reads). Tests `DuctLineFlexTests`, scenario `ductline_round_last`; manual T142-T143.
+- Round series and multi-row edit of the sizing tables (14/12, `docs/SIZING_TABLE_EDIT_PLAN.md`; replaces the EN 1506 statements):
+  - `DuctSizer.RoundSeries` = 100, 150, ..., 1250 mm: every calculated round size (`HVACDUCTLINE` "Round ducts" option, round last duct, Flex D Auto,
+    round duct risers of `HVACMEPRISER`) whatever the rectangular "Duct size step"; a typed diameter stays free. 600 CMH supply End: D300 (was D315).
+  - `HVACDUCTLINE` / `HVACWATERSIZE` tables: Shift / Ctrl select rows; a plain click on an editable cell of a selected row keeps the selection; Enter
+    puts the text in that column of every selected row, one Recalculate (`DuctTableEdit`, `WaterTableEdit`; `MultiEditGrid` opt-in `KeepSelectionClick`,
+    `KeepSelectionOnEnter`). Invalid text = no change; empty = Auto (Flow / Load: none); Flex D skips inline rows; a bare number goes to round rows only
+    unless the network is round. Status "Edited N rows, skipped M" beside the buttons.
+  - `HVACMEPRISER` table: selected cells of one column on several floors set by one text (`MepRiserTableEdit.Apply`; cells of other columns skipped);
+    a one-cell edit keeps the old rules. `MepRiserKind` now lives in `MepRiserCore.cs`.
+  - All three tables: Esc or an unchanged cell no longer re-applies the cell. Tests `DuctSizingTests`, `DuctNetworkSizingTests`, `WaterNetworkTests`,
+    `MepRiserTests`; scenario `ductline_round_last`; manual T144-T147.
 - `HVACSTRETCH`: works in AutoCAD and (by hand) ZWCAD.
 
 ## `HVACSTRETCH` design decisions

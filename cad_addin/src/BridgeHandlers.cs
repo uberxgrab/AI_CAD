@@ -14,6 +14,7 @@ using HvacAiCadAddin.Load;
 using HvacAiCadAddin.Norm;
 using HvacAiCadAddin.Pipes;
 using HvacAiCadAddin.Review;
+using HvacAiCadAddin.Risers;
 using HvacAiCadAddin.Rooms;
 using HvacAiCadAddin.Routes;
 using HvacAiCadAddin.Sizing;

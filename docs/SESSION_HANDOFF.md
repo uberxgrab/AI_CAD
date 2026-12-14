@@ -561,7 +561,7 @@ cửa sổ duyệt sang tiếng Việt (`ecb6b72`, Q20), file `.dwl` ra khỏi g
   đang chạy, chỉ đổi khi người dùng muốn. Đáng để người dùng biết: bảng ống thép nay tới DN600 (B2 (a) ghi DN300 là trước
   `4c7f3f1`); `HVACDUCTCHECK` hỏi một lưu lượng chung cho ống không có tag; tool tính cỡ chỉ đưa số vào bảng, người dùng chọn cỡ.
 - **Chờ người dùng xác nhận:** PaletteSet hay form làm mặc định trên AutoCAD (tuỳ T41 / R1; R2, R9 quyết định chi tiết giao diện).
-  Các số "chưa xác nhận" còn lại của kế hoạch (bước cỡ gió, dãy cỡ tròn EN 1506, "giữ chiều cao", hệ số đồng thời) là mặc định
+  Các số "chưa xác nhận" còn lại của kế hoạch (bước cỡ gió, dãy cỡ tròn EN 1506 (14/12: thay bằng dãy 100…1250 bước 50 mm), "giữ chiều cao", hệ số đồng thời) là mặc định
   để kỹ sư duyệt (cuối mục 9 của kế hoạch).
 - **Trên máy `PC`** (không có ZWCAD): hai script scripted / spike mặc định AutoCAD 2023, thêm
   `-Acc "C:\Program Files\Autodesk\AutoCAD 2021\accoreconsole.exe"`. Phần ZWCAD (`run-zw-tests.ps1`) chỉ chạy được trên máy `Admin`.

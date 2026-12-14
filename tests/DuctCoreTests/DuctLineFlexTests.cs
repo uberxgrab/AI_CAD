@@ -87,7 +87,7 @@ namespace DuctCoreTests
                     {
                         Check.True("dlr leaf row " + row.Segment + " round", row.Size.IsRound && row.Auto.IsRound, row.Size.Label);
                         Check.True("dlr leaf row " + row.Segment + " keeps the rectangular size", row.Fallback != null && !row.Fallback.IsRound);
-                        Check.Equal("dlr leaf row " + row.Segment + " sized like the flexible duct (End role, D315 for 600 CMH)", "D315", row.Size.Label);
+                        Check.Equal("dlr leaf row " + row.Segment + " sized like the flexible duct (End role, D300 for 600 CMH)", "D300", row.Size.Label);
                         Check.True("dlr leaf row " + row.Segment + " End role", row.Role == FlowRole.End && row.Used.Role == FlowRole.End, row.Role.ToString());
                         DuctLineTerminal terminal = network.Terminals.First(t => !t.Inline && t.Segment == row.Segment);
                         DuctFlexSizing flex = on.Flexes.Single(f => f.Terminal == network.Terminals.IndexOf(terminal));
@@ -119,14 +119,14 @@ namespace DuctCoreTests
                 DuctLinePlan plan = DuctLinePlanner.Layout(network, settings);
                 Check.True("dlr layout ok", plan.Ok, plan.Error + " " + string.Join("|", plan.Reports));
                 DuctLineRun branch = plan.Runs.Single(r => r.StartsWithTap);
-                Check.Equal("dlr branch round", "D315", branch.Sizes.Last().Label);
+                Check.Equal("dlr branch round", "D300", branch.Sizes.Last().Label);
                 Check.True("dlr branch on a shoe of the rectangular main", !branch.TapMainRound);
                 Check.True("dlr branch flexible duct", branch.Flex != null);
                 DuctLineRun main = plan.Runs.Single(r => !r.StartsWithTap);
-                Check.Equal("dlr main ends round", "D315", main.Sizes.Last().Label);
+                Check.Equal("dlr main ends round", "D300", main.Sizes.Last().Label);
                 Check.True("dlr main starts rectangular", !main.Sizes[0].IsRound);
                 Check.True("dlr main has the transition to round",
-                    main.Result.Fittings.Any(f => f.Kind == RouteFitting.TransitionKind && f.SizeText.EndsWith(">D315")),
+                    main.Result.Fittings.Any(f => f.Kind == RouteFitting.TransitionKind && f.SizeText.EndsWith(">D300")),
                     string.Join(" ", main.Result.Fittings.Select(f => f.Kind + ":" + f.SizeText)));
                 Check.True("dlr main flexible duct", main.Flex != null);
                 Check.True("dlr a round straight on the main", main.Result.Straights.Any(s => s.Size.IsRound && s.Length > 1e-6));
@@ -349,24 +349,24 @@ namespace DuctCoreTests
                 DuctSizingSettings sizing = DuctSizingSettings.ForPreset(DuctPreset.Supply);
                 DuctNetworkSizing result = DuctNetworkSizing.Compute(network, new double?[] { 600, null }, sizing, null, null, false);
                 Check.Equal("dlf calc two flex rows", 2, result.Flexes.Count);
-                Check.True("dlf calc auto 315", result.Flexes[0].Auto.HasValue && System.Math.Abs(result.Flexes[0].Auto.Value - 315) < 1e-6,
+                Check.True("dlf calc auto 300 (50 mm series)", result.Flexes[0].Auto.HasValue && System.Math.Abs(result.Flexes[0].Auto.Value - 300) < 1e-6,
                     result.Flexes[0].Auto.ToString());
                 Check.True("dlf calc no airflow: no auto", result.Flexes[1].Auto == null);
                 result.ApplyTo(network);
-                Check.Near("dlf calc applied 315", 315, network.FlexDiameterOf(0) ?? -1);
+                Check.Near("dlf calc applied 300", 300, network.FlexDiameterOf(0) ?? -1);
                 Check.True("dlf calc fallback leaves none", network.FlexDiameterOf(1) == null);
                 DuctLinePlan plan = DuctLinePlanner.Layout(network, settings);
                 Check.True("dlf calc layout ok", plan.Ok, plan.Error);
                 double?[] drawn = Enumerable.Range(0, 2)
                     .Select(t => plan.Runs.Where(r => r.Flex != null && r.Flex.Terminal == t).Select(r => (double?)r.Flex.Diameter).SingleOrDefault())
                     .ToArray();
-                Check.True("dlf calc drawn D315", drawn[0].HasValue && System.Math.Abs(drawn[0].Value - 315) < 1e-6);
+                Check.True("dlf calc drawn D300", drawn[0].HasValue && System.Math.Abs(drawn[0].Value - 300) < 1e-6);
                 Check.True("dlf calc drawn fallback D250", drawn[1].HasValue && System.Math.Abs(drawn[1].Value - 250) < 1e-6);
 
                 DuctNetworkSizing manual = DuctNetworkSizing.Compute(network, new double?[] { 600, null }, sizing, null, null, false,
                     new Dictionary<int, double> { { 0, 200 } });
                 Check.True("dlf calc manual 200", manual.Flexes[0].Manual == 200);
-                Check.Near("dlf calc auto kept beside the manual", 315, manual.Flexes[0].Auto ?? -1);
+                Check.Near("dlf calc auto kept beside the manual", 300, manual.Flexes[0].Auto ?? -1);
                 Check.Near("dlf calc diameter in use 200", 200, manual.Flexes[0].Diameter ?? -1);
                 manual.ApplyTo(network);
                 DuctLinePlan again = DuctLinePlanner.Layout(network, settings);

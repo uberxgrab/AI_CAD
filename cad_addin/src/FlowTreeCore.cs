@@ -198,6 +198,34 @@ namespace HvacAiCadAddin.Sizing
         }
     }
 
+    /// <summary>
+    /// What one typed text did to the rows of a sizing table (the multi-row edit of HVACDUCTLINE, HVACWATERSIZE and HVACMEPRISER,
+    /// docs/SIZING_TABLE_EDIT_PLAN.md): the same value goes to the same column of every selected row; a text that is not valid
+    /// changes nothing; a row that cannot take the value is skipped.
+    /// </summary>
+    public sealed class TableEditResult
+    {
+        /// <summary>False: the text is not valid for the column and nothing changed.</summary>
+        public bool Valid = true;
+        /// <summary>The rows set (or cleared back to the calculated value), in the order given.</summary>
+        public readonly List<int> Edited = new List<int>();
+        /// <summary>The rows that cannot take the value (an inline diffuser has no flexible duct, a bare number on a rectangular duct).</summary>
+        public readonly List<int> Skipped = new List<int>();
+
+        public static TableEditResult Invalid()
+        {
+            return new TableEditResult { Valid = false };
+        }
+
+        /// <summary>"Edited 3 rows, skipped 1." (extraSkipped: cells the table skipped before, such as cells of another column).</summary>
+        public string Status(int extraSkipped = 0)
+        {
+            if (!Valid)
+                return "Not a valid value for this column: nothing changed.";
+            return string.Format(CultureInfo.InvariantCulture, "Edited {0} rows, skipped {1}.", Edited.Count, Skipped.Count + extraSkipped);
+        }
+    }
+
     public enum FlowRole
     {
         /// <summary>Flow at least the main share of the root flow.</summary>

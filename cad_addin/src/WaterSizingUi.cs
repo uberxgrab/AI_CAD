@@ -9,6 +9,7 @@ using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.EditorInput;
 using HvacAiCadAddin.Ducts;
 using HvacAiCadAddin.Pipes;
+using HvacAiCadAddin.Review;
 using HvacAiCadAddin.Sizing;
 
 namespace HvacAiCadAddin.Commands
@@ -62,10 +63,13 @@ namespace HvacAiCadAddin.Commands
         private readonly Dictionary<int, int> manual = new Dictionary<int, int>();
         private readonly double?[] loads;
         private bool busy;
+        /// <summary>Set when the user's text is committed to a cell (not after Esc or an unchanged cell): only then does an edit apply.</summary>
+        private bool committed;
 
-        private readonly DataGridView terminalGrid = NewGrid();
-        private readonly DataGridView segmentGrid = NewGrid();
+        private readonly MultiEditGrid terminalGrid = NewGrid();
+        private readonly MultiEditGrid segmentGrid = NewGrid();
         private readonly Label headerLabel = new Label { AutoSize = true, Margin = new Padding(3, 3, 3, 6) };
+        private readonly Label statusLabel = new Label { AutoSize = true, Margin = new Padding(3, 9, 12, 3) };
         private readonly TextBox fillBox = new TextBox { Width = 90 };
         private readonly TextBox warningBox = new TextBox
         {
@@ -122,8 +126,16 @@ namespace HvacAiCadAddin.Commands
 
             terminalGrid.CellEndEdit += OnTerminalEdited;
             segmentGrid.CellEndEdit += OnSegmentEdited;
-            terminalGrid.SelectionChanged += (s, e) => NotifyView();
-            segmentGrid.SelectionChanged += (s, e) => NotifyView();
+            foreach (MultiEditGrid grid in new[] { terminalGrid, segmentGrid })
+            {
+                grid.CellBeginEdit += (s, e) => committed = false;
+                grid.CellValueChanged += (s, e) =>
+                {
+                    if (!busy)
+                        committed = true;
+                };
+                grid.SelectionChanged += (s, e) => NotifyView();
+            }
             Shown += (s, e) =>
             {
                 terminalGrid.ClearSelection();
@@ -132,9 +144,11 @@ namespace HvacAiCadAddin.Commands
             };
         }
 
-        private static DataGridView NewGrid()
+        // Shift / Ctrl select rows; a plain click on an editable cell of a selected row keeps the selection and edits it; Enter applies
+        // the text to that column of every selected row (docs/SIZING_TABLE_EDIT_PLAN.md).
+        private static MultiEditGrid NewGrid()
         {
-            return new DataGridView
+            MultiEditGrid grid = new MultiEditGrid
             {
                 Dock = DockStyle.Fill,
                 AllowUserToAddRows = false,
@@ -144,8 +158,11 @@ namespace HvacAiCadAddin.Commands
                 SelectionMode = DataGridViewSelectionMode.FullRowSelect,
                 MultiSelect = true,
                 BackgroundColor = SystemColors.Window,
-                AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None
+                AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None,
+                KeepSelectionOnEnter = true
             };
+            grid.BeforeMouseDown = grid.KeepSelectionClick;
+            return grid;
         }
 
         private static DataGridViewTextBoxColumn Column(string header, int width, bool readOnly)
@@ -163,7 +180,7 @@ namespace HvacAiCadAddin.Commands
         {
             SplitContainer split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical };
 
-            GroupBox left = new GroupBox { Text = "Terminals (load in kW; type 6.3 LPM or 1.5 m3/h too)", Dock = DockStyle.Fill };
+            GroupBox left = new GroupBox { Text = "Terminals (load in kW; type 6.3 LPM or 1.5 m3/h too; select rows with Shift / Ctrl to type one value into all)", Dock = DockStyle.Fill };
             TableLayoutPanel leftTable = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
             leftTable.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             leftTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -190,7 +207,7 @@ namespace HvacAiCadAddin.Commands
             left.Controls.Add(leftTable);
             split.Panel1.Controls.Add(left);
 
-            GroupBox right = new GroupBox { Text = "Pipe segments (S1 is next to the plant; type a size such as 50 or DN50 to set it by hand, empty to go back)", Dock = DockStyle.Fill };
+            GroupBox right = new GroupBox { Text = "Pipe segments (S1 is next to the plant; type a size such as 50 or DN50 to set it by hand, empty to go back; Shift / Ctrl select many rows)", Dock = DockStyle.Fill };
             segmentGrid.Columns.Add(Column("#", 46, true));
             segmentGrid.Columns.Add(Column("Load (kW)", 80, true));
             segmentGrid.Columns.Add(Column("m3/h", 64, true));
@@ -244,6 +261,7 @@ namespace HvacAiCadAddin.Commands
             panel.Controls.Add(applyButton);
             panel.Controls.Add(recalculate);
             panel.Controls.Add(settings);
+            panel.Controls.Add(statusLabel);
             AcceptButton = applyButton;
             CancelButton = cancel;
             return panel;
@@ -251,42 +269,52 @@ namespace HvacAiCadAddin.Commands
 
         // ------------------------------------------------------------------ editing
 
+        // Every edit goes through WaterTableEdit (AutoCAD-free) with the edited row and, when it is one of two or more selected rows,
+        // the other selected rows: the same text to the same column, then one Recalculate. Esc or an unchanged cell does nothing.
         private void OnTerminalEdited(object sender, DataGridViewCellEventArgs e)
         {
-            if (busy || e.RowIndex < 0 || e.ColumnIndex != 2)
+            if (busy || e.RowIndex < 0 || e.ColumnIndex != 2 || !committed)
                 return;
+            committed = false;
+            List<int> rows = EditRows(terminalGrid, e.RowIndex);
             string text = Convert.ToString(terminalGrid.Rows[e.RowIndex].Cells[2].Value, CultureInfo.InvariantCulture) ?? "";
-            if (text.Trim().Length == 0)
+            TableEditResult result = WaterTableEdit.ApplyLoad(text, rows, loads, parseLoad);
+            if (text.Trim().Length > 0)
             {
-                loads[e.RowIndex] = null;
-            }
-            else
-            {
-                double? kw = parseLoad(text);
-                if (kw.HasValue)
+                foreach (int row in result.Edited)
                 {
-                    loads[e.RowIndex] = kw;
-                    if (string.IsNullOrEmpty(terminals[e.RowIndex].Source) || terminals[e.RowIndex].Source == "-")
-                        terminalGrid.Rows[e.RowIndex].Cells[1].Value = "typed";
+                    if (string.IsNullOrEmpty(terminals[row].Source) || terminals[row].Source == "-")
+                        terminalGrid.Rows[row].Cells[1].Value = "typed";
                 }
             }
 
-            Recalculate();
+            FinishEdit(rows, result);
         }
 
         private void OnSegmentEdited(object sender, DataGridViewCellEventArgs e)
         {
-            if (busy || e.RowIndex < 0 || e.ColumnIndex != 4)
+            if (busy || e.RowIndex < 0 || e.ColumnIndex != 4 || !committed)
                 return;
-            string text = (Convert.ToString(segmentGrid.Rows[e.RowIndex].Cells[4].Value, CultureInfo.InvariantCulture) ?? "").Trim();
-            if (text.StartsWith("DN", StringComparison.OrdinalIgnoreCase))
-                text = text.Substring(2).Trim();
-            int dn;
-            if (text.Length == 0)
-                manual.Remove(e.RowIndex);
-            else if (int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out dn) && WaterPipeTable.Find(dn) != null)
-                manual[e.RowIndex] = dn;
+            committed = false;
+            List<int> rows = EditRows(segmentGrid, e.RowIndex);
+            string text = Convert.ToString(segmentGrid.Rows[e.RowIndex].Cells[4].Value, CultureInfo.InvariantCulture) ?? "";
+            FinishEdit(rows, WaterTableEdit.ApplySize(text, rows, segmentGrid.Rows.Count, manual));
+        }
+
+        /// <summary>The edited row first, then the other selected rows when the edited row is one of two or more selected rows.</summary>
+        private static List<int> EditRows(DataGridView grid, int row)
+        {
+            List<int> rows = new List<int> { row };
+            if (!grid.Rows[row].Selected || grid.SelectedRows.Count < 2)
+                return rows;
+            rows.AddRange(grid.SelectedRows.Cast<DataGridViewRow>().Select(r => r.Index).Where(i => i != row).OrderBy(i => i));
+            return rows;
+        }
+
+        private void FinishEdit(List<int> rows, TableEditResult result)
+        {
             Recalculate();
+            statusLabel.Text = rows.Count > 1 || !result.Valid ? result.Status() : "";
         }
 
         private void OnFill(object sender, EventArgs e)
@@ -370,7 +398,7 @@ namespace HvacAiCadAddin.Commands
 
         private void NotifyView()
         {
-            if (busy || viewChanged == null)
+            if (busy || viewChanged == null || terminalGrid.Reselecting || segmentGrid.Reselecting)
                 return;
             viewChanged(
                 terminalGrid.SelectedRows.Cast<DataGridViewRow>().Select(r => r.Index).ToList(),
@@ -440,13 +468,7 @@ namespace HvacAiCadAddin.Commands
                     rows,
                     network.Segments.Count,
                     (loads, manual) => WaterNetworkSizing.Compute(network, loads, settings, manual),
-                    text =>
-                    {
-                        FlowReading reading;
-                        if (!FlowText.TryTypedWater(text, out reading))
-                            return null;
-                        return WaterNetworkSizing.KwOfReading(reading, settings);
-                    },
+                    text => WaterNetworkSizing.ParseLoad(text, settings),
                     () =>
                     {
                         WaterSizeOptions again = AskSettings(options);

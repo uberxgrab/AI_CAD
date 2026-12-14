@@ -81,7 +81,7 @@ namespace HvacAiCadAddin.Ducts
         public double KeepHeightAreaSlack { get; set; }
         /// <summary>A segment carrying this share of the root flow or more is a main.</summary>
         public double MainShare { get; set; }
-        /// <summary>Round ducts on the EN 1506 series instead of rectangular ones.</summary>
+        /// <summary>Round ducts on DuctSizer.RoundSeries (100 to 1250 in 50 mm steps) instead of rectangular ones.</summary>
         public bool Round { get; set; }
         /// <summary>Factor from the tree's flow unit to m3/s (default 1/3600: the tree holds CMH).</summary>
         public double FlowUnitToM3s { get; set; }
@@ -213,9 +213,16 @@ namespace HvacAiCadAddin.Ducts
 
     public static class DuctSizer
     {
-        /// <summary>EN 1506 round duct diameters (mm), proposed in the plan, not yet confirmed.</summary>
+        /// <summary>
+        /// Round duct diameters (mm): 100 to 1250 in 50 mm steps (user decision 14/12, docs/SIZING_TABLE_EDIT_PLAN.md; it replaced the
+        /// EN 1506 series). Every calculated round size uses it (the Round option, the round last duct, the flexible duct); a typed
+        /// diameter stays free.
+        /// </summary>
         public static readonly double[] RoundSeries =
-            { 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250 };
+        {
+            100, 150, 200, 250, 300, 350, 400, 450, 500, 550, 600, 650,
+            700, 750, 800, 850, 900, 950, 1000, 1050, 1100, 1150, 1200, 1250
+        };
 
         private const double Eps = 1e-9;
         private const double AreaTie = 1.03;
@@ -452,7 +459,7 @@ namespace HvacAiCadAddin.Ducts
             return r;
         }
 
-        /// <summary>Size of one round segment: the smallest EN 1506 diameter that meets the caps and is at least floorM2.</summary>
+        /// <summary>Size of one round segment: the smallest diameter of RoundSeries that meets the caps and is at least floorM2.</summary>
         public static DuctSizeResult SizeRound(double flowM3s, FlowRole role, DuctSizingSettings s, double floorM2)
         {
             double vmax = s.MaxVelocityOf(role);
@@ -886,6 +893,127 @@ namespace HvacAiCadAddin.Ducts
             if (used.Has(DuctSizeFlags.HeightAtLimit))
                 parts.Add("at the maximum height");
             return string.Join("; ", parts);
+        }
+    }
+
+    /// <summary>
+    /// The edits of the HVACDUCTLINE sizing table (docs/SIZING_TABLE_EDIT_PLAN.md): one typed text goes to the same column of every
+    /// selected row (one row when only one is selected), then the table recalculates once. A text that is not valid changes nothing.
+    /// </summary>
+    public static class DuctTableEdit
+    {
+        /// <summary>Flow: the same CMH ("800", "250 L/s") on every row; empty clears them (no airflow); other text changes nothing.</summary>
+        public static TableEditResult ApplyFlow(string text, IList<int> rows, IList<double?> flows)
+        {
+            string t = (text ?? "").Trim();
+            double cmh = 0;
+            if (t.Length > 0 && !FlowText.TryTypedAirflow(t, out cmh))
+                return TableEditResult.Invalid();
+            TableEditResult result = new TableEditResult();
+            foreach (int row in rows)
+            {
+                if (row < 0 || row >= flows.Count)
+                {
+                    result.Skipped.Add(row);
+                    continue;
+                }
+
+                flows[row] = t.Length == 0 ? (double?)null : cmh;
+                result.Edited.Add(row);
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Flex D: the same diameter (250, D250, Ø250; DuctLineOptions.MinFlexDiameter to MaxFlexDiameter) on every leaf row; an inline
+        /// diffuser has no flexible duct and is skipped; empty = back to the calculated diameter; other text changes nothing.
+        /// </summary>
+        public static TableEditResult ApplyFlexDiameter(string text, IList<int> rows, IList<bool> inline, IDictionary<int, double> flexManual)
+        {
+            string t = (text ?? "").Trim();
+            double diameter = 0;
+            if (t.Length > 0)
+            {
+                DuctSize size;
+                if (!DuctSize.TryParseAny(t, true, out size) || !size.IsValid || !size.IsRound
+                    || size.Width < DuctLineOptions.MinFlexDiameter || size.Width > DuctLineOptions.MaxFlexDiameter)
+                    return TableEditResult.Invalid();
+                diameter = size.Width;
+            }
+
+            TableEditResult result = new TableEditResult();
+            foreach (int row in rows)
+            {
+                if (row < 0 || row >= inline.Count || inline[row])
+                {
+                    result.Skipped.Add(row);
+                    continue;
+                }
+
+                if (t.Length == 0)
+                    flexManual.Remove(row);
+                else
+                    flexManual[row] = diameter;
+                result.Edited.Add(row);
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Size: "500x300" or "D300" goes to every row as typed; a bare number ("300") is a diameter, so it goes to the round rows only
+        /// (every row when the network is round) and a rectangular row is skipped; empty = back to the calculated size; other text
+        /// changes nothing. roundRows: whether each segment row is round now (its size in use).
+        /// </summary>
+        public static TableEditResult ApplySize(string text, IList<int> rows, IList<bool> roundRows, bool roundNetwork,
+            IDictionary<int, DuctSize> manual)
+        {
+            string t = (text ?? "").Trim();
+            DuctSize shaped = null;
+            DuctSize diameter = null;
+            if (t.Length > 0)
+            {
+                DuctSize size;
+                if (DuctSize.TryParseAny(t, false, out size) && size.IsValid)
+                    shaped = size;
+                else if (DuctSize.TryParseAny(t, true, out size) && size.IsValid && size.IsRound)
+                    diameter = size;
+                else
+                    return TableEditResult.Invalid();
+            }
+
+            TableEditResult result = new TableEditResult();
+            foreach (int row in rows)
+            {
+                if (row < 0 || row >= roundRows.Count)
+                {
+                    result.Skipped.Add(row);
+                    continue;
+                }
+
+                if (t.Length == 0)
+                {
+                    manual.Remove(row);
+                }
+                else if (shaped != null)
+                {
+                    manual[row] = shaped;
+                }
+                else if (roundNetwork || roundRows[row])
+                {
+                    manual[row] = diameter;
+                }
+                else
+                {
+                    result.Skipped.Add(row);
+                    continue;
+                }
+
+                result.Edited.Add(row);
+            }
+
+            return result;
         }
     }
 

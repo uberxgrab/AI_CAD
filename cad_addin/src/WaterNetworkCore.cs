@@ -357,6 +357,15 @@ namespace HvacAiCadAddin.Sizing
             return reading.Kind == FlowReadingKind.Kw ? reading.Value : reading.Value / WaterSizer.M3hPerKw(settings);
         }
 
+        /// <summary>A load typed in the table ("15", "15 kW", "6.3 LPM", "1.5 m3/h") in kW; null when the text is not a load.</summary>
+        public static double? ParseLoad(string text, WaterSizingSettings settings)
+        {
+            FlowReading reading;
+            if (!FlowText.TryTypedWater(text, out reading))
+                return null;
+            return KwOfReading(reading, settings);
+        }
+
         /// <summary>Gives every empty terminal the same load.</summary>
         public static double?[] BulkFill(IList<double?> kw, double fill)
         {
@@ -409,6 +418,70 @@ namespace HvacAiCadAddin.Sizing
             }
 
             return MultiLayerSplit.Merge(groups);
+        }
+    }
+
+    /// <summary>
+    /// The edits of the HVACWATERSIZE table (docs/SIZING_TABLE_EDIT_PLAN.md): one typed text goes to the same column of every selected
+    /// row (one row when only one is selected), then the table recalculates once. A text that is not valid changes nothing.
+    /// </summary>
+    public static class WaterTableEdit
+    {
+        /// <summary>Load: the same kW on every terminal row (parseLoad: WaterNetworkSizing.ParseLoad); empty clears them; other text changes nothing.</summary>
+        public static TableEditResult ApplyLoad(string text, IList<int> rows, IList<double?> loads, Func<string, double?> parseLoad)
+        {
+            string t = (text ?? "").Trim();
+            double? kw = null;
+            if (t.Length > 0)
+            {
+                kw = parseLoad(t);
+                if (!kw.HasValue)
+                    return TableEditResult.Invalid();
+            }
+
+            TableEditResult result = new TableEditResult();
+            foreach (int row in rows)
+            {
+                if (row < 0 || row >= loads.Count)
+                {
+                    result.Skipped.Add(row);
+                    continue;
+                }
+
+                loads[row] = kw;
+                result.Edited.Add(row);
+            }
+
+            return result;
+        }
+
+        /// <summary>Size: "50" or "DN50" (a DN of WaterPipeTable) on every segment row; empty = back to the calculated size; other text changes nothing.</summary>
+        public static TableEditResult ApplySize(string text, IList<int> rows, int segmentCount, IDictionary<int, int> manual)
+        {
+            string t = (text ?? "").Trim();
+            if (t.StartsWith("DN", StringComparison.OrdinalIgnoreCase))
+                t = t.Substring(2).Trim();
+            int dn = 0;
+            if (t.Length > 0
+                && !(int.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out dn) && WaterPipeTable.Find(dn) != null))
+                return TableEditResult.Invalid();
+            TableEditResult result = new TableEditResult();
+            foreach (int row in rows)
+            {
+                if (row < 0 || row >= segmentCount)
+                {
+                    result.Skipped.Add(row);
+                    continue;
+                }
+
+                if (t.Length == 0)
+                    manual.Remove(row);
+                else
+                    manual[row] = dn;
+                result.Edited.Add(row);
+            }
+
+            return result;
         }
     }
 

@@ -97,7 +97,7 @@ namespace HvacAiCadAddin.Commands
         private readonly TextBox widthBox = new TextBox { Width = 70 };
         private readonly TextBox aspectBox = new TextBox { Width = 70 };
         private readonly CheckBox keepBox = new CheckBox { AutoSize = true, Text = "Keep the height along a run when the width still works" };
-        private readonly CheckBox roundBox = new CheckBox { AutoSize = true, Text = "Round ducts (EN 1506 series) instead of rectangular" };
+        private readonly CheckBox roundBox = new CheckBox { AutoSize = true, Text = "Round ducts (50 mm steps: 100, 150, 200 ...) instead of rectangular" };
         private readonly TextBox fillBox = new TextBox { Width = 90 };
         private readonly CheckBox scaleBox = new CheckBox { AutoSize = true, Text = "Scale the terminals to the fan's flow (when the fan has one)" };
         private readonly CheckBox tagBox = new CheckBox { AutoSize = true, Text = "Tag every duct with HVACAI_FLOW (CMH, Pa/m, m/s)" };
@@ -138,7 +138,7 @@ namespace HvacAiCadAddin.Commands
             AddRow(table, "Friction R (Pa/m)", frictionBox);
             AddCheck(table, frictionCheck);
             AddRow(table, "Smallest side (mm)", minBox);
-            AddRow(table, "Duct size step (rectangular)", stepBox);
+            AddRow(table, "Duct size step (rectangular; round ducts always 50 mm)", stepBox);
             AddRow(table, "Maximum height (mm, empty = none)", heightBox);
             AddRow(table, "Maximum width (mm, empty = none)", widthBox);
             AddRow(table, "Aspect ratio warning above", aspectBox);

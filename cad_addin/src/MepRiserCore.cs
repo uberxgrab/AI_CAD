@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text;
 using HvacAiCadAddin.Ducts;
 using HvacAiCadAddin.Pipes;
 using HvacAiCadAddin.Sizing;
@@ -152,6 +153,182 @@ namespace HvacAiCadAddin.Risers
             for (int k = 0; k < floors; k++)
                 edges.Add(new KeyValuePair<int, int>(k, k + 1));
             return FlowTree.Build(floors + 1, edges, floors);
+        }
+    }
+
+    /// <summary>What an HVACMEPRISER run raises.</summary>
+    public enum MepRiserKind
+    {
+        Duct,
+        Water,
+        Drain
+    }
+
+    /// <summary>The editable columns of the HVACMEPRISER table.</summary>
+    public enum MepRiserColumn
+    {
+        Height,
+        Demand,
+        /// <summary>Indoor units of a floor (drain risers only).</summary>
+        Units,
+        /// <summary>The size of one riser (or of a supply + return pair), by owner spec.</summary>
+        Size
+    }
+
+    /// <summary>
+    /// The edits of the HVACMEPRISER table without the form (docs/SIZING_TABLE_EDIT_PLAN.md): one typed text goes to the cells of one
+    /// column on several floors at once. A text that is not valid changes nothing; empty goes back to the calculated value where the
+    /// column has one (Demand: no demand; Size: the calculated size); a floor out of range is skipped.
+    /// </summary>
+    public static class MepRiserTableEdit
+    {
+        public const double LpmToM3h = 0.06;
+
+        /// <summary>The key of a typed size: owner spec index and floor index.</summary>
+        public static string OverrideKey(int owner, int floor)
+        {
+            return owner.ToString(CultureInfo.InvariantCulture) + ":" + floor.ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>A demand typed in the table or the test settings: airflow for a duct; kW ("15", "15 kW") or LPM ("300 LPM") otherwise.</summary>
+        public static bool TryParseDemand(MepRiserKind kind, string text, out double value, out bool isLpm)
+        {
+            value = 0;
+            isLpm = false;
+            string t = (text ?? "").Trim();
+            if (t.Length == 0)
+                return false;
+            if (kind == MepRiserKind.Duct)
+                return FlowText.TryTypedAirflow(t, out value);
+            foreach (FlowReading reading in FlowText.FindAll(t))
+            {
+                if (reading.Kind == FlowReadingKind.Kw)
+                {
+                    value = reading.Value;
+                    return true;
+                }
+
+                if (!reading.IsAir)
+                {
+                    value = Math.Round(reading.Value / LpmToM3h, 6);
+                    isLpm = true;
+                    return true;
+                }
+            }
+
+            double number;
+            if (double.TryParse(t.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out number) && number >= 0)
+            {
+                value = number;
+                return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>Whether a typed size is one the sizing takes (the checks of MepRiserOperation's overrides): 500x400, DN80, D34.</summary>
+        public static bool IsSize(MepRiserKind kind, string text)
+        {
+            string t = (text ?? "").Trim();
+            if (t.Length == 0)
+                return false;
+            if (kind == MepRiserKind.Duct)
+            {
+                DuctSize size;
+                return DuctSize.TryParseAny(t, false, out size) && !size.IsRound && size.IsValid;
+            }
+
+            if (kind == MepRiserKind.Water)
+            {
+                StringBuilder digits = new StringBuilder();
+                foreach (char c in t)
+                {
+                    if (char.IsDigit(c))
+                        digits.Append(c);
+                }
+
+                int dn;
+                return int.TryParse(digits.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out dn) && WaterPipeTable.Find(dn) != null;
+            }
+
+            int drain;
+            return DrainSizing.TryParseSize(t, out drain);
+        }
+
+        /// <summary>
+        /// Sets the cells of one column on the given floors (rows) to the typed text. owner: the owner spec of a Size column; overrides:
+        /// the typed sizes by OverrideKey. The floors edited are listed in order (the form marks a typed demand's source).
+        /// </summary>
+        public static TableEditResult Apply(MepRiserKind kind, MepRiserColumn column, string text, IList<MepRiserFloor> floors,
+            IList<int> rows, int owner, IDictionary<string, string> overrides)
+        {
+            string t = (text ?? "").Trim();
+            double number = 0;
+            bool lpm = false;
+            int units = 0;
+            switch (column)
+            {
+                case MepRiserColumn.Height:
+                    if (!(double.TryParse(t.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out number) && number > 0
+                        && !double.IsInfinity(number)))
+                        return TableEditResult.Invalid();
+                    break;
+                case MepRiserColumn.Demand:
+                    if (t.Length > 0 && !TryParseDemand(kind, t, out number, out lpm))
+                        return TableEditResult.Invalid();
+                    break;
+                case MepRiserColumn.Units:
+                    if (kind != MepRiserKind.Drain || !int.TryParse(t, NumberStyles.Integer, CultureInfo.InvariantCulture, out units) || units < 0)
+                        return TableEditResult.Invalid();
+                    break;
+                default:
+                    if (t.Length > 0 && !IsSize(kind, t))
+                        return TableEditResult.Invalid();
+                    break;
+            }
+
+            TableEditResult result = new TableEditResult();
+            foreach (int row in rows)
+            {
+                if (row < 0 || row >= floors.Count)
+                {
+                    result.Skipped.Add(row);
+                    continue;
+                }
+
+                MepRiserFloor floor = floors[row];
+                switch (column)
+                {
+                    case MepRiserColumn.Height:
+                        floor.HeightMm = number;
+                        break;
+                    case MepRiserColumn.Demand:
+                        if (t.Length == 0)
+                        {
+                            floor.Demand = null;
+                        }
+                        else
+                        {
+                            floor.Demand = number;
+                            floor.DemandIsLpm = lpm;
+                        }
+
+                        break;
+                    case MepRiserColumn.Units:
+                        floor.Units = units;
+                        break;
+                    default:
+                        if (t.Length == 0)
+                            overrides.Remove(OverrideKey(owner, row));
+                        else
+                            overrides[OverrideKey(owner, row)] = t;
+                        break;
+                }
+
+                result.Edited.Add(row);
+            }
+
+            return result;
         }
     }
 
