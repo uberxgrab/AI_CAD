@@ -62,5 +62,5 @@ tests and scenario `ductline_round_last`.
   labels "D300 / 600 CMH"; `HVACQTO` round 300 mm row 2 x 3.325 m, pi x 0.3 x 3.325 = 3.13374 m2, 0.58 mm sheet 9.39874 m2. `mepriser_drain` fails 4
   checks the same way at the commit before this work (its expectation predates the 06/12 condensate factor and the gap changes): not caused
   here, not fixed.
-- ZWCAD 2026: not run (the user's ZWCAD was open); `HvacAiCadAddin.Zw.csproj` builds into a scratch folder. Left: ZWCAD scripted run of the
-  scenarios above and `bin\Zw` build on machine Admin; manual T144-T147.
+- ZWCAD 2026 scripted (14/12, machine Admin): the same 12 scenarios, 145 checks, 0 failed, 0 known; `HvacAiCadAddin.Zw.csproj` built into
+  `bin\Zw`, autoload key registered again. Left: manual T144-T147.
