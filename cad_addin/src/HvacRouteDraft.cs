@@ -398,6 +398,7 @@ namespace HvacAiCadAddin.Commands
                 return false;
             }
 
+            RefreshScreen(editor);
             log(string.Format(CultureInfo.CurrentCulture, "\nHVACROUTEDRAFT: wrote {0} polyline(s){1}.", written,
                 erased > 0 ? string.Format(CultureInfo.InvariantCulture, " and replaced {0} of an earlier run", erased) : ""));
             if (trunks > 0)
@@ -414,6 +415,22 @@ namespace HvacAiCadAddin.Commands
             }
 
             return true;
+        }
+
+        // Regenerate after the write so the screen shows the new drafts at once (user report 12/12: they appeared only after
+        // reopening the drawing; they can lie exactly on the erased earlier drafts and the erased picked trunk line). Kept in its own
+        // method (a host without the full editor, accoreconsole, may refuse it) and never allowed to stop the command.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void RefreshScreen(Editor editor)
+        {
+            try
+            {
+                editor.Regen();
+                editor.UpdateScreen();
+            }
+            catch (System.Exception)
+            {
+            }
         }
 
         // The end points of the pipes of one kind: the unit's connection port (with the direction the pipe
