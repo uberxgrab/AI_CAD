@@ -954,7 +954,7 @@ Chế độ mới của `HVACDUCTLINE`: ô "Duct sizes from" = "Calculate from t
   2. Bảng: mỗi lá là một hàng T1.. với nguồn (block / text / trống) và lưu lượng CMH; dòng đầu ghi số đọc ở quạt và % lệch (cảnh báo khi quá 10 %). Chỗ trống: gõ `250 L/s` hoặc `800` vào ô Flow, hoặc gõ số vào ô cạnh nút Fill rồi bấm Fill. Chọn một hàng: đoạn / miệng gió đó sáng trắng trên bản vẽ.
   3. Cột đoạn: S1 sát quạt; Role main / branch / end; Flow cộng dồn khớp tổng miệng gió; Size không nhỏ đi về phía quạt; v và Pa/m trong trần; cảnh báo (tỷ lệ cạnh, chạm chiều cao tối đa) hiện ở Warning nhưng không ngăn. Gõ `500x400` hoặc `D300` vào ô Size của một đoạn: có dấu ✎, v và Pa/m tính lại, vượt trần thì có cảnh báo; xoá ô: về cỡ tự động. Settings... mở lại dialog 2 và tính lại.
   4. Apply, preview xanh / cyan / đỏ, Yes: ống vẽ đúng cỡ trong bảng (tê, co, chuyển cỡ do code `HVACDUCT`); một lần `U` hoàn tác hết. Bảng Cancel (hoặc No ở preview): không vẽ gì.
-  5. Chạy lại với "Tag every duct with HVACAI_FLOW" và "Label each segment": `LIST` một block ống thấy xdata `HVACAI_FLOW` (m3/h, Pa/m, m/s), nhãn `WxH / n CMH` nằm cạnh ống trên `EIA_1 Airflow+velocity`, đọc được, không ngược chữ. `HVACQTO` chọn các ống vẽ ra: đếm theo cỡ như mọi ống `REC_`.
+  5. Chạy lại với "Tag every duct with HVACAI_FLOW" và "Label each segment": `LIST` một block ống thấy xdata `HVACAI_FLOW` (m3/h, Pa/m, m/s), nhãn `WxH / n CMH` nằm cạnh ống, trên CÙNG layer với ống (từ 16/12), đọc được, không ngược chữ. `HVACQTO` chọn các ống vẽ ra: đếm theo cỡ như mọi ống `REC_`.
   6. Chế độ cũ không đổi: "HVACNORM size tags" cho kết quả như trước A2; "One fixed size" vẽ mọi đường bằng cỡ trong dialog bất kể tag.
 - Tự động: toàn bộ luồng trên dữ liệu tổng hợp (cả hai CAD, `ductline_sized`); cần người: bảng và dialog thật, chuột, preview làm sáng, nhãn trên bản vẽ thật, mạng thật nhiều nhánh.
 
@@ -1657,7 +1657,7 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 - [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
 - Ghi chú:
 
-- Các bước và mong đợi: (1) Gõ `F` (Flat) lúc lệnh hỏi điểm đầu hoặc điểm tiếp theo: dòng lệnh ghi "flat end", hình xem trước có nắp chữ nhật ở đầu cuối giống đầu đầu. (2) Gõ `R` (Round): trở lại đầu tròn. (3) Gõ `END` khi đang hỏi điểm: vẫn là bắt điểm cuối. (4) Chế độ `Line` với Flat: ống theo nét vẽ, đầu cuối phẳng. (5) Chạy lại lệnh: nhớ lựa chọn trước. (6) `HVACQTO`: chiều dài không tính phần nắp.
+- Các bước và mong đợi: (1) Gõ `F` (Flat) lúc lệnh hỏi điểm đầu hoặc điểm tiếp theo: dòng lệnh ghi "flat end", hình xem trước có cạnh thẳng ở cả hai đầu, nằm đúng hai đầu đường (từ 16/12, xem T150). (2) Gõ `R` (Round): trở lại đầu tròn. (3) Gõ `END` khi đang hỏi điểm: vẫn là bắt điểm cuối. (4) Chế độ `Line` với Flat: ống theo nét vẽ, đầu cuối phẳng. (5) Chạy lại lệnh: nhớ lựa chọn trước. (6) `HVACQTO`: chiều dài bằng đúng chiều dài đường, từ cạnh này tới cạnh kia.
 
 ### T136. `HVACDUCTLINE`: van VCD ở mọi nhánh (AutoCAD 2023 và ZWCAD 2026)
 - [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
@@ -1669,7 +1669,7 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 - [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
 - Ghi chú:
 
-- Các bước và mong đợi: (1) Ô "Flat end at the diffuser, like the start" mờ khi chưa tích "Flexible duct to diffusers". (2) Tích cả hai: mọi ống mềm có đầu phẳng ở miệng gió. (3) Lần chạy sau nhớ lựa chọn; `HVACFLEXDUCT` không bị đổi theo.
+- Các bước và mong đợi: (1) Ô "Flat ends, exactly on the ends of the line ..." mờ khi chưa tích "Flexible duct to diffusers". (2) Tích cả hai: mọi ống mềm có đầu phẳng ở miệng gió. (3) Lần chạy sau nhớ lựa chọn; `HVACFLEXDUCT` không bị đổi theo.
 
 ### T138. `HVACPOWERWIRE`: cặp dàn đối diện ở cuối trục, chữ T (AutoCAD 2023 và ZWCAD 2026, `docs/POWER_CROSS_PLAN.md`)
 - [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
@@ -1702,11 +1702,11 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 
 ## Phần 29. `HVACDUCTLINE`: ống tròn trước ống mềm, một block cho mỗi đoạn thẳng cùng cỡ (`docs/DUCTLINE_ROUND_PLAN.md`, 14/12)
 
-### T142. `HVACDUCTLINE`: ống tròn cho đoạn cuối trước ống mềm (AutoCAD 2023 và ZWCAD 2026)
+### T142. `HVACDUCTLINE`: ống tròn cho cả nhánh trước ống mềm (AutoCAD 2023 và ZWCAD 2026)
 - [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
 - Ghi chú:
 
-- Các bước và mong đợi: (1) Ô "Round duct for the last segment before the flexible duct ..." mờ khi chưa tích "Flexible duct to diffusers" hoặc khi chế độ cỡ không phải Calculate; tích cả ba thì ô sáng, lần chạy sau nhớ lựa chọn. (2) Trục chữ nhật có nhánh vuông góc và đầu trục đi tiếp, có lưu lượng ở các đầu: bảng cỡ ghi cỡ `D<n>` cho các đoạn cuối (tính như ống mềm, giới hạn vận tốc đoạn cuối End 3 m/s; ví dụ 600 CMH cấp: D300 (dãy 50 mm từ 14/12, trước là D315), bằng cột Flex D), các đoạn khác vẫn chữ nhật; gõ một số trơn (ví dụ 350) vào dòng đó là đường kính; gõ 300x200 thì đoạn đó vẽ chữ nhật. (3) Yes: đoạn cuối là block `Round D<n>`, trên trục có côn chuyển chữ nhật sang tròn trước nó, nhánh tròn bắt vào trục bằng chân rẽ 45°, ống mềm nối tiếp ở đầu. (4) Đầu trục rất ngắn sau nhánh hoặc co (không đủ chỗ cho côn chuyển): đoạn đó giữ cỡ chữ nhật, dòng lệnh báo "The last duct before the flexible duct at (x, y) is too short for the transition to D...: it stays ...". (5) `HVACQTO`: ống tròn có dòng `Ø<n> mm` trong phụ lục ống gió. (6) `U` một lần: mất hết. (7) Copilot `propose_ductline`: không có tùy chọn này, ống vẽ như khi bỏ tích.
+- Các bước và mong đợi: (1) Ô "Round ducts for the whole branch before the flexible duct ..." mờ khi chưa tích "Flexible duct to diffusers" hoặc khi chế độ cỡ không phải Calculate; tích cả ba thì ô sáng, lần chạy sau nhớ lựa chọn. (2) Trục chữ nhật có nhánh vuông góc và đầu trục đi tiếp, có lưu lượng ở các đầu: bảng cỡ ghi cỡ `D<n>` cho mọi đoạn từ chỗ rời trục tới ống mềm, qua cả các co (từ 16/12; tính như ống mềm, giới hạn vận tốc đoạn cuối End 3 m/s; ví dụ 600 CMH cấp: D300 (dãy 50 mm từ 14/12, trước là D315), bằng cột Flex D), các đoạn khác vẫn chữ nhật; gõ một số trơn (ví dụ 350) vào dòng đó là đường kính; gõ 300x200 thì đoạn đó vẽ chữ nhật. (3) Yes: cả nhánh là các block `Round D<n>`, trên trục có côn chuyển chữ nhật sang tròn trước nó, nhánh tròn bắt vào trục bằng chân rẽ 45°, ống mềm nối tiếp ở đầu. (4) Đầu trục rất ngắn sau nhánh hoặc co (không đủ chỗ cho côn chuyển): đoạn đó giữ cỡ chữ nhật, dòng lệnh báo "The last duct before the flexible duct at (x, y) is too short for the transition to D...: it stays ...". (5) `HVACQTO`: ống tròn có dòng `Ø<n> mm` trong phụ lục ống gió. (6) `U` một lần: mất hết. (7) Copilot `propose_ductline`: không có tùy chọn này, ống vẽ như khi bỏ tích.
 - Đã kiểm tự động: `DuctLineFlexTests` (RoundLast, RoundLastTooShort), kịch bản `ductline_round_last` (AutoCAD, kèm `HVACQTO`).
 
 ### T143. `HVACDUCTLINE`: trục thẳng cùng cỡ là một block (AutoCAD 2023 và ZWCAD 2026)
@@ -1722,7 +1722,7 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 - [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
 - Ghi chú:
 
-- Điều kiện: một mạng single-line có ít nhất 4 đoạn và 3 đầu cuối, trong đó có một cửa gió nằm trên đường (inline); tích "Flexible duct to diffusers" và "Round duct for the last segment before the flexible duct", chế độ cỡ Calculate.
+- Điều kiện: một mạng single-line có ít nhất 4 đoạn và 3 đầu cuối, trong đó có một cửa gió nằm trên đường (inline); tích "Flexible duct to diffusers" và "Round ducts for the whole branch before the flexible duct", chế độ cỡ Calculate.
 - Các bước và mong đợi: (1) Bên bảng đoạn ống, chọn 3 dòng bằng Shift, gõ `500x300` Enter: cả 3 dòng thành 500x300 có dấu bút chì, một lần tính lại, dòng trạng thái cạnh nút báo "Edited 3 rows, skipped 0.", vùng chọn vẫn giữ (Enter không nhảy xuống dòng dưới). (2) Ctrl chọn một dòng tròn (D...) và một dòng chữ nhật, gõ `300` Enter: chỉ dòng tròn thành D300, báo "Edited 1 rows, skipped 1."; gõ `D250` thì cả hai dòng thành D250. (3) Bên bảng đầu cuối, chọn cả các dòng (có dòng inline), cột Flow gõ `800` Enter: mọi dòng 800, cột Source thành "typed" ở dòng chưa có nguồn; cột Flex D gõ `250` Enter: các dòng lá thành 250, dòng inline bỏ qua ("skipped 1"). (4) Ô để trống rồi Enter: Size về Auto, Flex D về giá trị tính, Flow xoá. (5) Đang sửa thì Esc: không dòng nào đổi. Gõ chữ sai (ví dụ `abc`): không đổi gì, dòng trạng thái báo "Not a valid value ...". (6) Có nhiều dòng đang chọn, bấm chuột trái (không giữ Shift / Ctrl) vào ô Size của một dòng đang chọn: vùng chọn giữ nguyên và ô vào chế độ sửa; bấm vào một dòng CHƯA chọn: chỉ chọn dòng đó như trước. (7) Preview trong CAD: các dòng đang chọn hiện màu trắng, đúng sau mỗi lần sửa. (8) Apply: bản vẽ đúng với bảng.
 - Đã kiểm tự động: `DuctNetworkSizingTests` (TableEdit: dòng tròn / chữ nhật, inline, trống, chữ sai). Phần bấm chuột, Enter, Esc chỉ thử tay được.
 
@@ -1744,5 +1744,29 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 - [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
 - Ghi chú:
 
-- Các bước và mong đợi: (1) Dialog cỡ của `HVACDUCTLINE`: ô "Round ducts (50 mm steps: 100, 150, 200 ...) instead of rectangular", dòng bước cỡ ghi "(rectangular; round ducts always 50 mm)". (2) Calculate, tích Round: mọi cỡ Auto là D100, D150, D200 ... D1250 (không còn D125, D160, D315, D630), dù bước cỡ chữ nhật là 50 hay 100. (3) Calculate với "Round duct for the last segment ..." và ống mềm: 600 CMH cấp cho D300 ở cả cột Size và Flex D (trước là D315). (4) Gõ tay `D315` vẫn được nhận, không cảnh báo. (5) Bản vẽ mẫu thiếu block `Round D<n>` / `VCD D<n>` của cỡ mới (ví dụ D350, D450): block được tạo từ cỡ gần nhất, Apply không lỗi, dòng lệnh báo "Created ...". (6) `HVACQTO`: dòng `Ø<n> mm` đúng cỡ mới.
+- Các bước và mong đợi: (1) Dialog cỡ của `HVACDUCTLINE`: ô "Round ducts (50 mm steps: 100, 150, 200 ...) instead of rectangular", dòng bước cỡ ghi "(rectangular; round ducts always 50 mm)". (2) Calculate, tích Round: mọi cỡ Auto là D100, D150, D200 ... D1250 (không còn D125, D160, D315, D630), dù bước cỡ chữ nhật là 50 hay 100. (3) Calculate với "Round ducts for the whole branch ..." và ống mềm: 600 CMH cấp cho D300 ở cả cột Size và Flex D (trước là D315). (4) Gõ tay `D315` vẫn được nhận, không cảnh báo. (5) Bản vẽ mẫu thiếu block `Round D<n>` / `VCD D<n>` của cỡ mới (ví dụ D350, D450): block được tạo từ cỡ gần nhất, Apply không lỗi, dòng lệnh báo "Created ...". (6) `HVACQTO`: dòng `Ø<n> mm` đúng cỡ mới.
 - Đã kiểm tự động: `DuctSizingTests` (dãy cỡ), `DuctLineFlexTests`, kịch bản `ductline_round_last` (AutoCAD; D300).
+
+## Phần 31. `HVACDUCTLINE`: cả nhánh tròn, nhãn cùng layer ống; ống mềm đầu phẳng đúng hai đầu đường (16/12)
+
+### T148. `HVACDUCTLINE`: nhánh có co, ống tròn từ chỗ rời trục (AutoCAD 2023 và ZWCAD 2026, `docs/DUCTLINE_ROUND_PLAN.md` mục 5)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: một trục có nhánh gấp khúc (2 co) tới miệng gió và đầu trục đi tiếp, có thể rẽ góc sau nhánh cuối; chế độ Calculate, tích "Flexible duct to diffusers", "Round ducts for the whole branch before the flexible duct", "Volume damper (VCD) at every branch".
+- Các bước và mong đợi: (1) Chữ của ô tích không bị cắt trong dialog. (2) Bảng cỡ: mọi đoạn của nhánh và của đầu trục sau nhánh cuối là `D<n>`, trục vẫn chữ nhật. (3) Gõ `300x200` vào một dòng của nhánh: chỉ đoạn đó thành chữ nhật, có côn chuyển. Xoá ô: về D. (4) Yes: chân rẽ 45°, van `VCD D<n>`, ống tròn, co tròn, ống tròn, ống mềm; không còn đoạn chữ nhật nào trong nhánh. (5) Nhánh có đoạn quá ngắn cho co tròn: dòng lệnh báo "The branch to the flexible duct at ... does not fit with D... from its start ..." hoặc "... is too short for D...: it stays ...", nhánh vẫn được vẽ. (6) Nhánh có miệng gió nằm trên đường (inline): chỉ phần sau miệng gió đó tròn. (7) `U` một lần: mất hết.
+- Đã kiểm tự động: `DuctLineFlexTests` (RoundBranch...), kịch bản `ductline_round_branch` (AutoCAD, kèm `HVACQTO`).
+
+### T149. `HVACDUCTLINE`: chữ cỡ ống / lưu lượng cùng layer với ống (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) Tích nhãn trong chế độ Calculate (cỡ và lưu lượng, rồi chỉ cỡ) và trong chế độ tags / fixed: chữ nằm trên layer của ống (ví dụ `EIA_1 SUPPLY AIR`), màu ByLayer; tắt layer đó thì cả ống và chữ ẩn. (2) Bản vẽ mới không có thêm layer `EIA_1 Airflow+velocity`. (3) Chạy lại `HVACDUCTLINE`, `HVACDUCTCHECK`, `HVACQTO` trên vùng có nhãn: kết quả như khi không có nhãn. (4) `HVACMEPRISER`: nhãn vẫn ở layer cũ.
+- Đã kiểm tự động: các kịch bản `ductline_sized`, `ductline_offset`, `ductline_continue`, `bridge_ductline_labels` (AutoCAD).
+
+### T150. Ống mềm đầu phẳng: hai cạnh đúng hai đầu đường (AutoCAD 2023 và ZWCAD 2026, `docs/DUCTLINE_VCD_PLAN.md` mục 5)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) `HVACFLEXDUCT`, `Flat`, bấm hai điểm, rồi nhiều điểm có co: bắt trung điểm của cạnh phẳng ở mỗi đầu đúng điểm đã bấm, không thò ra ngoài; hình xem trước giống hình vẽ ra. (2) Chế độ `Line` trên line, pline có cung: hai cạnh đúng hai đầu đường, vuông góc với đường. (3) `HVACDUCTLINE` với ô "Flat ends ...": cạnh đầu trùng mép ống cứng (hoặc van, chân rẽ), cạnh cuối đúng đầu đường nét đơn. (4) `Round`: hình như trước. (5) `HVACQTO`: chiều dài bằng chiều dài đường. (6) Ống mềm phẳng vẽ trước 16/12: `HVACQTO` vẫn đếm, dài hơn trước khoảng D/2.
+- Đã kiểm tự động: `UnitCoreTests` (FlexFlatCase), `DuctLineFlexTests` (FlatEndAsDrawn), kịch bản `flexduct_flat_end`, `ductline_vcd`, `ductline_round_branch` (AutoCAD).
