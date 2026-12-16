@@ -136,6 +136,62 @@ namespace ScriptedTests
             }
         }
 
+        // A text style with its own width factor and oblique angle (HVACSUMTEXT copies the style of the first text).
+        internal void TextStyle(string name, double widthFactor, double obliqueDegrees)
+        {
+            using (Transaction transaction = Db.TransactionManager.StartTransaction())
+            {
+                TextStyleTable styles = (TextStyleTable)transaction.GetObject(Db.TextStyleTableId, OpenMode.ForWrite);
+                TextStyleTableRecord style = new TextStyleTableRecord
+                {
+                    Name = name, FileName = "txt.shx", XScale = widthFactor, ObliquingAngle = obliqueDegrees * Math.PI / 180.0
+                };
+                styles.Add(style);
+                transaction.AddNewlyCreatedDBObject(style, true);
+                transaction.Commit();
+            }
+        }
+
+        // A TEXT, or an MTEXT when the content is given with format codes, with a style, a colour and a rotation (HVACSUMTEXT).
+        internal void StyledText(bool mtext, string layer, double x, double y, double height, string text, string style, short colour, double degrees)
+        {
+            Append(t =>
+            {
+                ObjectId styleId = ((TextStyleTable)t.GetObject(Db.TextStyleTableId, OpenMode.ForRead))[style];
+                double angle = degrees * Math.PI / 180.0;
+                Entity entity;
+                if (mtext)
+                {
+                    entity = new MText();
+                    entity.SetDatabaseDefaults(Db);
+                    MText many = (MText)entity;
+                    many.TextStyleId = styleId;
+                    many.Location = new Point3d(x, y, 0);
+                    many.TextHeight = height;
+                    many.Rotation = angle;
+                    many.Contents = text;
+                }
+                else
+                {
+                    entity = new DBText();
+                    entity.SetDatabaseDefaults(Db);
+                    DBText one = (DBText)entity;
+                    one.TextStyleId = styleId;
+                    one.Position = new Point3d(x, y, 0);
+                    one.Height = height;
+                    one.Rotation = angle;
+                    TextStyleTableRecord look = (TextStyleTableRecord)t.GetObject(styleId, OpenMode.ForRead);
+                    one.WidthFactor = look.XScale;
+                    one.Oblique = look.ObliquingAngle;
+                    one.TextString = text;
+                }
+
+                SetLayer(t, entity, layer);
+                entity.ColorIndex = colour;
+                return entity;
+            });
+        }
+
         internal void Text(string layer, double x, double y, double height, string text)
         {
             Append(t =>
@@ -603,7 +659,53 @@ namespace ScriptedTests
 
             // HVACRISER (R3): the option that draws gas + liquid as touching c-sec pairs with HVACAI_MEPRISER xdata. Three cassettes on two floor plans.
             new Scenario { Name = "riser_csec", Build = BuildRiserCsec },
+
+            // HVACSUMTEXT (16/12): one unit with labels, format codes and skipped texts; several units, pickfirst, rotated UCS; nothing written.
+            new Scenario { Name = "sumtext", Build = BuildSumText },
+            new Scenario { Name = "sumtext_units", Build = BuildSumTextUnits },
+            new Scenario { Name = "sumtext_none", Build = BuildSumTextNone },
         };
+
+        // 600 + 1200 + 600 + 300 + 900 + 0.5 = 3600.5 CMH in six texts of one look; the five texts on A-TEXT (first and last in the drawing) are skipped.
+        private static void BuildSumText(ScenarioBuilder b)
+        {
+            b.PlainLayer("A-TEXT");
+            b.PlainLayer("M-FLOW");
+            b.TextStyle("SUMSTYLE", 0.8, 10);
+            b.Text("A-TEXT", 0, 0, 100, "FCU-01");
+            b.Text("A-TEXT", 0, 500, 100, "500x400");
+            b.StyledText(false, "M-FLOW", 0, 1000, 250, "600 CMH", "SUMSTYLE", 3, 30);
+            b.StyledText(false, "M-FLOW", 0, 2000, 250, "1,200 cmh", "SUMSTYLE", 3, 30);
+            b.StyledText(false, "M-FLOW", 0, 3000, 250, "%%c300 / 600 CMH", "SUMSTYLE", 3, 30);
+            b.StyledText(true, "M-FLOW", 0, 4000, 250, "{\\fArial|b0|i0|c0|p34;500x400\\P\\H0.8x;300 m\u00B3/h}", "SUMSTYLE", 3, 30);
+            b.StyledText(true, "M-FLOW", 0, 5000, 250, "\\pxqc;\\L900\\l CMH", "SUMSTYLE", 3, 30);
+            b.StyledText(false, "M-FLOW", 0, 6000, 250, "%%u0.5 CMH%%u", "SUMSTYLE", 3, 30);
+            b.Text("A-TEXT", 0, 7000, 100, "600 CMH 200 CMH");
+            b.Text("A-TEXT", 0, 7500, 100, "Round D300");
+            b.Text("A-TEXT", 0, 8000, 100, "PHONG NGU");
+            b.Line("A-TEXT", 0, 8500, 1000, 8500);
+        }
+
+        private static void BuildSumTextUnits(ScenarioBuilder b)
+        {
+            b.PlainLayer("M-KW");
+            b.PlainLayer("A-TEXT");
+            b.TextStyle("SUMSTYLE", 0.8, 0);
+            b.StyledText(false, "A-TEXT", 0, 0, 100, "0.1", "SUMSTYLE", 2, 0);
+            b.StyledText(false, "A-TEXT", 0, 500, 100, "0.2", "SUMSTYLE", 2, 0);
+            b.StyledText(true, "M-KW", 0, 1000, 300, "\\pxqc;{\\C1;12.5} kW", "SUMSTYLE", 4, 90);
+            b.StyledText(false, "M-KW", 0, 2000, 300, "3.5kw", "SUMSTYLE", 4, 90);
+            b.StyledText(false, "A-TEXT", 0, 3000, 100, "25 Pa", "SUMSTYLE", 2, 0);
+            b.Line("A-TEXT", 0, 3500, 1000, 3500);
+        }
+
+        private static void BuildSumTextNone(ScenarioBuilder b)
+        {
+            b.PlainLayer("M-FLOW");
+            b.Text("M-FLOW", 0, 0, 250, "600 CMH");
+            b.Text("M-FLOW", 0, 1000, 250, "200 CMH");
+            b.Line("M-FLOW", 0, 2000, 1000, 2000);
+        }
 
         private static void BuildRoomsPlan(ScenarioBuilder b)
         {

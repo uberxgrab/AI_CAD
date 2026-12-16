@@ -1770,3 +1770,20 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 
 - Các bước và mong đợi: (1) `HVACFLEXDUCT`, `Flat`, bấm hai điểm, rồi nhiều điểm có co: bắt trung điểm của cạnh phẳng ở mỗi đầu đúng điểm đã bấm, không thò ra ngoài; hình xem trước giống hình vẽ ra. (2) Chế độ `Line` trên line, pline có cung: hai cạnh đúng hai đầu đường, vuông góc với đường. (3) `HVACDUCTLINE` với ô "Flat ends ...": cạnh đầu trùng mép ống cứng (hoặc van, chân rẽ), cạnh cuối đúng đầu đường nét đơn. (4) `Round`: hình như trước. (5) `HVACQTO`: chiều dài bằng chiều dài đường. (6) Ống mềm phẳng vẽ trước 16/12: `HVACQTO` vẫn đếm, dài hơn trước khoảng D/2.
 - Đã kiểm tự động: `UnitCoreTests` (FlexFlatCase), `DuctLineFlexTests` (FlatEndAsDrawn), kịch bản `flexduct_flat_end`, `ductline_vcd`, `ductline_round_branch` (AutoCAD).
+
+## Phần 32. `HVACSUMTEXT`: cộng số trong các chữ đã chọn (16/12)
+
+### T151. `HVACSUMTEXT`: cộng và ghi tổng (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Điều kiện: bản vẽ có vài chữ lưu lượng (`600 CMH`, nhãn ống `500x400` / `3600 CMH` hai dòng của `HVACDUCTLINE`), vài chữ khác (`FCU-01`, `500x400`).
+- Các bước và mong đợi: (1) Gõ `HVACSUMTEXT`, quét cửa sổ qua cả ống và chữ: chỉ chữ được chọn; dòng lệnh báo "Total: ... CMH (n texts)" đúng như cộng tay, rồi "Skipped ..." liệt kê chữ bị bỏ. (2) Bấm một điểm (bắt osnap): chữ tổng nằm đúng điểm, cùng layer, kiểu chữ, cao, màu, góc xoay với chữ được cộng đầu tiên. Chọn bằng cửa sổ thì CAD tự xếp thứ tự; muốn lấy dáng của chữ nào thì bấm chữ đó trước. (3) `U` một lần: mất chữ tổng. (4) Chạy lại, Enter hoặc Esc ở chỗ hỏi điểm: không ghi gì. (5) Chọn chữ trước rồi mới gõ lệnh: không hỏi chọn lại. (6) Trong layout và trong khung nhìn đang mở: chữ nằm đúng không gian đang dùng.
+- Đã kiểm tự động: `SumTextTests` và các kịch bản `sumtext`, `sumtext_none`.
+
+### T152. `HVACSUMTEXT`: nhiều đơn vị và chữ của bản vẽ thật (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)  [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) Chọn lẫn `4.5 kW`, `600 CMH`, `250 L/s`, `12.5`: mỗi đơn vị một tổng riêng, không quy đổi; tổng ghi ra là một MTEXT mỗi đơn vị một dòng. (2) `m3/h`, `m³/h`, `CMH` là một nhóm. (3) `1,200` là 1200; `1.200` và `1,2` là 1.2. (4) Chữ có hai số kèm đơn vị, `2x600 CMH`, `1 200 CMH`: bị bỏ qua và báo "(more than one number)". (5) Chữ của văn phòng khác (MTEXT có định dạng, gạch chân, font TCVN3): số đọc đúng. (6) Khoá layer của chữ: lệnh báo layer bị khoá, không hỏi điểm, không ghi gì.
+- Đã kiểm tự động: `SumTextTests` và các kịch bản `sumtext_units` (UCS xoay), `sumtext_none`.

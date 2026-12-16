@@ -98,6 +98,7 @@ The add-in registers these commands in `cad_addin/src/`:
 | `HVACMEPRISER` | Duct / water / drain risers through a shaft as `REC-UP` / `c-sec` blocks per floor with xdata `HVACAI_MEPRISER` (`docs/MEP_RISER_PLAN.md`). |
 | `HVACNORM` | Normalises pipes and single-line ducts of another office's drawing (layers, size tags). |
 | `HVACCOUNT` | Totals `Line`/`Polyline` lengths on layers starting with `!` and containing `x`. |
+| `HVACSUMTEXT` | Adds up the numbers of the selected TEXT / MTEXT per unit (also inside duct labels), lists the skipped ones and writes the total at a picked point in the look of the first text (manual T151-T152). |
 | `HVACDUCT` | Draws duct runs as dynamic blocks with generated elbows/transitions/taps (polylines tagged `HVACAI_FITTING`). |
 | `HVACDUCTALIGN` | Revit-style Align of duct edges; joins coaxial ducts, taps at right-angle faces. |
 | `HVACPIPESIZE` | Finds a pipe run from a picked line and moves it to a type/size layer by cutting curves. |

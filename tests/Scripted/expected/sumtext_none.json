@@ -1,0 +1,47 @@
+{
+ "scenario": "sumtext_none",
+ "about": "HVACSUMTEXT: the written total goes with one U; Enter at the point, a selection without texts and a locked layer write nothing.",
+ "checks": [
+  {
+   "name": "mark: undone by one U",
+   "where": {
+    "type": "TEXT",
+    "layer": "0",
+    "text": "undone by one U: yes"
+   },
+   "count": 1
+  },
+  {
+   "name": "mark: Enter writes nothing",
+   "where": {
+    "type": "TEXT",
+    "layer": "0",
+    "text": "Enter writes nothing: yes"
+   },
+   "count": 1
+  },
+  {
+   "name": "mark: no text selected",
+   "where": {
+    "type": "TEXT",
+    "layer": "0",
+    "text": "no text selected: yes"
+   },
+   "count": 1
+  },
+  {
+   "name": "mark: locked layer",
+   "where": {
+    "type": "TEXT",
+    "layer": "0",
+    "text": "locked layer: yes"
+   },
+   "count": 1
+  },
+  {
+   "name": "3 objects + the four marks",
+   "where": {},
+   "count": 7
+  }
+ ]
+}

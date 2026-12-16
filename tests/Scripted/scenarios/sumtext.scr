@@ -1,0 +1,10 @@
+; HVACSUMTEXT on everything: six texts of one unit (labels, 1,200, %%c, %%u, MTEXT format codes and lines) give 3600.5 CMH, five are skipped, the line is
+; filtered out; the total is written at 5000,-3000. The TEXT made by LISP on layer 0 says whether the total has the style, the colour, the rotation,
+; the width factor and the oblique angle of the summed texts (the dump does not hold them all).
+(defun hvt-mark (txt ok) (entmake (list '(0 . "TEXT") '(8 . "0") '(10 0.0 -9000.0 0.0) '(40 . 200.0) (cons 1 (strcat txt (if ok ": yes" ": no"))))))
+HVACSUMTEXT
+ALL
+
+5000,-3000
+(setq hvt-e (entget (entlast)))
+(hvt-mark "look" (and (= (strcase (cdr (assoc 7 hvt-e))) "SUMSTYLE") (= (cdr (assoc 62 hvt-e)) 3) (equal (cdr (assoc 50 hvt-e)) (/ pi 6.0) 1e-6) (equal (cdr (assoc 41 hvt-e)) 0.8 1e-6) (equal (cdr (assoc 51 hvt-e)) (/ pi 18.0) 1e-6)))

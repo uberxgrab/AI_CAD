@@ -461,6 +461,18 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
     a one-cell edit keeps the old rules. `MepRiserKind` now lives in `MepRiserCore.cs`.
   - All three tables: Esc or an unchanged cell no longer re-applies the cell. Tests `DuctSizingTests`, `DuctNetworkSizingTests`, `WaterNetworkTests`,
     `MepRiserTests`; scenario `ductline_round_last`; manual T144-T147.
+- `HVACSUMTEXT` (16/12; `HvacSumText.cs` command + `SumTextOperation`, `SumTextCore.cs` AutoCAD-free): adds up the numbers of the selected TEXT / MTEXT (pickfirst
+  or prompt; other objects are ignored), prints "Total: 3600 CMH (6 texts)" with one total per unit, then "Skipped 2 text(s): ..." (ten contents at most), then asks
+  for a point. Enter / Esc: nothing is written. One unit: a TEXT; several: one MTEXT (top left) with a line per unit; layer, style, height, colour, rotation and plane of the
+  first summed text in selection order (with `ALL` or a window AutoCAD gives the newest object first), current space, one `U`. That text's layer locked: message, no point prompt. No settings, no test mode, no AI tool.
+  - Read: a plain number; number + unit of `FlowText` (CMH, m3/h, m³/h, L/s, LPM, kW), also inside a label ("500x400 / 3600 CMH", two-line labels); number + mm, cm, m, m2, m², m3,
+    m³, kg, W, HP, Pa, %, BTU/h only when that is the whole text. Summed as written per unit, no conversion; spellings of one unit are one group shown in the first spelling met.
+  - Numbers as in `FlowText.TryNumber` ("1,200" = 1200, "1.200" = "1,2" decimals), except "0,125" = 0.125. A sign counts only at the very start, glued to the number
+    ("Fan - 600 CMH", "FCU-01-600 CMH" = 600).
+  - Skipped: no number, sizes, codes; "more than one number": two readings with a unit, "2x600 CMH", "1 200 CMH" (thousands set apart by a space).
+  - MTEXT content is `MText.Text` (the plain text of the CAD: `FlowText.Clean` and `RoomOrder.PlainMText` leave the rest of `\pxqc;`, `\L`); %%u, %%o, %%c, %%d and `\U+00B3` of a TEXT are resolved in the core.
+  - Output: invariant, at most 3 decimals, so the command can read its own total. `FlowReading` has `Written`, `WrittenUnit`, `Index` for it (nothing else reads them).
+  - Tests `SumTextTests` (`DuctCoreTests`), scenarios `sumtext`, `sumtext_units`, `sumtext_none` (pass on both CADs 16/12); manual T151-T152.
 - `HVACSTRETCH`: works in AutoCAD and (by hand) ZWCAD.
 
 ## `HVACSTRETCH` design decisions

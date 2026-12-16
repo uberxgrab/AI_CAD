@@ -1,0 +1,22 @@
+; HVACSUMTEXT on a pickfirst set made in this order: the MTEXT 12.5 kW, the line, then the other texts. Three units: one MTEXT with a line per unit in the
+; look of the MTEXT 12.5 kW, at 1000,-2000 of a UCS turned by 90 degrees = 2000,1000 in the world. The LISP mark checks style, colour and rotation.
+(defun hvt-mark (txt ok) (entmake (list '(0 . "TEXT") '(8 . "0") '(10 0.0 -9000.0 0.0) '(40 . 200.0) (cons 1 (strcat txt (if ok ": yes" ": no"))))))
+(defun hvt-add (s f / a i) (setq a (ssget "_X" f) i 0) (while (< i (sslength a)) (ssadd (ssname a i) s) (setq i (1+ i))) s)
+(setvar "PICKFIRST" 1)
+_.UCS
+_Z
+90
+(setq hvt-s (ssadd))
+(hvt-add hvt-s '((0 . "MTEXT")))
+(hvt-add hvt-s '((0 . "LINE")))
+(hvt-add hvt-s '((0 . "TEXT") (8 . "M-KW")))
+(hvt-add hvt-s '((0 . "TEXT") (1 . "0.1")))
+(hvt-add hvt-s '((0 . "TEXT") (1 . "0.2")))
+(hvt-add hvt-s '((0 . "TEXT") (1 . "25 Pa")))
+(sssetfirst nil hvt-s)
+HVACSUMTEXT
+1000,-2000
+_.UCS
+_W
+(setq hvt-e (entget (entlast)))
+(hvt-mark "look" (and (= (cdr (assoc 0 hvt-e)) "MTEXT") (= (strcase (cdr (assoc 7 hvt-e))) "SUMSTYLE") (= (cdr (assoc 62 hvt-e)) 4) (= (cdr (assoc 71 hvt-e)) 1) (equal (cdr (assoc 50 hvt-e)) (/ pi 2.0) 1e-6)))

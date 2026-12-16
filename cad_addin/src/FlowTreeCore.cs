@@ -28,6 +28,10 @@ namespace HvacAiCadAddin.Sizing
         public string Unit;
         /// <summary>True for an air unit (CMH, m3/h, L/s); LPM is a water unit.</summary>
         public bool IsAir;
+        /// <summary>The number and the unit exactly as written, and where the number starts in the cleaned text (FindAll only; HVACSUMTEXT).</summary>
+        public string Written;
+        public string WrittenUnit;
+        public int Index;
     }
 
     /// <summary>
@@ -63,7 +67,10 @@ namespace HvacAiCadAddin.Sizing
                 if (!TryNumber(match.Groups[1].Value, out number))
                     continue;
                 string unit = match.Groups[2].Value.ToUpperInvariant().Replace("³", "3");
-                FlowReading reading = new FlowReading { Unit = unit };
+                FlowReading reading = new FlowReading
+                {
+                    Unit = unit, Written = match.Groups[1].Value, WrittenUnit = match.Groups[2].Value, Index = match.Index
+                };
                 switch (unit)
                 {
                     case "CMH":
@@ -187,7 +194,7 @@ namespace HvacAiCadAddin.Sizing
             return true;
         }
 
-        private static bool TryNumber(string text, out double value)
+        internal static bool TryNumber(string text, out double value)
         {
             string t = text.Trim();
             if (Regex.IsMatch(t, @"^\d{1,3}(,\d{3})+(\.\d+)?$"))

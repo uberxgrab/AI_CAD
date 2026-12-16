@@ -1,0 +1,34 @@
+{
+ "scenario": "sumtext",
+ "about": "HVACSUMTEXT on 12 objects: 600 + 1,200 + 600 + 300 + 900 + 0.5 = 3600.5 CMH; the skipped texts are FCU-01, 500x400, 600 CMH 200 CMH, Round D300 and PHONG NGU. The total is a TEXT with the layer, height and look of the first summed text.",
+ "checks": [
+  {
+   "name": "the total, once, where it was picked",
+   "where": {
+    "type": "TEXT",
+    "text": "3600.5 CMH",
+    "layer": "M-FLOW",
+    "height": 250,
+    "pos": [
+     5000,
+     -3000
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "mark: look",
+   "where": {
+    "type": "TEXT",
+    "layer": "0",
+    "text": "look: yes"
+   },
+   "count": 1
+  },
+  {
+   "name": "12 objects + the total + the mark",
+   "where": {},
+   "count": 14
+  }
+ ]
+}

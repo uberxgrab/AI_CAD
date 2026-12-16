@@ -291,7 +291,8 @@ prompts, on a scenario drawing, and compares the resulting model space with revi
   inside xdata become `<handle>`; a `HVACQTO` workbook is copied beside it), `HVACTESTTRACE` (command,
   prompt and unknown-command transcript into the log: ZWCAD has no console), `HVACTESTINFO`, `HVACTESTSAFE`
   / `HVACTESTRESTORE`, `HVACTESTDEFER`.
-- **Script rules** (all verified): blank lines are Enter and `;` lines are comments. `_.ZOOM _E` first, or
+- **Script rules** (all verified): blank lines are Enter and `;` lines are comments. A LISP line after a command is an undo step of its own on ZWCAD
+  (not on AutoCAD): put `_.U` right after the command it must undo (16/12, `sumtext_none`). `_.ZOOM _E` first, or
   coordinate picks use a pick box sized by the old view. A script's typed coordinates are snapped by the
   RUNNING object snaps (`OSNAPCOORD` 2 = keyboard wins except in scripts), and `OSMODE` lives in the
   user's ZWCAD profile: `HVACTESTSAFE` sets it to 0 and `HVACTESTRESTORE` (last command of every script)

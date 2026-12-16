@@ -1,0 +1,25 @@
+; HVACSUMTEXT that leaves nothing in the drawing: written then one U; Enter at the point; a pickfirst set without a text (ends at once); the layer of the
+; texts locked (ends before the point). The marks count the texts on the layer after each step (2). U follows the command at once: on ZWCAD a LISP line
+; between them is an undo step of its own.
+(defun hvt-count (n) (= n (sslength (ssget "_X" '((0 . "TEXT,MTEXT") (8 . "M-FLOW"))))))
+(defun hvt-mark (txt ok) (entmake (list '(0 . "TEXT") '(8 . "0") '(10 0.0 -9000.0 0.0) '(40 . 200.0) (cons 1 (strcat txt (if ok ": yes" ": no"))))))
+(setvar "PICKFIRST" 1)
+HVACSUMTEXT
+ALL
+
+5000,-3000
+_.U
+(hvt-mark "undone by one U" (hvt-count 2))
+HVACSUMTEXT
+ALL
+
+
+(hvt-mark "Enter writes nothing" (hvt-count 2))
+(sssetfirst nil (ssget "_X" '((0 . "LINE"))))
+HVACSUMTEXT
+(hvt-mark "no text selected" (and (not (wcmatch (getvar "CMDNAMES") "*SUMTEXT*")) (hvt-count 2)))
+(sssetfirst nil)
+(entmod (subst '(70 . 4) (assoc 70 (entget (tblobjname "LAYER" "M-FLOW"))) (entget (tblobjname "LAYER" "M-FLOW"))))
+(sssetfirst nil (ssget "_X" '((0 . "TEXT") (8 . "M-FLOW"))))
+HVACSUMTEXT
+(hvt-mark "locked layer" (and (not (wcmatch (getvar "CMDNAMES") "*SUMTEXT*")) (= 4 (logand 4 (cdr (assoc 70 (tblsearch "LAYER" "M-FLOW"))))) (hvt-count 2)))

@@ -1,0 +1,34 @@
+{
+ "scenario": "sumtext_units",
+ "about": "HVACSUMTEXT on a pickfirst set: 12.5 + 3.5 = 16 kW, 0.1 + 0.2 = 0.3, 25 Pa, in the order the units were met; one MTEXT in the look of the first text.",
+ "checks": [
+  {
+   "name": "one MTEXT with a line per unit, where it was picked in the rotated UCS",
+   "where": {
+    "type": "MTEXT",
+    "text": "16 kW\\P0.3\\P25 Pa",
+    "layer": "M-KW",
+    "height": 300,
+    "pos": [
+     2000,
+     1000
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "mark: look",
+   "where": {
+    "type": "TEXT",
+    "layer": "0",
+    "text": "look: yes"
+   },
+   "count": 1
+  },
+  {
+   "name": "6 objects + the total + the mark",
+   "where": {},
+   "count": 8
+  }
+ ]
+}
