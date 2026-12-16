@@ -332,7 +332,7 @@ namespace HvacAiCadAddin.Commands
             committed = false;
             List<int> rows = EditRows(segmentGrid, e.RowIndex);
             string text = Convert.ToString(segmentGrid.Rows[e.RowIndex].Cells[4].Value, CultureInfo.InvariantCulture) ?? "";
-            // A row sized round in a rectangular network (the last duct before a flexible duct): a bare number is its diameter.
+            // A row sized round in a rectangular network (the branch before a flexible duct): a bare number is its diameter.
             List<bool> roundRows = Enumerable.Range(0, segmentGrid.Rows.Count)
                 .Select(i => FinalSizing != null && i < FinalSizing.Segments.Count && FinalSizing.Segments[i].Size.IsRound)
                 .ToList();

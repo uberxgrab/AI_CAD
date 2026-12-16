@@ -1,6 +1,6 @@
-# Round last duct before flexible ducts, one block per straight (`HVACDUCTLINE`)
+# Round branch before flexible ducts, one block per straight (`HVACDUCTLINE`)
 
-User request and approval 14/12.
+User request and approval 14/12; corrected on the user's request 16/12 (section 5: the whole branch is round, labels on the layer of the ducts).
 
 ## 1. Request
 
@@ -9,7 +9,7 @@ User request and approval 14/12.
 
 ## 2. What was built
 
-- **R1 Round last duct.** Dialog checkbox "Round duct for the last segment before the flexible duct (calculate mode; size from the sizing
+- **R1 Round last duct** (as built 14/12; since 16/12 the whole end branch, section 5). Dialog checkbox "Round duct for the last segment before the flexible duct (calculate mode; size from the sizing
   table)", enabled only with "Flexible duct to diffusers" and size mode Calculate (`HvacDuctLine.Settings` forces it off otherwise);
   `DuctLineOptions.RoundLast` / `DuctLineSettings.RoundLast`, settings key `round_last`, off by default. `DuctNetworkSizing.Compute(...,
   roundLast: true)` sizes the segment that ends at each leaf terminal round (`DuctSizer.SizeRound` with the End role like the flexible duct,
@@ -44,4 +44,30 @@ where pieces were joined. The host brief needs no change.
   only `ductline_round_last` changed (D315 round ducts at 2.14 m/s, 0.19 Pa/m; 300x200>D315 transition 157.5 long; D315 shoe tap 157.5
   deep, so the 300x300 main is 3207.5 and the 300x200 2417.5; `HVACQTO` Ø315 2 x 3.311 m). ZWCAD 2026 scripted, the 14 scenarios plus
   `mepriser_water`, `bridge_risers_water`: 157 checks, 0 failed; `bin\Zw` built and the autoload key registered again.
-- Left: manual T142-T143.
+- Left: manual T142-T143 (T142 reworded 16/12).
+
+## 5. Corrections of 16/12 (user requests)
+
+1. **The whole branch is round.** "Last duct" was read as the last drawn line, so a branch with a bend was round only after its last bend. Now an *end
+   branch* is round from where it leaves the main: from each leaf (not an inline diffuser) upstream, past bends and joints, up to the node where
+   the duct leaves another one (two or more ducts go on) or an inline diffuser (`DuctLineNetwork.EndBranch`). The straight tail of the main after its last
+   tee is an end branch too. A network that is one line from the fan, with no branch and no inline diffuser, keeps the old scope (its last line only).
+   - Every segment of it is sized with the End role and has its own rectangular `Fallback`; the table shows D on each row, and a size typed on one
+     row is for that row. Round elbows R = 1.5 D, VCD `D<n>` and the shoe tap follow from the size. All-flexible and angled flexible branches as before.
+   - Does not fit (`DuctLinePlanner.FitRun`): whole branch, then round from its second piece on, ... from its last piece on (what 14/12 drew), then
+     rectangular; the pieces before in their own rectangular size, else in the size of the duct before the branch. Reports "The branch to the flexible duct
+     at (x, y) does not fit with D... from its start: it is WxH up to (x, y) and round from there." / "... is too short for D...: it stays WxH."; a
+     branch of one piece keeps the 14/12 sentence.
+   - A branch with bends must also leave 300 mm for its flexible duct: the solver may tighten the round elbows to R = D / 2 for it (reported by the
+     solver as before).
+   - `HVACQTO` counts the round ducts and dampers; elbows are not counted, like every generated fitting (older decision, unchanged).
+   - Dialog text "Round ducts for the whole branch before the flexible duct (calculate mode; size from the sizing table)"; the key stays `round_last`.
+2. **Labels on the layer of the ducts.** Every size / airflow label of `HVACDUCTLINE` (calculate, tags, fixed, AI bridge) is on the layer of its run, colour
+   ByLayer, instead of `EIA_1 Airflow+velocity`, which the command no longer makes. `HVACMEPRISER` keeps that layer. Checked readers: `TerminalReader`
+   (any layer), `HVACQTO` (no texts in its selection), `HVACDUCTCHECK` / `HVACDUCTALIGN` (blocks and curves), `mep_normalize.py` (any layer): no change.
+
+Checks: core Duct 7 035, 0 failed (`DuctLineFlexTests`: RoundBranch, RoundBranchScope, RoundBranchTyped, RoundBranchFallback, RoundBranchShortEnd).
+AutoCAD 2023 scripted: new scenario `ductline_round_branch` (a branch with two bends, dampers, flat flexible ends, labels, `HVACQTO`); `ductline_round_last`
+changed (its main turns after the last tee, so both its legs are D300 now: 300x300>D300 at 3200, Round D300 2200 + 2050, round elbow R 450; `HVACQTO` Ø300
+3 x 5.45 m); the label layer in `ductline_sized`, `ductline_offset`, `ductline_continue`, `bridge_ductline_labels`. Left: the ZWCAD run and
+`bin\Zw` on machine Admin (ZWCAD was open; the project compiles); manual T148-T149.

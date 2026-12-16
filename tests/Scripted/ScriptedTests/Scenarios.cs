@@ -434,6 +434,8 @@ namespace ScriptedTests
             // docs/DUCTLINE_ROUND_PLAN.md: the drawing of "ductline" in the calculate mode (600 CMH at each end) with flexible ducts and the
             // round last duct before each of them: a rectangular main, a transition to round on the main, a shoe tap for the branch.
             new Scenario { Name = "ductline_round_last", Build = BuildDuctLine },
+            // User requests 16/12: a branch with two bends, round all along, with its damper, flat flexible duct ends and labels.
+            new Scenario { Name = "ductline_round_branch", Build = BuildDuctLineRoundBranch },
 
             // HVACWATERSIZE (phase B2 of docs/SIZING_REVIEW_PLAN.md): a rough chilled water network (trunk, two taps, a fork, one
             // branch with a corner) with terminals read from a Water-FCU block (2.2 kW in its name), an AHU block (15 kw in its text),
@@ -760,6 +762,16 @@ namespace ScriptedTests
             b.Line(ScenarioBuilder.RoughLayer, 0, 0, 6000, 0);
             b.Line(ScenarioBuilder.RoughLayer, 6000, 0, 6000, 4000);
             b.Line(ScenarioBuilder.RoughLayer, 3000, 0, 3000, -3000);
+        }
+
+        // A main 0,0 -> 12000,0 with a branch up at 5000 that bends twice: 5000,3000 -> 8000,3000 -> 8000,6000.
+        private static void BuildDuctLineRoundBranch(ScenarioBuilder b)
+        {
+            b.PlainLayer(ScenarioBuilder.RoughLayer);
+            b.Line(ScenarioBuilder.RoughLayer, 0, 0, 12000, 0);
+            b.Line(ScenarioBuilder.RoughLayer, 5000, 0, 5000, 3000);
+            b.Line(ScenarioBuilder.RoughLayer, 5000, 3000, 8000, 3000);
+            b.Line(ScenarioBuilder.RoughLayer, 8000, 3000, 8000, 6000);
         }
 
         // A main 0,0 -> 12000,0 with a branch up at 5000 and one down at 5102; every end gets the settings' bulk airflow.

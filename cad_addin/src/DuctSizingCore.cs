@@ -215,7 +215,7 @@ namespace HvacAiCadAddin.Ducts
     {
         /// <summary>
         /// Round duct diameters (mm): 100 to 1250 in 50 mm steps (user decision 14/12, docs/SIZING_TABLE_EDIT_PLAN.md; it replaced the
-        /// EN 1506 series). Every calculated round size uses it (the Round option, the round last duct, the flexible duct); a typed
+        /// EN 1506 series). Every calculated round size uses it (the Round option, the round end branches, the flexible duct); a typed
         /// diameter stays free.
         /// </summary>
         public static readonly double[] RoundSeries =
@@ -673,8 +673,8 @@ namespace HvacAiCadAddin.Ducts
         public DuctSize Size;
         public bool Manual;
         /// <summary>
-        /// The last segment before a flexible duct sized round (RoundLast, docs/DUCTLINE_ROUND_PLAN.md): the rectangular size it would have
-        /// had, which HVACDUCTLINE draws when the round one does not fit; else null.
+        /// A segment of the branch before a flexible duct sized round (RoundLast, docs/DUCTLINE_ROUND_PLAN.md): the rectangular size it would
+        /// have had, which HVACDUCTLINE draws when the round one does not fit; else null.
         /// </summary>
         public DuctSize Fallback;
         /// <summary>Warnings of the size in use, empty when there are none.</summary>
@@ -728,20 +728,20 @@ namespace HvacAiCadAddin.Ducts
         /// <summary>
         /// Sizes the network. terminalCmh is parallel to network.Terminals (null = no reading yet); manual maps a
         /// segment index to a size the user typed; fanCmh is the flow read at the root, when there is one; flexManual maps
-        /// a terminal index to the flexible duct diameter the user typed (L5); roundLast sizes the segment that ends at each leaf
-        /// round (DuctSizer.SizeRound, the End role like the flexible duct), as the last duct before the flexible duct (docs/DUCTLINE_ROUND_PLAN.md).
+        /// a terminal index to the flexible duct diameter the user typed (L5); roundLast sizes the whole branch that ends at each leaf
+        /// (EndBranch) round (DuctSizer.SizeRound, the End role like the flexible duct; docs/DUCTLINE_ROUND_PLAN.md).
         /// </summary>
         public static DuctNetworkSizing Compute(DuctLineNetwork network, IList<double?> terminalCmh,
             DuctSizingSettings settings, IDictionary<int, DuctSize> manual, double? fanCmh, bool scaleToFan,
             IDictionary<int, double> flexManual = null, bool roundLast = false)
         {
-            HashSet<int> leafSegments = new HashSet<int>();
+            HashSet<int> roundSegments = new HashSet<int>();
             if (roundLast && !settings.Round)
             {
                 foreach (DuctLineTerminal terminal in network.Terminals)
                 {
                     if (!terminal.Inline)
-                        leafSegments.Add(terminal.Segment);
+                        roundSegments.UnionWith(network.EndBranch(terminal.Segment));
                 }
             }
 
@@ -801,9 +801,9 @@ namespace HvacAiCadAddin.Ducts
                     Used = chosen,
                     Size = chosen.IsRound ? DuctSize.Round(chosen.Width) : DuctSize.Rect(chosen.Width, chosen.Height)
                 };
-                if (leafSegments.Contains(segment.Index) && !chosen.IsRound)
+                if (roundSegments.Contains(segment.Index) && !chosen.IsRound)
                 {
-                    // Sized like the flexible duct it feeds: the End role (user decision 14/12), so both get the same diameter.
+                    // Sized like the flexible duct the branch feeds: the End role (user decision 14/12), so both get the same diameter.
                     row.Role = FlowRole.End;
                     DuctSizeResult round = DuctSizer.SizeRound(node.Flow * settings.FlowUnitToM3s, row.Role, settings, 0);
                     row.Fallback = row.Size;

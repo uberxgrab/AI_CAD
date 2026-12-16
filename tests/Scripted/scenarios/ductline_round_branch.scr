@@ -1,0 +1,10 @@
+; HVACDUCTLINE, calculate mode: a branch with two bends round all along, its volume damper, flat flexible duct ends, labels on the duct layer
+; (docs/DUCTLINE_ROUND_PLAN.md section 5); then HVACQTO.
+HVACDUCTLINE
+ALL
+
+0,0
+Yes
+HVACQTO
+ALL
+

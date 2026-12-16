@@ -83,8 +83,8 @@ namespace HvacAiCadAddin.Ducts
         /// <summary>A volume damper (VCD) at every branch, right after its tap (user request 11/12).</summary>
         public bool BranchDampers;
         /// <summary>
-        /// Calculate mode with flexible ducts: the last duct before each flexible duct is round, its diameter from the sizing table
-        /// (R1 of docs/DUCTLINE_ROUND_PLAN.md); a duct too short for the transition keeps a rectangular size, reported.
+        /// Calculate mode with flexible ducts: the whole branch before each flexible duct is round, from where it leaves the main, its diameter
+        /// from the sizing table (R1 of docs/DUCTLINE_ROUND_PLAN.md); what does not fit round keeps a rectangular size, reported.
         /// </summary>
         public bool RoundLast;
     }
@@ -188,6 +188,8 @@ namespace HvacAiCadAddin.Ducts
         public readonly List<DuctSize> Sizes = new List<DuctSize>();
         /// <summary>The calculated flow of each segment, parallel to Sizes (null when not calculated).</summary>
         public readonly List<DuctFlowData> Flows = new List<DuctFlowData>();
+        /// <summary>The rectangular size of each round piece of an end branch (RoundLast), parallel to Sizes until the run is laid out; else null.</summary>
+        internal readonly List<DuctSize> Fallbacks = new List<DuctSize>();
         public readonly HashSet<int> Curves = new HashSet<int>();
         public string Group;
         public double Elevation;
@@ -203,6 +205,8 @@ namespace HvacAiCadAddin.Ducts
         internal DuctSize FlexOnlySize;
         /// <summary>The flexible duct leaves the square tap and curves to a line drawn at an angle (S1 of docs/DUCTLINE_SHOE_PLAN.md).</summary>
         internal bool AngledFlex;
+        /// <summary>Straight duct the solver must leave at the leaf end for the flexible duct (mm; 0 = none asked).</summary>
+        internal double FlexReserveMm;
         /// <summary>What the damper of the branch takes between the tap and the duct (mm; 0 = none).</summary>
         internal double DamperMm;
         /// <summary>The volume damper after the tap (BranchDampers, when the branch is long enough), else null.</summary>
@@ -285,6 +289,8 @@ namespace HvacAiCadAddin.Ducts
         private readonly List<DuctLineSegment> segments = new List<DuctLineSegment>();
         private readonly List<DuctLineTerminal> terminals = new List<DuctLineTerminal>();
         private readonly Dictionary<int, double> flexDiameters = new Dictionary<int, double>();
+        /// <summary>Node -> the segment that ends there.</summary>
+        private readonly Dictionary<int, int> segmentTo = new Dictionary<int, int>();
 
         internal DuctLineNetwork(DuctLinePlan failed)
         {
@@ -320,6 +326,7 @@ namespace HvacAiCadAddin.Ducts
                 };
                 segments.Add(segment);
                 segmentEdges.Add(edge);
+                segmentTo[node] = segment.Index;
                 if (!children.ContainsKey(node) || children[node].Count == 0)
                     terminals.Add(new DuctLineTerminal { Node = node, Point = drawnEnds[node], Segment = segment.Index });
             }
@@ -360,6 +367,24 @@ namespace HvacAiCadAddin.Ducts
             segmentEdges[segment].Fallback = fallback;
         }
 
+        /// <summary>
+        /// The segments of the branch that ends at a leaf segment, from the last one toward the root: past bends and joints up to the node where
+        /// the duct leaves another one, or up to an inline diffuser. A line from the root with neither is no branch: only the leaf segment.
+        /// </summary>
+        internal List<int> EndBranch(int leafSegment)
+        {
+            List<int> branch = new List<int> { leafSegment };
+            while (true)
+            {
+                int from = segments[branch[branch.Count - 1]].FromNode;
+                if (from == RootNode)
+                    return new List<int> { leafSegment };
+                if (Children[from].Count != 1 || InlineNodes.ContainsKey(from))
+                    return branch;
+                branch.Add(segmentTo[from]);
+            }
+        }
+
         /// <summary>Sets the diameter of the flexible duct at a terminal (calculate mode); a value of 0 or less clears it.</summary>
         public void SetFlexDiameter(int terminal, double diameter)
         {
@@ -386,7 +411,7 @@ namespace HvacAiCadAddin.Ducts
             public DuctSize Size;
             /// <summary>The calculated flow of the segment (calculate mode), else null.</summary>
             public DuctFlowData Flow;
-            /// <summary>The rectangular size of a round last segment (RoundLast), used when the round one does not fit; else null.</summary>
+            /// <summary>The rectangular size of a round segment of an end branch (RoundLast), used when the round one does not fit; else null.</summary>
             public DuctSize Fallback;
             public int Curve;
             public string Group;
@@ -1246,12 +1271,10 @@ namespace HvacAiCadAddin.Ducts
                 bool turned = false;
                 double firstBlock = double.MaxValue; // from the run's start to the first tap / inline diffuser on its first straight
                 int lastNode = -1;
-                Edge lastEdge = null;
                 while (edge != null)
                 {
                     int to = edge.Other(from);
                     lastNode = to;
-                    lastEdge = edge;
                     DuctSize size = run.FlexOnlySize != null ? run.Sizes.FirstOrDefault() ?? Flexible(network, leafTerminal, to, settings)
                         : edge.Size ?? settings.DefaultSize;
                     if (merge)
@@ -1264,6 +1287,7 @@ namespace HvacAiCadAddin.Ducts
                         run.Points.Add(nodes[to]);
                         run.Sizes.Add(size);
                         run.Flows.Add(edge.Flow);
+                        run.Fallbacks.Add(settings.RoundLast && size.IsRound ? edge.Fallback : null);
                     }
 
                     run.Curves.Add(edge.Curve);
@@ -1410,39 +1434,7 @@ namespace HvacAiCadAddin.Ducts
                 if (run.FlexOnlySize != null && run.Points[0].DistanceTo(run.Points[1])
                     - DuctFittings.TapLead(run.Sizes[0], settings.Fittings, run.TapMainRound) < settings.FlexMinMm)
                     run.Sizes[0] = run.FlexOnlySize;
-                if (settings.BranchDampers && run.StartsWithTap)
-                    run.DamperMm = DuctLineDamper.LengthOf(run.Sizes[0]);
-                CarrySizes(run, passed, settings, plan);
-                if (run.DamperMm > 0 && !DamperFits(run, firstBlock, leafTerminal.ContainsKey(lastNode), settings))
-                {
-                    run.DamperMm = 0;
-                    ReportNoDamper(plan, run.TapWallPoint);
-                }
-
-                List<ReducerShift> shifts = new List<ReducerShift>();
-                foreach (RunNode node in passed)
-                {
-                    if (node.Segment > 0 && node.Segment < run.Sizes.Count && node.Clear > 0 && !run.Sizes[node.Segment].Equals(run.Sizes[node.Segment - 1]))
-                        shifts.Add(new ReducerShift { Segment = node.Segment, Distance = node.Clear, Node = node.Node });
-                }
-
-                ApplyShifts(run, shifts, settings, plan);
-                Solve(run, settings);
-                if (!run.Ok && settings.RoundLast && lastEdge != null && lastEdge.Fallback != null && run.FlexOnlySize == null
-                    && leafTerminal.ContainsKey(lastNode) && run.Sizes.Count > 0 && run.Sizes[run.Sizes.Count - 1].IsRound)
-                    RoundLastFallback(run, lastEdge.Fallback, settings, plan);
-                if (!run.Ok && run.DamperMm > 0)
-                {
-                    double damper = run.DamperMm;
-                    run.DamperMm = 0;
-                    run.Error = null;
-                    Solve(run, settings);
-                    if (run.Ok)
-                        ReportNoDamper(plan, run.TapWallPoint);
-                    else
-                        run.DamperMm = damper;
-                }
-
+                FitRun(run, passed, firstBlock, leafTerminal.ContainsKey(lastNode), settings, plan);
                 if (!run.Ok && run.Previous != null)
                 {
                     DuctLineOpenEnd previous = run.Previous;
@@ -1488,35 +1480,127 @@ namespace HvacAiCadAddin.Ducts
         }
 
         /// <summary>
-        /// R1 of docs/DUCTLINE_ROUND_PLAN.md: the round last duct of a run does not fit (its transition): it takes the rectangular size
-        /// of the sizing, or else the size of the duct before it (no transition), with a report; when neither fits the round one stays.
+        /// Solves a run. R1 of docs/DUCTLINE_ROUND_PLAN.md: when it does not solve with its whole end branch round, the branch is round from its
+        /// second piece on, then from the third ... the last one, then rectangular, whichever fits first, with a report; the pieces before are in their
+        /// own rectangular size, else in the size of the duct before the branch. When nothing fits the round branch stays (a failed run).
+        /// A branch with bends fits when it leaves room for its flexible duct too: its round elbows take more than the rectangular ones, so the
+        /// solver may draw them with R = D / 2. When no size leaves that room, it is laid out without asking for it (no flexible duct, reported).
         /// </summary>
-        private static void RoundLastFallback(DuctLineRun run, DuctSize rectangular, DuctLineSettings settings, DuctLinePlan plan)
+        private static void FitRun(DuctLineRun run, List<RunNode> passed, double firstBlock, bool endsAtLeaf, DuctLineSettings settings, DuctLinePlan plan)
         {
-            int k = run.Sizes.Count - 1;
-            DuctSize round = run.Sizes[k];
-            string why = run.Error;
-            foreach (DuctSize other in new[] { rectangular, k > 0 ? run.Sizes[k - 1] : null })
+            int from = run.FlexOnlySize == null && endsAtLeaf ? run.Fallbacks.FindIndex(f => f != null) : -1;
+            if (from < 0)
             {
-                if (other == null || other.IsRound)
-                    continue;
-                run.Sizes[k] = other;
+                FitSizes(run, passed, firstBlock, endsAtLeaf, settings, plan);
+                return;
+            }
+
+            // What a try changes, to start the next one from the same run.
+            List<Vec2> points = new List<Vec2>(run.Points);
+            List<DuctSize> sizes = new List<DuctSize>(run.Sizes);
+            List<DuctFlowData> flows = new List<DuctFlowData>(run.Flows);
+            List<double> clear = passed.Select(n => n.Clear).ToList();
+            List<Vec2> walls = passed.SelectMany(n => n.Taps).Select(t => t.TapWallPoint).ToList();
+            int reports = plan.Reports.Count, reportPoints = plan.ReportPoints.Count;
+            Action<List<DuctSize>> fit = wanted =>
+            {
+                run.Points.Clear();
+                run.Points.AddRange(points);
+                run.Sizes.Clear();
+                run.Sizes.AddRange(wanted);
+                run.Flows.Clear();
+                run.Flows.AddRange(flows.Select((f, i) => wanted[i].Equals(sizes[i]) ? f : ShiftFlow(f, wanted[i], sizes[i])));
+                run.ExtraPieces.Clear();
+                run.DamperMm = 0;
                 run.Error = null;
-                Solve(run, settings);
-                if (run.Ok)
+                for (int i = 0; i < passed.Count; i++)
+                    passed[i].Clear = clear[i];
+                int tap = 0;
+                foreach (DuctLineRun branch in passed.SelectMany(n => n.Taps))
                 {
-                    plan.Reports.Add("The last duct before the flexible duct at " + Format(run.Points[k + 1]) + " is too short for the transition to "
-                        + round.Label + ": it stays " + other.Label + ".");
-                    plan.ReportPoints.Add(run.Points[k + 1]);
+                    branch.TapWallPoint = walls[tap++];
+                    branch.Points[0] = branch.TapWallPoint;
+                }
+
+                plan.Reports.RemoveRange(reports, plan.Reports.Count - reports);
+                plan.ReportPoints.RemoveRange(reportPoints, plan.ReportPoints.Count - reportPoints);
+                FitSizes(run, passed, firstBlock, endsAtLeaf, settings, plan);
+            };
+
+            int last = run.Fallbacks.FindLastIndex(f => f != null); // a size typed by hand may leave a rectangular piece after it
+            DuctSize before = from > 0 && !sizes[from - 1].IsRound ? sizes[from - 1] : null;
+            string end = Format(points[sizes.Count]);
+            string diameter = sizes[from].Label;
+            foreach (double reserve in settings.FlexToTerminals && from < last ? new[] { settings.FlexMinMm, 0 } : new[] { 0.0 })
+            {
+                run.FlexReserveMm = reserve;
+                fit(sizes);
+                if (run.Ok)
+                    return;
+
+                // round = the first piece that stays round (none: last + 1); the pieces before it in their own rectangular size, else in the
+                // size of the duct before the branch (no transition).
+                foreach (int round in Enumerable.Range(from + 1, last + 1 - from))
+                foreach (bool own in new[] { true, false })
+                {
+                    if (!own && before == null || round <= last && run.Fallbacks[round - 1] == null)
+                        continue; // no such size, or the same as the try before it
+                    List<DuctSize> wanted = sizes.Select((s, i) => i >= round || run.Fallbacks[i] == null ? s : own ? run.Fallbacks[i] : before).ToList();
+                    fit(wanted);
+                    if (!run.Ok)
+                        continue;
+                    if (round <= last)
+                    {
+                        plan.Reports.Add("The branch to the flexible duct at " + end + " does not fit with " + diameter + " from its start: it is "
+                            + wanted[round - 1].Label + " up to " + Format(points[round]) + " and round from there.");
+                    }
+                    else
+                    {
+                        plan.Reports.Add((from == last ? "The last duct before the flexible duct at " + end + " is too short for the transition to "
+                            : "The branch to the flexible duct at " + end + " is too short for ") + diameter + ": it stays " + wanted[last].Label + ".");
+                    }
+
+                    plan.ReportPoints.Add(points[sizes.Count]);
                     return;
                 }
             }
 
-            run.Sizes[k] = round;
-            run.Error = null;
+            fit(sizes);
+        }
+
+        // The run in its sizes: the damper, the places of the reducers, then the solver.
+        private static void FitSizes(DuctLineRun run, List<RunNode> passed, double firstBlock, bool endsAtLeaf, DuctLineSettings settings,
+            DuctLinePlan plan)
+        {
+            if (settings.BranchDampers && run.StartsWithTap)
+                run.DamperMm = DuctLineDamper.LengthOf(run.Sizes[0]);
+            CarrySizes(run, passed, settings, plan);
+            if (run.DamperMm > 0 && !DamperFits(run, firstBlock, endsAtLeaf, settings))
+            {
+                run.DamperMm = 0;
+                ReportNoDamper(plan, run.TapWallPoint);
+            }
+
+            List<ReducerShift> shifts = new List<ReducerShift>();
+            foreach (RunNode node in passed)
+            {
+                if (node.Segment > 0 && node.Segment < run.Sizes.Count && node.Clear > 0 && !run.Sizes[node.Segment].Equals(run.Sizes[node.Segment - 1]))
+                    shifts.Add(new ReducerShift { Segment = node.Segment, Distance = node.Clear, Node = node.Node });
+            }
+
+            ApplyShifts(run, shifts, settings, plan);
             Solve(run, settings);
-            if (run.Error == null)
-                run.Error = why;
+            if (!run.Ok && run.DamperMm > 0)
+            {
+                double damper = run.DamperMm;
+                run.DamperMm = 0;
+                run.Error = null;
+                Solve(run, settings);
+                if (run.Ok)
+                    ReportNoDamper(plan, run.TapWallPoint);
+                else
+                    run.DamperMm = damper;
+            }
         }
 
         /// <summary>
@@ -1621,7 +1705,11 @@ namespace HvacAiCadAddin.Ducts
                 input.PreviousLength = run.Previous.Length;
             }
 
-            return RouteSolver.Solve(input);
+            input.EndLead = run.FlexReserveMm;
+            RouteResult result = RouteSolver.Solve(input);
+            if (result.Ok)
+                result.Straights[result.Straights.Count - 1].Length += run.FlexReserveMm;
+            return result;
         }
 
         /// <summary>A node a run goes straight through: what stands there and the taps to move when the main's size changes.</summary>
@@ -2046,7 +2134,7 @@ namespace HvacAiCadAddin.Ducts
         public bool FlexFlatEnd;
         /// <summary>A volume damper (VCD) at every branch (off by default).</summary>
         public bool BranchDampers;
-        /// <summary>Calculate mode with flexible ducts: the last duct before each flexible duct is round (off by default).</summary>
+        /// <summary>Calculate mode with flexible ducts: the whole branch before each flexible duct is round (off by default).</summary>
         public bool RoundLast;
 
         public const double MinFlexMm = 300;

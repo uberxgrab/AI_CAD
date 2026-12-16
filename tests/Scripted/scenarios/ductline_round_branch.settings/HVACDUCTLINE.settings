@@ -1,0 +1,7 @@
+mode=calculate
+flex_to_terminals=1
+flex_mm=1500
+flex_diameter=250
+flex_flat_end=1
+branch_dampers=1
+round_last=1

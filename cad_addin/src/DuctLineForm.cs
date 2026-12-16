@@ -84,7 +84,7 @@ namespace HvacAiCadAddin.Commands
         private readonly CheckBox flatEndBox = new CheckBox { AutoSize = true, Text = "Flat ends, exactly on the ends of the line (otherwise round at the diffuser)" };
         private readonly CheckBox roundLastBox = new CheckBox
         {
-            AutoSize = true, Text = "Round duct for the last segment before the flexible duct (calculate mode; size from the sizing table)"
+            AutoSize = true, Text = "Round ducts for the whole branch before the flexible duct (calculate mode; size from the sizing table)"
         };
         private readonly CheckBox damperBox = new CheckBox { AutoSize = true, Text = "Volume damper (VCD) at every branch" };
         private readonly CheckBox labelBox = new CheckBox { AutoSize = true, Text = "Label the duct sizes \"500x400\", on the layer of the ducts" };

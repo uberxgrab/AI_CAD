@@ -31,6 +31,12 @@ namespace DuctCoreTests
             JoinedStraights();
             RoundLast();
             RoundLastTooShort();
+            RoundBranch();
+            RoundBranchScope();
+            RoundBranchTyped();
+            RoundBranchFallback();
+            RoundBranchShortEnd();
+            FlatEndAsDrawn();
         }
 
         // Plan item 2 of docs/DUCTLINE_ROUND_PLAN.md: one duct block along a main of one size past its taps.
@@ -56,7 +62,7 @@ namespace DuctCoreTests
             });
         }
 
-        // R1 of docs/DUCTLINE_ROUND_PLAN.md: the last duct before each flexible duct is round, its diameter from the sizing.
+        // R1 of docs/DUCTLINE_ROUND_PLAN.md: the branch before each flexible duct is round (here one segment), its diameter from the sizing.
         private static DuctLineCurve[] RoundCurves()
         {
             return new[]
@@ -160,6 +166,269 @@ namespace DuctCoreTests
                 Check.True("dlr short main drawn", main.Ok, main.Error + " " + string.Join("|", plan.Reports));
                 Check.True("dlr short end stays rectangular", !main.Sizes.Last().IsRound, string.Join(" ", main.Sizes.Select(z => z.Label)));
                 Check.True("dlr short report", Reported(plan, "too short for the transition to D"), string.Join("|", plan.Reports));
+            });
+        }
+
+        private static DuctLineSettings RoundFlex(bool dampers = false)
+        {
+            DuctLineSettings settings = Flex();
+            settings.RoundLast = true;
+            settings.BranchDampers = dampers;
+            return settings;
+        }
+
+        private static DuctLineNetwork Sized(DuctLineSettings settings, DuctLineCurve[] curves, double cmh, Dictionary<int, DuctSize> manual = null,
+            params Vec2[] inline)
+        {
+            DuctLineNetwork network = DuctLinePlanner.BuildNetwork(curves, new Vec2(0, 0), settings,
+                inline.Select(p => new DuctLineDiffuser { Point = p, Name = "Diffuser" }).ToList());
+            Check.True("dlb network ok", network.Ok, network.Error);
+            // the main typed as 300x300, so its wall is at 150
+            manual = new Dictionary<int, DuctSize>(manual ?? new Dictionary<int, DuctSize>());
+            manual[network.Segments.Single(s => P(s.Start) == "0,0").Index] = S300;
+            DuctNetworkSizing sizing = DuctNetworkSizing.Compute(network, network.Terminals.Select(t => (double?)cmh).ToList(),
+                DuctSizingSettings.ForPreset(DuctPreset.Supply), manual, null, false, null, settings.RoundLast);
+            sizing.ApplyTo(network);
+            return network;
+        }
+
+        // The sizes of the segments in use, by their end point.
+        private static string Sizes(DuctLineNetwork network, DuctLineSettings settings, double cmh)
+        {
+            DuctNetworkSizing sizing = DuctNetworkSizing.Compute(network, network.Terminals.Select(t => (double?)cmh).ToList(),
+                DuctSizingSettings.ForPreset(DuctPreset.Supply), null, null, false, null, settings.RoundLast);
+            return string.Join(" ", sizing.Segments.OrderBy(r => network.Segments[r.Segment].End.X).ThenBy(r => network.Segments[r.Segment].End.Y)
+                .Select(r => P(network.Segments[r.Segment].End) + (r.Size.IsRound ? "=round" : "=rect")));
+        }
+
+        private static string Fittings(DuctLineRun run, string kind)
+        {
+            return string.Join(" ", run.Result.Fittings.Where(f => f.Kind == kind).OrderBy(f => f.Vertex).Select(f => f.SizeText));
+        }
+
+        private static string Straights(DuctLineRun run)
+        {
+            return string.Join(" ", run.Result.Straights.Select(s => s.Size.Label + ":" + P(s.Start) + "+" + s.Length.ToString("0.#")));
+        }
+
+        // User request 16/12: the whole branch before the flexible duct is round, from the tap on the main, its elbows too.
+        private static void RoundBranch()
+        {
+            Check.Case("dlb bent branch", () =>
+            {
+                // Main 300x300 (1200 CMH) to the branch at 5000; the branch goes up, right and up again: two bends, 600 CMH = D300.
+                // Shoe 150 past the wall (y = 150), elbow R = 1.5 D = 450, the flexible duct takes the last 1500.
+                DuctLineCurve[] curves =
+                {
+                    Curve(0, null, 0, 0, 5000, 0),
+                    Curve(1, null, 5000, 0, 5000, 3000, 8000, 3000, 8000, 6000),
+                    Curve(2, null, 5000, 0, 12000, 0)
+                };
+                DuctLineSettings settings = RoundFlex();
+                DuctLineNetwork network = Sized(settings, curves, 600);
+                DuctLinePlan plan = DuctLinePlanner.Layout(network, settings);
+                Check.True("dlb ok", plan.Ok && plan.Runs.All(r => r.Ok), plan.Error + " " + string.Join("|", plan.Reports));
+                DuctLineRun branch = plan.Runs.Single(r => r.StartsWithTap);
+                Check.Equal("dlb every piece of the branch round", "D300:5000,300+2250 D300:5450,3000+2100 D300:8000,3450+1050", Straights(branch));
+                Check.Equal("dlb two round elbows", "D300 D300", Fittings(branch, RouteFitting.ElbowKind));
+                Check.True("dlb round elbows have their centre line", branch.Result.Fittings.All(f => f.Centreline != null));
+                Check.Equal("dlb no transition on the branch", "", Fittings(branch, RouteFitting.TransitionKind));
+                Check.Equal("dlb flexible duct from the round duct", "8000,4500 8000,6000", P(branch.Flex.Start) + " " + P(branch.Flex.End));
+                Check.Near("dlb flexible duct of the same diameter", 300, branch.Flex.Diameter);
+                DuctLineRun main = plan.Runs.Single(r => !r.StartsWithTap);
+                Check.Equal("dlb main rectangular, its tail round", "300x300 300x300 D300", string.Join(" ", main.Sizes.Select(s => s.Label)));
+                Check.Equal("dlb the reducer of the main clear of the tap (150 + 50)", "300x300:0,0+5200 D300:5350,0+5150", Straights(main));
+
+                DuctLineSettings damped = RoundFlex(true);
+                branch = DuctLinePlanner.Layout(network, damped).Runs.Single(r => r.StartsWithTap);
+                Check.Equal("dlb round damper after the shoe", "VCD D300 at 5000,300 long 300", Dampered(branch));
+                Check.Equal("dlb first piece after the damper", "D300:5000,600+1950", Straights(branch).Split(' ')[0]);
+
+                // One bend.
+                curves[1] = Curve(1, null, 5000, 0, 5000, 3000, 8000, 3000);
+                branch = DuctLinePlanner.Layout(Sized(settings, curves, 600), settings).Runs.Single(r => r.StartsWithTap);
+                Check.Equal("dlb one bend", "D300:5000,300+2250 D300:5450,3000+1050", Straights(branch));
+                Check.Equal("dlb one round elbow", "D300", Fittings(branch, RouteFitting.ElbowKind));
+
+                // Off: rectangular all along.
+                DuctLineSettings off = Flex();
+                branch = DuctLinePlanner.Layout(Sized(off, curves, 600), off).Runs.Single(r => r.StartsWithTap);
+                Check.True("dlb option off", branch.Sizes.All(s => !s.IsRound));
+            });
+        }
+
+        // Where the round part starts.
+        private static void RoundBranchScope()
+        {
+            Check.Case("dlb scope", () =>
+            {
+                DuctLineSettings settings = RoundFlex();
+                DuctLineCurve main = Curve(0, null, 0, 0, 5000, 0);
+
+                // The tail of the main past its last tee bends too: it is an end branch.
+                DuctLineCurve[] tail = { main, Curve(1, null, 5000, 0, 5000, -4000), Curve(2, null, 5000, 0, 10000, 0, 10000, 4000) };
+                Check.Equal("dlb tail of the main", "5000,-4000=round 5000,0=rect 10000,0=round 10000,4000=round",
+                    Sizes(Sized(settings, tail, 600), settings, 600));
+
+                // A branch with a branch of its own: round from its tee on.
+                DuctLineCurve[] sub =
+                {
+                    main, Curve(1, null, 5000, 0, 5000, 3000, 9000, 3000, 9000, 6000), Curve(2, null, 7000, 3000, 7000, 7000, 8000, 7000),
+                    Curve(3, null, 5000, 0, 5000, -4000)
+                };
+                Check.Equal("dlb sub-branch",
+                    "5000,-4000=round 5000,0=rect 5000,3000=rect 7000,3000=rect 7000,7000=round 8000,7000=round 9000,3000=round 9000,6000=round",
+                    Sizes(Sized(settings, sub, 600), settings, 600));
+
+                // An inline diffuser on the branch: round after it only.
+                DuctLineCurve[] bent = { main, Curve(1, null, 5000, 0, 5000, 4000, 9000, 4000), Curve(2, null, 5000, 0, 12000, 0) };
+                DuctLineNetwork inline = Sized(settings, bent, 300, null, new Vec2(5000, 2000));
+                Check.Equal("dlb inline diffuser", "5000,0=rect 5000,2000=rect 5000,4000=round 9000,4000=round 12000,0=round", Sizes(inline, settings, 300));
+                DuctLineRun branch = DuctLinePlanner.Layout(inline, settings).Runs.Single(r => r.StartsWithTap);
+                Check.True("dlb inline diffuser: one transition to round", branch.Ok
+                    && branch.Result.Fittings.Count(f => f.Kind == RouteFitting.TransitionKind) == 1, branch.Error);
+
+                // No branch at all: the last duct only, as before; after an inline diffuser the rest.
+                DuctLineCurve[] plain = { Curve(0, null, 0, 0, 5000, 0, 5000, 4000, 9000, 4000) };
+                Check.Equal("dlb plain line: the last duct only", "5000,0=rect 5000,4000=rect 9000,4000=round", Sizes(Sized(settings, plain, 600), settings, 600));
+                Check.Equal("dlb plain line with an inline diffuser: what follows it", "3000,0=rect 5000,0=round 5000,4000=round 9000,4000=round",
+                    Sizes(Sized(settings, plain, 300, null, new Vec2(3000, 0)), settings, 300));
+            });
+        }
+
+        private static void RoundBranchTyped()
+        {
+            Check.Case("dlb typed sizes", () =>
+            {
+                DuctLineSettings settings = RoundFlex();
+                DuctLineCurve[] curves =
+                {
+                    Curve(0, null, 0, 0, 5000, 0), Curve(1, null, 5000, 0, 5000, 3000, 8000, 3000, 8000, 6000), Curve(2, null, 5000, 0, 12000, 0)
+                };
+                DuctLineNetwork network = Sized(settings, curves, 600);
+                int middle = network.Segments.Single(s => P(s.End) == "8000,3000").Index;
+
+                // D250 on the middle piece: 0.5 x 300 = 150 mm transitions on both sides, after each elbow (450, then 375).
+                network = Sized(settings, curves, 600, new Dictionary<int, DuctSize> { { middle, DuctSize.Round(250) } });
+                DuctLinePlan plan = DuctLinePlanner.Layout(network, settings);
+                DuctLineRun branch = plan.Runs.Single(r => r.StartsWithTap);
+                Check.True("dlb typed diameter solves", branch.Ok, branch.Error);
+                Check.Equal("dlb round to round", "D300>D250 D250>D300", Fittings(branch, RouteFitting.TransitionKind));
+                Check.Equal("dlb elbows in the size that arrives", "D300 D250", Fittings(branch, RouteFitting.ElbowKind));
+                Check.Equal("dlb pieces", "D300:5000,300+2250 D250:5600,3000+2025 D300:8000,3525+975", Straights(branch));
+                Check.False("dlb nothing reported", Reported(plan, "The branch to the flexible duct"), string.Join("|", plan.Reports));
+
+                // A rectangular size typed there stays rectangular, the rest round.
+                network = Sized(settings, curves, 600, new Dictionary<int, DuctSize> { { middle, DuctSize.Rect(300, 200) } });
+                branch = DuctLinePlanner.Layout(network, settings).Runs.Single(r => r.StartsWithTap);
+                Check.Equal("dlb typed rectangular", "D300 300x200 D300", string.Join(" ", branch.Sizes.Select(s => s.Label)));
+            });
+        }
+
+        // What happens when the round branch does not fit (sizes set by hand, so the lengths are known).
+        private static void RoundBranchFallback()
+        {
+            Check.Case("dlb fallback", () =>
+            {
+                DuctSize d500 = DuctSize.Round(500), rect = DuctSize.Rect(200, 200);
+                System.Func<DuctLineSettings, double[], DuctLinePlan> lay = (settings, branchLine) =>
+                {
+                    DuctLineCurve[] curves = { Curve(0, S600, 0, 0, 5000, 0), Curve(1, null, branchLine), Curve(2, S600, 5000, 0, 12000, 0) };
+                    DuctLineNetwork network = DuctLinePlanner.BuildNetwork(curves, new Vec2(0, 0), settings);
+                    foreach (DuctLineSegment segment in network.Segments.Where(s => s.Curve == 1))
+                        network.SetSize(segment.Index, d500, new DuctFlowData { CmH = 1000, Velocity = 1, PaPerM = 0.1 }, rect);
+                    return DuctLinePlanner.Layout(network, settings);
+                };
+                System.Func<DuctLinePlan, DuctLineRun> branchOf = p => p.Runs.Single(r => r.StartsWithTap);
+                System.Func<DuctLineRun, string> sizes = r => string.Join(" ", r.Sizes.Select(s => s.Label));
+
+                // 450 mm from the wall to the bend: D500 needs its shoe 250 + the elbow 250 (R = D / 2). 200x200: 102 + 150. The round part starts after
+                // the bend, behind the transition (1.207 x 300 = 362.1).
+                DuctLinePlan plan = lay(RoundFlex(), new double[] { 5000, 0, 5000, 750, 9000, 750, 9000, 5000 });
+                DuctLineRun branch = branchOf(plan);
+                Check.True("dlb first piece too short: drawn", branch.Ok, branch.Error);
+                Check.Equal("dlb first piece too short: round from the second on", "200x200 D500 D500", sizes(branch));
+                Check.True("dlb first piece too short: reported", Reported(plan,
+                    "The branch to the flexible duct at (9000, 5000) does not fit with D500 from its start: it is 200x200 up to (5000, 750) and round from there."),
+                    string.Join("|", plan.Reports));
+                Check.Near("dlb the flow tag of the rectangular piece has its own velocity", System.Math.PI * 0.25 * 0.25 / 0.04, branch.Flows[0].Velocity, 1e-6);
+                Check.Near("dlb the round pieces keep theirs", 1, branch.Flows[1].Velocity, 1e-9);
+
+                // The same with dampers: the damper follows the size of the piece it stands on (102 + 150 + 150 <= 450).
+                branch = branchOf(lay(RoundFlex(true), new double[] { 5000, 0, 5000, 750, 9000, 750, 9000, 5000 }));
+                Check.Equal("dlb fallback with a damper", "200x200 D500 D500", sizes(branch));
+                Check.Equal("dlb fallback: the rectangular damper", "VCD 200x200 at 5000,402 long 150", Dampered(branch));
+
+                // The second piece is too short for the transition as well (150 + 362 + 250 > 600): only the last duct round, the result before 16/12.
+                branch = branchOf(plan = lay(RoundFlex(), new double[] { 5000, 0, 5000, 750, 5600, 750, 5600, 5000 }));
+                Check.Equal("dlb only the last duct round", "200x200 200x200 D500", sizes(branch));
+                Check.True("dlb only the last: reported", Reported(plan, "it is 200x200 up to (5600, 750) and round from there"), string.Join("|", plan.Reports));
+
+                // No room for a transition anywhere (150 + 362 > 500): rectangular.
+                branch = branchOf(plan = lay(RoundFlex(), new double[] { 5000, 0, 5000, 750, 5500, 750 }));
+                Check.Equal("dlb all rectangular", "200x200 200x200", sizes(branch));
+                Check.True("dlb all rectangular: reported",
+                    Reported(plan, "The branch to the flexible duct at (5500, 750) is too short for D500: it stays 200x200."), string.Join("|", plan.Reports));
+                Check.Equal("dlb one report only", 1, plan.Reports.Count(t => t.Contains("flexible duct at")));
+
+                // Nothing fits: the run is not drawn, as before.
+                branch = branchOf(plan = lay(RoundFlex(), new double[] { 5000, 0, 5000, 450, 9000, 450 }));
+                Check.False("dlb nothing fits: not drawn", branch.Ok);
+                Check.Equal("dlb nothing fits: still round", "D500 D500", sizes(branch));
+
+                // The tail of the main bends 200 mm after the tee: no reducer fits there (150 + 150), the piece keeps the size of the main and the
+                // duct is round after the elbow.
+                DuctLineCurve[] near = { Curve(0, S300, 0, 0, 5000, 0), Curve(1, null, 5000, 0, 5200, 0, 5200, 5000), Curve(2, S300, 5000, 0, 5000, -3000) };
+                DuctLineSettings flex = RoundFlex();
+                DuctLineNetwork tail = DuctLinePlanner.BuildNetwork(near, new Vec2(0, 0), flex);
+                foreach (DuctLineSegment segment in tail.Segments.Where(s => s.Curve == 1))
+                    tail.SetSize(segment.Index, DuctSize.Round(300), null, DuctSize.Rect(300, 200));
+                DuctLineRun main = DuctLinePlanner.Layout(tail, flex).Runs.Single(r => !r.StartsWithTap);
+                Check.True("dlb tail bends at once: drawn", main.Ok, main.Error);
+                Check.Equal("dlb tail bends at once", "300x300 300x300 D300", sizes(main));
+            });
+        }
+
+        // The round elbow (R = 1.5 D) takes more of a short last leg than the rectangular one: R = D / 2 there rather than no flexible duct.
+        private static void RoundBranchShortEnd()
+        {
+            Check.Case("dlb short last leg", () =>
+            {
+                DuctLineSettings settings = RoundFlex();
+                DuctLineCurve main = Curve(0, null, 0, 0, 5000, 0), tail = Curve(2, null, 5000, 0, 12000, 0);
+                // 800 - 450 = 350 left: the elbow as usual. 700 - 450 = 250, 700 - 150 = 550.
+                DuctLineRun branch = DuctLinePlanner.Layout(Sized(settings, new[] { main, Curve(1, null, 5000, 0, 5000, 3000, 5800, 3000), tail }, 600), settings)
+                    .Runs.Single(r => r.StartsWithTap);
+                Check.Equal("dlb 800 leg", "5450,3000", P(branch.Flex.Start));
+                DuctLinePlan plan = DuctLinePlanner.Layout(Sized(settings, new[] { main, Curve(1, null, 5000, 0, 5000, 3000, 5700, 3000), tail }, 600), settings);
+                branch = plan.Runs.Single(r => r.StartsWithTap);
+                Check.Equal("dlb 700 leg: all round", "D300 D300", string.Join(" ", branch.Sizes.Select(s => s.Label)));
+                Check.Equal("dlb 700 leg: a flexible duct from a tighter elbow", "5150,3000 5700,3000", P(branch.Flex.Start) + " " + P(branch.Flex.End));
+                Check.True("dlb 700 leg: the tight elbow is noted", branch.Result.Notes.Any(n => n.Contains("R = W/2")));
+                // 400 mm: 250 even then, and 400 - 150 of the rectangular elbow too: round, with no flexible duct.
+                plan = DuctLinePlanner.Layout(Sized(settings, new[] { main, Curve(1, null, 5000, 0, 5000, 3000, 5400, 3000), tail }, 600), settings);
+                branch = plan.Runs.Single(r => r.StartsWithTap);
+                Check.Equal("dlb 400 leg: all round", "D300 D300", string.Join(" ", branch.Sizes.Select(s => s.Label)));
+                Check.True("dlb 400 leg: no flexible duct, reported", branch.Flex == null && Reported(plan, "shorter than the 300 mm"));
+            });
+        }
+
+        // User request 16/12: the edge of a flat flexible duct is on the end of the line as drawn, also when the duct moved onto another centre line.
+        private static void FlatEndAsDrawn()
+        {
+            Check.Case("dlf flat end on the line as drawn", () =>
+            {
+                foreach (double off in new[] { 0.4, 60.0 })
+                {
+                    DuctLineSettings settings = Flex();
+                    settings.FlexFlatEnd = true;
+                    DuctLinePlan plan = Plan(settings, Curve(0, S300, 0, 0, 5000, 0), Curve(1, S300, 5000, off, 10000, off));
+                    DuctLineRun run = plan.Runs.Single();
+                    Check.True("dlf flat " + off + " off: has a flex", run.Flex != null, string.Join("|", plan.Reports));
+                    Check.Near("dlf flat " + off + " off: ends where the line ends", 0, run.Flex.End.DistanceTo(new Vec2(10000, off)), 1e-9);
+                    Check.Near("dlf flat " + off + " off: starts on the end of the duct", 0,
+                        run.Flex.Start.DistanceTo(run.Result.Straights.Last().Start + run.Result.Straights.Last().Direction * run.Result.Straights.Last().Length), 1e-9);
+                }
             });
         }
 
