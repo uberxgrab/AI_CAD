@@ -1,0 +1,178 @@
+--- a/cad_addin/src/DuctLineCore.cs
++++ b/cad_addin/src/DuctLineCore.cs
+@@ -402,11 +402,56 @@
+             }
+         }
+ 
++        /// <summary>Uniform grid of item indices by cell, for nearby lookups (results sorted by index, so loops keep their order).</summary>
++        private sealed class Grid
++        {
++            private readonly double cell;
++            private readonly Dictionary<long, List<int>> cells = new Dictionary<long, List<int>>();
++            public Grid(double cell) { this.cell = Math.Max(cell, 1); }
++            private long Key(long i, long j) { return (i << 32) ^ (j & 0xffffffffL); }
++            private long C(double v) { return (long)Math.Floor(v / cell); }
++            public void Add(int item, double x0, double y0, double x1, double y1)
++            {
++                for (long i = C(Math.Min(x0, x1)); i <= C(Math.Max(x0, x1)); i++)
++                    for (long j = C(Math.Min(y0, y1)); j <= C(Math.Max(y0, y1)); j++)
++                    {
++                        List<int> list;
++                        if (!cells.TryGetValue(Key(i, j), out list)) { list = new List<int>(); cells[Key(i, j)] = list; }
++                        list.Add(item);
++                    }
++            }
++            public void Remove(int item, double x0, double y0, double x1, double y1)
++            {
++                for (long i = C(Math.Min(x0, x1)); i <= C(Math.Max(x0, x1)); i++)
++                    for (long j = C(Math.Min(y0, y1)); j <= C(Math.Max(y0, y1)); j++)
++                    {
++                        List<int> list;
++                        if (cells.TryGetValue(Key(i, j), out list)) list.Remove(item);
++                    }
++            }
++            public List<int> Query(double x0, double y0, double x1, double y1)
++            {
++                HashSet<int> seen = new HashSet<int>();
++                List<int> found = new List<int>();
++                for (long i = C(Math.Min(x0, x1)); i <= C(Math.Max(x0, x1)); i++)
++                    for (long j = C(Math.Min(y0, y1)); j <= C(Math.Max(y0, y1)); j++)
++                    {
++                        List<int> list;
++                        if (cells.TryGetValue(Key(i, j), out list))
++                            foreach (int item in list) if (seen.Add(item)) found.Add(item);
++                    }
++                found.Sort();
++                return found;
++            }
++        }
++
+         private sealed class Seg
+         {
++            public int Index;
+             public Vec2 P;
+             public Vec2 Q;
+             public DuctLineCurve Curve;
++            public string Group; // the curve's Group, computed once (the property builds a new string each call)
+         }
+ 
+         // ------------------------------------------------------------------------------ step 1
+@@ -496,13 +541,14 @@
+                 if (curve.Size == null)
+                     plan.UntaggedCurves++;
+                 int b, h;
++                string group = curve.Group;
+                 List<Vec2> points = Straighten(curve.Vertices, curve.IsSpline, out b, out h);
+                 bends += b;
+                 hops += h;
+                 for (int i = 0; i + 1 < points.Count; i++)
+                 {
+                     if (points[i].DistanceTo(points[i + 1]) > 1e-6)
+-                        segs.Add(new Seg { P = points[i], Q = points[i + 1], Curve = curve });
++                        segs.Add(new Seg { P = points[i], Q = points[i + 1], Curve = curve, Group = group, Index = segs.Count });
+                 }
+             }
+ 
+@@ -517,7 +563,18 @@
+ 
+             // Nodes: weld ends, then split segments at tees.
+             double tol = settings.WeldTolerance;
++            Grid segGrid = new Grid(Math.Max(1000, 4 * tol));
++            foreach (Seg sg in segs)
++                segGrid.Add(sg.Index, Math.Min(sg.P.X, sg.Q.X) - tol - 1, Math.Min(sg.P.Y, sg.Q.Y) - tol - 1, Math.Max(sg.P.X, sg.Q.X) + tol + 1, Math.Max(sg.P.Y, sg.Q.Y) + tol + 1);
++            Grid nodeGrid = new Grid(Math.Max(tol, 10));
++            Action<int, Vec2> moveNode = null;
+             List<Vec2> nodes = new List<Vec2>();
++            moveNode = (k, to) =>
++            {
++                nodeGrid.Remove(k, nodes[k].X, nodes[k].Y, nodes[k].X, nodes[k].Y);
++                nodes[k] = to;
++                nodeGrid.Add(k, to.X, to.Y, to.X, to.Y);
++            };
+             List<string> nodeGroup = new List<string>();
+             // A branch end that meets a main running on past it keeps its own line (N1 of docs/DUCTLINE_OFFSET_PLAN.md): welding it to
+             // a node beside it on the main would tilt the branch. The node moves along the main when only the main ends there;
+@@ -528,18 +585,20 @@
+             {
+                 Vec2 along = (s.Q - s.P).Normalized();
+                 int own = -1;
+-                for (int k = 0; k < nodes.Count && own < 0; k++)
++                foreach (int k in nodeGrid.Query(p.X - tol, p.Y - tol, p.X + tol, p.Y + tol))
+                 {
+-                    if (nodeGroup[k] == s.Curve.Group && nodes[k].DistanceTo(p) <= (apart.Contains(k) ? Math.Min(tol, OwnLine) : tol))
++                    if (own >= 0)
++                        break;
++                    if (nodeGroup[k] == s.Group && nodes[k].DistanceTo(p) <= (apart.Contains(k) ? Math.Min(tol, OwnLine) : tol))
+                         own = k;
+                 }
+ 
+                 Vec2 main;
+-                if (own >= 0 && ThroughMain(segs, s, p, tol, out main) && Math.Abs((p - nodes[own]).Dot(main)) > OwnLine)
++                if (own >= 0 && ThroughMain(segs, segGrid, s, p, tol, out main) && Math.Abs((p - nodes[own]).Dot(main)) > OwnLine)
+                 {
+                     if (nodeDirs[own].All(d => Math.Abs(d.Cross(main)) < TeeSine))
+                     {
+-                        nodes[own] = nodes[own] + main * (p - nodes[own]).Dot(main);
++                        moveNode(own, nodes[own] + main * (p - nodes[own]).Dot(main));
+                     }
+                     else
+                     {
+@@ -551,8 +610,9 @@
+                 if (own < 0)
+                 {
+                     nodes.Add(p);
+-                    nodeGroup.Add(s.Curve.Group);
++                    nodeGroup.Add(s.Group);
+                     own = nodes.Count - 1;
++                    nodeGrid.Add(own, p.X, p.Y, p.X, p.Y);
+                     nodeDirs[own] = new List<Vec2>();
+                 }
+ 
+@@ -576,9 +636,9 @@
+                     continue;
+                 Vec2 dir = axis / length;
+                 List<KeyValuePair<double, int>> cuts = new List<KeyValuePair<double, int>>();
+-                for (int k = 0; k < nodes.Count; k++)
++                foreach (int k in nodeGrid.Query(Math.Min(a.X, b.X) - tol, Math.Min(a.Y, b.Y) - tol, Math.Max(a.X, b.X) + tol, Math.Max(a.Y, b.Y) + tol))
+                 {
+-                    if (k == ends[i][0] || k == ends[i][1] || nodeGroup[k] != s.Curve.Group)
++                    if (k == ends[i][0] || k == ends[i][1] || nodeGroup[k] != s.Group)
+                         continue;
+                     double along = (nodes[k] - a).Dot(dir);
+                     double end = apart.Contains(k) ? Math.Min(tol, OwnLine / 2) : tol;
+@@ -593,7 +653,7 @@
+                 int from = ends[i][0];
+                 foreach (KeyValuePair<double, int> cut in cuts)
+                 {
+-                    nodes[cut.Value] = a + dir * cut.Key; // the tee node sits on the main's centreline
++                    moveNode(cut.Value, a + dir * cut.Key); // the tee node sits on the main's centreline
+                     edges.Add(NewEdge(from, cut.Value, s));
+                     from = cut.Value;
+                     plan.Tees++;
+@@ -990,13 +1050,14 @@
+         /// Whether a main (one segment, or collinear ones end to end) passes the end p of s at an angle and runs on more than the
+         /// weld tolerance on both sides; a corner with a small overshoot is not a tee. main = its direction.
+         /// </summary>
+-        private static bool ThroughMain(List<Seg> segs, Seg s, Vec2 p, double tol, out Vec2 main)
++        private static bool ThroughMain(List<Seg> segs, Grid segGrid, Seg s, Vec2 p, double tol, out Vec2 main)
+         {
+             main = new Vec2(1, 0);
+             Vec2 own = (s.Q - s.P).Normalized();
+-            foreach (Seg t in segs)
++            foreach (int ti in segGrid.Query(p.X, p.Y, p.X, p.Y))
+             {
+-                if (t == s || t.Curve.Group != s.Curve.Group || !Beside(t, p, tol))
++                Seg t = segs[ti];
++                if (t == s || t.Group != s.Group || !Beside(t, p, tol))
+                     continue;
+                 Vec2 dir = (t.Q - t.P).Normalized();
+                 if (Math.Abs(dir.Cross(own)) < TeeSine)
+@@ -1005,7 +1066,7 @@
+                 for (int side = 0; side < 2; side++)
+                 {
+                     Vec2 beyond = p + dir * ((side == 0 ? 1 : -1) * (tol + 1));
+-                    runsOn[side] = segs.Any(u => u != s && u.Curve.Group == s.Curve.Group
++                    runsOn[side] = segGrid.Query(beyond.X, beyond.Y, beyond.X, beyond.Y).Select(ui => segs[ui]).Any(u => u != s && u.Group == s.Group
+                         && Math.Abs((u.Q - u.P).Normalized().Cross(dir)) < 0.05 && Beside(u, beyond, tol));
+                 }
+ 
