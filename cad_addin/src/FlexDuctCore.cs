@@ -13,14 +13,21 @@ namespace HvacAiCadAddin.Units
     //   - a cap behind the start: A0, B0, B0 - p t, A0 - p t (straight);
     //   - per cell k = 1..n: A(k-1) 0.5, A(k) 0.15, B(k) 0.5, B(k-1) -0.15, A(k-1) 0.5 (the bulge of the segment that starts there);
     //   - the end: A(n) 1.0, B(n) -0.4, A(n) 0;
-    //   so 5 n + 7 vertices; with a flat end (user request 11/12) the end is a cap like the one behind the start: A(n), A(n) + p t, B(n) + p t,
-    //   B(n), A(n) (straight), 5 n + 9 vertices. A(k) / B(k) are the two ends of rung k; A lies on the right of the flow (a mirrored copy has A on the
+    //   so 5 n + 7 vertices. A(k) / B(k) are the two ends of rung k; A lies on the right of the flow (a mirrored copy has A on the
     //   left and every bulge negated). The pitch p is the centre-line length / n, with n = floor(length / (D / 4)) (at least 1).
-    // Lengths: HVACQTO counts the centre line (CentreLength, read back from the rungs; user decision 10/12). The 300-3000 mm limits of the unit
-    // assemblies stay on the chord, the distance between the first and the last vertex (A0, A(n)); those of HVACFLEXDUCT are on the centre line.
+    // With a flat end (user requests 11/12 and 16/12) both ends are straight edges that lie exactly on the ends of the centre line, square to it and
+    // centred on it: AS BS at 0 and AE BE at the full length; the rungs stand between them at p, 2p, ... (n + 1) p with p = length / (n + 2) and
+    // n = floor(length / (D / 4)) - 2 (at least 1): A0, B0, BS, AS, the cells as above, A(n), AE, BE, B(n), A(n) (straight), 5 n + 9 vertices. The
+    // symbols drawn from 11/12 to 15/12 have the same vertices with the edges one pitch outside the line; they are read by their edges as drawn.
+    // Lengths: HVACQTO counts the centre line (CentreLength, read back from the rungs, and the edges of a flat symbol; user decision 10/12). The
+    // 300-3000 mm limits of the unit assemblies stay on the chord, the distance between the first and the last vertex (A0, A(n)), or between the
+    // middles of the edges of a flat symbol; those of HVACFLEXDUCT are on the centre line.
     // Coordinates are mm; vertices are {x, y, bulge}.
 
-    /// <summary>The two ends of a flexible duct: the centres of its first and last rung and the flow direction there.</summary>
+    /// <summary>
+    /// The two ends of a flexible duct and the flow direction there: the centres of its first and last rung, or the middles of the two straight
+    /// edges of a symbol with a flat end.
+    /// </summary>
     public sealed class FlexEnds
     {
         public double[] Start;
@@ -36,7 +43,7 @@ namespace HvacAiCadAddin.Units
         /// <summary>A mirrored symbol: the A side of the rungs on the left of the flow, every bulge negated.</summary>
         public bool LeftHanded;
 
-        /// <summary>The end is drawn flat, a cap like the one behind the start, instead of round.</summary>
+        /// <summary>The symbol ends in two straight edges exactly on Start and End, instead of a round end and a cap behind the start.</summary>
         public bool FlatEnd;
 
         public FlexEnds Copy()
@@ -64,7 +71,7 @@ namespace HvacAiCadAddin.Units
         /// <summary>The length of the centre line, mm.</summary>
         public double PathMm;
 
-        /// <summary>The distance between the first and the last vertex, mm: the length the limits of a unit assembly check.</summary>
+        /// <summary>The length the limits of a unit assembly check, mm: between the first and the last vertex, or the edges of a flat symbol.</summary>
         public double ChordMm;
         public int Cells;
         public double Pitch;
@@ -255,15 +262,16 @@ namespace HvacAiCadAddin.Units
         }
 
         /// <summary>
-        /// The length of the centre line of a drawn symbol, read from the centres of its rungs (the length HVACQTO counts); the chord when the
-        /// vertices are not the symbol.
+        /// The length of the centre line of a drawn symbol, read from the centres of its rungs, from edge to edge when it has a flat end (the
+        /// length HVACQTO counts); the chord when the vertices are not the symbol.
         /// </summary>
         public static double CentreLength(IList<double[]> vertices)
         {
-            if (EndsOf(vertices) == null)
+            FlexEnds ends = EndsOf(vertices);
+            if (ends == null)
                 return Chord(vertices);
             double[] last = Middle(vertices[0], vertices[1]);
-            double length = 0;
+            double length = ends.FlatEnd ? Distance(ends.Start, last) : 0;
             for (int i = 5; i + 1 < vertices.Count - 3; i += 5)
             {
                 double[] next = Middle(vertices[i], vertices[i + 1]);     // A(k), B(k)
@@ -271,7 +279,7 @@ namespace HvacAiCadAddin.Units
                 last = next;
             }
 
-            return length;
+            return ends.FlatEnd ? length + Distance(last, ends.End) : length;
         }
 
         private static double[] Middle(double[] a, double[] b)
@@ -295,29 +303,37 @@ namespace HvacAiCadAddin.Units
             double cells = Math.Floor(length / (d * PitchPerDiameter) + 1e-9);
             if (cells > MaxCells)
                 throw new ArgumentException("The line is too long for a flexible duct (" + Mm(length) + " mm).");
-            int n = Math.Max(1, (int)cells);
-            double pitch = length / n;
+            // Round: n cells from end to end. Flat: an edge on each end of the path and a pitch between it and the first / last rung.
+            int n = Math.Max(1, (int)cells - (flatEnd ? 2 : 0));
+            double pitch = length / (flatEnd ? n + 2 : n);
             double[][] a = new double[n + 1][], b = new double[n + 1][];
-            double[] t0 = null, tn = null;
+            double[] t0 = null;
             for (int k = 0; k <= n; k++)
             {
-                double[] c, t;
-                path.At(k == n ? length : k * pitch, out c, out t);
+                double[] t = Rung(path, flatEnd ? (k + 1) * pitch : k == n ? length : k * pitch, d, leftHanded, out a[k], out b[k]);
                 if (k == 0)
                     t0 = t;
-                tn = t;
-                double[] side = Side(t, leftHanded);
-                a[k] = new[] { c[0] + side[0] * d / 2, c[1] + side[1] * d / 2 };
-                b[k] = new[] { c[0] - side[0] * d / 2, c[1] - side[1] * d / 2 };
+            }
+
+            double[] startA, startB, endA = null, endB = null;
+            if (flatEnd)
+            {
+                Rung(path, 0, d, leftHanded, out startA, out startB);
+                Rung(path, length, d, leftHanded, out endA, out endB);
+            }
+            else
+            {
+                double bx = -t0[0] * pitch, by = -t0[1] * pitch;
+                startA = new[] { a[0][0] + bx, a[0][1] + by };
+                startB = new[] { b[0][0] + bx, b[0][1] + by };
             }
 
             FlexDuct flex = new FlexDuct { Diameter = d, PathMm = length, Cells = n, Pitch = pitch };
             double sign = leftHanded ? -1 : 1;
-            double bx = -t0[0] * pitch, by = -t0[1] * pitch;
             Add(flex, a[0], 0);
             Add(flex, b[0], 0);
-            Add(flex, new[] { b[0][0] + bx, b[0][1] + by }, 0);
-            Add(flex, new[] { a[0][0] + bx, a[0][1] + by }, 0);
+            Add(flex, startB, 0);
+            Add(flex, startA, 0);
             for (int k = 1; k <= n; k++)
             {
                 Add(flex, a[k - 1], sign * 0.5);
@@ -329,10 +345,9 @@ namespace HvacAiCadAddin.Units
 
             if (flatEnd)
             {
-                double ex = tn[0] * pitch, ey = tn[1] * pitch;
                 Add(flex, a[n], 0);
-                Add(flex, new[] { a[n][0] + ex, a[n][1] + ey }, 0);
-                Add(flex, new[] { b[n][0] + ex, b[n][1] + ey }, 0);
+                Add(flex, endA, 0);
+                Add(flex, endB, 0);
                 Add(flex, b[n], 0);
             }
             else
@@ -342,8 +357,19 @@ namespace HvacAiCadAddin.Units
             }
 
             Add(flex, a[n], 0);
-            flex.ChordMm = Distance(a[0], a[n]);
+            flex.ChordMm = flatEnd ? Distance(Middle(startA, startB), Middle(endA, endB)) : Distance(a[0], a[n]);
             return flex;
+        }
+
+        // The two ends of the line D wide across the path at the arc length s; returns the direction of the path there.
+        private static double[] Rung(Path path, double s, double d, bool leftHanded, out double[] a, out double[] b)
+        {
+            double[] c, t;
+            path.At(s, out c, out t);
+            double[] side = Side(t, leftHanded);
+            a = new[] { c[0] + side[0] * d / 2, c[1] + side[1] * d / 2 };
+            b = new[] { c[0] - side[0] * d / 2, c[1] - side[1] * d / 2 };
+            return t;
         }
 
         /// <summary>The warnings of a length: above <see cref="AssemblyLibrary.MaxFlexMm"/>, below <see cref="AssemblyLibrary.MinFlexMm"/>.</summary>
@@ -359,15 +385,16 @@ namespace HvacAiCadAddin.Units
 
         /// <summary>
         /// The ends of a drawn symbol (a sample or a duct drawn by <see cref="Build(FlexEnds)"/>): first rung A0 B0 and the cap behind it,
-        /// last rung A(n) B(n), flat when a cap stands there too. Null when the vertices are not the symbol (fewer than 12, not 5 n + 7 or 5 n + 9
-        /// with a flat end, no cap).
+        /// last rung A(n) B(n); the two straight edges when the end is flat (5 n + 9 vertices). Null when the vertices are not the symbol (fewer
+        /// than 12, not 5 n + 7 or 5 n + 9, no cap).
         /// </summary>
         public static FlexEnds EndsOf(IList<double[]> vertices)
         {
             if (vertices == null || vertices.Count < MinVertices)
                 return null;
-            bool flat = vertices.Count >= MinVertices + 2 && (vertices.Count - 9) % 5 == 0;
-            if (!flat && (vertices.Count - 7) % 5 != 0)
+            if (vertices.Count >= MinVertices + 2 && (vertices.Count - 9) % 5 == 0)
+                return FlatEndsOf(vertices);
+            if ((vertices.Count - 7) % 5 != 0)
                 return null;
             double[] v0 = vertices[0], v1 = vertices[1], v2 = vertices[2];
             int m = vertices.Count;
@@ -384,14 +411,6 @@ namespace HvacAiCadAddin.Units
                 return null;
             bool left = along > 0;
             double[] rn = { (an[0] - bn[0]) / dn, (an[1] - bn[1]) / dn };
-            if (flat)
-            {
-                // the cap past the end: B(n) + p t, square to the last rung, on the flow side
-                double[] cap = { vertices[m - 3][0] - bn[0], vertices[m - 3][1] - bn[1] };
-                double past = (cap[0] * -rn[1] + cap[1] * rn[0]) * (left ? -1 : 1);
-                if (past < 1e-6 || Math.Abs(cap[0] * rn[0] + cap[1] * rn[1]) > 0.1 * past + 1e-6 || Distance(vertices[m - 5], an) > 1e-3 * d + 1e-6)
-                    return null;
-            }
 
             // the centres from the A ends and the width of the first rung, so a duct drawn again between these ends has exactly the same
             // first and last vertex (the last rung of a drawing may be a little wider or narrower than the first)
@@ -399,7 +418,6 @@ namespace HvacAiCadAddin.Units
             {
                 Diameter = d,
                 LeftHanded = left,
-                FlatEnd = flat,
                 Start = new[] { (v0[0] + v1[0]) / 2, (v0[1] + v1[1]) / 2 },
                 StartDir = left ? new[] { r[1], -r[0] } : right,
                 End = new[] { an[0] - rn[0] * d / 2, an[1] - rn[1] * d / 2 },
@@ -407,10 +425,60 @@ namespace HvacAiCadAddin.Units
             };
         }
 
-        /// <summary>The distance between the first and the last vertex.</summary>
+        // The symbol with a flat end: its two edges as drawn (exactly on the ends of the line, or one pitch outside it when drawn before 16/12). On a
+        // curve the pieces between an edge and its rung are no rectangles, so the symbol is told by the points its vertices come back to (A0 and B0
+        // in the first cell, A(n) at the end), one width all along, and edges that lie behind the first rung and past the last one.
+        private static FlexEnds FlatEndsOf(IList<double[]> v)
+        {
+            int m = v.Count;
+            double[] a0 = v[0], b0 = v[1], an = v[m - 1], bn = v[m - 2];
+            double[] startA = v[3], startB = v[2], endA = v[m - 4], endB = v[m - 3];
+            double d = Distance(startA, startB), near = 1e-3 * d + 1e-6;
+            if (d < 1e-6 || Math.Abs(Distance(a0, b0) - d) > near || Math.Abs(Distance(an, bn) - d) > near || Math.Abs(Distance(endA, endB) - d) > near)
+                return null;
+            if (Distance(v[4], a0) > near || Distance(v[7], b0) > near || Distance(v[8], a0) > near || Distance(v[m - 5], an) > near)
+                return null;
+            double[] start = Middle(startA, startB), end = Middle(endA, endB);
+            double[] r0 = { (startA[0] - startB[0]) / d, (startA[1] - startB[1]) / d };
+            double[] rn = { (endA[0] - endB[0]) / d, (endA[1] - endB[1]) / d };
+            double[] first = Middle(a0, b0), last = Middle(an, bn);
+            double[] into = { first[0] - start[0], first[1] - start[1] }, past = { end[0] - last[0], end[1] - last[1] };
+            bool left = into[0] * -r0[1] + into[1] * r0[0] < 0;       // { -r[1], r[0] } is the flow direction when A is on the right
+            double[] startDir = left ? new[] { r0[1], -r0[0] } : new[] { -r0[1], r0[0] };
+            double[] endDir = left ? new[] { rn[1], -rn[0] } : new[] { -rn[1], rn[0] };
+            if (!Leads(into, startDir) || !Leads(past, endDir))
+                return null;
+            return new FlexEnds { Diameter = d, LeftHanded = left, FlatEnd = true, Start = start, StartDir = startDir, End = end, EndDir = endDir };
+        }
+
+        // Whether the step between an edge and its rung goes along the duct; far from square only when the duct bends right at its end.
+        private static bool Leads(double[] step, double[] direction)
+        {
+            double along = step[0] * direction[0] + step[1] * direction[1];
+            return along > 1e-6 && along >= 0.1 * Math.Sqrt(step[0] * step[0] + step[1] * step[1]);
+        }
+
+        /// <summary>The distance between the first and the last vertex, or between the middles of the edges of a symbol with a flat end.</summary>
         public static double Chord(IList<double[]> vertices)
         {
-            return vertices == null || vertices.Count < 2 ? 0 : Distance(vertices[0], vertices[vertices.Count - 1]);
+            double[] first, last;
+            EndPoints(vertices, out first, out last);
+            return first == null ? 0 : Distance(first, last);
+        }
+
+        /// <summary>
+        /// The two points a polyline is measured between and attached by: its first and last vertex, or the middles of the edges of a symbol with
+        /// a flat end. Null for fewer than 2 vertices.
+        /// </summary>
+        public static void EndPoints(IList<double[]> vertices, out double[] first, out double[] last)
+        {
+            first = last = null;
+            if (vertices == null || vertices.Count < 2)
+                return;
+            FlexEnds ends = EndsOf(vertices);
+            bool flat = ends != null && ends.FlatEnd;
+            first = flat ? ends.Start : vertices[0];
+            last = flat ? ends.End : vertices[vertices.Count - 1];
         }
 
         /// <summary>The diameter a block name gives (`VCD D250`, `Round D200`: 250, 200), 0 when it gives none (a diffuser, a box, `VCD 500x300`).</summary>

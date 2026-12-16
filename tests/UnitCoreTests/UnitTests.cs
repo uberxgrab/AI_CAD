@@ -56,6 +56,7 @@ namespace UnitCoreTests
             Check.Case("flexible duct symbol: the template samples' rule (P2)", FlexSampleRule);
             Check.Case("flexible duct symbol: straight, bend, limits, names (P2)", FlexBuildCase);
             Check.Case("flexible duct along many bends, arcs and lines; centre length", FlexAlongCase);
+            Check.Case("flexible duct with flat ends: the edges on the ends of the line", FlexFlatCase);
             Check.Case("flexible duct reconnect after a part moved (P2)", FlexReconnectCase);
             Check.Case("assembly reach: rigid duct first, then flexible ducts, room limit (P3)", AssemblyReachCase);
             Check.Case("rigid duct lengthened after diffusers moved further (P3)", AssemblyStretchCase);
@@ -791,34 +792,7 @@ namespace UnitCoreTests
             Check.True("curve: end direction kept", Math.Abs(curvedEnds.EndDir[1] + 1) < 1e-9 && Math.Abs(curvedEnds.EndDir[0]) < 1e-9);
             Check.Near("curve: end centre", 0, Dist(curvedEnds.End, new[] { 800.0, -1200.0 }), 1e-9);
 
-            // flat end (user request 11/12): a cap like the one behind the start instead of the round end
-            foreach (bool left in new[] { false, true })
-            {
-                string name = left ? "flat end, mirrored: " : "flat end: ";
-                FlexDuct flat = FlexDuctCore.Build(new FlexEnds
-                {
-                    Start = new[] { 0.0, 0.0 }, End = new[] { 1000.0, 0.0 }, Diameter = 250, LeftHanded = left, FlatEnd = true
-                });
-                double a = left ? 125 : -125;
-                Check.Equal(name + "5 n + 9 vertices", 89, flat.Vertices.Count);
-                double[][] cap = { new[] { 1000.0, a }, new[] { 1062.5, a }, new[] { 1062.5, -a }, new[] { 1000.0, -a }, new[] { 1000.0, a } };
-                Check.Near(name + "the cap is past the end", 0, flat.Vertices.Skip(84).Select((p, i) => Dist(p, cap[i])).Max(), 1e-9);
-                Check.True(name + "the cap is straight", flat.Vertices.Skip(84).All(p => p[2] == 0));
-                FlexEnds flatEnds = FlexDuctCore.EndsOf(flat.Vertices);
-                Check.True(name + "reads back", flatEnds != null && flatEnds.FlatEnd && flatEnds.LeftHanded == left
-                    && Dist(flatEnds.End, new[] { 1000.0, 0.0 }) < 1e-9 && Math.Abs(flatEnds.EndDir[0] - 1) < 1e-9);
-                Check.Near(name + "the cap is not counted", 1000, FlexDuctCore.CentreLength(flat.Vertices), 1e-6);
-                Check.Near(name + "chord", 1000, FlexDuctCore.Chord(flat.Vertices), 1e-6);
-                Check.Equal(name + "a copy redraws the same", flat.Vertices.Count, FlexDuctCore.Build(flatEnds.Copy()).Vertices.Count);
-                flat.Vertices[86] = new[] { 900.0, -a, 0 };
-                Check.True(name + "no cap, no symbol", FlexDuctCore.EndsOf(flat.Vertices) == null);
-            }
-
             Check.False("the round end reads back as round", FlexDuctCore.EndsOf(straight.Vertices).FlatEnd);
-            FlexDuct flatBend = FlexDuctCore.BuildAlong(new[] { new[] { 0.0, 0.0 }, new[] { 1500.0, 0.0 }, new[] { 1500.0, 1500.0 } }, 250, true);
-            Check.Near("flat end after a bend: the cap points along the last leg", 0, Dist(flatBend.Vertices[flatBend.Vertices.Count - 3],
-                new[] { 1375.0, 1500.0 + flatBend.Pitch }), 1e-6);
-            Check.Near("flat end after a bend: the centre length read back", flatBend.PathMm, FlexDuctCore.CentreLength(flatBend.Vertices), flatBend.PathMm * 0.002);
             Check.True("flat end in the test settings", FlexDuctInput.Parse("start=0,0\nend=1,1\nend_shape=flat").FlatEnd && !FlexDuctInput.Parse("start=0,0").FlatEnd);
 
             // mirrored: the A side on the left, every bulge negated, and it reads back as mirrored
@@ -851,6 +825,147 @@ namespace UnitCoreTests
             Check.Near("input diameter", 200, input.Diameter);
             Check.Equal("input role", "return", input.Role);
             Check.True("no bend, no diameter", FlexDuctInput.Parse("start=1,2\nend=3,4").Bends.Count == 0 && FlexDuctInput.Parse("start=1,2").Diameter == 0);
+        }
+
+        // The two straight edges of a symbol with a flat end (user request 16/12): exactly on the ends of the line, square to it, D wide, centred.
+        private static void FlatEdges(string name, FlexDuct flat, double[] start, double[] startDir, double[] end, double[] endDir, double d,
+            double chords = 0.003)
+        {
+            List<double[]> v = flat.Vertices;
+            int m = v.Count;
+            Check.Equal(name + "5 n + 9 vertices", 5 * flat.Cells + 9, m);
+            foreach (var edge in new[]
+            {
+                new { Name = "start", A = v[3], B = v[2], At = start, Dir = startDir }, new { Name = "end", A = v[m - 4], B = v[m - 3], At = end, Dir = endDir }
+            })
+            {
+                Check.Near(name + edge.Name + " edge centred on the end of the line", 0, Dist(Mid(edge.A, edge.B), edge.At), 1e-6);
+                Check.Near(name + edge.Name + " edge D wide", d, Dist(edge.A, edge.B), 1e-6);
+                Check.Near(name + edge.Name + " edge square to the line", 0,
+                    (edge.A[0] - edge.B[0]) * edge.Dir[0] + (edge.A[1] - edge.B[1]) * edge.Dir[1], 1e-6);
+            }
+
+            Check.True(name + "the edges are straight", new[] { 0, 1, 2, 3, m - 5, m - 4, m - 3, m - 2, m - 1 }.All(i => v[i][2] == 0));
+            FlexEnds read = FlexDuctCore.EndsOf(v);
+            Check.True(name + "reads back as flat", read != null && read.FlatEnd);
+            if (read == null)
+                return;
+            Check.Near(name + "start read back", 0, Dist(read.Start, start) + Dist(read.StartDir, startDir), 1e-6);
+            Check.Near(name + "end read back", 0, Dist(read.End, end) + Dist(read.EndDir, endDir), 1e-6);
+            Check.Near(name + "the length from edge to edge", flat.PathMm, FlexDuctCore.CentreLength(v), flat.PathMm * chords + 1e-6);
+            Check.Near(name + "chord from edge to edge", Dist(start, end), FlexDuctCore.Chord(v), 1e-6);
+            Check.Near(name + "ChordMm from edge to edge", Dist(start, end), flat.ChordMm, 1e-6);
+            List<double[]> again = FlexDuctCore.Build(read).Vertices;
+            int r = again.Count;
+            Check.Near(name + "drawn again between its ends: the same edges", 0,
+                Dist(v[2], again[2]) + Dist(v[3], again[3]) + Dist(v[m - 4], again[r - 4]) + Dist(v[m - 3], again[r - 3]), 1e-6);
+        }
+
+        private static void FlexFlatCase()
+        {
+            double[] east = { 1.0, 0.0 }, north = { 0.0, 1.0 };
+            foreach (bool left in new[] { false, true })
+            {
+                // 1000 mm, D 250: floor(1000 / 62.5) - 2 = 14 cells, pitch 1000 / 16, the 15 rungs at 62.5 ... 937.5
+                string name = left ? "flat, mirrored: " : "flat: ";
+                FlexDuct flat = FlexDuctCore.Build(new FlexEnds
+                {
+                    Start = new[] { 0.0, 0.0 }, End = new[] { 1000.0, 0.0 }, Diameter = 250, LeftHanded = left, FlatEnd = true
+                });
+                FlatEdges(name, flat, new[] { 0.0, 0.0 }, east, new[] { 1000.0, 0.0 }, east, 250);
+                double a = left ? 125 : -125;
+                Check.Equal(name + "cells", 14, flat.Cells);
+                Check.Near(name + "pitch", 62.5, flat.Pitch, 1e-9);
+                double[][] first = { new[] { 62.5, a }, new[] { 62.5, -a }, new[] { 0, -a }, new[] { 0, a }, new[] { 62.5, a } };
+                double[][] last = { new[] { 937.5, a }, new[] { 1000, a }, new[] { 1000, -a }, new[] { 937.5, -a }, new[] { 937.5, a } };
+                Check.Near(name + "the first vertices", 0, flat.Vertices.Take(5).Select((p, i) => Dist(p, first[i])).Max(), 1e-9);
+                Check.Near(name + "the last vertices", 0, flat.Vertices.Skip(74).Select((p, i) => Dist(p, last[i])).Max(), 1e-9);
+                Check.Near(name + "nothing outside the line", 1000, flat.Vertices.Max(p => p[0]) - flat.Vertices.Min(p => p[0]), 1e-9);
+                Check.Near(name + "counted: the length of the line", 1000, FlexDuctCore.CentreLength(flat.Vertices), 1e-6);
+                Check.True(name + "its hand", FlexDuctCore.EndsOf(flat.Vertices).LeftHanded == left);
+                Check.Equal(name + "the cells as in the round symbol", left ? "-0.5,-0.15,-0.5,0.15,-0.5" : "0.5,0.15,0.5,-0.15,0.5",
+                    string.Join(",", flat.Vertices.Skip(4).Take(5).Select(p => p[2].ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))));
+                Check.Near(name + "a copy redraws the same", 0, FlexDuctCore.Build(FlexDuctCore.EndsOf(flat.Vertices).Copy()).Vertices
+                    .Select((p, i) => Dist(p, flat.Vertices[i])).Max(), 1e-9);
+
+                // no symbol: an edge missing, an edge inside the duct, a rung off its place
+                foreach (int i in new[] { 2, 3, 8, 75, 76 })
+                {
+                    List<double[]> broken = flat.Vertices.Select(p => (double[])p.Clone()).ToList();
+                    broken[i][0] = 500;
+                    Check.True(name + "vertex " + i + " elsewhere: no symbol", FlexDuctCore.EndsOf(broken) == null);
+                }
+
+                List<double[]> inside = flat.Vertices.Select(p => (double[])p.Clone()).ToList();
+                inside[75][0] = inside[76][0] = 800;
+                Check.True(name + "the end edge before the last rung: no symbol", FlexDuctCore.EndsOf(inside) == null);
+
+                // the symbol as it was drawn from 11/12 to 15/12: 16 cells from 0 to 1000, an edge 62.5 mm outside each end
+                List<double[]> old = new List<double[]> { new[] { 0, a }, new[] { 0, -a }, new[] { -62.5, -a }, new[] { -62.5, a } };
+                for (int k = 1; k <= 16; k++)
+                {
+                    double x0 = (k - 1) * 62.5, x1 = k * 62.5;
+                    old.AddRange(new[] { new[] { x0, a }, new[] { x1, a }, new[] { x1, -a }, new[] { x0, -a }, new[] { x0, a } });
+                }
+
+                old.AddRange(new[] { new[] { 1000, a }, new[] { 1062.5, a }, new[] { 1062.5, -a }, new[] { 1000, -a }, new[] { 1000, a } });
+                FlexEnds oldEnds = FlexDuctCore.EndsOf(old);
+                Check.True(name + "drawn before 16/12: read by its edges", oldEnds != null && oldEnds.FlatEnd && oldEnds.LeftHanded == left
+                    && Dist(oldEnds.Start, new[] { -62.5, 0.0 }) < 1e-9 && Dist(oldEnds.End, new[] { 1062.5, 0.0 }) < 1e-9);
+                Check.Near(name + "drawn before 16/12: length as drawn", 1125, FlexDuctCore.CentreLength(old), 1e-6);
+                FlatEdges(name + "drawn before 16/12, drawn again: ", FlexDuctCore.Build(oldEnds), new[] { -62.5, 0.0 }, east, new[] { 1062.5, 0.0 }, east, 250);
+            }
+
+            // an L (arc of radius D at the corner), an S with two bends, a drawn quarter circle from end to end, a curve with given directions
+            FlatEdges("flat L: ", FlexDuctCore.BuildAlong(new[] { new[] { 0.0, 0.0 }, new[] { 1500.0, 0.0 }, new[] { 1500.0, 1500.0 } }, 250, true),
+                new[] { 0.0, 0.0 }, east, new[] { 1500.0, 1500.0 }, north, 250);
+            FlatEdges("flat, two bends: ", FlexDuctCore.BuildAlong(new[] { new[] { 0.0, 0.0 }, new[] { 900.0, 0.0 }, new[] { 900.0, 700.0 },
+                new[] { 1700.0, 700.0 } }, 200, true), new[] { 0.0, 0.0 }, east, new[] { 1700.0, 700.0 }, east, 200);
+            double quarter = Math.Tan(Math.PI / 8);
+            FlexDuct arc = FlexDuctCore.BuildAlong(new[] { new[] { 0.0, 0.0, quarter }, new[] { 600.0, 600.0, 0.0 } }, 250, true);
+            FlatEdges("flat arc: ", arc, new[] { 0.0, 0.0 }, east, new[] { 600.0, 600.0 }, north, 250);
+            Check.Near("flat arc: the first rung is on it, one pitch in", 600, Dist(Mid(arc.Vertices[0], arc.Vertices[1]), new[] { 0.0, 600.0 }), 0.5);
+            // R = D / 2, the tightest without a warning: three pieces of 30 degrees, whose chords are 1.2 % shorter than the arc
+            FlexDuct tight = FlexDuctCore.BuildAlong(new[] { new[] { 0.0, 0.0, quarter }, new[] { 125.0, 125.0, 0.0 } }, 250, true);
+            FlatEdges("flat arc of radius D / 2: ", tight, new[] { 0.0, 0.0 }, east, new[] { 125.0, 125.0 }, north, 250, 0.012);
+            FlatEdges("flat curve: ", FlexDuctCore.Build(new FlexEnds
+            {
+                Start = new[] { 5000.0, 425.0 }, StartDir = north, End = new[] { 5600.0, 1200.0 }, EndDir = new[] { 1.0, 0.0 }, Diameter = 250, FlatEnd = true
+            }), new[] { 5000.0, 425.0 }, north, new[] { 5600.0, 1200.0 }, east, 250);
+
+            // short: 300 mm = floor(4.8) - 2 = 2 cells, pitch 75; 100 mm = one cell, pitch a third
+            FlexDuct at300 = FlexDuctCore.Build(new FlexEnds { Start = new[] { 0.0, 0.0 }, End = new[] { 0.0, 300.0 }, Diameter = 250, FlatEnd = true });
+            FlatEdges("flat 300 mm: ", at300, new[] { 0.0, 0.0 }, north, new[] { 0.0, 300.0 }, north, 250);
+            Check.Equal("flat 300 mm: cells", 2, at300.Cells);
+            Check.Equal("flat 300 mm: fine", 0, at300.Warnings.Count);
+            FlexDuct at100 = FlexDuctCore.Build(new FlexEnds { Start = new[] { 0.0, 0.0 }, End = new[] { 0.0, 100.0 }, Diameter = 250, FlatEnd = true });
+            FlatEdges("flat 100 mm: ", at100, new[] { 0.0, 0.0 }, north, new[] { 0.0, 100.0 }, north, 250);
+            Check.Equal("flat 100 mm: one cell", 1, at100.Cells);
+            Check.True("flat 100 mm: too short", at100.Warnings.Any(w => w.Contains("ngắn")));
+            FlexDuct at3000 = FlexDuctCore.Build(new FlexEnds { Start = new[] { 0.0, 0.0 }, End = new[] { 0.0, 3000.0 }, Diameter = 250, FlatEnd = true });
+            Check.Equal("flat 3000 mm: fine", 0, at3000.Warnings.Count);
+
+            // a flexible duct of a unit drawn flat follows its diffuser from edge to edge
+            AssemblySample s = Sample(Library(), "FCU-7.1 kW", "1");
+            PlacedAssembly placed = AssemblyPlacer.Place(s, 4000, 6000, Math.PI, false, 1500);
+            Dictionary<string, PartPose> poses = placed.Parts.Where(p => p.Source.IsInsert)
+                .ToDictionary(p => p.Source.Id, p => new PartPose(p.X, p.Y, p.Rotation, p.ScaleX, p.ScaleY));
+            PlacedPart supply = placed.Parts.First(p => p.Source.Kind == "flex" && p.Source.Role == "supply");
+            FlexEnds ends = FlexDuctCore.EndsOf(supply.Vertices);
+            ends.FlatEnd = true;
+            List<double[]> drawn = FlexDuctCore.Build(ends).Vertices;
+            PartPose old1 = poses[supply.Source.End];
+            poses[supply.Source.End] = new PartPose(old1.X + 300, old1.Y, old1.Rotation, old1.ScaleX, old1.ScaleY);
+            FlexDuct follow = FlexDuctCore.Reconnect(s, supply.Source.Id, poses, drawn);
+            FlexEnds now = FlexDuctCore.EndsOf(follow.Vertices);
+            Check.True("flat flexible duct of a unit: stays flat", now != null && now.FlatEnd);
+            Check.Near("flat flexible duct of a unit: both edges on its ends", 0,
+                Dist(now.Start, ends.Start) + Dist(now.End, new[] { ends.End[0] + 300, ends.End[1] }), 1e-6);
+            double[] from, to;
+            FlexDuctCore.EndPoints(follow.Vertices, out from, out to);
+            Check.Near("flat: the end points are the edges", 0, Dist(from, now.Start) + Dist(to, now.End), 1e-9);
+            FlexDuctCore.EndPoints(supply.Vertices, out from, out to);
+            Check.True("round: the end points are the first and last vertex", from == supply.Vertices[0] && to == supply.Vertices[supply.Vertices.Length - 1]);
         }
 
         // HVACFLEXDUCT with many bend points or along a picked line (user request 10/12), and the centre length HVACQTO counts.

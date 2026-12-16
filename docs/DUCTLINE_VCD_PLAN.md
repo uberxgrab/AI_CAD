@@ -10,7 +10,7 @@ User request and approval 11/12.
 
 ## 2. What was built
 
-- **F1 Flat end.** `FlexEnds.FlatEnd`: the end is the cap of the start, one pitch past the last rung: A(n), A(n) + p t, B(n) + p t, B(n), A(n), all straight,
+- **F1 Flat end** (geometry of 11/12, replaced 16/12, section 5). `FlexEnds.FlatEnd`: the end is the cap of the start, one pitch past the last rung: A(n), A(n) + p t, B(n) + p t, B(n), A(n), all straight,
   5 n + 9 vertices instead of 5 n + 7. `FlexDuctCore.EndsOf` reads both, so `HVACQTO` (centre length, without the cap) and every redraw (`Reconnect`,
   moved units) keep the shape. `HVACFLEXDUCT` has the keyword `[Flat]` / `[Round]` at all its prompts, remembered in the session, first round. The plan
   said `End`; that word typed at a point prompt is the endpoint osnap. Test key `end_shape=flat`.
@@ -36,3 +36,21 @@ Same sources, no `#if ZWCAD`. `propose_ductline` has neither option (always off 
 - ZWCAD 2026 (11/12, later the same day): `bin\Zw` rebuilt and registered; the 21 duct, flexible duct and riser scenarios pass,
   `ductline_vcd` and `flexduct_flat_end` included (run together with those of `docs/DUCTLINE_SHOE_PLAN.md`).
 - Left: manual T135-T137.
+
+## 5. Flat edges on the ends of the line (16/12, user request)
+
+Of a flexible duct with flat ends both caps stuck out one pitch past its line. Now its two straight edges stand exactly on the two ends of the line, square to
+it and centred, in `HVACFLEXDUCT` (points and `[Line]`) and `HVACDUCTLINE`, preview and drawing.
+
+- `FlexDuctCore.Symbol`, flat: n = max(1, floor(L / (D / 4)) - 2) cells, pitch p = L / (n + 2), rungs at p ... (n + 1) p, edges at 0 and L; still 5 n + 9
+  vertices. A round-ended symbol (5 n + 7, the template's) is unchanged, its cap behind the start included.
+- `EndsOf` gives the middles and directions of the two edges; `CentreLength` (`HVACQTO`), `ChordMm` and the 300 / 3000 mm limits go edge to edge;
+  `FlexDuctCore.EndPoints` replaces "first and last vertex" in `UnitAssemblyCore.cs` (same points for a round symbol).
+- Flat flexible ducts drawn 11/12-15/12 are still recognised and keep their edges where they were drawn when they are redrawn; `HVACQTO` now counts them edge to
+  edge too, so two pitches (about D / 2) more than before.
+- In `HVACDUCTLINE` the start edge is on the end of the rigid duct (or the mouth of the tap / damper) and the end edge on the end of the drawn line, also
+  when the duct moved onto the centre line of the part before it.
+
+Checks: core Unit 37 065, Duct 7 035, Qto 19 575, 0 failed. AutoCAD 2023 scripted: `flexduct_flat_end` (300 mm of D250: n 2, p 75, edges at x 0 and 300) and
+`ductline_vcd` (325 mm: n 3, p 65, edges at y -275 and -600) changed, the round ones did not. The 23 unit / `HVACQTO` scenarios with ducted units draw exactly what commit `d0a4a9d` draws (dumps identical);
+14 of them fail their older expectations on that commit too (the unit 5.1 mm off and what follows, see `docs/TEST_REPAIR_PLAN.md`), not touched. Left: the ZWCAD run on machine Admin; manual T150.

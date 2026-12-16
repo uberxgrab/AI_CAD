@@ -81,7 +81,7 @@ namespace HvacAiCadAddin.Commands
         private readonly CheckBox flexBox = new CheckBox { AutoSize = true, Text = "Flexible duct to diffusers (a straight flexible duct at every line end)" };
         private readonly TextBox flexLengthBox = new TextBox { Width = 160 };
         private readonly TextBox flexDiameterBox = new TextBox { Width = 160 };
-        private readonly CheckBox flatEndBox = new CheckBox { AutoSize = true, Text = "Flat end at the diffuser, like the start (otherwise round)" };
+        private readonly CheckBox flatEndBox = new CheckBox { AutoSize = true, Text = "Flat ends, exactly on the ends of the line (otherwise round at the diffuser)" };
         private readonly CheckBox roundLastBox = new CheckBox
         {
             AutoSize = true, Text = "Round duct for the last segment before the flexible duct (calculate mode; size from the sizing table)"

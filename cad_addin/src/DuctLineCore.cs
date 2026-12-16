@@ -78,7 +78,7 @@ namespace HvacAiCadAddin.Ducts
         public double ContinueGap = 500;
         /// <summary>The shortest flexible duct (mm; AssemblyLibrary.MinFlexMm): a shorter straight end stays rigid.</summary>
         public double FlexMinMm = 300;
-        /// <summary>The far end of the flexible ducts is a flat cap like their start, instead of round (user request 11/12).</summary>
+        /// <summary>The flexible ducts have two straight edges on the ends of their line, instead of a round far end (user requests 11/12, 16/12).</summary>
         public bool FlexFlatEnd;
         /// <summary>A volume damper (VCD) at every branch, right after its tap (user request 11/12).</summary>
         public bool BranchDampers;
@@ -1917,8 +1917,9 @@ namespace HvacAiCadAddin.Ducts
             Vec2 start = last.Start + last.Direction * rigid;
             last.Length = rigid;
             run.Points[run.Points.Count - 1] = start;
-            // The duct may have moved onto the centre line of the part before it; the flexible duct still goes to the end as drawn.
-            bool off = drawnEnd.DistanceTo(leaf) > 1;
+            // The duct may have moved onto the centre line of the part before it; the flexible duct still goes to the end as drawn (a flat end
+            // exactly, user request 16/12).
+            bool off = drawnEnd.DistanceTo(leaf) > (settings.FlexFlatEnd ? 1e-6 : 1);
             run.Flex = new DuctLineFlex
             {
                 Start = start, End = off ? drawnEnd : leaf, StartDir = off ? last.Direction : (Vec2?)null, Diameter = diameter,

@@ -711,7 +711,8 @@ namespace HvacAiCadAddin.Units
                 }
 
                 List<double[]> v = vertices[flex.Id];
-                double[] first = v[0], last = v[v.Count - 1];
+                double[] first, last;
+                FlexDuctCore.EndPoints(v, out first, out last);
                 double cx = last[0] - first[0], cy = last[1] - first[1];
                 double length = Math.Sqrt(cx * cx + cy * cy);
                 if (length < 1e-6)
@@ -744,7 +745,7 @@ namespace HvacAiCadAddin.Units
                 FlexEnds ends = FlexDuctCore.EndsOf(v);
                 if (ends != null)
                 {
-                    // the zigzag symbol drawn again from its first rung to its last rung moved with the diffuser: the chord is the target
+                    // the zigzag symbol drawn again from its start to its end moved with the diffuser: the chord is the target
                     ends.End = new[] { ends.End[0] + mx, ends.End[1] + my };
                     FlexDuct drawn = FlexDuctCore.Build(ends);
                     v.Clear();
@@ -820,7 +821,8 @@ namespace HvacAiCadAddin.Units
                 double best = double.PositiveInfinity, floor = double.NegativeInfinity;
                 foreach (KeyValuePair<AssemblyPart, AssemblyPart> pair in cluster)
                 {
-                    double[] a = pair.Key.Vertices[0], b = pair.Key.Vertices[pair.Key.Vertices.Count - 1];
+                    double[] a, b;
+                    FlexDuctCore.EndPoints(pair.Key.Vertices, out a, out b);
                     double lateral = b[0] - a[0], axial = ay * (b[1] - a[1]);
                     double off = ay * pair.Value.Offset[1];
                     best = Math.Min(best, off + Math.Sqrt(Math.Max(0, target * target - lateral * lateral)) - axial);
@@ -873,8 +875,7 @@ namespace HvacAiCadAddin.Units
 
             foreach (PlacedPart part in placed.Parts.Where(p => p.Source.Kind == "flex"))
             {
-                double[] a = part.Vertices[0], b = part.Vertices[part.Vertices.Length - 1];
-                double length = Math.Sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]));
+                double length = FlexDuctCore.Chord(part.Vertices);
                 if (length > maxFlexMm + 1)
                     warnings.Add("Ống mềm " + part.Source.Id + " dài " + Mm(length) + " mm, vượt " + Mm(maxFlexMm) + " mm.");
             }
@@ -1424,8 +1425,7 @@ namespace HvacAiCadAddin.Units
                 AssemblyPart end = placed.Sample.Part(part.Source.End);
                 if (end == null || end.Kind != "diffuser")
                     continue;
-                double[] a = part.Vertices[0], b = part.Vertices[part.Vertices.Length - 1];
-                longest = Math.Max(longest, Math.Sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1])));
+                longest = Math.Max(longest, FlexDuctCore.Chord(part.Vertices));
             }
 
             return longest;
@@ -1635,7 +1635,8 @@ namespace HvacAiCadAddin.Units
                     {
                         for (int i = 0; i < n; i++)
                         {
-                            double[] a = flexes[i].Vertices[0], b = flexes[i].Vertices[flexes[i].Vertices.Count - 1];
+                            double[] a, b;
+                            FlexDuctCore.EndPoints(flexes[i].Vertices, out a, out b);
                             double cx = b[0] + s * delta[i] - a[0], cy = b[1] - a[1];
                             if (Math.Sqrt(cx * cx + cy * cy) > maxFlexMm + 0.5)
                                 return false;
@@ -1682,7 +1683,8 @@ namespace HvacAiCadAddin.Units
             d.Offset[0] += dx;
             d.Footprint = new[] { d.Footprint[0] + dx, d.Footprint[1], d.Footprint[2] + dx, d.Footprint[3] };
             List<double[]> v = f.Vertices;
-            double[] first = v[0], last = v[v.Count - 1];
+            double[] first, last;
+            FlexDuctCore.EndPoints(v, out first, out last);
             double cx = last[0] - first[0], cy = last[1] - first[1];
             double length = Math.Sqrt(cx * cx + cy * cy);
             FlexEnds ends = FlexDuctCore.EndsOf(v);
@@ -2577,8 +2579,7 @@ namespace HvacAiCadAddin.Units
                 item.Closed = e.Closed;
                 if (part.Points.Any(p => Math.Abs(p[2]) > 1e-9))
                     item.Bulges = part.Points.Select(p => Math.Round(p[2], 6)).ToArray();
-                double[] a = part.Points[0], b = part.Points[part.Points.Count - 1];
-                item.ChordMm = Math.Round(Math.Sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1])), 1);
+                item.ChordMm = Math.Round(FlexDuctCore.Chord(part.Points), 1);
             }
 
             return item;
@@ -2596,7 +2597,8 @@ namespace HvacAiCadAddin.Units
                 if (part.Kind != "flex")
                     continue;
                 AssemblyPart record = byHandle[part.Entity.Handle];
-                double[][] ends = { part.Points[0], part.Points[part.Points.Count - 1] };
+                double[][] ends = new double[2][];
+                FlexDuctCore.EndPoints(part.Points, out ends[0], out ends[1]);
                 List<Part> others = part.Links.Where(h => parts.ContainsKey(h) && parts[h].Kind != "flex").Select(h => parts[h]).ToList();
                 List<Part>[] plain = new List<Part>[2];
                 List<Part>[] diffs = new List<Part>[2];
