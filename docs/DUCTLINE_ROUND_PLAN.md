@@ -69,5 +69,6 @@ where pieces were joined. The host brief needs no change.
 Checks: core Duct 7 035, 0 failed (`DuctLineFlexTests`: RoundBranch, RoundBranchScope, RoundBranchTyped, RoundBranchFallback, RoundBranchShortEnd).
 AutoCAD 2023 scripted: new scenario `ductline_round_branch` (a branch with two bends, dampers, flat flexible ends, labels, `HVACQTO`); `ductline_round_last`
 changed (its main turns after the last tee, so both its legs are D300 now: 300x300>D300 at 3200, Round D300 2200 + 2050, round elbow R 450; `HVACQTO` Ø300
-3 x 5.45 m); the label layer in `ductline_sized`, `ductline_offset`, `ductline_continue`, `bridge_ductline_labels`. Left: the ZWCAD run and
-`bin\Zw` on machine Admin (ZWCAD was open; the project compiles); manual T148-T149.
+3 x 5.45 m); the label layer in `ductline_sized`, `ductline_offset`, `ductline_continue`, `bridge_ductline_labels`.
+ZWCAD 2026 (16/12, machine Admin, user's ZWCAD closed): the 19 scenarios `ductline*`, `bridge_ductline*`, `flexduct*`, `ductcheck`, `mepriser_duct` pass, 178 checks,
+0 failed; `bin\Zw` rebuilt. Left: manual T148-T149.

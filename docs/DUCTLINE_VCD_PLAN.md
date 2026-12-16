@@ -53,4 +53,6 @@ it and centred, in `HVACFLEXDUCT` (points and `[Line]`) and `HVACDUCTLINE`, prev
 
 Checks: core Unit 37 065, Duct 7 035, Qto 19 575, 0 failed. AutoCAD 2023 scripted: `flexduct_flat_end` (300 mm of D250: n 2, p 75, edges at x 0 and 300) and
 `ductline_vcd` (325 mm: n 3, p 65, edges at y -275 and -600) changed, the round ones did not. The 23 unit / `HVACQTO` scenarios with ducted units draw exactly what commit `d0a4a9d` draws (dumps identical);
-14 of them fail their older expectations on that commit too (the unit 5.1 mm off and what follows, see `docs/TEST_REPAIR_PLAN.md`), not touched. Left: the ZWCAD run on machine Admin; manual T150.
+14 of them fail their older expectations on that commit too (the unit 5.1 mm off and what follows, see `docs/TEST_REPAIR_PLAN.md`), not touched.
+ZWCAD 2026 (16/12, machine Admin): `flexduct*` (5) and `ductline_vcd` pass with the other duct scenarios (19 scenarios, 178 checks, 0 failed; `docs/DUCTLINE_ROUND_PLAN.md`
+section 5); `bin\Zw` rebuilt. Left: manual T150.
