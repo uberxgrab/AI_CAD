@@ -101,7 +101,7 @@ namespace HvacAiCadAddin.Commands
         private readonly TextBox fillBox = new TextBox { Width = 90 };
         private readonly CheckBox scaleBox = new CheckBox { AutoSize = true, Text = "Scale the terminals to the fan's flow (when the fan has one)" };
         private readonly CheckBox tagBox = new CheckBox { AutoSize = true, Text = "Tag every duct with HVACAI_FLOW (CMH, Pa/m, m/s)" };
-        private readonly CheckBox labelBox = new CheckBox { AutoSize = true, Text = "Label the ducts on EIA_1 Airflow+velocity" };
+        private readonly CheckBox labelBox = new CheckBox { AutoSize = true, Text = "Label the ducts (HVACDUCTLINE; on the layer of the ducts)" };
         private readonly ComboBox labelTextBox = new ComboBox { Width = 240, DropDownStyle = ComboBoxStyle.DropDownList };
         private readonly TextBox labelHeightBox = new TextBox { Width = 70 };
         private readonly Label errorLabel = new Label { AutoSize = true, ForeColor = Color.Firebrick };

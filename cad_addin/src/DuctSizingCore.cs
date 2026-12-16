@@ -517,7 +517,7 @@ namespace HvacAiCadAddin.Ducts
         public bool Round;
         /// <summary>Write HVACAI_FLOW xdata (CMH, Pa/m, m/s) on every duct block drawn.</summary>
         public bool WriteFlowTag = true;
-        /// <summary>Write labels on EIA_1 Airflow+velocity: "500x400 / 3600 CMH" for each segment, or the size only (LabelFlow off).</summary>
+        /// <summary>Write labels on the layer of the ducts: "500x400 / 3600 CMH" for each segment, or the size only (LabelFlow off).</summary>
         public bool WriteLabels;
         /// <summary>The labels carry the airflow too.</summary>
         public bool LabelFlow = true;

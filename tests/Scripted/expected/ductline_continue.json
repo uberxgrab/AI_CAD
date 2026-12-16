@@ -8,6 +8,6 @@
   {"name": "the second run starts at its face, on its centre line, and goes past the branch to the line's end in one block (2000 + 3000)", "where": {"block": "REC_300x300", "layer": "EIA_1 SUPPLY AIR", "pos": [3000, 0, 0], "rot": 0, "dyn": {"Distance3": 5000}}, "count": 1},
   {"name": "the branch keeps its line", "where": {"block": "REC_300x300", "layer": "EIA_1 SUPPLY AIR", "pos": [5000, -300, 0], "rot": 270, "dyn": {"Distance3": 2700}}, "count": 1},
   {"name": "one tap, no reducer", "where": {"type": "LWPOLYLINE", "layer": "EIA_1 SUPPLY AIR", "xdata": {"HVACAI_FITTING": ["TAP", "300x300"]}}, "count": 1},
-  {"name": "3 labels with the size only", "where": {"type": "MTEXT", "layer": "EIA_1 Airflow+velocity", "text": "300x300"}, "count": 3}
+  {"name": "3 labels with the size only", "where": {"type": "MTEXT", "layer": "EIA_1 SUPPLY AIR", "text": "300x300"}, "count": 3}
  ]
 }

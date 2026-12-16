@@ -87,7 +87,7 @@ namespace HvacAiCadAddin.Commands
             AutoSize = true, Text = "Round duct for the last segment before the flexible duct (calculate mode; size from the sizing table)"
         };
         private readonly CheckBox damperBox = new CheckBox { AutoSize = true, Text = "Volume damper (VCD) at every branch" };
-        private readonly CheckBox labelBox = new CheckBox { AutoSize = true, Text = "Label the duct sizes \"500x400\" on EIA_1 Airflow+velocity" };
+        private readonly CheckBox labelBox = new CheckBox { AutoSize = true, Text = "Label the duct sizes \"500x400\", on the layer of the ducts" };
         private readonly TextBox labelHeightBox = new TextBox { Width = 160 };
         private readonly Label errorLabel = new Label { AutoSize = true, ForeColor = Color.Firebrick };
 

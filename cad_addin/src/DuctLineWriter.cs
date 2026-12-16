@@ -30,11 +30,12 @@ namespace HvacAiCadAddin.Ducts
     {
         /// <summary>HVACAI_FLOW xdata [1040 m3/h][1040 Pa/m][1040 m/s] on each duct block drawn.</summary>
         public bool FlowTag;
-        /// <summary>Labels on LabelLayer (DuctLinePlanner.Labels).</summary>
+        /// <summary>Labels of the ducts, each on the layer of its run (DuctLinePlanner.Labels).</summary>
         public bool Labels;
         /// <summary>"500x400 / 3600 CMH" instead of "500x400".</summary>
         public bool LabelFlow = true;
         public double LabelHeight = 150;
+        /// <summary>The layer of the size labels of HVACMEPRISER (those of HVACDUCTLINE are on the ducts' layer, user request 16/12).</summary>
         public const string LabelLayer = "EIA_1 Airflow+velocity";
         public const string FlowApp = "HVACAI_FLOW";
     }
@@ -373,15 +374,6 @@ namespace HvacAiCadAddin.Ducts
                     skippedCurves.UnionWith(run.Curves);
             }
 
-            bool labels = false;
-            if (extras != null && extras.Labels)
-            {
-                string labelError;
-                labels = DuctBlockLibrary.EnsureLayer(db, DuctLineWriteExtras.LabelLayer, template, out labelError);
-                if (!labels)
-                    summary.Errors.Add(labelError);
-            }
-
             using (Transaction transaction = db.TransactionManager.StartTransaction())
             {
                 BlockTableRecord space = (BlockTableRecord)transaction.GetObject(db.CurrentSpaceId, OpenMode.ForWrite);
@@ -423,8 +415,8 @@ namespace HvacAiCadAddin.Ducts
                             TagFlow(transaction, duct, flow);
                     }
 
-                    if (labels)
-                        AddLabels(transaction, space, run, extras);
+                    if (extras != null && extras.Labels)
+                        AddLabels(transaction, space, run, layer, extras);
 
                     if (run.Flex != null)
                     {
@@ -507,8 +499,8 @@ namespace HvacAiCadAddin.Ducts
             }
         }
 
-        // The labels of a run (DuctLinePlanner.Labels), beside the duct, along it (never upside down).
-        private static void AddLabels(Transaction transaction, BlockTableRecord space, DuctLineRun run, DuctLineWriteExtras extras)
+        // The labels of a run (DuctLinePlanner.Labels) on the layer of its ducts, beside the duct, along it (never upside down).
+        private static void AddLabels(Transaction transaction, BlockTableRecord space, DuctLineRun run, string layer, DuctLineWriteExtras extras)
         {
             foreach (KeyValuePair<int, string> text in DuctLinePlanner.Labels(run, extras.LabelFlow))
             {
@@ -527,7 +519,7 @@ namespace HvacAiCadAddin.Ducts
                     Attachment = AttachmentPoint.MiddleCenter,
                     Rotation = axis.Angle,
                     Contents = text.Value,
-                    Layer = DuctLineWriteExtras.LabelLayer
+                    Layer = layer
                 };
                 space.AppendEntity(label);
                 transaction.AddNewlyCreatedDBObject(label, true);

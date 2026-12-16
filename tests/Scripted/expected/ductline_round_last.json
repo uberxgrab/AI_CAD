@@ -16,9 +16,9 @@
   {"name": "one tap only", "where": {"type": "LWPOLYLINE", "xdata": {"HVACAI_FITTING": ["TAP", "re:.*"]}}, "count": 1},
   {"name": "one elbow, rectangular", "where": {"type": "LWPOLYLINE", "xdata": {"HVACAI_FITTING": ["ELBOW", "300x200"]}}, "count": 1},
   {"name": "two flexible ducts", "where": {"type": "LWPOLYLINE", "layer": "EIA_1 SUPPLY AIR", "xdata": {"HVACAI_UNITPART": ["", 0, "flex", "re:x[12]"]}, "xdata_without": ["HVACAI_FITTING"]}, "count": 2},
-  {"name": "labels of the round ducts", "where": {"type": "MTEXT", "layer": "EIA_1 Airflow+velocity", "text": "D300 / 600 CMH"}, "count": 2},
-  {"name": "label of the main from the fan", "where": {"type": "MTEXT", "layer": "EIA_1 Airflow+velocity", "text": "300x300 / 1200 CMH"}, "count": 1},
-  {"name": "label of the main after the reducer", "where": {"type": "MTEXT", "layer": "EIA_1 Airflow+velocity", "text": "300x200 / 600 CMH"}, "count": 1}
+  {"name": "labels of the round ducts", "where": {"type": "MTEXT", "layer": "EIA_1 SUPPLY AIR", "text": "D300 / 600 CMH"}, "count": 2},
+  {"name": "label of the main from the fan", "where": {"type": "MTEXT", "layer": "EIA_1 SUPPLY AIR", "text": "300x300 / 1200 CMH"}, "count": 1},
+  {"name": "label of the main after the reducer", "where": {"type": "MTEXT", "layer": "EIA_1 SUPPLY AIR", "text": "300x200 / 600 CMH"}, "count": 1}
  ],
  "xml_checks": [
   {"name": "HVACQTO appendix: the two D300 ducts, 3.325 m, pi x 0.3 x 3.325 m2", "sheet": "PHU LUC ONG GIO", "row": ["Ø300 mm", 2, 3.325, 3.13374]},

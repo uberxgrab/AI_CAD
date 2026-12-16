@@ -17,12 +17,12 @@
   {"name": "two taps (the two side branches) and the size changes, one elbow", "where": {"type": "LWPOLYLINE", "layer": "EIA_1 SUPPLY AIR", "xdata": {"HVACAI_FITTING": ["TAP", "re:.*"]}}, "count": 2},
   {"name": "one elbow at the trunk's bend", "where": {"type": "LWPOLYLINE", "layer": "EIA_1 SUPPLY AIR", "xdata": {"HVACAI_FITTING": ["ELBOW", "500x300"]}}, "count": 1},
   {"name": "two transitions along the trunk: 600>500, 500>400", "where": {"type": "LWPOLYLINE", "layer": "EIA_1 SUPPLY AIR", "xdata": {"HVACAI_FITTING": ["TRANSITION", "re:.*"]}}, "count": 2},
-  {"name": "six labels on EIA_1 Airflow+velocity", "where": {"type": "MTEXT", "layer": "EIA_1 Airflow+velocity"}, "count": 6},
-  {"name": "label of the main", "where": {"type": "MTEXT", "layer": "EIA_1 Airflow+velocity", "text": "600x300 / 3500 CMH"}, "count": 1},
-  {"name": "label of the down branch", "where": {"type": "MTEXT", "layer": "EIA_1 Airflow+velocity", "text": "400x300 / 1200 CMH"}, "count": 1},
-  {"name": "labels of the 2300 CMH trunk and riser", "where": {"type": "MTEXT", "layer": "EIA_1 Airflow+velocity", "text": "500x300 / 2300 CMH"}, "count": 2},
-  {"name": "label of the 1800 CMH riser end", "where": {"type": "MTEXT", "layer": "EIA_1 Airflow+velocity", "text": "400x300 / 1800 CMH"}, "count": 1},
-  {"name": "label of the bulk filled branch", "where": {"type": "MTEXT", "layer": "EIA_1 Airflow+velocity", "text": "300x200 / 500 CMH"}, "count": 1},
+  {"name": "six labels, on the layer of the ducts", "where": {"type": "MTEXT", "layer": "EIA_1 SUPPLY AIR"}, "count": 6},
+  {"name": "label of the main", "where": {"type": "MTEXT", "layer": "EIA_1 SUPPLY AIR", "text": "600x300 / 3500 CMH"}, "count": 1},
+  {"name": "label of the down branch", "where": {"type": "MTEXT", "layer": "EIA_1 SUPPLY AIR", "text": "400x300 / 1200 CMH"}, "count": 1},
+  {"name": "labels of the 2300 CMH trunk and riser", "where": {"type": "MTEXT", "layer": "EIA_1 SUPPLY AIR", "text": "500x300 / 2300 CMH"}, "count": 2},
+  {"name": "label of the 1800 CMH riser end", "where": {"type": "MTEXT", "layer": "EIA_1 SUPPLY AIR", "text": "400x300 / 1800 CMH"}, "count": 1},
+  {"name": "label of the bulk filled branch", "where": {"type": "MTEXT", "layer": "EIA_1 SUPPLY AIR", "text": "300x200 / 500 CMH"}, "count": 1},
   {"name": "the airflow text and the two blocks are untouched", "where": {"layer": "ROUGH", "type": "TEXT", "text": "1800 CMH"}, "count": 1}
  ]
 }
