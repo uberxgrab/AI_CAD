@@ -473,6 +473,32 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
   - MTEXT content is `MText.Text` (the plain text of the CAD: `FlowText.Clean` and `RoomOrder.PlainMText` leave the rest of `\pxqc;`, `\L`); %%u, %%o, %%c, %%d and `\U+00B3` of a TEXT are resolved in the core.
   - Output: invariant, at most 3 decimals, so the command can read its own total. `FlowReading` has `Written`, `WrittenUnit`, `Index` for it (nothing else reads them).
   - Tests `SumTextTests` (`DuctCoreTests`), scenarios `sumtext`, `sumtext_units`, `sumtext_none` (pass on both CADs 16/12); manual T151-T152.
+- `HVACSHEETRENAME` (25/12, `docs/SHEET_RENAME_PLAN.md`; AutoCAD only): renames the Sheet Title, Number or Layout name of many sheets of a sheet set at once.
+  Files: `HvacSheetRename.cs` (command, `SheetSetAccess` reads the set, `SheetRenameOperation` applies), `SheetRenameForm.cs` (dialog), `SheetSetCom.cs` (the Sheet
+  Set Manager COM interfaces declared by hand, IUnknown only, vtable order; `SmFactory` creates them from the ProgID `AcSmComponents.AcSmSheetSetMgr.24`),
+  `SheetRenameCore.cs` (AutoCAD-free: patterns, find / replace, checks, rename order, settings).
+  - Sheet sets: the ones open in the manager (`GetDatabaseEnumerator`); several: a combo box; none: the command asks for a `.dst` (file dialog, command line with
+    `FILEDIA` 0 or in test mode) and closes it again at the end. The SSM palette's own selection cannot be read by any API, so the dialog lists the sheets again
+    (SSM order, subsets as grey rows that cannot be selected; every sheet selected at the start).
+  - Dialog: field Sheet Title / Layout name / Number; "New value pattern" (literal text, `{n}` counter with Start / Step / Digits, `{n:3}` digits for that place,
+    `{title}` `{number}` `{layout}` the old values, `{{` `}}` braces; the counter follows the order of the selected rows in the list) or "Find / Replace" (plain, every
+    occurrence, match case on / off, ordinal). New value and Status update as the user types; red = not applied (empty, unchanged, Find not found, pattern error,
+    layout name: empty, a leading or trailing space, a control character, `< > / \ " : ; ? * | , =` and backquote, over 255 characters, "Model" in any case;
+    DWG missing, read-only, open in another program, not readable, the layout not in the DWG; a layout name the DWG already has or gets, case ignored, layouts not
+    in the selection counted), yellow = applied with a warning (a number another sheet has: the SSM allows it). Settings remembered in
+    `%APPDATA%\HvacAiCadAddin\HVACSHEETRENAME.settings`.
+  - Apply: `GetLockStatus` must be UnLocked (else nothing changes, the lock owner is named), the `.dst` is copied to `<name>.dst.<yyyyMMdd-HHmmss>.bak`, then one
+    `LockDb` ... `UnlockDb(commit)` around everything. Title / Number: `SetTitle` / `SetNumber` (the sheet's `GetName` follows by itself). Layout: per DWG, all
+    layouts of that DWG or none; a DWG open in the CAD is renamed in its document under `LockDocument` with undo recording off (a `U` would otherwise rename it back
+    in the drawing only) and NOT saved; a closed DWG is read with `OpenForReadAndWriteNoShare`, renamed through `LayoutManager` with it as the working database and
+    saved with `SaveAs(path, OriginalFileVersion)`; names that swap go through temporary names; only then the layout reference gets the new name (file and
+    handle stay). `UpdateInMemoryDwgHints` afterwards. Report: message box and command line ("Changed n, skipped m." with the reason of each skipped sheet,
+    the backup path, the open drawings to save). Not undoable with U. DWG files are never renamed.
+  - ZWCAD 2026: the command builds and says it is not supported (`ZwDST.dll` creates no Sheet Set Manager object; plan section 2).
+  - Test mode: settings from `HVACAI_TEST_SETTINGS\HVACSHEETRENAME.settings`, `HVACAI_TEST_SHEETS` (comma list of sheet numbers) selects the rows, the report only
+    on the command line and in `HVACAI_TEST_LOG`. No AI tool.
+  - Tests `SheetRenameTests` (`DuctCoreTests`, 107 checks per culture), headless `tests\SheetRenameAcad\run-tests.ps1` (accoreconsole, 7 scenarios, 62 checks,
+    25/12); manual T153-T155.
 - `HVACSTRETCH`: works in AutoCAD and (by hand) ZWCAD.
 
 ## `HVACSTRETCH` design decisions

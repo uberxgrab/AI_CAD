@@ -1787,3 +1787,29 @@ Hai tool mới của Copilot mở **bảng của bạn** trong CAD (Copilot khô
 
 - Các bước và mong đợi: (1) Chọn lẫn `4.5 kW`, `600 CMH`, `250 L/s`, `12.5`: mỗi đơn vị một tổng riêng, không quy đổi; tổng ghi ra là một MTEXT mỗi đơn vị một dòng. (2) `m3/h`, `m³/h`, `CMH` là một nhóm. (3) `1,200` là 1200; `1.200` và `1,2` là 1.2. (4) Chữ có hai số kèm đơn vị, `2x600 CMH`, `1 200 CMH`: bị bỏ qua và báo "(more than one number)". (5) Chữ của văn phòng khác (MTEXT có định dạng, gạch chân, font TCVN3): số đọc đúng. (6) Khoá layer của chữ: lệnh báo layer bị khoá, không hỏi điểm, không ghi gì.
 - Đã kiểm tự động: `SumTextTests` và các kịch bản `sumtext_units` (UCS xoay), `sumtext_none`.
+
+## Phần 33. `HVACSHEETRENAME`: đổi tên hàng loạt sheet của sheet set (25/12, chỉ AutoCAD)
+
+ZWCAD 2026 không hỗ trợ (máy chủ sheet set `ZwDST.dll` không cho add-in tạo Sheet Set Manager; `docs/SHEET_RENAME_PLAN.md` mục 2): trên ZWCAD lệnh chỉ báo "not supported". Làm trên BẢN SAO của một sheet set thật (copy cả thư mục `.dst` và các DWG).
+
+### T153. `HVACSHEETRENAME`: tên sheet, số sheet, bảng Sheet Set Manager cập nhật (AutoCAD 2023)
+- [ ] Đạt (AutoCAD)
+- Ghi chú:
+
+- Điều kiện: mở sheet set (bản sao) trong Sheet Set Manager (`SHEETSET`), có ít nhất một subset.
+- Các bước và mong đợi: (1) Gõ `HVACSHEETRENAME`: hộp thoại liệt kê sheet đúng thứ tự như bảng SSM, subset là dòng xám (không chọn được), cột Number / Sheet Title / Layout name / DWG file. Mở hai sheet set: chọn được trong ô "Sheet set". (2) Chọn dòng bằng bấm, Shift, Ctrl, Ctrl+A: cột New value và Status đổi ngay khi gõ. (3) Sheet Title, mẫu `{number} - {title}` rồi `Tầng {n}` (Digits 2, Start 1): giá trị mới đúng thứ tự các dòng đã chọn; mẫu `{abc}` báo "unknown placeholder" màu đỏ. (4) Apply: hộp báo "Changed n, skipped m", đường dẫn file `.dst.<ngày-giờ>.bak` có thật bên cạnh `.dst`; bảng SSM hiện tên mới NGAY (nếu chưa, đóng mở lại sheet set rồi ghi chú lại: đây là điều chưa kiểm được tự động). (5) Number, Find `M-` Replace `ME-`: chỉ số có `M-` đổi; trùng số với sheet khác thì dòng vàng "Warning" nhưng vẫn đổi. (6) Trường (field) SheetTitle / SheetNumber trong khung tên của DWG đang mở: cập nhật sau `REGEN` / `UPDATEFIELD`. (7) Không còn sheet set nào mở: lệnh hỏi file `.dst` (hộp chọn file), chạy xong thì sheet set đó đóng lại.
+- Đã kiểm tự động: `SheetRenameTests` (lõi) và `tests\SheetRenameAcad\run-tests.ps1` (accoreconsole: `title_pattern`, `number_selected_open`, `number_duplicate_warning`).
+
+### T154. `HVACSHEETRENAME`: tên layout trong DWG đang mở và DWG đóng (AutoCAD 2023)
+- [ ] Đạt (AutoCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) Mở MỘT DWG của sheet set, các DWG khác đóng. Layout name, Find `Layout` Replace `M`: dòng của layout trùng tên trong cùng DWG (kể cả layout không thuộc sheet set) đỏ "already has (or gets) a layout"; tên có `|`, `:`, khoảng trắng đầu / cuối, `Model` đỏ. (2) Apply: tab layout của DWG đang mở đổi tên ngay, bản vẽ CHƯA lưu (hộp báo nhắc lưu); DWG đóng được lưu lại (mở ra thấy tên mới, phiên bản file không đổi). (3) Trong SSM bấm đúp từng sheet đã đổi: mở đúng layout (liên kết không gãy). (4) `U` sau lệnh: tên layout trong bản vẽ đang mở KHÔNG quay lại (lệnh không ghi undo cho việc đổi tên, để khớp với `.dst`). (5) Hai layout cùng DWG đổi chéo tên (mẫu `{layout}` với Title tạm đặt thành tên của nhau, hoặc thứ tự Start / Step): đổi được qua tên tạm. (6) Mở hai DWG của sheet set cùng lúc, đổi layout của DWG không phải bản vẽ hiện hành: tab của nó cũng đổi.
+- Đã kiểm tự động: `tests\SheetRenameAcad\run-tests.ps1` (`layout_open_and_closed` gồm `UNDO 2`, `layout_swap`, `layout_duplicate`).
+
+### T155. `HVACSHEETRENAME`: DWG chỉ đọc, đang bị người khác mở, thiếu file, sheet set đang khoá (AutoCAD 2023)
+- [ ] Đạt (AutoCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) Đặt một DWG thuộc tính Read-only: dòng của nó đỏ "read-only", các dòng khác vẫn đổi. (2) Mở một DWG bằng AutoCAD thứ hai (hoặc người khác trên mạng): dòng đỏ "open in another program or by another user" hoặc, nếu vừa bị mở sau khi hộp thoại hiện, báo bị bỏ qua trong hộp kết quả. (3) Đổi tên / xoá một DWG: dòng đỏ "the DWG file is missing". (4) Sheet set đang được sửa trong SSM ở máy khác (bị khoá): Apply báo "nothing was changed: the sheet set is locked ..." và không đổi gì. (5) Sau mọi trường hợp: các sheet báo bỏ qua giữ tên cũ trong SSM và trong DWG.
+- Đã kiểm tự động: `layout_open_and_closed` (C.dwg chỉ đọc), `layout_locked` (B.dwg bị giữ không chia sẻ).

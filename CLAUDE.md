@@ -99,6 +99,7 @@ The add-in registers these commands in `cad_addin/src/`:
 | `HVACNORM` | Normalises pipes and single-line ducts of another office's drawing (layers, size tags). |
 | `HVACCOUNT` | Totals `Line`/`Polyline` lengths on layers starting with `!` and containing `x`. |
 | `HVACSUMTEXT` | Adds up the numbers of the selected TEXT / MTEXT per unit (also inside duct labels), lists the skipped ones and writes the total at a picked point in the look of the first text (manual T151-T152). |
+| `HVACSHEETRENAME` | Batch rename of the sheet titles, numbers or layout names of a sheet set open in the Sheet Set Manager (pattern with `{n}` or find / replace; `.dst` backed up; AutoCAD only, ZWCAD 2026 says not supported; `docs/SHEET_RENAME_PLAN.md`, manual T153-T155). |
 | `HVACDUCT` | Draws duct runs as dynamic blocks with generated elbows/transitions/taps (polylines tagged `HVACAI_FITTING`). |
 | `HVACDUCTALIGN` | Revit-style Align of duct edges; joins coaxial ducts, taps at right-angle faces. |
 | `HVACPIPESIZE` | Finds a pipe run from a picked line and moves it to a type/size layer by cutting curves. |
@@ -157,6 +158,7 @@ manually. Counts and history: `docs/TESTING.md` ("Latest counts").
    - `docs/UNIT_BACKGAP_PLAN.md` (back-to-back row gap `gap_back_mm`, hideable HVACLOADUNITS columns, total unit kW): B1-B5 done; left: run scenarios `units_ducted_rows_back_gap`, `units_ducted_rows_face_gap`, `units_cassette_rows_back_gap`, `loadunits_set_gap_back` on machine Admin (host brief regenerated 10/12); manual T118-T124.
    - `docs/POWER_CROSS_PLAN.md` (power wire: T end of two facing units, facing units up to `cross_tolerance_mm` 300 apart meet at one cross in every draft mode): W1-W3 done 14/12; merged with Admin's 13/12 work on 14/12 (FCU-CES manual test renumbered T140); left: scenarios + regenerate `routedraft` / `bridge_routes` expectations (Corridor power trees changed) and ZWCAD build on machine Admin; manual T138-T139.
    - `docs/POWER_BENT_PLAN.md` (power wire hook along a bent branch, `BentHookPoints`): B1-B3 done 14/12 (B4 dropped; scenarios `powerwire`, `powerwire_bent` pass on both CADs); left: manual T141.
+   - `docs/SHEET_RENAME_PLAN.md` (`HVACSHEETRENAME`, batch rename of sheet set sheets): S0-S2 done 25/12 on AutoCAD (COM server declared by hand in `SheetSetCom.cs`, works in accoreconsole; ZWCAD 2026 has no usable sheet set server, the command says so); core and headless tests pass; left: manual T153-T155 (SSM palette refresh not checked automatically).
 4. Define a common MEP object/quantity schema before expanding takeoff. Replace the placeholder W/m² values when the user sends
    their table. Establish labelled drawing-error examples before adding AI prediction.
 

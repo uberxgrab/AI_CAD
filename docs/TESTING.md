@@ -17,6 +17,14 @@ policy; read this file when you work on tests, on ZWCAD, or when a suite result 
     `HVACDUCTALIGN` on copies of the template, run by `run-tests.ps1`. It links the
     duct sources from `cad_addin/src/` and references only `acdbmgd`/`accoremgd`.
     `tests/PipeAcadTests` is planned but not written.
+  - `tests/SheetRenameAcad/` (25/12, `docs/SHEET_RENAME_PLAN.md`): headless `accoreconsole` tests of `HVACSHEETRENAME`.
+    `run-tests.ps1 [-Scenario a,b] [-AcadDir ...]`: per scenario one process builds a sample sheet set (3 DWGs + `Set.dst`,
+    made through the Sheet Set Manager COM server, `SRTESTBUILD`), one runs the production add-in in test mode
+    (`HVACAI_TEST_SETTINGS\HVACSHEETRENAME.settings`, `HVACAI_TEST_SHEETS`) and checks what it sees (`SRTESTAFTER`: sets open,
+    layouts of the open drawing, also after `_.UNDO 2`), one reopens it all from disk (`SRTESTCHECK`: values, order, DWG layouts,
+    link of each layout reference to the layout at its handle, backups). 7 scenarios, 62 checks (25/12, AutoCAD 2023). `Spike.cs`
+    holds the S0 spike commands. `tests/Zw/ZwSheetRenameTests` builds the same files for ZWCAD (spike only: ZWCAD 2026 has no
+    usable sheet set server). Core checks: `tests/DuctCoreTests/SheetRenameTests.cs`.
   - `tests/NormCoreTests/`: C# console tests for the `HVACNORM` core (`norm_fixture.json`
     is a real `mep_normalize.py` result of the Python test fixture; regenerate it when the
     contract changes). `tests/NormCoreTests/Acad/run-tests.ps1` runs the whole pipeline
