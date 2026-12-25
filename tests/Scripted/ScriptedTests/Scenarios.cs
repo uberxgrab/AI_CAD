@@ -664,6 +664,15 @@ namespace ScriptedTests
             new Scenario { Name = "sumtext", Build = BuildSumText },
             new Scenario { Name = "sumtext_units", Build = BuildSumTextUnits },
             new Scenario { Name = "sumtext_none", Build = BuildSumTextNone },
+
+            // HVACCOPYTOLAYOUTS (docs/COPY_LAYOUTS_PLAN.md, 25/12): four paper space layouts (LayoutScenarios.cs); the drawing as built, the copy through
+            // the dialog (defaults), run twice, undone with one U, only the pickfirst objects, and source / targets from HVACAI_TEST_LAYOUTS.
+            new Scenario { Name = "copylayouts_built", Build = LayoutScenarios.Build },
+            new Scenario { Name = "copylayouts", Build = LayoutScenarios.Build },
+            new Scenario { Name = "copylayouts_twice", Build = LayoutScenarios.Build },
+            new Scenario { Name = "copylayouts_undo", Build = LayoutScenarios.Build },
+            new Scenario { Name = "copylayouts_selected", Build = LayoutScenarios.Build },
+            new Scenario { Name = "copylayouts_env", Build = LayoutScenarios.Build },
         };
 
         // 600 + 1200 + 600 + 300 + 900 + 0.5 = 3600.5 CMH in six texts of one look; the five texts on A-TEXT (first and last in the drawing) are skipped.

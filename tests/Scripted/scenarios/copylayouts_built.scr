@@ -1,0 +1,4 @@
+; The HVACCOPYTOLAYOUTS drawing as built (LayoutScenarios.cs), with P1 made current and Model current again like the other copylayouts
+; scenarios: copylayouts_undo must equal it.
+(setvar "CTAB" "P1")
+(setvar "CTAB" "Model")

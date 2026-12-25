@@ -1,0 +1,15 @@
+; HVACCOPYTOLAYOUTS with HVACAI_TEST_LAYOUTS (copylayouts_env.env): source P3 (not the current layout P1), targets P4 and P2. P3's text is copied,
+; its clipped viewport and the circle that clips it are not; P2 loses its text and the line on the locked layer; P1 is not touched.
+(defun hvt-mark (txt ok) (entmake (list (quote (0 . "TEXT")) (quote (8 . "0")) (quote (10 0.0 -9000.0 0.0)) (quote (40 . 200.0)) (cons 1 (strcat txt (if ok ": yes" ": no"))))))
+(defun hvt-n (lay typ / s) (if (setq s (ssget "_X" (list (cons 0 typ) (cons 410 lay)))) (sslength s) 0))
+(defun hvt-vps () (mapcar (quote (lambda (l) (hvt-n l "VIEWPORT"))) (list "P1" "P2" "P3" "P4")))
+(defun hvt-flag (name bit) (= bit (logand bit (cdr (assoc 70 (tblsearch "LAYER" name))))))
+(setvar "CTAB" "P1")
+(setq hvt-before (hvt-vps))
+HVACCOPYTOLAYOUTS
+(setq hvt-kept (equal hvt-before (hvt-vps)))
+(setvar "CTAB" "Model")
+(hvt-mark "viewports kept" hvt-kept)
+(hvt-mark "PS-LOCK stays locked" (hvt-flag "PS-LOCK" 4))
+(hvt-mark "PS-FROZEN stays frozen" (hvt-flag "PS-FROZEN" 1))
+(hvt-mark "PS-FROZEN stays off" (minusp (cdr (assoc 62 (tblsearch "LAYER" "PS-FROZEN")))))

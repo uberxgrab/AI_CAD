@@ -1,0 +1,770 @@
+{
+ "scenario": "copylayouts",
+ "about": "HVACCOPYTOLAYOUTS from the current layout P1 through the dialog with its defaults (docs/COPY_LAYOUTS_PLAN.md): targets P2, P3, P4 lose every object but their viewports and the clip boundary of P3's viewport, then get the nine objects of P1 at the same place, with the attribute value S-01, the objects of the locked and frozen layers too, in P1's draw order above what the target keeps; no viewport and no clip boundary of P1 is copied, P1 is unchanged, the copies of the grouped circles are in no group, the layers stay locked / frozen / off.",
+ "checks": [
+  {
+   "name": "mark: viewports kept",
+   "where": {
+    "type": "TEXT",
+    "layer": "0",
+    "text": "viewports kept: yes",
+    "layout": null
+   },
+   "count": 1
+  },
+  {
+   "name": "mark: PS-LOCK stays locked",
+   "where": {
+    "type": "TEXT",
+    "layer": "0",
+    "text": "PS-LOCK stays locked: yes",
+    "layout": null
+   },
+   "count": 1
+  },
+  {
+   "name": "mark: PS-FROZEN stays frozen",
+   "where": {
+    "type": "TEXT",
+    "layer": "0",
+    "text": "PS-FROZEN stays frozen: yes",
+    "layout": null
+   },
+   "count": 1
+  },
+  {
+   "name": "mark: PS-FROZEN stays off",
+   "where": {
+    "type": "TEXT",
+    "layer": "0",
+    "text": "PS-FROZEN stays off: yes",
+    "layout": null
+   },
+   "count": 1
+  },
+  {
+   "name": "P1 unchanged: 10 objects",
+   "where": {
+    "layout": "P1",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 10
+  },
+  {
+   "name": "P1 unchanged: 3 viewports",
+   "where": {
+    "layout": "P1",
+    "type": "VIEWPORT"
+   },
+   "count": 3
+  },
+  {
+   "name": "P1 unchanged: the solid at the bottom",
+   "where": {
+    "layout": "P1",
+    "type": "Solid",
+    "order": 0
+   },
+   "count": 1
+  },
+  {
+   "name": "P1 unchanged: the clip polyline",
+   "where": {
+    "layout": "P1",
+    "type": "LWPOLYLINE",
+    "layer": "PS-VPCLIP",
+    "order": 11
+   },
+   "count": 1
+  },
+  {
+   "name": "P1 unchanged: the clipped viewport",
+   "where": {
+    "layout": "P1",
+    "type": "VIEWPORT",
+    "center": [
+     410,
+     130
+    ],
+    "clip": true,
+    "clipby": "LWPOLYLINE"
+   },
+   "count": 1
+  },
+  {
+   "name": "P1 unchanged: the block with S-01",
+   "where": {
+    "layout": "P1",
+    "type": "INSERT",
+    "block": "TITLEBLK",
+    "attributes": {
+     "SHEET": "S-01"
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "the group holds the two P1 circles only",
+   "where": {
+    "type": "GROUP",
+    "name": "PSGROUP",
+    "members": [
+     "P1",
+     "P1"
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "no other group",
+   "where": {
+    "type": "GROUP"
+   },
+   "count": 1
+  },
+  {
+   "name": "P2: the solid copied, bottom of the copies",
+   "where": {
+    "layout": "P2",
+    "type": "Solid",
+    "layer": "PS-TEXT",
+    "order": 2
+   },
+   "count": 1
+  },
+  {
+   "name": "P2: line",
+   "where": {
+    "layout": "P2",
+    "type": "LINE",
+    "layer": "PS-TEXT",
+    "line": [
+     10,
+     10,
+     200,
+     10
+    ],
+    "order": 3
+   },
+   "count": 1
+  },
+  {
+   "name": "P2: text",
+   "where": {
+    "layout": "P2",
+    "type": "TEXT",
+    "layer": "PS-TEXT",
+    "text": "SHEET TITLE",
+    "pos": [
+     20,
+     20
+    ],
+    "height": 5,
+    "order": 4
+   },
+   "count": 1
+  },
+  {
+   "name": "P2: block with the attribute value of the source",
+   "where": {
+    "layout": "P2",
+    "type": "INSERT",
+    "block": "TITLEBLK",
+    "pos": [
+     250,
+     10,
+     0
+    ],
+    "attributes": {
+     "SHEET": "S-01"
+    },
+    "order": 5
+   },
+   "count": 1
+  },
+  {
+   "name": "P2: line of the locked layer",
+   "where": {
+    "layout": "P2",
+    "type": "LINE",
+    "layer": "PS-LOCK",
+    "line": [
+     10,
+     30,
+     200,
+     30
+    ],
+    "order": 6
+   },
+   "count": 1
+  },
+  {
+   "name": "P2: line of the frozen layer",
+   "where": {
+    "layout": "P2",
+    "type": "LINE",
+    "layer": "PS-FROZEN",
+    "line": [
+     10,
+     40,
+     200,
+     40
+    ],
+    "order": 7
+   },
+   "count": 1
+  },
+  {
+   "name": "P2: MTEXT with the CTAB field, [run-derived] cached value P1 until the layout is regenerated",
+   "where": {
+    "layout": "P2",
+    "type": "MTEXT",
+    "fields": true,
+    "text": "P1",
+    "order": 8
+   },
+   "count": 1
+  },
+  {
+   "name": "P2: the two circles, on top, in no group",
+   "where": {
+    "layout": "P2",
+    "type": "CIRCLE",
+    "layer": "PS-TEXT",
+    "groups": null
+   },
+   "count": 2
+  },
+  {
+   "name": "P2: circle 100,100 above the MTEXT",
+   "where": {
+    "layout": "P2",
+    "type": "CIRCLE",
+    "center": [
+     100,
+     100
+    ],
+    "order": 9
+   },
+   "count": 1
+  },
+  {
+   "name": "P2: circle 120,100 on top",
+   "where": {
+    "layout": "P2",
+    "type": "CIRCLE",
+    "center": [
+     120,
+     100
+    ],
+    "order": 10
+   },
+   "count": 1
+  },
+  {
+   "name": "P2: no source viewport copied",
+   "where": {
+    "layout": "P2",
+    "type": "VIEWPORT",
+    "size": [
+     100,
+     80
+    ]
+   },
+   "count": 0
+  },
+  {
+   "name": "P2: the clipped source viewport not copied",
+   "where": {
+    "layout": "P2",
+    "type": "VIEWPORT",
+    "center": [
+     410,
+     130
+    ]
+   },
+   "count": 0
+  },
+  {
+   "name": "P2: the clip polyline not copied",
+   "where": {
+    "layout": "P2",
+    "type": "LWPOLYLINE"
+   },
+   "count": 0
+  },
+  {
+   "name": "P2: objects = 9 copies + kept boundary",
+   "where": {
+    "layout": "P2",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 9
+  },
+  {
+   "name": "P2: viewports as built",
+   "where": {
+    "layout": "P2",
+    "type": "VIEWPORT"
+   },
+   "count": 2
+  },
+  {
+   "name": "P3: the solid copied, bottom of the copies",
+   "where": {
+    "layout": "P3",
+    "type": "Solid",
+    "layer": "PS-TEXT",
+    "order": 3
+   },
+   "count": 1
+  },
+  {
+   "name": "P3: line",
+   "where": {
+    "layout": "P3",
+    "type": "LINE",
+    "layer": "PS-TEXT",
+    "line": [
+     10,
+     10,
+     200,
+     10
+    ],
+    "order": 4
+   },
+   "count": 1
+  },
+  {
+   "name": "P3: text",
+   "where": {
+    "layout": "P3",
+    "type": "TEXT",
+    "layer": "PS-TEXT",
+    "text": "SHEET TITLE",
+    "pos": [
+     20,
+     20
+    ],
+    "height": 5,
+    "order": 5
+   },
+   "count": 1
+  },
+  {
+   "name": "P3: block with the attribute value of the source",
+   "where": {
+    "layout": "P3",
+    "type": "INSERT",
+    "block": "TITLEBLK",
+    "pos": [
+     250,
+     10,
+     0
+    ],
+    "attributes": {
+     "SHEET": "S-01"
+    },
+    "order": 6
+   },
+   "count": 1
+  },
+  {
+   "name": "P3: line of the locked layer",
+   "where": {
+    "layout": "P3",
+    "type": "LINE",
+    "layer": "PS-LOCK",
+    "line": [
+     10,
+     30,
+     200,
+     30
+    ],
+    "order": 7
+   },
+   "count": 1
+  },
+  {
+   "name": "P3: line of the frozen layer",
+   "where": {
+    "layout": "P3",
+    "type": "LINE",
+    "layer": "PS-FROZEN",
+    "line": [
+     10,
+     40,
+     200,
+     40
+    ],
+    "order": 8
+   },
+   "count": 1
+  },
+  {
+   "name": "P3: MTEXT with the CTAB field, [run-derived] cached value P1 until the layout is regenerated",
+   "where": {
+    "layout": "P3",
+    "type": "MTEXT",
+    "fields": true,
+    "text": "P1",
+    "order": 9
+   },
+   "count": 1
+  },
+  {
+   "name": "P3: the two circles, on top, in no group",
+   "where": {
+    "layout": "P3",
+    "type": "CIRCLE",
+    "layer": "PS-TEXT",
+    "groups": null
+   },
+   "count": 2
+  },
+  {
+   "name": "P3: circle 100,100 above the MTEXT",
+   "where": {
+    "layout": "P3",
+    "type": "CIRCLE",
+    "center": [
+     100,
+     100
+    ],
+    "order": 10
+   },
+   "count": 1
+  },
+  {
+   "name": "P3: circle 120,100 on top",
+   "where": {
+    "layout": "P3",
+    "type": "CIRCLE",
+    "center": [
+     120,
+     100
+    ],
+    "order": 11
+   },
+   "count": 1
+  },
+  {
+   "name": "P3: no source viewport copied",
+   "where": {
+    "layout": "P3",
+    "type": "VIEWPORT",
+    "size": [
+     100,
+     80
+    ]
+   },
+   "count": 0
+  },
+  {
+   "name": "P3: the clipped source viewport not copied",
+   "where": {
+    "layout": "P3",
+    "type": "VIEWPORT",
+    "center": [
+     410,
+     130
+    ]
+   },
+   "count": 0
+  },
+  {
+   "name": "P3: the clip polyline not copied",
+   "where": {
+    "layout": "P3",
+    "type": "LWPOLYLINE"
+   },
+   "count": 0
+  },
+  {
+   "name": "P3: objects = 9 copies + kept boundary",
+   "where": {
+    "layout": "P3",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 10
+  },
+  {
+   "name": "P3: viewports as built",
+   "where": {
+    "layout": "P3",
+    "type": "VIEWPORT"
+   },
+   "count": 2
+  },
+  {
+   "name": "P4: the solid copied, bottom of the copies",
+   "where": {
+    "layout": "P4",
+    "type": "Solid",
+    "layer": "PS-TEXT",
+    "order": 1
+   },
+   "count": 1
+  },
+  {
+   "name": "P4: line",
+   "where": {
+    "layout": "P4",
+    "type": "LINE",
+    "layer": "PS-TEXT",
+    "line": [
+     10,
+     10,
+     200,
+     10
+    ],
+    "order": 2
+   },
+   "count": 1
+  },
+  {
+   "name": "P4: text",
+   "where": {
+    "layout": "P4",
+    "type": "TEXT",
+    "layer": "PS-TEXT",
+    "text": "SHEET TITLE",
+    "pos": [
+     20,
+     20
+    ],
+    "height": 5,
+    "order": 3
+   },
+   "count": 1
+  },
+  {
+   "name": "P4: block with the attribute value of the source",
+   "where": {
+    "layout": "P4",
+    "type": "INSERT",
+    "block": "TITLEBLK",
+    "pos": [
+     250,
+     10,
+     0
+    ],
+    "attributes": {
+     "SHEET": "S-01"
+    },
+    "order": 4
+   },
+   "count": 1
+  },
+  {
+   "name": "P4: line of the locked layer",
+   "where": {
+    "layout": "P4",
+    "type": "LINE",
+    "layer": "PS-LOCK",
+    "line": [
+     10,
+     30,
+     200,
+     30
+    ],
+    "order": 5
+   },
+   "count": 1
+  },
+  {
+   "name": "P4: line of the frozen layer",
+   "where": {
+    "layout": "P4",
+    "type": "LINE",
+    "layer": "PS-FROZEN",
+    "line": [
+     10,
+     40,
+     200,
+     40
+    ],
+    "order": 6
+   },
+   "count": 1
+  },
+  {
+   "name": "P4: MTEXT with the CTAB field, [run-derived] cached value P1 until the layout is regenerated",
+   "where": {
+    "layout": "P4",
+    "type": "MTEXT",
+    "fields": true,
+    "text": "P1",
+    "order": 7
+   },
+   "count": 1
+  },
+  {
+   "name": "P4: the two circles, on top, in no group",
+   "where": {
+    "layout": "P4",
+    "type": "CIRCLE",
+    "layer": "PS-TEXT",
+    "groups": null
+   },
+   "count": 2
+  },
+  {
+   "name": "P4: circle 100,100 above the MTEXT",
+   "where": {
+    "layout": "P4",
+    "type": "CIRCLE",
+    "center": [
+     100,
+     100
+    ],
+    "order": 8
+   },
+   "count": 1
+  },
+  {
+   "name": "P4: circle 120,100 on top",
+   "where": {
+    "layout": "P4",
+    "type": "CIRCLE",
+    "center": [
+     120,
+     100
+    ],
+    "order": 9
+   },
+   "count": 1
+  },
+  {
+   "name": "P4: no source viewport copied",
+   "where": {
+    "layout": "P4",
+    "type": "VIEWPORT",
+    "size": [
+     100,
+     80
+    ]
+   },
+   "count": 0
+  },
+  {
+   "name": "P4: the clipped source viewport not copied",
+   "where": {
+    "layout": "P4",
+    "type": "VIEWPORT",
+    "center": [
+     410,
+     130
+    ]
+   },
+   "count": 0
+  },
+  {
+   "name": "P4: the clip polyline not copied",
+   "where": {
+    "layout": "P4",
+    "type": "LWPOLYLINE"
+   },
+   "count": 0
+  },
+  {
+   "name": "P4: objects = 9 copies + kept boundary",
+   "where": {
+    "layout": "P4",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 9
+  },
+  {
+   "name": "P4: viewports as built",
+   "where": {
+    "layout": "P4",
+    "type": "VIEWPORT"
+   },
+   "count": 1
+  },
+  {
+   "name": "P2: its text erased",
+   "where": {
+    "layout": "P2",
+    "text": "OLD P2"
+   },
+   "count": 0
+  },
+  {
+   "name": "P2: its line on the locked layer erased",
+   "where": {
+    "layout": "P2",
+    "type": "LINE",
+    "line": [
+     0,
+     0,
+     50,
+     50
+    ]
+   },
+   "count": 0
+  },
+  {
+   "name": "P2: its viewport kept",
+   "where": {
+    "layout": "P2",
+    "type": "VIEWPORT",
+    "center": [
+     100,
+     100
+    ],
+    "size": [
+     50,
+     50
+    ],
+    "order": 1
+   },
+   "count": 1
+  },
+  {
+   "name": "P3: its text erased",
+   "where": {
+    "layout": "P3",
+    "text": "OLD P3"
+   },
+   "count": 0
+  },
+  {
+   "name": "P3: its clipped viewport kept",
+   "where": {
+    "layout": "P3",
+    "type": "VIEWPORT",
+    "center": [
+     200,
+     200
+    ],
+    "clip": true,
+    "clipby": "CIRCLE"
+   },
+   "count": 1
+  },
+  {
+   "name": "P3: the circle that clips it kept",
+   "where": {
+    "layout": "P3",
+    "type": "CIRCLE",
+    "layer": "PS-VPCLIP",
+    "center": [
+     200,
+     200
+    ],
+    "radius": 30
+   },
+   "count": 1
+  },
+  {
+   "name": "model space: only the marks",
+   "where": {
+    "layout": null,
+    "type": "TEXT"
+   },
+   "count": 4
+  }
+ ]
+}

@@ -1,0 +1,6 @@
+; HVACCOPYTOLAYOUTS then one U: the erases and the copies of every layout go, the drawing equals copylayouts_built. U follows the command at once
+; (on ZWCAD a LISP line between them is an undo step of its own).
+(setvar "CTAB" "P1")
+HVACCOPYTOLAYOUTS
+_.U
+(setvar "CTAB" "Model")

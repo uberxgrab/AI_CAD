@@ -1,0 +1,63 @@
+{
+ "scenario": "copylayouts_twice",
+ "about": "HVACCOPYTOLAYOUTS twice: the second run erases the first copies, so the drawing is identical to copylayouts (no doubling).",
+ "same_as": "copylayouts",
+ "checks": [
+  {
+   "name": "mark: viewports kept",
+   "where": {
+    "type": "TEXT",
+    "layer": "0",
+    "text": "viewports kept: yes",
+    "layout": null
+   },
+   "count": 1
+  },
+  {
+   "name": "mark: PS-LOCK stays locked",
+   "where": {
+    "type": "TEXT",
+    "layer": "0",
+    "text": "PS-LOCK stays locked: yes",
+    "layout": null
+   },
+   "count": 1
+  },
+  {
+   "name": "mark: PS-FROZEN stays frozen",
+   "where": {
+    "type": "TEXT",
+    "layer": "0",
+    "text": "PS-FROZEN stays frozen: yes",
+    "layout": null
+   },
+   "count": 1
+  },
+  {
+   "name": "mark: PS-FROZEN stays off",
+   "where": {
+    "type": "TEXT",
+    "layer": "0",
+    "text": "PS-FROZEN stays off: yes",
+    "layout": null
+   },
+   "count": 1
+  },
+  {
+   "name": "P2: one copy of the text",
+   "where": {
+    "layout": "P2",
+    "text": "SHEET TITLE"
+   },
+   "count": 1
+  },
+  {
+   "name": "P4: nine objects",
+   "where": {
+    "layout": "P4",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 9
+  }
+ ]
+}

@@ -1,0 +1,161 @@
+{
+ "scenario": "copylayouts_built",
+ "about": "The HVACCOPYTOLAYOUTS drawing as built (tests/Scripted/ScriptedTests/LayoutScenarios.cs), paper space dumped: four layouts P1..P4, P1 the source with nine objects to copy, three viewports and one clip polyline. copylayouts_undo must equal it.",
+ "checks": [
+  {
+   "name": "P1 unchanged: 10 objects",
+   "where": {
+    "layout": "P1",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 10
+  },
+  {
+   "name": "P1 unchanged: 3 viewports",
+   "where": {
+    "layout": "P1",
+    "type": "VIEWPORT"
+   },
+   "count": 3
+  },
+  {
+   "name": "P1 unchanged: the solid at the bottom",
+   "where": {
+    "layout": "P1",
+    "type": "Solid",
+    "order": 0
+   },
+   "count": 1
+  },
+  {
+   "name": "P1 unchanged: the clip polyline",
+   "where": {
+    "layout": "P1",
+    "type": "LWPOLYLINE",
+    "layer": "PS-VPCLIP",
+    "order": 11
+   },
+   "count": 1
+  },
+  {
+   "name": "P1 unchanged: the clipped viewport",
+   "where": {
+    "layout": "P1",
+    "type": "VIEWPORT",
+    "center": [
+     410,
+     130
+    ],
+    "clip": true,
+    "clipby": "LWPOLYLINE"
+   },
+   "count": 1
+  },
+  {
+   "name": "P1 unchanged: the block with S-01",
+   "where": {
+    "layout": "P1",
+    "type": "INSERT",
+    "block": "TITLEBLK",
+    "attributes": {
+     "SHEET": "S-01"
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "the group holds the two P1 circles only",
+   "where": {
+    "type": "GROUP",
+    "name": "PSGROUP",
+    "members": [
+     "P1",
+     "P1"
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "no other group",
+   "where": {
+    "type": "GROUP"
+   },
+   "count": 1
+  },
+  {
+   "name": "P1: the CTAB field reads P1",
+   "where": {
+    "layout": "P1",
+    "type": "MTEXT",
+    "fields": true,
+    "text": "P1"
+   },
+   "count": 1
+  },
+  {
+   "name": "P1: the two circles are in a group",
+   "where": {
+    "layout": "P1",
+    "type": "CIRCLE",
+    "groups": 1
+   },
+   "count": 2
+  },
+  {
+   "name": "P2 as built: text, line on the locked layer",
+   "where": {
+    "layout": "P2",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 2
+  },
+  {
+   "name": "P2 as built: own viewport + paper space viewport",
+   "where": {
+    "layout": "P2",
+    "type": "VIEWPORT"
+   },
+   "count": 2
+  },
+  {
+   "name": "P2 as built: the old text",
+   "where": {
+    "layout": "P2",
+    "type": "TEXT",
+    "text": "OLD P2"
+   },
+   "count": 1
+  },
+  {
+   "name": "P3 as built: text, clip circle",
+   "where": {
+    "layout": "P3",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 2
+  },
+  {
+   "name": "P3 as built: clipped viewport + paper space viewport",
+   "where": {
+    "layout": "P3",
+    "type": "VIEWPORT"
+   },
+   "count": 2
+  },
+  {
+   "name": "P4 as built: only the paper space viewport",
+   "where": {
+    "layout": "P4"
+   },
+   "count": 1
+  },
+  {
+   "name": "model space empty",
+   "where": {
+    "layout": null,
+    "type": "re:^(?!GROUP$)"
+   },
+   "count": 0
+  }
+ ]
+}

@@ -1,0 +1,17 @@
+; HVACCOPYTOLAYOUTS with a pickfirst selection on P1: the texts, the block and the two viewports (TEXT, INSERT, VIEWPORT). The dialog's default
+; is then "Only the selected objects": P2, P3, P4 get the text and the block only (the viewports are skipped), and still lose their own objects.
+(defun hvt-mark (txt ok) (entmake (list (quote (0 . "TEXT")) (quote (8 . "0")) (quote (10 0.0 -9000.0 0.0)) (quote (40 . 200.0)) (cons 1 (strcat txt (if ok ": yes" ": no"))))))
+(defun hvt-n (lay typ / s) (if (setq s (ssget "_X" (list (cons 0 typ) (cons 410 lay)))) (sslength s) 0))
+(defun hvt-vps () (mapcar (quote (lambda (l) (hvt-n l "VIEWPORT"))) (list "P1" "P2" "P3" "P4")))
+(defun hvt-flag (name bit) (= bit (logand bit (cdr (assoc 70 (tblsearch "LAYER" name))))))
+(setvar "PICKFIRST" 1)
+(setvar "CTAB" "P1")
+(setq hvt-before (hvt-vps))
+(sssetfirst nil (ssget "_X" (list (cons 410 "P1") (cons 0 "TEXT,INSERT,VIEWPORT"))))
+HVACCOPYTOLAYOUTS
+(setq hvt-kept (equal hvt-before (hvt-vps)))
+(setvar "CTAB" "Model")
+(hvt-mark "viewports kept" hvt-kept)
+(hvt-mark "PS-LOCK stays locked" (hvt-flag "PS-LOCK" 4))
+(hvt-mark "PS-FROZEN stays frozen" (hvt-flag "PS-FROZEN" 1))
+(hvt-mark "PS-FROZEN stays off" (minusp (cdr (assoc 62 (tblsearch "LAYER" "PS-FROZEN")))))

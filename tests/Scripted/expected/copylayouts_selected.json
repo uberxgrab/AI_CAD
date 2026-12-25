@@ -1,0 +1,318 @@
+{
+ "scenario": "copylayouts_selected",
+ "about": "HVACCOPYTOLAYOUTS with a pickfirst selection on P1 (TEXT, INSERT and VIEWPORT): the dialog offers and ticks 'Only the selected objects', so P2, P3, P4 get the text and the block only (the selected viewports are skipped) after losing their own objects.",
+ "checks": [
+  {
+   "name": "mark: viewports kept",
+   "where": {
+    "type": "TEXT",
+    "layer": "0",
+    "text": "viewports kept: yes",
+    "layout": null
+   },
+   "count": 1
+  },
+  {
+   "name": "mark: PS-LOCK stays locked",
+   "where": {
+    "type": "TEXT",
+    "layer": "0",
+    "text": "PS-LOCK stays locked: yes",
+    "layout": null
+   },
+   "count": 1
+  },
+  {
+   "name": "mark: PS-FROZEN stays frozen",
+   "where": {
+    "type": "TEXT",
+    "layer": "0",
+    "text": "PS-FROZEN stays frozen: yes",
+    "layout": null
+   },
+   "count": 1
+  },
+  {
+   "name": "mark: PS-FROZEN stays off",
+   "where": {
+    "type": "TEXT",
+    "layer": "0",
+    "text": "PS-FROZEN stays off: yes",
+    "layout": null
+   },
+   "count": 1
+  },
+  {
+   "name": "P1 unchanged: 10 objects",
+   "where": {
+    "layout": "P1",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 10
+  },
+  {
+   "name": "P1 unchanged: 3 viewports",
+   "where": {
+    "layout": "P1",
+    "type": "VIEWPORT"
+   },
+   "count": 3
+  },
+  {
+   "name": "P1 unchanged: the solid at the bottom",
+   "where": {
+    "layout": "P1",
+    "type": "Solid",
+    "order": 0
+   },
+   "count": 1
+  },
+  {
+   "name": "P1 unchanged: the clip polyline",
+   "where": {
+    "layout": "P1",
+    "type": "LWPOLYLINE",
+    "layer": "PS-VPCLIP",
+    "order": 11
+   },
+   "count": 1
+  },
+  {
+   "name": "P1 unchanged: the clipped viewport",
+   "where": {
+    "layout": "P1",
+    "type": "VIEWPORT",
+    "center": [
+     410,
+     130
+    ],
+    "clip": true,
+    "clipby": "LWPOLYLINE"
+   },
+   "count": 1
+  },
+  {
+   "name": "P1 unchanged: the block with S-01",
+   "where": {
+    "layout": "P1",
+    "type": "INSERT",
+    "block": "TITLEBLK",
+    "attributes": {
+     "SHEET": "S-01"
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "the group holds the two P1 circles only",
+   "where": {
+    "type": "GROUP",
+    "name": "PSGROUP",
+    "members": [
+     "P1",
+     "P1"
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "no other group",
+   "where": {
+    "type": "GROUP"
+   },
+   "count": 1
+  },
+  {
+   "name": "P2: its text erased",
+   "where": {
+    "layout": "P2",
+    "text": "OLD P2"
+   },
+   "count": 0
+  },
+  {
+   "name": "P2: its line on the locked layer erased",
+   "where": {
+    "layout": "P2",
+    "type": "LINE",
+    "line": [
+     0,
+     0,
+     50,
+     50
+    ]
+   },
+   "count": 0
+  },
+  {
+   "name": "P2: its viewport kept",
+   "where": {
+    "layout": "P2",
+    "type": "VIEWPORT",
+    "center": [
+     100,
+     100
+    ],
+    "size": [
+     50,
+     50
+    ],
+    "order": 1
+   },
+   "count": 1
+  },
+  {
+   "name": "P3: its text erased",
+   "where": {
+    "layout": "P3",
+    "text": "OLD P3"
+   },
+   "count": 0
+  },
+  {
+   "name": "P3: its clipped viewport kept",
+   "where": {
+    "layout": "P3",
+    "type": "VIEWPORT",
+    "center": [
+     200,
+     200
+    ],
+    "clip": true,
+    "clipby": "CIRCLE"
+   },
+   "count": 1
+  },
+  {
+   "name": "P3: the circle that clips it kept",
+   "where": {
+    "layout": "P3",
+    "type": "CIRCLE",
+    "layer": "PS-VPCLIP",
+    "center": [
+     200,
+     200
+    ],
+    "radius": 30
+   },
+   "count": 1
+  },
+  {
+   "name": "P2: the selected text, bottom of the copies",
+   "where": {
+    "layout": "P2",
+    "type": "TEXT",
+    "text": "SHEET TITLE",
+    "order": 2
+   },
+   "count": 1
+  },
+  {
+   "name": "P2: the selected block above it",
+   "where": {
+    "layout": "P2",
+    "type": "INSERT",
+    "block": "TITLEBLK",
+    "attributes": {
+     "SHEET": "S-01"
+    },
+    "order": 3
+   },
+   "count": 1
+  },
+  {
+   "name": "P2: nothing else copied",
+   "where": {
+    "layout": "P2",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 2
+  },
+  {
+   "name": "P2: the selected viewports not copied",
+   "where": {
+    "layout": "P2",
+    "type": "VIEWPORT"
+   },
+   "count": 2
+  },
+  {
+   "name": "P3: the selected text, bottom of the copies",
+   "where": {
+    "layout": "P3",
+    "type": "TEXT",
+    "text": "SHEET TITLE",
+    "order": 3
+   },
+   "count": 1
+  },
+  {
+   "name": "P3: the selected block above it",
+   "where": {
+    "layout": "P3",
+    "type": "INSERT",
+    "block": "TITLEBLK",
+    "attributes": {
+     "SHEET": "S-01"
+    },
+    "order": 4
+   },
+   "count": 1
+  },
+  {
+   "name": "P3: nothing else copied",
+   "where": {
+    "layout": "P3",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 3
+  },
+  {
+   "name": "P3: the selected viewports not copied",
+   "where": {
+    "layout": "P3",
+    "type": "VIEWPORT"
+   },
+   "count": 2
+  },
+  {
+   "name": "P4: the selected text, bottom of the copies",
+   "where": {
+    "layout": "P4",
+    "type": "TEXT",
+    "text": "SHEET TITLE",
+    "order": 1
+   },
+   "count": 1
+  },
+  {
+   "name": "P4: the selected block above it",
+   "where": {
+    "layout": "P4",
+    "type": "INSERT",
+    "block": "TITLEBLK",
+    "attributes": {
+     "SHEET": "S-01"
+    },
+    "order": 2
+   },
+   "count": 1
+  },
+  {
+   "name": "P4: nothing else copied",
+   "where": {
+    "layout": "P4",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 2
+  },
+  {
+   "name": "P4: the selected viewports not copied",
+   "where": {
+    "layout": "P4",
+    "type": "VIEWPORT"
+   },
+   "count": 1
+  }
+ ]
+}

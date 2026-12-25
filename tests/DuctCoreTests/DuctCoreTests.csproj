@@ -1,6 +1,6 @@
 <Project>
   <!--
-    Console tests for the AutoCAD-free duct maths (cad_addin/src/DuctGeometryCore.cs, DuctLineCore.cs and, since phase A1, FluidMathCore.cs, FlowTreeCore.cs, DuctSizingCore.cs; SumTextCore.cs and SheetRenameCore.cs, small cores of other commands).
+    Console tests for the AutoCAD-free duct maths (cad_addin/src/DuctGeometryCore.cs, DuctLineCore.cs and, since phase A1, FluidMathCore.cs, FlowTreeCore.cs, DuctSizingCore.cs; SumTextCore.cs, SheetRenameCore.cs and CopyLayoutsCore.cs, small cores of other commands).
     Sdk.props is imported explicitly so the build folders can be set first: bin/ and obj/
     stay in %TEMP%, outside the repository and outside cad_addin/ (whose SDK glob would
     compile this project into the add-in).
@@ -33,6 +33,7 @@
     <Compile Include="..\..\cad_addin\src\DuctSizingCore.cs" Link="DuctSizingCore.cs" />
     <Compile Include="..\..\cad_addin\src\SumTextCore.cs" Link="SumTextCore.cs" />
     <Compile Include="..\..\cad_addin\src\SheetRenameCore.cs" Link="SheetRenameCore.cs" />
+    <Compile Include="..\..\cad_addin\src\CopyLayoutsCore.cs" Link="CopyLayoutsCore.cs" />
   </ItemGroup>
 
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />

@@ -49,6 +49,10 @@ namespace ScriptedTests
                     entities.Add(Json.Write(item));
                 }
 
+                // Paper space too, only for the scenarios that ask for it (HVACCOPYTOLAYOUTS), so that no other dump changes.
+                if (Environment.GetEnvironmentVariable("HVACTEST_DUMP_LAYOUTS") == "1")
+                    AddPaperSpace(transaction, db, entities);
+
                 transaction.Commit();
             }
 
@@ -63,6 +67,117 @@ namespace ScriptedTests
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             File.WriteAllText(path, text.ToString(), new UTF8Encoding(false));
             return text.ToString();
+        }
+
+        // Every entity of every paper space layout with "layout" (its name) and "order" (its place in the layout's draw order, 0 = bottom:
+        // the SortentsTable when the layout has one, else the record order). Viewports with centre, size and whether a boundary clips them;
+        // "groups" = how many groups hold the entity, "fields" = true when it holds a field (both only when there is one).
+        private static void AddPaperSpace(Transaction transaction, Database db, List<string> entities)
+        {
+            DBDictionary layouts = (DBDictionary)transaction.GetObject(db.LayoutDictionaryId, OpenMode.ForRead);
+            foreach (DBDictionaryEntry entry in layouts)
+            {
+                Layout layout = transaction.GetObject(entry.Value, OpenMode.ForRead) as Layout;
+                if (layout == null || layout.ModelType)
+                    continue;
+                BlockTableRecord space = (BlockTableRecord)transaction.GetObject(layout.BlockTableRecordId, OpenMode.ForRead);
+                List<ObjectId> ordered = PaperOrder(transaction, space);
+                for (int i = 0; i < ordered.Count; i++)
+                {
+                    Entity entity = transaction.GetObject(ordered[i], OpenMode.ForRead) as Entity;
+                    if (entity == null)
+                        continue;
+                    SortedDictionary<string, object> item;
+                    try
+                    {
+                        item = Describe(transaction, entity);
+                        Viewport viewport = entity as Viewport;
+                        if (viewport != null)
+                        {
+                            item["type"] = "VIEWPORT";
+                            item["center"] = Pt(viewport.CenterPoint.X, viewport.CenterPoint.Y);
+                            item["size"] = new List<object> { R(viewport.Width), R(viewport.Height) };
+                            item["clip"] = viewport.NonRectClipOn;
+                            if (!viewport.NonRectClipEntityId.IsNull)
+                                item["clipby"] = viewport.NonRectClipEntityId.ObjectClass.DxfName;
+                        }
+
+                        int groups = 0;
+                        ObjectIdCollection reactors = entity.GetPersistentReactorIds();
+                        if (reactors != null)
+                            foreach (ObjectId reactor in reactors)
+                                if (!reactor.IsNull && !reactor.IsErased && reactor.ObjectClass.DxfName == "GROUP")
+                                    groups++;
+                        if (groups > 0)
+                            item["groups"] = (double)groups;
+                        if (entity.HasFields)
+                            item["fields"] = true;
+                    }
+                    catch (System.Exception ex)
+                    {
+                        item = new SortedDictionary<string, object>
+                        {
+                            { "type", entity.GetType().Name }, { "layer", entity.Layer }, { "error", ex.Message }
+                        };
+                    }
+
+                    item["layout"] = layout.LayoutName;
+                    item["order"] = (double)i;
+                    entities.Add(Json.Write(item));
+                }
+            }
+
+            // The groups of the drawing: name (an unnamed group is "*A"), selectable, and the layout of every member (sorted).
+            DBDictionary groupTable = (DBDictionary)transaction.GetObject(db.GroupDictionaryId, OpenMode.ForRead);
+            foreach (DBDictionaryEntry entry in groupTable)
+            {
+                Group group = transaction.GetObject(entry.Value, OpenMode.ForRead) as Group;
+                if (group == null)
+                    continue;
+                List<string> members = new List<string>();
+                foreach (ObjectId id in group.GetAllEntityIds())
+                {
+                    if (id.IsErased)
+                        continue;
+                    Entity entity = (Entity)transaction.GetObject(id, OpenMode.ForRead);
+                    BlockTableRecord owner = (BlockTableRecord)transaction.GetObject(entity.OwnerId, OpenMode.ForRead);
+                    members.Add(owner.IsLayout ? ((Layout)transaction.GetObject(owner.LayoutId, OpenMode.ForRead)).LayoutName : owner.Name);
+                }
+
+                members.Sort(StringComparer.Ordinal);
+                SortedDictionary<string, object> item = new SortedDictionary<string, object>
+                {
+                    { "type", "GROUP" },
+                    { "name", group.IsAnonymous ? "*A" : entry.Key },
+                    { "selectable", group.Selectable },
+                    { "members", members }
+                };
+                entities.Add(Json.Write(item));
+            }
+        }
+
+        private static List<ObjectId> PaperOrder(Transaction transaction, BlockTableRecord space)
+        {
+            List<ObjectId> plain = new List<ObjectId>();
+            foreach (ObjectId id in space)
+                if (!id.IsErased)
+                    plain.Add(id);
+            if (space.ExtensionDictionary.IsNull)
+                return plain;
+            DBDictionary dictionary = transaction.GetObject(space.ExtensionDictionary, OpenMode.ForRead) as DBDictionary;
+            if (dictionary == null || !dictionary.Contains("ACAD_SORTENTS"))
+                return plain;
+            DrawOrderTable table = (DrawOrderTable)transaction.GetObject(dictionary.GetAt("ACAD_SORTENTS"), OpenMode.ForRead);
+            HashSet<ObjectId> members = new HashSet<ObjectId>(plain);
+            HashSet<ObjectId> seen = new HashSet<ObjectId>();
+            List<ObjectId> ordered = new List<ObjectId>();
+            foreach (ObjectId id in table.GetFullDrawOrder(0))
+                if (members.Contains(id) && seen.Add(id))
+                    ordered.Add(id);
+            foreach (ObjectId id in plain)
+                if (seen.Add(id))
+                    ordered.Add(id);
+            return ordered;
         }
 
         // Handles differ from drawing to drawing and between CADs; a handle stored in xdata (hex digits with at least

@@ -1,0 +1,38 @@
+{
+ "scenario": "copylayouts_undo",
+ "about": "HVACCOPYTOLAYOUTS then one U: the erases and the copies on every layout are undone together; the drawing equals copylayouts_built.",
+ "same_as": "copylayouts_built",
+ "checks": [
+  {
+   "name": "P2: the old text back",
+   "where": {
+    "layout": "P2",
+    "text": "OLD P2"
+   },
+   "count": 1
+  },
+  {
+   "name": "P2: no copy",
+   "where": {
+    "layout": "P2",
+    "text": "SHEET TITLE"
+   },
+   "count": 0
+  },
+  {
+   "name": "P3: the old text back",
+   "where": {
+    "layout": "P3",
+    "text": "OLD P3"
+   },
+   "count": 1
+  },
+  {
+   "name": "P4: nothing but its viewport",
+   "where": {
+    "layout": "P4"
+   },
+   "count": 1
+  }
+ ]
+}
