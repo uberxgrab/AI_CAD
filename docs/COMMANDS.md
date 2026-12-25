@@ -499,6 +499,25 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
     on the command line and in `HVACAI_TEST_LOG`. No AI tool.
   - Tests `SheetRenameTests` (`DuctCoreTests`, 107 checks per culture), headless `tests\SheetRenameAcad\run-tests.ps1` (accoreconsole, 7 scenarios, 62 checks,
     25/12); manual T153-T155.
+- `HVACCOPYTOLAYOUTS` (25/12, `docs/COPY_LAYOUTS_PLAN.md`): copies the paper space objects of one layout of the current drawing to other layouts.
+  Files: `HvacCopyToLayouts.cs` (command, `CopyLayoutsOperation.Scan` / `Apply`), `CopyLayoutsForm.cs` (dialog), `CopyLayoutsCore.cs` (AutoCAD-free: layouts,
+  defaults, what is copied / erased from `PaperItem` descriptors, test choice, confirmation, summary).
+  - Dialog: paper space layouts in tab order (Model never listed); one source (default the current layout, else the first); ticked targets (default all
+    others) with "Will erase" / "Will copy" / "Kept" per row; "Only the selected objects" only when the pickfirst selection lies on the source and the source
+    is the current layout (ticked by default then). OK asks a Yes/No confirmation listing every target. Needs two paper space layouts.
+  - Apply, one transaction (one U undoes everything; a failed copy leaves it uncommitted): on each target every object except `Viewport` entities and the
+    clip boundaries of clipped viewports (`NonRectClipEntityId`; erasing one erases its viewport) is erased, opened with `forceOpenOnLockedLayer` (locked,
+    frozen, off layers too; layer flags unchanged); then `DeepCloneObjects` of the source objects (never its viewports or clip boundaries) into the target's
+    block table record, and `SetRelativeDrawOrder` puts the copies in the source's draw order (source sortents table only read), above what the target keeps.
+    A copy of a grouped object is in no group; its stale group reactor is dropped by `Group.Append` + `Remove` (no `RemovePersistentReactor` in AutoCAD
+    2023 .NET). Fields are copied as they are: a CTAB field shows the source value until the target is regenerated, then the target's.
+  - Command line (and `HVACAI_TEST_LOG`): "erased n, copied m" overall and per layout, objects on locked layers, kept viewports / clip boundaries, objects
+    that could not be erased, skipped source objects with the reason.
+  - Test mode: `HVACAI_TEST_LAYOUTS` = `source=P1;targets=P2|P3;selected=no` (each part optional) instead of the dialog; without it the dialog is accepted with
+    its defaults and asks no confirmation. No settings remembered, no AI tool.
+  - Tests `CopyLayoutsTests` (`DuctCoreTests`, 72 checks per culture); scenarios `copylayouts_built`, `copylayouts`, `copylayouts_twice`, `copylayouts_undo`,
+    `copylayouts_selected`, `copylayouts_env` (`HVACTEST_DUMP_LAYOUTS=1`: the dump includes paper space; AutoCAD 2023 144 checks 25/12, ZWCAD not run yet);
+    manual T156-T158.
 - `HVACSTRETCH`: works in AutoCAD and (by hand) ZWCAD.
 
 ## `HVACSTRETCH` design decisions

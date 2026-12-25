@@ -1813,3 +1813,31 @@ ZWCAD 2026 không hỗ trợ (máy chủ sheet set `ZwDST.dll` không cho add-in
 
 - Các bước và mong đợi: (1) Đặt một DWG thuộc tính Read-only: dòng của nó đỏ "read-only", các dòng khác vẫn đổi. (2) Mở một DWG bằng AutoCAD thứ hai (hoặc người khác trên mạng): dòng đỏ "open in another program or by another user" hoặc, nếu vừa bị mở sau khi hộp thoại hiện, báo bị bỏ qua trong hộp kết quả. (3) Đổi tên / xoá một DWG: dòng đỏ "the DWG file is missing". (4) Sheet set đang được sửa trong SSM ở máy khác (bị khoá): Apply báo "nothing was changed: the sheet set is locked ..." và không đổi gì. (5) Sau mọi trường hợp: các sheet báo bỏ qua giữ tên cũ trong SSM và trong DWG.
 - Đã kiểm tự động: `layout_open_and_closed` (C.dwg chỉ đọc), `layout_locked` (B.dwg bị giữ không chia sẻ).
+
+## Phần 34. `HVACCOPYTOLAYOUTS`: chép đối tượng paper space của một layout sang các layout khác (25/12)
+
+Làm trên BẢN SAO một bản vẽ có nhiều layout (khung tên, ghi chú, viewport chữ nhật và viewport cắt theo đường bao). Lệnh XOÁ HẾT đối tượng (trừ viewport) trên các layout đích trước khi chép: chỉ thử trên bản sao. `docs/COPY_LAYOUTS_PLAN.md`.
+
+### T156. `HVACCOPYTOLAYOUTS`: hộp thoại, xác nhận, kết quả trên các layout đích (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)
+- [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) Đứng ở một layout có khung tên, gõ `HVACCOPYTOLAYOUTS`: hộp thoại liệt kê các layout paper space đúng thứ tự tab (không có Model); nguồn mặc định là layout hiện hành, mọi layout khác được tick; mỗi dòng đích có số "Will erase", "Will copy", "Kept" (viewport, đường bao cắt). Đổi nguồn: dòng nguồn xám, không tick được; "Tick all" / "Tick none" đúng. (2) OK: hộp hỏi Yes/No liệt kê từng layout; No thì quay lại hộp thoại, không đổi gì; Cancel thì dòng lệnh báo "cancelled: nothing was changed". (3) Yes: trên mỗi layout đích mọi đối tượng cũ biến mất trừ viewport (cả viewport chính của layout), bản sao nằm đúng toạ độ, đúng layer, block có thuộc tính giữ giá trị của nguồn; viewport của nguồn KHÔNG bị chép; đối tượng nguồn nằm dưới (draw order) vẫn nằm dưới trong các bản sao. (4) Dòng lệnh: "erased n, copied m" từng layout, số viewport giữ lại, dòng "skipped" (viewport, đường bao cắt). (5) Chạy lại lần hai: không bị nhân đôi. (6) `U` một lần: cả việc xoá lẫn chép trên mọi layout quay lại. (7) Layout nguồn không thay đổi gì.
+- Đã kiểm tự động: `CopyLayoutsTests` (lõi) và các kịch bản `copylayouts`, `copylayouts_twice`, `copylayouts_undo` (AutoCAD 2023 accoreconsole; ZWCAD chưa chạy 25/12).
+
+### T157. `HVACCOPYTOLAYOUTS`: layer khoá / đóng băng / tắt, viewport cắt, field, group (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)
+- [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) Trên layout đích có đối tượng trên layer KHOÁ, layer đóng băng, layer tắt: sau lệnh chúng bị xoá, các layer vẫn khoá / đóng băng / tắt như trước; dòng lệnh ghi "(n on locked layers, which stay locked)". (2) Đối tượng nguồn trên layer khoá cũng được chép. (3) Layout đích có viewport cắt theo đường bao (VPCLIP bằng polyline hoặc circle): viewport và đường bao còn nguyên, viewport vẫn cắt đúng. Layout nguồn có viewport cắt: đường bao KHÔNG xuất hiện trên đích. (4) Khung tên có field (tên layout `CTAB`, SheetNumber): sau khi chuyển sang layout đích và `REGEN` (hoặc `UPDATEFIELD`) field hiện đúng giá trị của layout đích; ghi chú lại nếu ZWCAD khác. (5) Đối tượng trong một group: bản sao không thuộc group nào (chọn bản sao chỉ chọn từng cái), group gốc vẫn chỉ gồm đối tượng nguồn; chạy `AUDIT` không báo lỗi.
+- Đã kiểm tự động: kịch bản `copylayouts` (layer khoá / đóng băng / tắt, viewport cắt, field còn giá trị cũ "P1" trước khi regen, group), `copylayouts_env` (nguồn không phải layout hiện hành).
+
+### T158. `HVACCOPYTOLAYOUTS`: chỉ chép đối tượng đã chọn (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)
+- [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) Ở layout nguồn chọn trước vài đối tượng (có cả một viewport), rồi gõ lệnh: ô "Only the selected objects (n objects selected on ...)" bật sẵn, số "Will copy" bằng số đã chọn trừ viewport. (2) OK, Yes: chỉ các đối tượng đã chọn được chép, nhưng layout đích vẫn bị xoá hết đối tượng cũ (trừ viewport). (3) Đổi nguồn sang layout khác trong hộp thoại: ô đó tắt và mờ đi (vùng chọn chỉ tính trên layout hiện hành). (4) Không chọn gì trước: ô đó mờ, mọi đối tượng của nguồn được chép. (5) Chọn trong một viewport đang mở (model space): ô đó mờ.
+- Đã kiểm tự động: kịch bản `copylayouts_selected` (chọn TEXT, INSERT và VIEWPORT, chỉ hai đối tượng được chép).

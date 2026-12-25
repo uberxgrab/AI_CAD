@@ -296,7 +296,9 @@ prompts, on a scenario drawing, and compares the resulting model space with revi
   scenarios), `HVACTESTDUMP` (UTF-8 JSON of model space: type, layer, colour/linetype if not ByLayer, effective
   block name, position, rotation, scale, dynamic properties, attributes, vertices/bulges, line ends, text and
   height, xdata app names and the values of `HVACAI_*` apps, rounded to 0.01 mm, sorted, no handles; handles
-  inside xdata become `<handle>`; a `HVACQTO` workbook is copied beside it), `HVACTESTTRACE` (command,
+  inside xdata become `<handle>`; a `HVACQTO` workbook is copied beside it; with `HVACTEST_DUMP_LAYOUTS=1` in the scenario's `.env`, also every paper
+  space entity with `layout` and `order` (draw order, 0 = bottom), viewports with centre / size / clip, `groups` / `fields`, and the drawing's groups with the
+  layouts of their members: the `copylayouts*` scenarios, 25/12), `HVACTESTTRACE` (command,
   prompt and unknown-command transcript into the log: ZWCAD has no console), `HVACTESTINFO`, `HVACTESTSAFE`
   / `HVACTESTRESTORE`, `HVACTESTDEFER`.
 - **Script rules** (all verified): blank lines are Enter and `;` lines are comments. A LISP line after a command is an undo step of its own on ZWCAD
