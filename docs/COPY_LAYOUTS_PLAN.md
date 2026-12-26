@@ -1,6 +1,7 @@
 # `HVACCOPYTOLAYOUTS` plan (copy the paper space objects of one layout to other layouts)
 
-User request and approval 25/12 (variant A, with the user's rule in item 2). Progress in section 5.
+User request and approval 25/12 (variant A, with the user's rule in item 2). Progress in section 5. Alignment of the kept viewports and copy
+of the page setup, the user's rule of 26/12: section 6 (where it differs from section 1, section 6 is right).
 
 ## 1. Behaviour (approved)
 
@@ -68,7 +69,8 @@ Manual tests T156-T159 (`docs/MANUAL_TESTS.md`).
   ZWCAD, and a dialog after the command undoes nothing. The pickfirst made in model space (through a viewport) cannot cause it: "Only the
   selected objects" is then off and everything is copied. Cause found in the code: with an EMPTY source (the dialog's default is the
   current layout, so an empty sheet the user stood on, or the first layout when run from Model) the command erased every target and copied
-  0 objects, which matches the report. Fix (approved in spirit by item 5 "nothing changes if a copy fails"): nothing to copy -> OK off with a
+  0 objects, which matched the report. CORRECTION, same day: this was a real defect but NOT the user's case; the user stood on a filled layout and
+  the real cause is in section 6 (the copies were made, away from the sheets of the farther layouts). Fix (approved in spirit by item 5 "nothing changes if a copy fails"): nothing to copy -> OK off with a
   red "Nothing to copy" line, the command stops before any erase; every target gets its copies FIRST and the old objects are erased only
   when every copy is in place (a short copy throws, nothing changes); the result in a box and as the last command-line line. Core 87 checks
   per culture; three new scenarios `copylayouts_nothing`, `copylayouts_nothing_dialog`, `copylayouts_failed`; manual T159.
@@ -79,3 +81,49 @@ Manual tests T156-T159 (`docs/MANUAL_TESTS.md`).
   `copylayouts*` script starts with a prelude that takes that first return to Model and erases the extra viewport (no-op on AutoCAD). Left:
   ZWCAD evaluates the CTAB field live (it reads "Model" in the dump), 4 checks KNOWN in `known-failures.json`. Results 26/12, the nine
   scenarios: AutoCAD 2023 172/172, ZWCAD 2026 168 pass + 4 KNOWN, 0 fail. Left: manual T156-T159.
+
+## 6. Alignment of the viewports and page setup (26/12, the user's rule)
+
+Cause of the report "it erases but does not copy on the farther layouts", confirmed by the user: the copies ARE made, at the source's
+coordinates, but the farther layouts have their sheet at other coordinates, so the copies land away from their viewports and plot area. The
+user's originals have the lower left corner of the title block at 0,0,0.
+
+Rules, per target:
+
+1. Mark, searched before anything is erased, always in the whole source layout (also with "Only the selected objects"):
+   a. frame block: the largest block (extents in the source) that both layouts have, by true name; used only when there is one reference in each
+      and scale, rotation and normal are the same, else the next largest common block (the dialog says which one was not used and why);
+   b. plot window: its lower left corner, when both layouts plot by Window;
+   c. none: no move, flagged.
+2. The copies stay at the source's coordinates. The floating viewports of the target and their clip boundaries move by "source mark - target
+   mark" (X, Y), also on locked, frozen and off layers. The layout's own paper space viewport does not move; the model views do not change.
+3. Then the page setup of the source is copied (the user wrote "layout dich"; read as the layout copied from). Name, tab order, block table
+   record and viewports of the target stay.
+4. One transaction, order: copies on every target, erases, moves, page setups. A move or a page setup that fails (each is read back and
+   compared) stops the command with NOTHING changed: moved viewports with the old plot window would plot an empty sheet. The message says to
+   untick the page setup.
+
+Dialog: "Align by" Auto (a, b, c) / Frame block / Plot window / Keep coordinates; "Copy the page setup of the source layout" (on); a column with
+the mark and the move. Yellow: no mark, or block and plot window more than 1 mm apart. Test mode: `align=auto|block|window|keep`, `setup=yes|no`.
+
+Layouts already filled by the version of 25/12: the frame there is a copy at the source's place, the viewports and the plot window are still at the
+old one. Auto finds the frame in place (no move) and flags the row; align these layouts by Plot window. Do it in the FIRST run: a run with Auto
+that copies the page setup replaces the old plot window, which was the only trace of the old place (then: U, and run again by Plot window).
+
+Findings, AutoCAD 2023 (probes and scenarios 26/12):
+
+- `PlotWindowArea` of a layout is in paper space coordinates, whatever the plot offset and the paper units are (a window typed in `-PLOT` reads back
+  as typed).
+- A clipped viewport follows its boundary when the transaction ends; `TransformBy` on the viewport itself does nothing. The command moves the
+  boundary and sets the viewport's centre to its final place, so it moves once either way; the places are read again after the commit.
+- `Viewport.Number` is -1 in a layout that is not active: the paper space viewport is the one with number 1, else the first of the record.
+- `Layout.CopyFrom` through a `PlotSettings` copies every field and leaves name, tab and record alone; a device that is not installed is copied by name.
+- An aborted transaction does not roll back `PlotTransparency` after `CopyFrom`: the command puts it back after a failure (U restores it by itself).
+- The view of a layout is not moved: a layout may open on an empty view until ZOOM Extents (the result says so).
+
+Progress:
+
+- 26/12: done and tested on AutoCAD 2023: core tests; eight scenarios `copylayouts_far*` (a source and eight targets at different places: plain
+  viewport, clipped by a polyline and by a circle, display-locked, on a locked layer, plot window only, no mark, filled by the old version, two
+  frames), all 17 `copylayouts*` scenarios 592 checks, 0 failed. ZWCAD 2026: both projects compile, NOTHING RUN (the user's ZWCAD was open). Left on
+  ZWCAD: the 17 scenarios, and with them how it answers `Layout.CopyFrom`, `PlotWindowArea` and a moved clip boundary; manual T160-T161.

@@ -505,7 +505,14 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
   - Dialog: paper space layouts in tab order (Model never listed); one source (default the current layout, else the first); ticked targets (default all
     others) with "Will erase" / "Will copy" / "Kept" per row; "Only the selected objects" only when the pickfirst selection lies on the source and the source
     is the current layout (ticked by default then). OK asks a Yes/No confirmation listing every target. Needs two paper space layouts.
-  - Nothing to copy (26/12, the user's report "it erases the objects but copies nothing" on ZWCAD): when the source has no objects besides its viewports
+  - Alignment and page setup (26/12, plan section 6; the cause of the user's report "it erases but does not copy": the sheets of the farther layouts
+    lie at other coordinates, so the copies landed away from them). The copies stay at the source's coordinates; the floating viewports a target keeps
+    and their clip boundaries move by "source mark - target mark". Mark (`CopyLayouts.Align`): the largest common block by true name, one reference in
+    each layout with the same scale, rotation and normal; else the lower left corner of the plot window when both plot by Window; else none (no move).
+    "Align by" Auto / Frame block / Plot window / Keep; yellow without a mark or when block and window differ by more than 1 mm (a layout filled by the
+    version of 25/12: choose Plot window). The model views, layer flags and the layout's own viewport stay. Then the page setup of the source is copied
+    (checkbox, on by default). A move or page setup that cannot be done stops the command with nothing changed.
+  - Nothing to copy (26/12; a defect found on the way, not the cause of the user's report): when the source has no objects besides its viewports
     (an empty current layout is the dialog's default source) the dialog keeps OK off and says so in red, and the command (also through
     `HVACAI_TEST_LAYOUTS`) stops with "Nothing to copy ... no layout was changed" before it erases anything.
   - Apply, one transaction (one U undoes everything; a failed copy leaves it uncommitted, nothing changes): first `DeepCloneObjects` of the source objects
@@ -519,12 +526,14 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
   - Command line (and `HVACAI_TEST_LOG`): per layout "erased n, copied m", objects on locked layers, kept viewports / clip boundaries, objects that could not
     be erased, skipped source objects with the reason, then the overall "erased n, copied m" as the LAST line (26/12); the same text in a message box at the
     end (not in test mode), also for "Nothing to copy" and for a stopped command.
-  - Test mode: `HVACAI_TEST_LAYOUTS` = `source=P1;targets=P2|P3;selected=no` (each part optional) instead of the dialog; without it the dialog is accepted with
-    its defaults and asks no confirmation (a dialog whose OK is off is cancelled); `HVACAI_TEST_LAYOUTS_FAIL=erase` fails the command after its copies and
-    erases, before the commit; the result box is only logged. No settings remembered, no AI tool.
-  - Tests `CopyLayoutsTests` (`DuctCoreTests`, 87 checks per culture); scenarios `copylayouts_built`, `copylayouts`, `copylayouts_twice`, `copylayouts_undo`,
+  - Test mode: `HVACAI_TEST_LAYOUTS` = `source=P1;targets=P2|P3;selected=no;align=window;setup=no` (each part optional) instead of the dialog; without it the dialog is accepted with
+    its defaults and asks no confirmation (a dialog whose OK is off is cancelled); `HVACAI_TEST_LAYOUTS_FAIL=erase` fails the command after every
+    change, before the commit; the result box is only logged. No settings remembered, no AI tool.
+  - Tests `CopyLayoutsTests` (`DuctCoreTests`); scenarios `copylayouts_built`, `copylayouts`, `copylayouts_twice`, `copylayouts_undo`,
     `copylayouts_selected`, `copylayouts_env`, `copylayouts_nothing`, `copylayouts_nothing_dialog`, `copylayouts_failed` (`HVACTEST_DUMP_LAYOUTS=1`: the dump
-    includes paper space; 26/12 AutoCAD 2023 172 checks pass, ZWCAD 2026 168 pass + 4 KNOWN CTAB field values); manual T156-T159.
+    includes paper space; 26/12 AutoCAD 2023 172 checks pass, ZWCAD 2026 168 pass + 4 KNOWN CTAB field values, before the alignment); `copylayouts_far*`
+    (eight, sheets at different places; `HVACTEST_DUMP_PAGESETUP=1` adds page setups and viewport views); all 17 on AutoCAD 2023: 592 checks pass, not run on
+    ZWCAD yet; manual T156-T161.
 - `HVACSTRETCH`: works in AutoCAD and (by hand) ZWCAD.
 
 ## `HVACSTRETCH` design decisions

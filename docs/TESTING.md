@@ -280,6 +280,11 @@ below were checked on 2026-11-28 by `tests\Zw\run-zw-tests.ps1`; "unverified" is
   into a non-current or the current layout of the open document, `SetRelativeDrawOrder`, erasing with `forceOpenOnLockedLayer` work as on
   AutoCAD; an aborted transaction (exception before `Commit`) is rolled back at once, and a message box after the command undoes nothing.
   Harness for the real dialog path (no test mode, UI Automation clicks OK / Yes, `PrintWindow` screenshot): see `docs/COPY_LAYOUTS_PLAN.md` 26/12.
+- **Layouts, viewports and page setups on AutoCAD 2023 (26/12, probes; ZWCAD not checked).** `PlotWindowArea` of a layout is in paper space
+  coordinates. A viewport clipped by a boundary takes its place from the boundary when the transaction ends (`TransformBy` on it does nothing,
+  setting `CenterPoint` works at once). `Viewport.Number` is -1 and `On` False in a layout that was never activated. `Layout.CopyFrom` does not
+  touch name, tab or record; `PlotTransparency` survives an aborted transaction. A layout built in a side database and never activated gets a page
+  setup of its own (Extents, scaled to fit) at its first activation, the first tab already when the drawing opens: `HVACTESTPAGESETUP` sets it again.
 
 ## Scripted end-to-end tests
 
