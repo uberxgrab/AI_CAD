@@ -288,6 +288,12 @@ below were checked on 2026-11-28 by `tests\Zw\run-zw-tests.ps1`; "unverified" is
   touch name, tab or record; `PlotTransparency` survives an aborted transaction. A layout built in a side database and never activated gets a page
   setup of its own (Extents, scaled to fit) at its first activation, the first tab already when the drawing opens: `HVACTESTPAGESETUP` sets it again.
 
+- **Xrefs (26/12, `copylayouts_xref*`, the same on AutoCAD 2023 and ZWCAD 2026).** `Database.AttachXref` / `OverlayXref` / `UnloadXrefs` work in a side
+  database (the same file may be attached under two names), and the drawing opens with a missing xref file without a dialog in both runners. `GeometricExtents`
+  of a reference to an UNLOADED xref throws `eNullExtents`; a reference whose file is NOT FOUND has extents: its definition then holds one TEXT, height 0.2,
+  "Xref <path>" (about 19 x 0.27 at the insertion point). `DeepCloneObjects` within the drawing copies xref references to the same definition (no bind, no
+  duplicate, load status unchanged). The scenario attaches with absolute paths in `<work>\drawings\xref`.
+
 ## Scripted end-to-end tests
 
 `tests/Scripted` runs the commands themselves (not only their writers) from `.scr` scripts that feed the
@@ -316,7 +322,8 @@ prompts, on a scenario drawing, and compares the resulting model space with revi
   height, xdata app names and the values of `HVACAI_*` apps, rounded to 0.01 mm, sorted, no handles; handles
   inside xdata become `<handle>`; a `HVACQTO` workbook is copied beside it; with `HVACTEST_DUMP_LAYOUTS=1` in the scenario's `.env`, also every paper
   space entity with `layout` and `order` (draw order, 0 = bottom), viewports with centre / size / clip, `groups` / `fields`, and the drawing's groups with the
-  layouts of their members: the `copylayouts*` scenarios, 25/12), `HVACTESTTRACE` (command,
+  layouts of their members: the `copylayouts*` scenarios, 25/12; an INSERT of an xref has `xref` = attachment / overlay, every xref definition is an `XREF`
+  record with file name and load status), `HVACTESTREPORT` (the last `HVACCOPYTOLAYOUTS` report as TEXTs in model space), `HVACTESTTRACE` (command,
   prompt and unknown-command transcript into the log: ZWCAD has no console), `HVACTESTINFO`, `HVACTESTSAFE`
   / `HVACTESTRESTORE`, `HVACTESTDEFER`.
 - **Script rules** (all verified): blank lines are Enter and `;` lines are comments. A LISP line after a command is an undo step of its own on ZWCAD

@@ -509,6 +509,8 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
     lie at other coordinates, so the copies landed away from them). The copies stay at the source's coordinates; the floating viewports a target keeps
     and their clip boundaries move by "source mark - target mark". Mark (`CopyLayouts.Align`): the largest common block by true name, one reference in
     each layout with the same scale, rotation and normal; else the lower left corner of the plot window when both plot by Window; else none (no move).
+    An xref counts as a block by its reference name (attachment or overlay; the same file under another name is another block); an UNLOADED xref is no mark
+    (no extents), one whose file is not found is a mark (the CAD draws its path as a small text).
     "Align by" Auto / Frame block / Plot window / Keep; yellow without a mark or when block and window differ by more than 1 mm (a layout filled by the
     version of 25/12: choose Plot window). The model views, layer flags and the layout's own viewport stay. Then the page setup of the source is copied
     (checkbox, on by default). A move or page setup that cannot be done stops the command with nothing changed.
@@ -532,8 +534,9 @@ Moved from the `CLAUDE.md` command table when it was cut to one sentence per com
   - Tests `CopyLayoutsTests` (`DuctCoreTests`); scenarios `copylayouts_built`, `copylayouts`, `copylayouts_twice`, `copylayouts_undo`,
     `copylayouts_selected`, `copylayouts_env`, `copylayouts_nothing`, `copylayouts_nothing_dialog`, `copylayouts_failed` (`HVACTEST_DUMP_LAYOUTS=1`: the dump
     includes paper space; 26/12 AutoCAD 2023 172 checks pass, ZWCAD 2026 168 pass + 4 KNOWN CTAB field values, before the alignment); `copylayouts_far*`
-    (eight, sheets at different places; `HVACTEST_DUMP_PAGESETUP=1` adds page setups and viewport views); all 17 on AutoCAD 2023: 592 checks pass, not run on
-    ZWCAD yet; manual T156-T161.
+    (eight, sheets at different places; `HVACTEST_DUMP_PAGESETUP=1` adds page setups and viewport views); `copylayouts_xref_built`,
+    `copylayouts_xref`, `copylayouts_xref_twice`, `copylayouts_xref_undo` (the title block is an xref: attached, under another name, unloaded, missing, overlaid,
+    on a locked layer); all 21 pass on both CADs 26/12 (counts: plan section 6); manual T156-T162.
 - `HVACSTRETCH`: works in AutoCAD and (by hand) ZWCAD.
 
 ## `HVACSTRETCH` design decisions

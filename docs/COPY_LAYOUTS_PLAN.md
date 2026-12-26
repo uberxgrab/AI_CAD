@@ -134,3 +134,10 @@ Progress:
   command's transaction (`LockedLayersToMove`, `SetLocked`). `Layout.CopyFrom`, `PlotWindowArea` and clipped viewports behave as on AutoCAD.
   KNOWN: U on ZWCAD does not restore the "plot transparency" option of the target layouts (setting the property explicitly does not help);
   everything else comes back. Left: manual T156-T161.
+
+- 26/12, title block as an XREF (user request, tests only, `src` unchanged): four scenarios `copylayouts_xref*` (source and seven targets, never made
+  current). AutoCAD 2023: all 21 `copylayouts*` scenarios 860 checks, 0 failed. ZWCAD 2026: 854 pass, 6 KNOWN (one new: U and the plot transparency, as in `copylayouts_far_undo`), 0 fail. Confirmed on both: the insertion point of the common
+  xref is the mark (attachment, overlay, on a locked layer); the same file under another name is not a common block (plot window instead); one reference
+  per xref afterwards, to the same definitions, load status unchanged; a second run changes nothing. An UNLOADED xref is no mark (no extents: flagged,
+  not moved). OPEN for the user: an xref whose file is NOT FOUND is a mark, unflagged, because both CADs draw its path as a small text (about 19 x 0.27,
+  so every real common block goes first); its insertion point is still the right place when it is the frame. Left: manual T156-T162.

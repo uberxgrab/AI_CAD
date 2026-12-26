@@ -1865,3 +1865,11 @@ Làm trên BẢN SAO một bản vẽ có nhiều layout (khung tên, ghi chú, 
 
 - Các bước và mong đợi: (1) Để ô "Copy the page setup of the source layout" bật (mặc định), chạy lệnh rồi mở `PAGESETUP` ở vài layout đích: máy in, khổ giấy, vùng in và cửa sổ, offset, tỉ lệ, hướng giấy, bảng nét in giống layout nguồn; tên layout và thứ tự tab không đổi. (2) `PREVIEW` ở layout đích: khung tên nằm trọn trên giấy như layout nguồn. (3) Bỏ tick ô đó: page setup của các layout đích giữ nguyên. (4) Nguồn dùng máy in không có trên máy này: page setup vẫn được chép theo tên. (5) Nếu lệnh báo "the page setup of ... could not be copied" thì KHÔNG layout nào bị đổi; ghi lại nguyên văn, rồi bỏ tick ô đó và chạy lại.
 - Đã kiểm tự động: kịch bản `copylayouts_far`, `copylayouts_far_keep`, `copylayouts_far_undo`, `copylayouts_far_failed` trên AutoCAD 2023 và ZWCAD 2026 (26/12). `PREVIEW` chưa kiểm. Trên ZWCAD, U không trả lại riêng ô in độ trong suốt (plot transparency) của layout đích.
+
+### T162. `HVACCOPYTOLAYOUTS`: khung tên là xref (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)
+- [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) Trên bản sao bản vẽ có khung tên là xref (chép cả file khung tên), layout nguồn có khung ở (0,0,0), các layout khác có cùng xref ở chỗ khác: gõ lệnh, cột mốc ghi "Frame block <tên xref>, move viewports ...". (2) OK, Yes, rồi mở từng layout đích: khung tên hiện đúng ở (0,0,0), viewport nằm đúng trong khung; `XREF` vẫn liệt kê khung tên một lần, trạng thái Loaded, không bị bind. (3) Lưu, đóng, mở lại: khung tên vẫn hiện. (4) Layout dùng cùng file khung nhưng tên xref khác (ví dụ KHUNG-1): lệnh lấy cửa sổ in làm mốc; nếu không in theo Window thì ô vàng "No mark". (5) `Unload` xref khung tên rồi gõ lệnh: không được lấy làm mốc (cửa sổ in, hoặc ô vàng "No mark"); nên `Reload` trước khi chạy. (6) Xref báo "Not Found": vẫn được lấy làm mốc theo điểm chèn, không có ô vàng; xem độ dời có đúng ý không.
+- Đã kiểm tự động: bốn kịch bản `copylayouts_xref*` trên AutoCAD 2023 và ZWCAD 2026 (26/12); chưa kiểm hình hiển thị và lưu / mở lại.
