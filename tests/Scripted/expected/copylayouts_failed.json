@@ -1,0 +1,64 @@
+{
+ "scenario": "copylayouts_failed",
+ "about": "HVACCOPYTOLAYOUTS failing after its copies and erases, before the commit (HVACAI_TEST_LAYOUTS_FAIL=erase): nothing changes, the drawing equals copylayouts_built.",
+ "same_as": "copylayouts_built",
+ "checks": [
+  {
+   "name": "P2: the old text kept",
+   "where": {
+    "layout": "P2",
+    "text": "OLD P2"
+   },
+   "count": 1
+  },
+  {
+   "name": "P2: the line on the locked layer kept",
+   "where": {
+    "layout": "P2",
+    "type": "LINE",
+    "layer": "PS-LOCK"
+   },
+   "count": 1
+  },
+  {
+   "name": "P2: no copy",
+   "where": {
+    "layout": "P2",
+    "text": "SHEET TITLE"
+   },
+   "count": 0
+  },
+  {
+   "name": "P3: the old text kept",
+   "where": {
+    "layout": "P3",
+    "text": "OLD P3"
+   },
+   "count": 1
+  },
+  {
+   "name": "P3: no copy",
+   "where": {
+    "layout": "P3",
+    "text": "SHEET TITLE"
+   },
+   "count": 0
+  },
+  {
+   "name": "P4: no copy",
+   "where": {
+    "layout": "P4",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 0
+  },
+  {
+   "name": "P1 unchanged: 10 objects",
+   "where": {
+    "layout": "P1",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 10
+  }
+ ]
+}

@@ -188,6 +188,45 @@ namespace DuctCoreTests
                 Check.Contains("summary skipped", lines[4], "  skipped: 3 viewports of Plan: viewports are never copied");
                 Check.Equal("summary lines", 6, lines.Count);
             });
+
+            // The user's report 26/12 ("it erases the objects but copies nothing"): a source without objects must change nothing.
+            Check.Case("copylayouts nothing to copy", () =>
+            {
+                List<LayoutContent> paper = Paper();
+                CopyLayoutsPlan plan = CopyLayouts.Plan(paper, Choice("Plan", false, "Cover"), null);
+                Check.Equal("source objects counted", 3, plan.SourceObjects);
+                Check.Equal("source viewports counted", 3, plan.SourceViewports);
+                Check.Equal("something to copy", null, CopyLayouts.NothingToCopy(plan));
+
+                CopyLayoutsPlan empty = CopyLayouts.Plan(paper, Choice("Iso", false, "Cover", "Plan"), null);
+                Check.Equal("empty source: nothing copied", 0, empty.Copy.Count);
+                Check.Equal("empty source: the targets would be erased", 5, empty.TotalErase);
+                Check.Equal("empty source text", "Nothing to copy: layout Iso is empty (viewports are never copied), so no layout was changed. "
+                    + "Choose the layout that holds the frame and the objects as the source.", CopyLayouts.NothingToCopy(empty));
+
+                List<LayoutContent> onlyViewports = CopyLayouts.PaperLayouts(new[] { Layout("A", 1, Vp(1), Vp(2), Boundary(3)), Layout("B", 2, Vp(4), Obj(5)) });
+                CopyLayoutsPlan viewports = CopyLayouts.Plan(onlyViewports, Choice("A", false, "B"), null);
+                Check.Contains("viewports only", CopyLayouts.NothingToCopy(viewports), "layout A has no objects other than its 2 viewports");
+                List<LayoutContent> oneViewport = CopyLayouts.PaperLayouts(new[] { Layout("A", 1, Vp(1)), Layout("B", 2, Obj(5)) });
+                Check.Contains("one viewport", CopyLayouts.NothingToCopy(CopyLayouts.Plan(oneViewport, Choice("A", false, "B"), null)),
+                    "layout A has no objects other than its viewport (");
+
+                // Only the selected objects: a selection that holds only a viewport of the source copies everything (not nothing).
+                CopyLayoutsPlan selectedViewport = CopyLayouts.Plan(paper, Choice("Plan", true, "Cover"), new HashSet<long> { 2 });
+                Check.Equal("selected viewport only: everything copied", "10,11,12", Keys(selectedViewport.Copy));
+                Check.Equal("selected viewport only: something to copy", null, CopyLayouts.NothingToCopy(selectedViewport));
+
+                CopyLayoutsOutcome notDone = new CopyLayoutsOutcome { Source = "Iso", NotDone = CopyLayouts.NothingToCopy(empty) };
+                List<string> lines = CopyLayouts.Summary(notDone);
+                Check.Equal("summary of nothing: one line", 1, lines.Count);
+                Check.Contains("summary of nothing", lines[0], "HVACCOPYTOLAYOUTS: Nothing to copy: layout Iso is empty");
+
+                Check.Equal("copy failed text", "only 7 of 9 objects could be copied to P2 (not copied: 1A (LINE), 1B (TEXT))",
+                    CopyLayouts.CopyFailed("P2", 7, 9, new List<string> { "1A (LINE)", "1B (TEXT)" }));
+                Check.Equal("copy failed without list", "only 0 of 1 object could be copied to P2", CopyLayouts.CopyFailed("P2", 0, 1, null));
+                List<string> many = Enumerable.Range(1, 12).Select(i => i.ToString()).ToList();
+                Check.Contains("copy failed: at most ten named", CopyLayouts.CopyFailed("P2", 0, 12, many), "(not copied: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, ...)");
+            });
         }
     }
 }

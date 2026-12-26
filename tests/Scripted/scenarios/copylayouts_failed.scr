@@ -1,0 +1,6 @@
+; HVACCOPYTOLAYOUTS failing after it has copied and erased on every target (HVACAI_TEST_LAYOUTS_FAIL=erase, copylayouts_failed.env): the
+; transaction is not committed, so nothing changes: the drawing equals copylayouts_built (checked on ZWCAD too, where an uncommitted
+; transaction has undone work later, docs/ZW_COMMIT_AUDIT_PLAN.md).
+(setvar "CTAB" "P1")
+HVACCOPYTOLAYOUTS
+(setvar "CTAB" "Model")

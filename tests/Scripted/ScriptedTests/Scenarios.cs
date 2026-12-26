@@ -673,6 +673,9 @@ namespace ScriptedTests
             new Scenario { Name = "copylayouts_undo", Build = LayoutScenarios.Build },
             new Scenario { Name = "copylayouts_selected", Build = LayoutScenarios.Build },
             new Scenario { Name = "copylayouts_env", Build = LayoutScenarios.Build },
+            new Scenario { Name = "copylayouts_nothing", Build = LayoutScenarios.Build },
+            new Scenario { Name = "copylayouts_nothing_dialog", Build = LayoutScenarios.Build },
+            new Scenario { Name = "copylayouts_failed", Build = LayoutScenarios.Build },
         };
 
         // 600 + 1200 + 600 + 300 + 900 + 0.5 = 3600.5 CMH in six texts of one look; the five texts on A-TEXT (first and last in the drawing) are skipped.

@@ -1,0 +1,13 @@
+; HVACCOPYTOLAYOUTS started on the empty layout P4 through the dialog (the user's likely case 26/12: the current layout, the dialog's default
+; source, has nothing to copy). The dialog keeps OK off and says "Nothing to copy"; test mode then cancels it, so nothing changes. P4 is
+; made current first, so the marks compare the object counts of every layout from there (on ZWCAD the first activation of a layout adds
+; viewports to it).
+(defun hvt-mark (txt ok) (entmake (list (quote (0 . "TEXT")) (quote (8 . "0")) (quote (10 0.0 -9000.0 0.0)) (quote (40 . 200.0)) (cons 1 (strcat txt (if ok ": yes" ": no"))))))
+(defun hvt-n (lay / s) (if (setq s (ssget "_X" (list (cons 410 lay)))) (sslength s) 0))
+(defun hvt-all () (mapcar (quote hvt-n) (list "P1" "P2" "P3" "P4")))
+(setvar "CTAB" "P4")
+(setq hvt-before (hvt-all))
+HVACCOPYTOLAYOUTS
+(setq hvt-same (equal hvt-before (hvt-all)))
+(setvar "CTAB" "Model")
+(hvt-mark "no layout changed" hvt-same)

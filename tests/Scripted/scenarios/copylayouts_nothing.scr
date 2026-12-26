@@ -1,0 +1,5 @@
+; HVACCOPYTOLAYOUTS with HVACAI_TEST_LAYOUTS=source=P4 (copylayouts_nothing.env): P4 has nothing to copy, so the command stops with
+; "Nothing to copy" before it erases anything (26/12, the user saw everything erased and nothing copied): the drawing equals copylayouts_built.
+(setvar "CTAB" "P1")
+HVACCOPYTOLAYOUTS
+(setvar "CTAB" "Model")
