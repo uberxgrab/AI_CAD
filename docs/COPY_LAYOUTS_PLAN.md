@@ -125,5 +125,12 @@ Progress:
 
 - 26/12: done and tested on AutoCAD 2023: core tests; eight scenarios `copylayouts_far*` (a source and eight targets at different places: plain
   viewport, clipped by a polyline and by a circle, display-locked, on a locked layer, plot window only, no mark, filled by the old version, two
-  frames), all 17 `copylayouts*` scenarios 592 checks, 0 failed. ZWCAD 2026: both projects compile, NOTHING RUN (the user's ZWCAD was open). Left on
+  frames), all 17 `copylayouts*` scenarios 592 checks, 0 failed. ZWCAD 2026: not run at that time (the user's ZWCAD was open; run later on 26/12, below). Then left on
   ZWCAD: the 17 scenarios, and with them how it answers `Layout.CopyFrom`, `PlotWindowArea` and a moved clip boundary; manual T160-T161.
+
+- 26/12, ZWCAD 2026 run of the 17 scenarios: 587 pass, 5 KNOWN, 0 fail (AutoCAD 2023 again 592/592). First run 124 failures with ONE cause:
+  ZWCAD does not open a viewport or a clip boundary on a locked layer for writing, even with `forceOpenOnLockedLayer` (`eOnLockedLayer`); the
+  command stopped and changed nothing. Fixed on both CADs: the locked layers of what moves are unlocked for the move and locked again, in the
+  command's transaction (`LockedLayersToMove`, `SetLocked`). `Layout.CopyFrom`, `PlotWindowArea` and clipped viewports behave as on AutoCAD.
+  KNOWN: U on ZWCAD does not restore the "plot transparency" option of the target layouts (setting the property explicitly does not help);
+  everything else comes back. Left: manual T156-T161.

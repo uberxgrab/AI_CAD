@@ -1856,7 +1856,7 @@ Làm trên BẢN SAO một bản vẽ có nhiều layout (khung tên, ghi chú, 
 - Ghi chú:
 
 - Các bước và mong đợi: (1) Trên bản sao bản vẽ đã bị lỗi, layout nguồn có góc trái dưới khung tên ở (0,0,0): gõ lệnh, cột "Mark and move of the viewports" ghi mốc và độ dời của từng layout đích, ví dụ "Frame block A1-KT, move viewports -1200, 0". (2) Đổi "Align by" sang Frame block / Plot window / Keep coordinates: cột này đổi theo. Ô vàng khi không tìm được mốc hoặc khi khung tên và cửa sổ in lệch nhau quá 1 mm. (3) OK, Yes, rồi mở từng layout đích, kể cả các layout ở xa (nếu màn hình trống thì `ZOOM` `E`): khung tên ở (0,0,0), viewport nằm đúng chỗ trong khung, hình trong viewport, tỉ lệ, khoá hiển thị và layer đóng băng riêng của viewport không đổi. (4) Viewport cắt theo polyline / circle: đường bao và viewport dời cùng nhau, đúng một lần. (5) `U` một lần: mọi thứ trở lại như cũ. (6) Layout ĐÃ chạy bằng bản cũ: ô vàng "no move, but the plot window gives ..."; chỉ tick các layout đó, chọn "Plot window" rồi chạy. Phải chọn đúng ngay lần đầu: nếu đã chạy Auto có chép page setup thì cửa sổ in cũ mất, hãy `U` rồi chạy lại.
-- Đã kiểm tự động: `CopyLayoutsTests` (lõi) và tám kịch bản `copylayouts_far*` trên AutoCAD 2023 (26/12). ZWCAD 2026 CHƯA chạy.
+- Đã kiểm tự động: `CopyLayoutsTests` (lõi) và tám kịch bản `copylayouts_far*` trên AutoCAD 2023 và ZWCAD 2026 (26/12).
 
 ### T161. `HVACCOPYTOLAYOUTS`: chép page setup của layout nguồn (AutoCAD 2023 và ZWCAD 2026)
 - [ ] Đạt (AutoCAD)
@@ -1864,4 +1864,4 @@ Làm trên BẢN SAO một bản vẽ có nhiều layout (khung tên, ghi chú, 
 - Ghi chú:
 
 - Các bước và mong đợi: (1) Để ô "Copy the page setup of the source layout" bật (mặc định), chạy lệnh rồi mở `PAGESETUP` ở vài layout đích: máy in, khổ giấy, vùng in và cửa sổ, offset, tỉ lệ, hướng giấy, bảng nét in giống layout nguồn; tên layout và thứ tự tab không đổi. (2) `PREVIEW` ở layout đích: khung tên nằm trọn trên giấy như layout nguồn. (3) Bỏ tick ô đó: page setup của các layout đích giữ nguyên. (4) Nguồn dùng máy in không có trên máy này: page setup vẫn được chép theo tên. (5) Nếu lệnh báo "the page setup of ... could not be copied" thì KHÔNG layout nào bị đổi; ghi lại nguyên văn, rồi bỏ tick ô đó và chạy lại.
-- Đã kiểm tự động: kịch bản `copylayouts_far`, `copylayouts_far_keep`, `copylayouts_far_undo`, `copylayouts_far_failed` trên AutoCAD 2023 (26/12). `PREVIEW` và ZWCAD chưa kiểm.
+- Đã kiểm tự động: kịch bản `copylayouts_far`, `copylayouts_far_keep`, `copylayouts_far_undo`, `copylayouts_far_failed` trên AutoCAD 2023 và ZWCAD 2026 (26/12). `PREVIEW` chưa kiểm. Trên ZWCAD, U không trả lại riêng ô in độ trong suốt (plot transparency) của layout đích.

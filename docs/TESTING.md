@@ -269,6 +269,8 @@ below were checked on 2026-11-28 by `tests\Zw\run-zw-tests.ps1`; "unverified" is
   `-LAYER` keeps the drafts), but on ZWCAD the next dialog that opened (the settings of `HVACREFRIG`) undid the whole `HVACROUTEDRAFT` result:
   drafts gone, the picked trunk back, and `HVACREFRIG` stopped on the pipes it had selected (`eWasErased`; the user saw "Object reference not
   set"). `Commit` fixed it. Rule: commit every transaction before leaving it, read-only ones too. Audit: `docs/ZW_COMMIT_AUDIT_PLAN.md`.
+- **Viewports on locked layers (26/12).** Opening a `Viewport` or its clip boundary on a locked layer for writing answers `eOnLockedLayer` even with
+  `forceOpenOnLockedLayer` (plain objects do open): unlock the layer in a nested transaction. U does not restore `PlotTransparency` after `Layout.CopyFrom`.
 - **Layouts and fields (26/12, `HVACCOPYTOLAYOUTS`, probes in own instances).** `Layout.Initialize` answers "Unsupported method!" in a side
   database AND in the document's; ZWCAD adds the layout's own paper space viewport when the first viewport is appended to a layout (a viewport
   appended and erased leaves just that one: `LayoutScenarios` uses it). A layout gets a default viewport (8.4 x 6.4 at 5.25,4, layer 0) when it is

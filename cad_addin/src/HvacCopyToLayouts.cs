@@ -445,8 +445,17 @@ namespace HvacAiCadAddin.Commands
 
                 // 3. The viewports the targets keep, moved so that the target's mark lies on the source's.
                 List<List<ViewportState>> moved = new List<List<ViewportState>>();
-                for (int i = 0; i < plan.Targets.Count; i++)
-                    moved.Add(MoveViewports(transaction, scan, plan.Targets[i], outcome.Targets[i]));
+                List<ObjectId> unlocked = LockedLayersToMove(transaction, scan, plan);
+                SetLocked(db, unlocked, false);
+                try
+                {
+                    for (int i = 0; i < plan.Targets.Count; i++)
+                        moved.Add(MoveViewports(transaction, scan, plan.Targets[i], outcome.Targets[i]));
+                }
+                finally
+                {
+                    SetLocked(db, unlocked, true);
+                }
 
                 // 4. The page setup of the source.
                 if (plan.PageSetup)
@@ -480,6 +489,38 @@ namespace HvacAiCadAddin.Commands
             return outcome;
         }
 
+        // ZWCAD 2026 refuses to open a viewport or a clip boundary on a locked layer for writing, even with forceOpenOnLockedLayer
+        // (eOnLockedLayer, 26/12; AutoCAD opens it): the locked layers of what moves are unlocked for the move, inside the command's transaction.
+        private static List<ObjectId> LockedLayersToMove(Transaction transaction, CopyLayoutsScan scan, CopyLayoutsPlan plan)
+        {
+            Dictionary<ObjectId, bool> cache = new Dictionary<ObjectId, bool>();
+            foreach (TargetPlan target in plan.Targets.Where(t => t.Alignment.Moves))
+            {
+                LayoutContent layout = scan.Layouts.First(l => !l.IsModel && string.Equals(l.Name, target.Name, StringComparison.OrdinalIgnoreCase));
+                foreach (PaperItem item in layout.Items.Where(i => i.Kind == PaperItemKind.Viewport && !i.Overall))
+                {
+                    Viewport viewport = (Viewport)transaction.GetObject(scan.Ids[item.Key], OpenMode.ForRead);
+                    IsLocked(transaction, viewport.LayerId, cache);
+                    if (!viewport.NonRectClipEntityId.IsNull)
+                        IsLocked(transaction, ((Entity)transaction.GetObject(viewport.NonRectClipEntityId, OpenMode.ForRead)).LayerId, cache);
+                }
+            }
+
+            return cache.Where(layer => layer.Value).Select(layer => layer.Key).ToList();
+        }
+
+        // A nested transaction, so the layers are closed again before the objects on them are opened; it ends with the command's transaction.
+        private static void SetLocked(Database db, List<ObjectId> layers, bool locked)
+        {
+            if (layers.Count == 0)
+                return;
+            using (Transaction nested = db.TransactionManager.StartTransaction())
+            {
+                foreach (ObjectId id in layers)
+                    ((LayerTableRecord)nested.GetObject(id, OpenMode.ForWrite)).IsLocked = locked;
+                nested.Commit();
+            }
+        }
         /// <summary>
         /// Moves the floating viewports of a target and their clip boundaries by the target's offset, also on locked, frozen and off layers.
         /// The boundary is moved first and the viewport's centre is then set to its final place, so a viewport that follows its boundary (or

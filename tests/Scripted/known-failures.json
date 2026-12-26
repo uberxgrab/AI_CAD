@@ -172,5 +172,11 @@
   "cad": "zwcad",
   "match": "MTEXT with the CTAB field, \\[run-derived\\] cached value P1",
   "reason": "ZWCAD 2026 evaluates the CTAB field live: MText.Text of every CTAB field reads the layout that is CURRENT when it is read, so in the dump (taken with Model current) the fields of P1 and of its copies read 'Model'; AutoCAD keeps the value cached at the last evaluation ('P1'). The field itself is built and copied as a field on ZWCAD too (the check 'holds a field' passes): a CAD difference of field evaluation, not of HVACCOPYTOLAYOUTS (probe 26/12, docs/TESTING.md). A Field set with SetField only ever reads '####' on ZWCAD, so the builder gives ZWCAD the field code in the contents."
+ },
+ {
+  "scenario": "copylayouts_far_undo",
+  "cad": "zwcad",
+  "match": "same as copylayouts_far_built: 8 entities only in copylayouts_far_undo, 8 only in copylayouts_far_built",
+  "reason": "ZWCAD 2026: U does not restore the plot transparency option of a layout changed by Layout.CopyFrom (nor by the property itself, 26/12); the 8 differences are the 8 target LAYOUT records, in setup.transparency only. Any other number of differences is a real failure."
  }
 ]
