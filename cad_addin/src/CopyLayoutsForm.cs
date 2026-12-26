@@ -258,10 +258,14 @@ namespace HvacAiCadAddin.Commands
                 }
             }
 
-            okButton.Enabled = choice.Targets.Count > 0;
+            // Nothing to copy: OK stays off, since erasing the targets would only empty them (report 26/12).
+            string nothing = CopyLayouts.NothingToCopy(plan);
+            okButton.Enabled = choice.Targets.Count > 0 && nothing == null;
+            summaryLabel.ForeColor = nothing != null ? Color.Firebrick : SystemColors.ControlText;
+            summaryLabel.MaximumSize = new Size(640, 0);
             summaryLabel.Text = choice.Targets.Count == 0
                 ? "Tick at least one target layout."
-                : "Copies " + CopyLayouts.Count(plan.Copy.Count, "object") + " of " + source + " to " + CopyLayouts.Count(plan.Targets.Count, "layout")
+                : nothing ?? "Copies " + CopyLayouts.Count(plan.Copy.Count, "object") + " of " + source + " to " + CopyLayouts.Count(plan.Targets.Count, "layout")
                     + " after erasing " + CopyLayouts.Count(plan.TotalErase, "object") + " there.";
             return plan;
         }
@@ -277,6 +281,8 @@ namespace HvacAiCadAddin.Commands
             }
 
             CopyLayoutsPlan plan = Recalculate();
+            if (CopyLayouts.NothingToCopy(plan) != null)
+                return;
             if (!TestMode.Enabled && MessageBox.Show(this, CopyLayouts.Confirmation(plan), Text, MessageBoxButtons.YesNo,
                     MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
                 return;

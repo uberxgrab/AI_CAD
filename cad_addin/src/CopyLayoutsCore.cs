@@ -64,6 +64,9 @@ namespace HvacAiCadAddin.Layouts
         /// <summary>The source objects to copy, in the source's draw order (bottom first).</summary>
         public List<long> Copy = new List<long>();
         public int CopyOnLockedLayers;
+        /// <summary>The source's objects that can be copied (not its viewports or clip boundaries), selected or not.</summary>
+        public int SourceObjects;
+        public int SourceViewports;
         /// <summary>Source objects left out, with the reason ("2 viewport(s) of P1: viewports are never copied").</summary>
         public List<string> Skipped = new List<string>();
         public List<TargetPlan> Targets = new List<TargetPlan>();
@@ -91,11 +94,15 @@ namespace HvacAiCadAddin.Layouts
         public string Source;
         public List<TargetOutcome> Targets = new List<TargetOutcome>();
         public List<string> Skipped = new List<string>();
+        /// <summary>Why the command changed nothing (nothing to copy), or null when it ran.</summary>
+        public string NotDone;
     }
 
     public static class CopyLayouts
     {
         public const string TestVariable = "HVACAI_TEST_LAYOUTS";
+        /// <summary>Test mode only: "erase" makes the command fail after its copies and erases, before the commit (nothing may change).</summary>
+        public const string TestFailVariable = "HVACAI_TEST_LAYOUTS_FAIL";
 
         /// <summary>The paper space layouts in tab order (the name breaks a tie); Model is never listed.</summary>
         public static List<LayoutContent> PaperLayouts(IEnumerable<LayoutContent> layouts)
@@ -176,6 +183,10 @@ namespace HvacAiCadAddin.Layouts
             int viewports = 0, boundaries = 0, notSelected = 0;
             foreach (PaperItem item in source.Items)
             {
+                if (item.Kind == PaperItemKind.Object)
+                    plan.SourceObjects++;
+                else if (item.Kind == PaperItemKind.Viewport)
+                    plan.SourceViewports++;
                 if (item.Kind == PaperItemKind.Viewport)
                 {
                     if (only == null || (selected != null && selected.Contains(item.Key)))
@@ -242,6 +253,32 @@ namespace HvacAiCadAddin.Layouts
             return plan;
         }
 
+        /// <summary>
+        /// Null when the plan copies something; otherwise why the command must change nothing. Erasing the targets with nothing to copy
+        /// would only empty them (the user's report 26/12: "it erases the objects but copies nothing"), so the dialog cannot be accepted and
+        /// the command stops before it erases anything.
+        /// </summary>
+        public static string NothingToCopy(CopyLayoutsPlan plan)
+        {
+            if (plan == null || plan.Copy.Count > 0)
+                return null;
+            string what = plan.SourceViewports > 0
+                ? "has no objects other than " + (plan.SourceViewports == 1 ? "its viewport" : "its " + Count(plan.SourceViewports, "viewport"))
+                : "is empty";
+            return "Nothing to copy: layout " + plan.Source + " " + what + " (viewports are never copied), so no layout was changed. "
+                + "Choose the layout that holds the frame and the objects as the source.";
+        }
+
+        /// <summary>Why a copy to one target failed: fewer copies than objects. The command then changes nothing.</summary>
+        public static string CopyFailed(string target, int copied, int wanted, IList<string> missing)
+        {
+            StringBuilder text = new StringBuilder("only ").Append(copied.ToString(CultureInfo.InvariantCulture)).Append(" of ")
+                .Append(Count(wanted, "object")).Append(" could be copied to ").Append(target);
+            if (missing != null && missing.Count > 0)
+                text.Append(" (not copied: ").Append(string.Join(", ", missing.Take(10))).Append(missing.Count > 10 ? ", ..." : "").Append(')');
+            return text.ToString();
+        }
+
         /// <summary>The line of one target in the dialog and the confirmation: "P2: erase 5 (1 on locked layers), copy 7; keeps 2 viewports".</summary>
         public static string TargetLine(CopyLayoutsPlan plan, TargetPlan target)
         {
@@ -273,6 +310,12 @@ namespace HvacAiCadAddin.Layouts
         public static List<string> Summary(CopyLayoutsOutcome outcome)
         {
             List<string> lines = new List<string>();
+            if (outcome.NotDone != null)
+            {
+                lines.Add("HVACCOPYTOLAYOUTS: " + outcome.NotDone);
+                return lines;
+            }
+
             int erased = outcome.Targets.Sum(t => t.Erased), copied = outcome.Targets.Sum(t => t.Copied);
             lines.Add("HVACCOPYTOLAYOUTS from " + outcome.Source + " to " + Count(outcome.Targets.Count, "layout") + ": erased "
                 + erased.ToString(CultureInfo.InvariantCulture) + ", copied " + copied.ToString(CultureInfo.InvariantCulture) + ".");

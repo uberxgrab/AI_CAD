@@ -12,9 +12,10 @@ using HvacAiCadAddin.Layouts;
 namespace HvacAiCadAddin.Commands
 {
     // HVACCOPYTOLAYOUTS (docs/COPY_LAYOUTS_PLAN.md, approved 25/12): copies the paper space objects of one layout of the current drawing to
-    // other layouts. On every target ALL objects except the viewports (and the clip boundaries of clipped viewports) are erased first, then
-    // the source objects (or only the pickfirst ones on the source) are deep-cloned there at the same coordinates, in the source's draw
-    // order. One transaction inside one command, so a single U undoes the erase and the copies of every layout.
+    // other layouts. On every target ALL objects except the viewports (and the clip boundaries of clipped viewports) are replaced by the
+    // source objects (or only the pickfirst ones on the source), deep-cloned there at the same coordinates, in the source's draw order.
+    // The copies are made first and the old objects erased only when every copy is in place; with nothing to copy nothing is erased
+    // (26/12). One transaction inside one command, so a single U undoes the erase and the copies of every layout.
     // Test mode (HVACAI_TEST=1): HVACAI_TEST_LAYOUTS ("source=P1;targets=P2|P3;selected=no", CopyLayoutsCore.cs) chooses without the
     // dialog; without it the dialog is accepted with its defaults (DialogHost) and asks no confirmation.
     public class HvacCopyToLayoutsCommand
@@ -32,9 +33,24 @@ namespace HvacAiCadAddin.Commands
             }
             catch (System.Exception ex)
             {
-                document.Editor.WriteMessage("{0}", "\nHVACCOPYTOLAYOUTS stopped, nothing was changed: " + ex.Message);
+                string text = "HVACCOPYTOLAYOUTS stopped, nothing was changed: " + ex.Message;
+                document.Editor.WriteMessage("{0}", "\n" + text);
                 TestMode.Log("copytolayouts stopped: " + ex);
+                ShowResult(text, true);
             }
+        }
+
+        // The result also in a box (not in test mode): the command line of ZWCAD shows only its last lines, and the user must see at once
+        // when nothing was copied (report 26/12).
+        private static void ShowResult(string text, bool warning)
+        {
+            if (TestMode.Enabled)
+            {
+                TestMode.Log("copytolayouts result box: " + text.Replace("\n", " | "));
+                return;
+            }
+
+            MessageBox.Show(text, "HVACCOPYTOLAYOUTS", MessageBoxButtons.OK, warning ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
         }
 
         private static void Run(Document document)
@@ -91,8 +107,10 @@ namespace HvacAiCadAddin.Commands
             CopyLayoutsPlan plan = CopyLayouts.Plan(paper, choice, sourceIsCurrent ? selected : null);
             CopyLayoutsOutcome outcome = CopyLayoutsOperation.Apply(db, scan, plan);
             List<string> lines = CopyLayouts.Summary(outcome);
-            log("\n" + string.Join("\n", lines));
+            // The detail first and the head line last, so the last line on the command line is the result.
+            log("\n" + string.Join("\n", lines.Skip(1).Concat(lines.Take(1))));
             TestMode.Log("copytolayouts " + string.Join(" | ", lines.Select(l => l.Trim())));
+            ShowResult(string.Join("\n", lines), outcome.NotDone != null || outcome.Targets.Any(t => t.Failed.Count > 0));
         }
     }
 
@@ -200,19 +218,24 @@ namespace HvacAiCadAddin.Commands
         }
 
         /// <summary>
-        /// Erases and copies as planned, in ONE transaction: if a copy fails the transaction is not committed and nothing changes.
-        /// An object that cannot be erased is reported and left in place.
+        /// Copies and erases as planned, in ONE transaction. Every target first gets its copies, and only when every target has all of them
+        /// are the old objects of the targets erased: nothing is erased when there is nothing to copy (NotDone) or when a copy fails (an
+        /// exception: the transaction is not committed and nothing changes). An object that cannot be erased is reported and left in place.
         /// </summary>
         internal static CopyLayoutsOutcome Apply(Database db, CopyLayoutsScan scan, CopyLayoutsPlan plan)
         {
             CopyLayoutsOutcome outcome = new CopyLayoutsOutcome { Source = plan.Source };
             outcome.Skipped.AddRange(plan.Skipped);
+            outcome.NotDone = CopyLayouts.NothingToCopy(plan);
+            if (outcome.NotDone != null)
+                return outcome;
             ObjectIdCollection sources = new ObjectIdCollection();
             foreach (long key in plan.Copy)
                 sources.Add(scan.Ids[key]);
 
             using (Transaction transaction = db.TransactionManager.StartTransaction())
             {
+                // 1. The copies, on every target.
                 foreach (TargetPlan target in plan.Targets)
                 {
                     TargetOutcome result = new TargetOutcome
@@ -222,6 +245,36 @@ namespace HvacAiCadAddin.Commands
                         KeptBoundaries = target.KeptBoundaries
                     };
                     outcome.Targets.Add(result);
+                    ObjectId space = scan.SpaceByLayout[target.Name];
+                    IdMapping mapping = new IdMapping();
+                    db.DeepCloneObjects(sources, space, mapping, false);
+                    ObjectIdCollection clones = new ObjectIdCollection();
+                    List<string> missing = new List<string>();
+                    foreach (ObjectId id in sources)
+                    {
+                        IdPair pair = mapping.Contains(id) ? mapping[id] : default(IdPair);
+                        if (pair.IsCloned && !pair.Value.IsNull)
+                            clones.Add(pair.Value);
+                        else
+                            missing.Add(id.Handle + " (" + id.ObjectClass.DxfName + ")");
+                    }
+
+                    // A target is cleared only when it has every copy: otherwise the whole command changes nothing.
+                    if (clones.Count != sources.Count)
+                        throw new InvalidOperationException(CopyLayouts.CopyFailed(target.Name, clones.Count, sources.Count, missing));
+                    result.Copied = clones.Count;
+                    DropGroupReactors(transaction, clones);
+                    // The copies in the source's draw order, above what the target keeps (its viewports).
+                    BlockTableRecord record = (BlockTableRecord)transaction.GetObject(space, OpenMode.ForWrite);
+                    DrawOrderTable order = (DrawOrderTable)transaction.GetObject(record.DrawOrderTableId, OpenMode.ForWrite);
+                    order.SetRelativeDrawOrder(clones);
+                }
+
+                // 2. The old objects of the targets (the scan's, so never a copy).
+                for (int i = 0; i < plan.Targets.Count; i++)
+                {
+                    TargetPlan target = plan.Targets[i];
+                    TargetOutcome result = outcome.Targets[i];
                     HashSet<long> locked = new HashSet<long>();
                     LayoutContent layout = scan.Layouts.First(l => !l.IsModel && string.Equals(l.Name, target.Name, StringComparison.OrdinalIgnoreCase));
                     foreach (PaperItem item in layout.Items)
@@ -245,27 +298,11 @@ namespace HvacAiCadAddin.Commands
                             result.Failed.Add(id.Handle + " (" + id.ObjectClass.DxfName + "): " + ex.ErrorStatus);
                         }
                     }
-
-                    if (sources.Count == 0)
-                        continue;
-                    ObjectId space = scan.SpaceByLayout[target.Name];
-                    IdMapping mapping = new IdMapping();
-                    db.DeepCloneObjects(sources, space, mapping, false);
-                    ObjectIdCollection clones = new ObjectIdCollection();
-                    foreach (ObjectId id in sources)
-                    {
-                        IdPair pair = mapping[id];
-                        if (pair.IsCloned && !pair.Value.IsNull)
-                            clones.Add(pair.Value);
-                    }
-
-                    result.Copied = clones.Count;
-                    DropGroupReactors(transaction, clones);
-                    // The copies in the source's draw order, above what the target keeps (its viewports).
-                    BlockTableRecord record = (BlockTableRecord)transaction.GetObject(space, OpenMode.ForWrite);
-                    DrawOrderTable order = (DrawOrderTable)transaction.GetObject(record.DrawOrderTableId, OpenMode.ForWrite);
-                    order.SetRelativeDrawOrder(clones);
                 }
+
+                // Test mode only: a failure after every change, before the commit (scenario copylayouts_failed: nothing may change).
+                if (TestMode.Enabled && string.Equals(Environment.GetEnvironmentVariable(CopyLayouts.TestFailVariable), "erase", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("test failure after the copies and the erases (" + CopyLayouts.TestFailVariable + "=erase)");
 
                 transaction.Commit();
             }
