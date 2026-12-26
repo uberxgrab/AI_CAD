@@ -1,0 +1,619 @@
+{
+ "scenario": "copylayouts_xref_undo",
+ "about": "One U restores the xref references, the viewports and the page setups; the xref definitions and their load status are as before.",
+ "same_as": "copylayouts_xref_built",
+ "checks": [
+  {
+   "name": "five xref definitions, no duplicate, none bound",
+   "where": {
+    "type": "XREF"
+   },
+   "count": 5
+  },
+  {
+   "name": "xref KHUNG-A1: attachment, Resolved",
+   "where": {
+    "type": "XREF",
+    "name": "KHUNG-A1",
+    "file": "KHUNG-A1.dwg",
+    "xref": "attachment",
+    "status": "Resolved"
+   },
+   "count": 1
+  },
+  {
+   "name": "xref KHUNG-1: attachment, Resolved",
+   "where": {
+    "type": "XREF",
+    "name": "KHUNG-1",
+    "file": "KHUNG-A1.dwg",
+    "xref": "attachment",
+    "status": "Resolved"
+   },
+   "count": 1
+  },
+  {
+   "name": "xref STAMP: overlay, Resolved",
+   "where": {
+    "type": "XREF",
+    "name": "STAMP",
+    "file": "STAMP.dwg",
+    "xref": "overlay",
+    "status": "Resolved"
+   },
+   "count": 1
+  },
+  {
+   "name": "xref KHUNG-OFF: attachment, Unloaded",
+   "where": {
+    "type": "XREF",
+    "name": "KHUNG-OFF",
+    "file": "KHUNG-OFF.dwg",
+    "xref": "attachment",
+    "status": "Unloaded"
+   },
+   "count": 1
+  },
+  {
+   "name": "xref KHUNG-LOST: attachment, FileNotFound",
+   "where": {
+    "type": "XREF",
+    "name": "KHUNG-LOST",
+    "file": "KHUNG-LOST.dwg",
+    "xref": "attachment",
+    "status": "FileNotFound"
+   },
+   "count": 1
+  },
+  {
+   "name": "S1 unchanged: xref KHUNG-A1",
+   "where": {
+    "layout": "S1",
+    "type": "INSERT",
+    "block": "KHUNG-A1",
+    "layer": "PS-TEXT",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "S1 unchanged: xref STAMP",
+   "where": {
+    "layout": "S1",
+    "type": "INSERT",
+    "block": "STAMP",
+    "layer": "PS-TEXT",
+    "pos": [
+     700,
+     20,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "overlay"
+   },
+   "count": 1
+  },
+  {
+   "name": "S1 unchanged: xref KHUNG-OFF",
+   "where": {
+    "layout": "S1",
+    "type": "INSERT",
+    "block": "KHUNG-OFF",
+    "layer": "PS-TEXT",
+    "pos": [
+     900,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "S1 unchanged: xref KHUNG-LOST",
+   "where": {
+    "layout": "S1",
+    "type": "INSERT",
+    "block": "KHUNG-LOST",
+    "layer": "PS-TEXT",
+    "pos": [
+     1800,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "S1: the text of S1",
+   "where": {
+    "layout": "S1",
+    "type": "TEXT",
+    "layer": "PS-TEXT",
+    "text": "NOTES",
+    "pos": [
+     620,
+     540
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "S1: only these 5 objects besides viewports",
+   "where": {
+    "layout": "S1",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 5
+  },
+  {
+   "name": "S1 unchanged: its viewport",
+   "where": {
+    "layout": "S1",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     300,
+     300
+    ],
+    "size": [
+     500,
+     400
+    ],
+    "view": [
+     1000,
+     500
+    ],
+    "scale1to": 50
+   },
+   "count": 1
+  },
+  {
+   "name": "S1 unchanged: its page setup",
+   "where": {
+    "type": "LAYOUT",
+    "name": "S1",
+    "tab": 1,
+    "setup": {
+     "units": "Millimeters",
+     "area": "Window",
+     "window": [
+      0,
+      0,
+      841,
+      594
+     ],
+     "offset": [
+      1.5,
+      2.5
+     ],
+     "scale": [
+      1,
+      1
+     ],
+     "standardscale": false,
+     "styletable": "re:(?i)^monochrome\\.ctb$",
+     "lineweights": false,
+     "transparency": true,
+     "setupname": "A1-PDF"
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "X1 as built: xref KHUNG-A1",
+   "where": {
+    "layout": "X1",
+    "type": "INSERT",
+    "block": "KHUNG-A1",
+    "layer": "PS-TEXT",
+    "pos": [
+     1200,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "X1 as built: 2 objects besides viewports",
+   "where": {
+    "layout": "X1",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 2
+  },
+  {
+   "name": "X1 as built: viewport 2",
+   "where": {
+    "layout": "X1",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     1520,
+     200
+    ],
+    "size": [
+     400,
+     300
+    ],
+    "view": [
+     2000,
+     1000
+    ],
+    "viewheight": 22500,
+    "scale1to": 75,
+    "clip": false
+   },
+   "count": 1
+  },
+  {
+   "name": "X2 as built: xref KHUNG-A1",
+   "where": {
+    "layout": "X2",
+    "type": "INSERT",
+    "block": "KHUNG-A1",
+    "layer": "PS-TEXT",
+    "pos": [
+     -12345.5,
+     8000.25,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "X2 as built: 2 objects besides viewports",
+   "where": {
+    "layout": "X2",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 2
+  },
+  {
+   "name": "X2 as built: viewport 3",
+   "where": {
+    "layout": "X2",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     -12015.5,
+     8200.25
+    ],
+    "size": [
+     400,
+     300
+    ],
+    "view": [
+     3000,
+     1500
+    ],
+    "viewheight": 30000,
+    "scale1to": 100,
+    "clip": false
+   },
+   "count": 1
+  },
+  {
+   "name": "X3 as built: xref KHUNG-1",
+   "where": {
+    "layout": "X3",
+    "type": "INSERT",
+    "block": "KHUNG-1",
+    "layer": "PS-TEXT",
+    "pos": [
+     30000,
+     500,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "X3 as built: 2 objects besides viewports",
+   "where": {
+    "layout": "X3",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 2
+  },
+  {
+   "name": "X3 as built: viewport 4",
+   "where": {
+    "layout": "X3",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     30340,
+     700
+    ],
+    "size": [
+     400,
+     300
+    ],
+    "view": [
+     4000,
+     2000
+    ],
+    "viewheight": 37500,
+    "scale1to": 125,
+    "clip": false
+   },
+   "count": 1
+  },
+  {
+   "name": "X4 as built: xref KHUNG-OFF",
+   "where": {
+    "layout": "X4",
+    "type": "INSERT",
+    "block": "KHUNG-OFF",
+    "layer": "PS-TEXT",
+    "pos": [
+     40000,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "X4 as built: 2 objects besides viewports",
+   "where": {
+    "layout": "X4",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 2
+  },
+  {
+   "name": "X4 as built: viewport 5",
+   "where": {
+    "layout": "X4",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     40350,
+     200
+    ],
+    "size": [
+     400,
+     300
+    ],
+    "view": [
+     5000,
+     2500
+    ],
+    "viewheight": 45000,
+    "scale1to": 150,
+    "clip": false
+   },
+   "count": 1
+  },
+  {
+   "name": "X5 as built: xref KHUNG-LOST",
+   "where": {
+    "layout": "X5",
+    "type": "INSERT",
+    "block": "KHUNG-LOST",
+    "layer": "PS-TEXT",
+    "pos": [
+     50000,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "X5 as built: 2 objects besides viewports",
+   "where": {
+    "layout": "X5",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 2
+  },
+  {
+   "name": "X5 as built: viewport 6",
+   "where": {
+    "layout": "X5",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     50360,
+     200
+    ],
+    "size": [
+     400,
+     300
+    ],
+    "view": [
+     6000,
+     3000
+    ],
+    "viewheight": 52500,
+    "scale1to": 175,
+    "clip": false
+   },
+   "count": 1
+  },
+  {
+   "name": "X6 as built: xref STAMP",
+   "where": {
+    "layout": "X6",
+    "type": "INSERT",
+    "block": "STAMP",
+    "layer": "PS-TEXT",
+    "pos": [
+     7700,
+     20,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "overlay"
+   },
+   "count": 1
+  },
+  {
+   "name": "X6 as built: 2 objects besides viewports",
+   "where": {
+    "layout": "X6",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 2
+  },
+  {
+   "name": "X6 as built: viewport 7",
+   "where": {
+    "layout": "X6",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     7370,
+     200
+    ],
+    "size": [
+     400,
+     300
+    ],
+    "view": [
+     7000,
+     3500
+    ],
+    "viewheight": 60000,
+    "scale1to": 200,
+    "clip": false
+   },
+   "count": 1
+  },
+  {
+   "name": "X7 as built: xref KHUNG-A1",
+   "where": {
+    "layout": "X7",
+    "type": "INSERT",
+    "block": "KHUNG-A1",
+    "layer": "PS-LOCK",
+    "pos": [
+     0,
+     20000,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "X7 as built: 2 objects besides viewports",
+   "where": {
+    "layout": "X7",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 2
+  },
+  {
+   "name": "X7 as built: viewport 8",
+   "where": {
+    "layout": "X7",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     380,
+     20200
+    ],
+    "size": [
+     400,
+     300
+    ],
+    "view": [
+     8000,
+     4000
+    ],
+    "viewheight": 67500,
+    "scale1to": 225,
+    "clip": false
+   },
+   "count": 1
+  },
+  {
+   "name": "model space: empty",
+   "where": {
+    "layout": null,
+    "type": "re:^(TEXT|INSERT|LINE)$"
+   },
+   "count": 0
+  }
+ ]
+}

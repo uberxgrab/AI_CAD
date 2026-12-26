@@ -685,6 +685,11 @@ namespace ScriptedTests
             new Scenario { Name = "copylayouts_far_window", Build = LayoutScenarios.BuildFar },
             new Scenario { Name = "copylayouts_far_keep", Build = LayoutScenarios.BuildFar },
             new Scenario { Name = "copylayouts_far_selected", Build = LayoutScenarios.BuildFar },
+            // The title block is an xref (26/12): attached, under another name, unloaded, missing, overlaid, on a locked layer, LayoutScenarios.BuildXref.
+            new Scenario { Name = "copylayouts_xref_built", Build = LayoutScenarios.BuildXref },
+            new Scenario { Name = "copylayouts_xref", Build = LayoutScenarios.BuildXref },
+            new Scenario { Name = "copylayouts_xref_twice", Build = LayoutScenarios.BuildXref },
+            new Scenario { Name = "copylayouts_xref_undo", Build = LayoutScenarios.BuildXref },
         };
 
         // 600 + 1200 + 600 + 300 + 900 + 0.5 = 3600.5 CMH in six texts of one look; the five texts on A-TEXT (first and last in the drawing) are skipped.

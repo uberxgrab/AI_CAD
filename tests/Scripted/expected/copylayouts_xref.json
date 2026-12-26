@@ -1,0 +1,1640 @@
+{
+ "scenario": "copylayouts_xref",
+ "about": "HVACCOPYTOLAYOUTS from S1 to X1..X7 with an xref as title block (docs/COPY_LAYOUTS_PLAN.md section 6): the mark is the insertion point of the common xref (X1, X2, X7 on a locked layer, X6 an overlay); the same file under another name is not common, so X3 takes the plot window; an unloaded xref has no extents and is no mark although S1 has it too (X4: not moved, reported); an xref whose file is not found is drawn by the CAD as a small text with its path, so it has extents and its insertion point is a mark like any common block (X5). Every target ends with one reference per xref of S1, to the same definitions with the same load status.",
+ "checks": [
+  {
+   "name": "mark: paper space viewports not moved",
+   "where": {
+    "layout": null,
+    "type": "TEXT",
+    "layer": "0",
+    "text": "paper space viewports not moved: yes"
+   },
+   "count": 1
+  },
+  {
+   "name": "mark: PS-LOCK stays locked",
+   "where": {
+    "layout": null,
+    "type": "TEXT",
+    "layer": "0",
+    "text": "PS-LOCK stays locked: yes"
+   },
+   "count": 1
+  },
+  {
+   "name": "mark: PS-FROZEN stays frozen",
+   "where": {
+    "layout": null,
+    "type": "TEXT",
+    "layer": "0",
+    "text": "PS-FROZEN stays frozen: yes"
+   },
+   "count": 1
+  },
+  {
+   "name": "mark: PS-FROZEN stays off",
+   "where": {
+    "layout": null,
+    "type": "TEXT",
+    "layer": "0",
+    "text": "PS-FROZEN stays off: yes"
+   },
+   "count": 1
+  },
+  {
+   "name": "five xref definitions, no duplicate, none bound",
+   "where": {
+    "type": "XREF"
+   },
+   "count": 5
+  },
+  {
+   "name": "xref KHUNG-A1: attachment, Resolved",
+   "where": {
+    "type": "XREF",
+    "name": "KHUNG-A1",
+    "file": "KHUNG-A1.dwg",
+    "xref": "attachment",
+    "status": "Resolved"
+   },
+   "count": 1
+  },
+  {
+   "name": "xref KHUNG-1: attachment, Resolved",
+   "where": {
+    "type": "XREF",
+    "name": "KHUNG-1",
+    "file": "KHUNG-A1.dwg",
+    "xref": "attachment",
+    "status": "Resolved"
+   },
+   "count": 1
+  },
+  {
+   "name": "xref STAMP: overlay, Resolved",
+   "where": {
+    "type": "XREF",
+    "name": "STAMP",
+    "file": "STAMP.dwg",
+    "xref": "overlay",
+    "status": "Resolved"
+   },
+   "count": 1
+  },
+  {
+   "name": "xref KHUNG-OFF: attachment, Unloaded",
+   "where": {
+    "type": "XREF",
+    "name": "KHUNG-OFF",
+    "file": "KHUNG-OFF.dwg",
+    "xref": "attachment",
+    "status": "Unloaded"
+   },
+   "count": 1
+  },
+  {
+   "name": "xref KHUNG-LOST: attachment, FileNotFound",
+   "where": {
+    "type": "XREF",
+    "name": "KHUNG-LOST",
+    "file": "KHUNG-LOST.dwg",
+    "xref": "attachment",
+    "status": "FileNotFound"
+   },
+   "count": 1
+  },
+  {
+   "name": "S1 unchanged: xref KHUNG-A1",
+   "where": {
+    "layout": "S1",
+    "type": "INSERT",
+    "block": "KHUNG-A1",
+    "layer": "PS-TEXT",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "S1 unchanged: xref STAMP",
+   "where": {
+    "layout": "S1",
+    "type": "INSERT",
+    "block": "STAMP",
+    "layer": "PS-TEXT",
+    "pos": [
+     700,
+     20,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "overlay"
+   },
+   "count": 1
+  },
+  {
+   "name": "S1 unchanged: xref KHUNG-OFF",
+   "where": {
+    "layout": "S1",
+    "type": "INSERT",
+    "block": "KHUNG-OFF",
+    "layer": "PS-TEXT",
+    "pos": [
+     900,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "S1 unchanged: xref KHUNG-LOST",
+   "where": {
+    "layout": "S1",
+    "type": "INSERT",
+    "block": "KHUNG-LOST",
+    "layer": "PS-TEXT",
+    "pos": [
+     1800,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "S1: the text of S1",
+   "where": {
+    "layout": "S1",
+    "type": "TEXT",
+    "layer": "PS-TEXT",
+    "text": "NOTES",
+    "pos": [
+     620,
+     540
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "S1: only these 5 objects besides viewports",
+   "where": {
+    "layout": "S1",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 5
+  },
+  {
+   "name": "S1 unchanged: its viewport",
+   "where": {
+    "layout": "S1",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     300,
+     300
+    ],
+    "size": [
+     500,
+     400
+    ],
+    "view": [
+     1000,
+     500
+    ],
+    "scale1to": 50
+   },
+   "count": 1
+  },
+  {
+   "name": "S1 unchanged: its page setup",
+   "where": {
+    "type": "LAYOUT",
+    "name": "S1",
+    "tab": 1,
+    "setup": {
+     "units": "Millimeters",
+     "area": "Window",
+     "window": [
+      0,
+      0,
+      841,
+      594
+     ],
+     "offset": [
+      1.5,
+      2.5
+     ],
+     "scale": [
+      1,
+      1
+     ],
+     "standardscale": false,
+     "styletable": "re:(?i)^monochrome\\.ctb$",
+     "lineweights": false,
+     "transparency": true,
+     "setupname": "A1-PDF"
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "X1: xref KHUNG-A1 at its place on S1",
+   "where": {
+    "layout": "X1",
+    "type": "INSERT",
+    "block": "KHUNG-A1",
+    "layer": "PS-TEXT",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "X1: xref STAMP at its place on S1",
+   "where": {
+    "layout": "X1",
+    "type": "INSERT",
+    "block": "STAMP",
+    "layer": "PS-TEXT",
+    "pos": [
+     700,
+     20,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "overlay"
+   },
+   "count": 1
+  },
+  {
+   "name": "X1: xref KHUNG-OFF at its place on S1",
+   "where": {
+    "layout": "X1",
+    "type": "INSERT",
+    "block": "KHUNG-OFF",
+    "layer": "PS-TEXT",
+    "pos": [
+     900,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "X1: xref KHUNG-LOST at its place on S1",
+   "where": {
+    "layout": "X1",
+    "type": "INSERT",
+    "block": "KHUNG-LOST",
+    "layer": "PS-TEXT",
+    "pos": [
+     1800,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "X1: the text of S1",
+   "where": {
+    "layout": "X1",
+    "type": "TEXT",
+    "layer": "PS-TEXT",
+    "text": "NOTES",
+    "pos": [
+     620,
+     540
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "X1: only these 5 objects besides viewports",
+   "where": {
+    "layout": "X1",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 5
+  },
+  {
+   "name": "X1: exactly one KHUNG-A1",
+   "where": {
+    "layout": "X1",
+    "type": "INSERT",
+    "block": "KHUNG-A1"
+   },
+   "count": 1
+  },
+  {
+   "name": "X1: viewport 2 at its place on the sheet of S1, same view",
+   "where": {
+    "layout": "X1",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     320,
+     200
+    ],
+    "size": [
+     400,
+     300
+    ],
+    "view": [
+     2000,
+     1000
+    ],
+    "viewheight": 22500,
+    "scale1to": 75,
+    "clip": false
+   },
+   "count": 1
+  },
+  {
+   "name": "X1: 2 viewports, its own and the floating one",
+   "where": {
+    "layout": "X1",
+    "type": "VIEWPORT"
+   },
+   "count": 2
+  },
+  {
+   "name": "X1: the page setup of S1, name and tab as before",
+   "where": {
+    "type": "LAYOUT",
+    "name": "X1",
+    "tab": 2,
+    "setup": {
+     "units": "Millimeters",
+     "area": "Window",
+     "window": [
+      0,
+      0,
+      841,
+      594
+     ],
+     "offset": [
+      1.5,
+      2.5
+     ],
+     "scale": [
+      1,
+      1
+     ],
+     "standardscale": false,
+     "styletable": "re:(?i)^monochrome\\.ctb$",
+     "lineweights": false,
+     "transparency": true,
+     "setupname": "A1-PDF"
+    },
+    "differs": []
+   },
+   "count": 1
+  },
+  {
+   "name": "report of X1: its mark and move",
+   "where": {
+    "layout": null,
+    "type": "TEXT",
+    "text": "re:^report: X1: erased 2, copied 5; kept 2 viewports; moved 1 viewport by -1200, 0 \\(frame block KHUNG-A1\\); page setup copied$"
+   },
+   "count": 1
+  },
+  {
+   "name": "X2: xref KHUNG-A1 at its place on S1",
+   "where": {
+    "layout": "X2",
+    "type": "INSERT",
+    "block": "KHUNG-A1",
+    "layer": "PS-TEXT",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "X2: xref STAMP at its place on S1",
+   "where": {
+    "layout": "X2",
+    "type": "INSERT",
+    "block": "STAMP",
+    "layer": "PS-TEXT",
+    "pos": [
+     700,
+     20,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "overlay"
+   },
+   "count": 1
+  },
+  {
+   "name": "X2: xref KHUNG-OFF at its place on S1",
+   "where": {
+    "layout": "X2",
+    "type": "INSERT",
+    "block": "KHUNG-OFF",
+    "layer": "PS-TEXT",
+    "pos": [
+     900,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "X2: xref KHUNG-LOST at its place on S1",
+   "where": {
+    "layout": "X2",
+    "type": "INSERT",
+    "block": "KHUNG-LOST",
+    "layer": "PS-TEXT",
+    "pos": [
+     1800,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "X2: the text of S1",
+   "where": {
+    "layout": "X2",
+    "type": "TEXT",
+    "layer": "PS-TEXT",
+    "text": "NOTES",
+    "pos": [
+     620,
+     540
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "X2: only these 5 objects besides viewports",
+   "where": {
+    "layout": "X2",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 5
+  },
+  {
+   "name": "X2: exactly one KHUNG-A1",
+   "where": {
+    "layout": "X2",
+    "type": "INSERT",
+    "block": "KHUNG-A1"
+   },
+   "count": 1
+  },
+  {
+   "name": "X2: viewport 3 at its place on the sheet of S1, same view",
+   "where": {
+    "layout": "X2",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     330,
+     200
+    ],
+    "size": [
+     400,
+     300
+    ],
+    "view": [
+     3000,
+     1500
+    ],
+    "viewheight": 30000,
+    "scale1to": 100,
+    "clip": false
+   },
+   "count": 1
+  },
+  {
+   "name": "X2: 2 viewports, its own and the floating one",
+   "where": {
+    "layout": "X2",
+    "type": "VIEWPORT"
+   },
+   "count": 2
+  },
+  {
+   "name": "X2: the page setup of S1, name and tab as before",
+   "where": {
+    "type": "LAYOUT",
+    "name": "X2",
+    "tab": 3,
+    "setup": {
+     "units": "Millimeters",
+     "area": "Window",
+     "window": [
+      0,
+      0,
+      841,
+      594
+     ],
+     "offset": [
+      1.5,
+      2.5
+     ],
+     "scale": [
+      1,
+      1
+     ],
+     "standardscale": false,
+     "styletable": "re:(?i)^monochrome\\.ctb$",
+     "lineweights": false,
+     "transparency": true,
+     "setupname": "A1-PDF"
+    },
+    "differs": []
+   },
+   "count": 1
+  },
+  {
+   "name": "report of X2: its mark and move",
+   "where": {
+    "layout": null,
+    "type": "TEXT",
+    "text": "re:^report: X2: erased 2, copied 5; kept 2 viewports; moved 1 viewport by 12345\\.5, -8000\\.25 \\(frame block KHUNG-A1\\); page setup copied$"
+   },
+   "count": 1
+  },
+  {
+   "name": "X3: xref KHUNG-A1 at its place on S1",
+   "where": {
+    "layout": "X3",
+    "type": "INSERT",
+    "block": "KHUNG-A1",
+    "layer": "PS-TEXT",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "X3: xref STAMP at its place on S1",
+   "where": {
+    "layout": "X3",
+    "type": "INSERT",
+    "block": "STAMP",
+    "layer": "PS-TEXT",
+    "pos": [
+     700,
+     20,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "overlay"
+   },
+   "count": 1
+  },
+  {
+   "name": "X3: xref KHUNG-OFF at its place on S1",
+   "where": {
+    "layout": "X3",
+    "type": "INSERT",
+    "block": "KHUNG-OFF",
+    "layer": "PS-TEXT",
+    "pos": [
+     900,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "X3: xref KHUNG-LOST at its place on S1",
+   "where": {
+    "layout": "X3",
+    "type": "INSERT",
+    "block": "KHUNG-LOST",
+    "layer": "PS-TEXT",
+    "pos": [
+     1800,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "X3: the text of S1",
+   "where": {
+    "layout": "X3",
+    "type": "TEXT",
+    "layer": "PS-TEXT",
+    "text": "NOTES",
+    "pos": [
+     620,
+     540
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "X3: only these 5 objects besides viewports",
+   "where": {
+    "layout": "X3",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 5
+  },
+  {
+   "name": "X3: exactly one KHUNG-A1",
+   "where": {
+    "layout": "X3",
+    "type": "INSERT",
+    "block": "KHUNG-A1"
+   },
+   "count": 1
+  },
+  {
+   "name": "X3: viewport 4 at its place on the sheet of S1, same view",
+   "where": {
+    "layout": "X3",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     340,
+     200
+    ],
+    "size": [
+     400,
+     300
+    ],
+    "view": [
+     4000,
+     2000
+    ],
+    "viewheight": 37500,
+    "scale1to": 125,
+    "clip": false
+   },
+   "count": 1
+  },
+  {
+   "name": "X3: 2 viewports, its own and the floating one",
+   "where": {
+    "layout": "X3",
+    "type": "VIEWPORT"
+   },
+   "count": 2
+  },
+  {
+   "name": "X3: the page setup of S1, name and tab as before",
+   "where": {
+    "type": "LAYOUT",
+    "name": "X3",
+    "tab": 4,
+    "setup": {
+     "units": "Millimeters",
+     "area": "Window",
+     "window": [
+      0,
+      0,
+      841,
+      594
+     ],
+     "offset": [
+      1.5,
+      2.5
+     ],
+     "scale": [
+      1,
+      1
+     ],
+     "standardscale": false,
+     "styletable": "re:(?i)^monochrome\\.ctb$",
+     "lineweights": false,
+     "transparency": true,
+     "setupname": "A1-PDF"
+    },
+    "differs": []
+   },
+   "count": 1
+  },
+  {
+   "name": "report of X3: its mark and move",
+   "where": {
+    "layout": null,
+    "type": "TEXT",
+    "text": "re:^report: X3: erased 2, copied 5; kept 2 viewports; moved 1 viewport by -30000, -500 \\(plot window\\); page setup copied$"
+   },
+   "count": 1
+  },
+  {
+   "name": "X4: xref KHUNG-A1 at its place on S1",
+   "where": {
+    "layout": "X4",
+    "type": "INSERT",
+    "block": "KHUNG-A1",
+    "layer": "PS-TEXT",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "X4: xref STAMP at its place on S1",
+   "where": {
+    "layout": "X4",
+    "type": "INSERT",
+    "block": "STAMP",
+    "layer": "PS-TEXT",
+    "pos": [
+     700,
+     20,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "overlay"
+   },
+   "count": 1
+  },
+  {
+   "name": "X4: xref KHUNG-OFF at its place on S1",
+   "where": {
+    "layout": "X4",
+    "type": "INSERT",
+    "block": "KHUNG-OFF",
+    "layer": "PS-TEXT",
+    "pos": [
+     900,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "X4: xref KHUNG-LOST at its place on S1",
+   "where": {
+    "layout": "X4",
+    "type": "INSERT",
+    "block": "KHUNG-LOST",
+    "layer": "PS-TEXT",
+    "pos": [
+     1800,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "X4: the text of S1",
+   "where": {
+    "layout": "X4",
+    "type": "TEXT",
+    "layer": "PS-TEXT",
+    "text": "NOTES",
+    "pos": [
+     620,
+     540
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "X4: only these 5 objects besides viewports",
+   "where": {
+    "layout": "X4",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 5
+  },
+  {
+   "name": "X4: exactly one KHUNG-A1",
+   "where": {
+    "layout": "X4",
+    "type": "INSERT",
+    "block": "KHUNG-A1"
+   },
+   "count": 1
+  },
+  {
+   "name": "X4: viewport 5 not moved, same view",
+   "where": {
+    "layout": "X4",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     40350,
+     200
+    ],
+    "size": [
+     400,
+     300
+    ],
+    "view": [
+     5000,
+     2500
+    ],
+    "viewheight": 45000,
+    "scale1to": 150,
+    "clip": false
+   },
+   "count": 1
+  },
+  {
+   "name": "X4: 2 viewports, its own and the floating one",
+   "where": {
+    "layout": "X4",
+    "type": "VIEWPORT"
+   },
+   "count": 2
+  },
+  {
+   "name": "X4: the page setup of S1, name and tab as before",
+   "where": {
+    "type": "LAYOUT",
+    "name": "X4",
+    "tab": 5,
+    "setup": {
+     "units": "Millimeters",
+     "area": "Window",
+     "window": [
+      0,
+      0,
+      841,
+      594
+     ],
+     "offset": [
+      1.5,
+      2.5
+     ],
+     "scale": [
+      1,
+      1
+     ],
+     "standardscale": false,
+     "styletable": "re:(?i)^monochrome\\.ctb$",
+     "lineweights": false,
+     "transparency": true,
+     "setupname": "A1-PDF"
+    },
+    "differs": []
+   },
+   "count": 1
+  },
+  {
+   "name": "report of X4: no mark, check the alignment",
+   "where": {
+    "layout": null,
+    "type": "TEXT",
+    "text": "re:^report: X4: erased 2, copied 5; kept 2 viewports; no viewport moved; page setup copied / check the alignment: No mark: no frame block in common and no plot window on both, no move: check$"
+   },
+   "count": 1
+  },
+  {
+   "name": "X5: xref KHUNG-A1 at its place on S1",
+   "where": {
+    "layout": "X5",
+    "type": "INSERT",
+    "block": "KHUNG-A1",
+    "layer": "PS-TEXT",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "X5: xref STAMP at its place on S1",
+   "where": {
+    "layout": "X5",
+    "type": "INSERT",
+    "block": "STAMP",
+    "layer": "PS-TEXT",
+    "pos": [
+     700,
+     20,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "overlay"
+   },
+   "count": 1
+  },
+  {
+   "name": "X5: xref KHUNG-OFF at its place on S1",
+   "where": {
+    "layout": "X5",
+    "type": "INSERT",
+    "block": "KHUNG-OFF",
+    "layer": "PS-TEXT",
+    "pos": [
+     900,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "X5: xref KHUNG-LOST at its place on S1",
+   "where": {
+    "layout": "X5",
+    "type": "INSERT",
+    "block": "KHUNG-LOST",
+    "layer": "PS-TEXT",
+    "pos": [
+     1800,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "X5: the text of S1",
+   "where": {
+    "layout": "X5",
+    "type": "TEXT",
+    "layer": "PS-TEXT",
+    "text": "NOTES",
+    "pos": [
+     620,
+     540
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "X5: only these 5 objects besides viewports",
+   "where": {
+    "layout": "X5",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 5
+  },
+  {
+   "name": "X5: exactly one KHUNG-A1",
+   "where": {
+    "layout": "X5",
+    "type": "INSERT",
+    "block": "KHUNG-A1"
+   },
+   "count": 1
+  },
+  {
+   "name": "X5: viewport 6 moved by the xref offset (S1 has KHUNG-LOST at 1800,0), same view",
+   "where": {
+    "layout": "X5",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     2160,
+     200
+    ],
+    "size": [
+     400,
+     300
+    ],
+    "view": [
+     6000,
+     3000
+    ],
+    "viewheight": 52500,
+    "scale1to": 175,
+    "clip": false
+   },
+   "count": 1
+  },
+  {
+   "name": "X5: 2 viewports, its own and the floating one",
+   "where": {
+    "layout": "X5",
+    "type": "VIEWPORT"
+   },
+   "count": 2
+  },
+  {
+   "name": "X5: the page setup of S1, name and tab as before",
+   "where": {
+    "type": "LAYOUT",
+    "name": "X5",
+    "tab": 6,
+    "setup": {
+     "units": "Millimeters",
+     "area": "Window",
+     "window": [
+      0,
+      0,
+      841,
+      594
+     ],
+     "offset": [
+      1.5,
+      2.5
+     ],
+     "scale": [
+      1,
+      1
+     ],
+     "standardscale": false,
+     "styletable": "re:(?i)^monochrome\\.ctb$",
+     "lineweights": false,
+     "transparency": true,
+     "setupname": "A1-PDF"
+    },
+    "differs": []
+   },
+   "count": 1
+  },
+  {
+   "name": "report of X5: its mark and move",
+   "where": {
+    "layout": null,
+    "type": "TEXT",
+    "text": "re:^report: X5: erased 2, copied 5; kept 2 viewports; moved 1 viewport by -48200, 0 \\(frame block KHUNG-LOST\\); page setup copied$"
+   },
+   "count": 1
+  },
+  {
+   "name": "X6: xref KHUNG-A1 at its place on S1",
+   "where": {
+    "layout": "X6",
+    "type": "INSERT",
+    "block": "KHUNG-A1",
+    "layer": "PS-TEXT",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "X6: xref STAMP at its place on S1",
+   "where": {
+    "layout": "X6",
+    "type": "INSERT",
+    "block": "STAMP",
+    "layer": "PS-TEXT",
+    "pos": [
+     700,
+     20,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "overlay"
+   },
+   "count": 1
+  },
+  {
+   "name": "X6: xref KHUNG-OFF at its place on S1",
+   "where": {
+    "layout": "X6",
+    "type": "INSERT",
+    "block": "KHUNG-OFF",
+    "layer": "PS-TEXT",
+    "pos": [
+     900,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "X6: xref KHUNG-LOST at its place on S1",
+   "where": {
+    "layout": "X6",
+    "type": "INSERT",
+    "block": "KHUNG-LOST",
+    "layer": "PS-TEXT",
+    "pos": [
+     1800,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "X6: the text of S1",
+   "where": {
+    "layout": "X6",
+    "type": "TEXT",
+    "layer": "PS-TEXT",
+    "text": "NOTES",
+    "pos": [
+     620,
+     540
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "X6: only these 5 objects besides viewports",
+   "where": {
+    "layout": "X6",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 5
+  },
+  {
+   "name": "X6: exactly one KHUNG-A1",
+   "where": {
+    "layout": "X6",
+    "type": "INSERT",
+    "block": "KHUNG-A1"
+   },
+   "count": 1
+  },
+  {
+   "name": "X6: viewport 7 at its place on the sheet of S1, same view",
+   "where": {
+    "layout": "X6",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     370,
+     200
+    ],
+    "size": [
+     400,
+     300
+    ],
+    "view": [
+     7000,
+     3500
+    ],
+    "viewheight": 60000,
+    "scale1to": 200,
+    "clip": false
+   },
+   "count": 1
+  },
+  {
+   "name": "X6: 2 viewports, its own and the floating one",
+   "where": {
+    "layout": "X6",
+    "type": "VIEWPORT"
+   },
+   "count": 2
+  },
+  {
+   "name": "X6: the page setup of S1, name and tab as before",
+   "where": {
+    "type": "LAYOUT",
+    "name": "X6",
+    "tab": 7,
+    "setup": {
+     "units": "Millimeters",
+     "area": "Window",
+     "window": [
+      0,
+      0,
+      841,
+      594
+     ],
+     "offset": [
+      1.5,
+      2.5
+     ],
+     "scale": [
+      1,
+      1
+     ],
+     "standardscale": false,
+     "styletable": "re:(?i)^monochrome\\.ctb$",
+     "lineweights": false,
+     "transparency": true,
+     "setupname": "A1-PDF"
+    },
+    "differs": []
+   },
+   "count": 1
+  },
+  {
+   "name": "report of X6: its mark and move",
+   "where": {
+    "layout": null,
+    "type": "TEXT",
+    "text": "re:^report: X6: erased 2, copied 5; kept 2 viewports; moved 1 viewport by -7000, 0 \\(frame block STAMP\\); page setup copied$"
+   },
+   "count": 1
+  },
+  {
+   "name": "X7: xref KHUNG-A1 at its place on S1",
+   "where": {
+    "layout": "X7",
+    "type": "INSERT",
+    "block": "KHUNG-A1",
+    "layer": "PS-TEXT",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "X7: xref STAMP at its place on S1",
+   "where": {
+    "layout": "X7",
+    "type": "INSERT",
+    "block": "STAMP",
+    "layer": "PS-TEXT",
+    "pos": [
+     700,
+     20,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "overlay"
+   },
+   "count": 1
+  },
+  {
+   "name": "X7: xref KHUNG-OFF at its place on S1",
+   "where": {
+    "layout": "X7",
+    "type": "INSERT",
+    "block": "KHUNG-OFF",
+    "layer": "PS-TEXT",
+    "pos": [
+     900,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "X7: xref KHUNG-LOST at its place on S1",
+   "where": {
+    "layout": "X7",
+    "type": "INSERT",
+    "block": "KHUNG-LOST",
+    "layer": "PS-TEXT",
+    "pos": [
+     1800,
+     0,
+     0
+    ],
+    "scale": [
+     1,
+     1,
+     1
+    ],
+    "rot": 0,
+    "xref": "attachment"
+   },
+   "count": 1
+  },
+  {
+   "name": "X7: the text of S1",
+   "where": {
+    "layout": "X7",
+    "type": "TEXT",
+    "layer": "PS-TEXT",
+    "text": "NOTES",
+    "pos": [
+     620,
+     540
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "X7: only these 5 objects besides viewports",
+   "where": {
+    "layout": "X7",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 5
+  },
+  {
+   "name": "X7: exactly one KHUNG-A1",
+   "where": {
+    "layout": "X7",
+    "type": "INSERT",
+    "block": "KHUNG-A1"
+   },
+   "count": 1
+  },
+  {
+   "name": "X7: viewport 8 at its place on the sheet of S1, same view",
+   "where": {
+    "layout": "X7",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     380,
+     200
+    ],
+    "size": [
+     400,
+     300
+    ],
+    "view": [
+     8000,
+     4000
+    ],
+    "viewheight": 67500,
+    "scale1to": 225,
+    "clip": false
+   },
+   "count": 1
+  },
+  {
+   "name": "X7: 2 viewports, its own and the floating one",
+   "where": {
+    "layout": "X7",
+    "type": "VIEWPORT"
+   },
+   "count": 2
+  },
+  {
+   "name": "X7: the page setup of S1, name and tab as before",
+   "where": {
+    "type": "LAYOUT",
+    "name": "X7",
+    "tab": 8,
+    "setup": {
+     "units": "Millimeters",
+     "area": "Window",
+     "window": [
+      0,
+      0,
+      841,
+      594
+     ],
+     "offset": [
+      1.5,
+      2.5
+     ],
+     "scale": [
+      1,
+      1
+     ],
+     "standardscale": false,
+     "styletable": "re:(?i)^monochrome\\.ctb$",
+     "lineweights": false,
+     "transparency": true,
+     "setupname": "A1-PDF"
+    },
+    "differs": []
+   },
+   "count": 1
+  },
+  {
+   "name": "report of X7: its mark and move",
+   "where": {
+    "layout": null,
+    "type": "TEXT",
+    "text": "re:^report: X7: erased 2 \\(1 on locked layers, which stay locked\\), copied 5; kept 2 viewports; moved 1 viewport by 0, -20000 \\(frame block KHUNG-A1\\); page setup copied$"
+   },
+   "count": 1
+  },
+  {
+   "name": "report: totals",
+   "where": {
+    "layout": null,
+    "type": "TEXT",
+    "text": "report: HVACCOPYTOLAYOUTS from S1 to 7 layouts: erased 14, copied 35, moved 6 viewports, page setup copied."
+   },
+   "count": 1
+  },
+  {
+   "name": "no xref under another name left on a layout (KHUNG-1 is erased from X3)",
+   "where": {
+    "type": "INSERT",
+    "block": "KHUNG-1"
+   },
+   "count": 0
+  }
+ ]
+}

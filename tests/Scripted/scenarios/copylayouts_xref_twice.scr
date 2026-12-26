@@ -1,0 +1,23 @@
+; HVACCOPYTOLAYOUTS twice on the xref title blocks: the drawing equals copylayouts_xref (the report is that of the FIRST run in both).
+; Prelude (docs/TESTING.md, ZWCAD): ZWCAD 2026 gives the layout from which a session FIRST returns to Model a default viewport of its own;
+; take that step once and erase that viewport (the layer-0 viewports of S1 but the largest, its paper space viewport), so that both CADs
+; start from the drawing as built. Nothing is erased on AutoCAD.
+(defun hvt-dropdefault (/ s i e big bw w) (if (setq s (ssget "_X" (list (cons 0 "VIEWPORT") (cons 8 "0") (cons 410 "S1")))) (progn (setq i 0 bw -1.0) (while (< i (sslength s)) (setq e (ssname s i) w (cdr (assoc 40 (entget e)))) (if (> w bw) (setq big e bw w)) (setq i (1+ i))) (setq i 0) (while (< i (sslength s)) (setq e (ssname s i)) (if (not (eq e big)) (entdel e)) (setq i (1+ i))))))
+(setvar "CTAB" "S1")
+(setvar "CTAB" "Model")
+(hvt-dropdefault)
+HVACTESTPAGESETUP
+(defun hvt-mark (txt ok) (entmake (list (quote (0 . "TEXT")) (quote (8 . "0")) (quote (10 0.0 -9000.0 0.0)) (quote (40 . 200.0)) (cons 1 (strcat txt (if ok ": yes" ": no"))))))
+(defun hvt-paper (/ r i e d s) (foreach l (list "X1" "X2" "X3" "X4" "X5" "X6" "X7") (if (setq s (ssget "_X" (list (cons 0 "VIEWPORT") (cons 8 "0") (cons 410 l)))) (progn (setq i 0) (while (< i (sslength s)) (setq d (entget (ssname s i)) r (cons (list l (assoc 10 d) (assoc 40 d) (assoc 41 d)) r) i (1+ i)))))) r)
+(defun hvt-flag (name bit) (= bit (logand bit (cdr (assoc 70 (tblsearch "LAYER" name))))))
+(setvar "CTAB" "S1")
+(setq hvt-before (hvt-paper))
+HVACCOPYTOLAYOUTS
+HVACTESTREPORT
+HVACCOPYTOLAYOUTS
+(setq hvt-kept (equal hvt-before (hvt-paper)))
+(setvar "CTAB" "Model")
+(hvt-mark "paper space viewports not moved" (and hvt-before hvt-kept))
+(hvt-mark "PS-LOCK stays locked" (hvt-flag "PS-LOCK" 4))
+(hvt-mark "PS-FROZEN stays frozen" (hvt-flag "PS-FROZEN" 1))
+(hvt-mark "PS-FROZEN stays off" (minusp (cdr (assoc 62 (tblsearch "LAYER" "PS-FROZEN")))))

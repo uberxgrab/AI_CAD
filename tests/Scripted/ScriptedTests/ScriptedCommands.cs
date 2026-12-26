@@ -29,7 +29,7 @@ namespace ScriptedTests
             File.AppendAllText(path, line + Environment.NewLine, new UTF8Encoding(false));
         }
 
-        private static string Work
+        internal static string Work
         {
             get { return Environment.GetEnvironmentVariable("HVACTEST_WORK") ?? Path.GetTempPath(); }
         }
@@ -45,6 +45,52 @@ namespace ScriptedTests
             catch (System.Exception ex)
             {
                 Log("FAIL page setup: " + ex);
+            }
+        }
+
+        // Writes what the last HVACCOPYTOLAYOUTS of this drawing reported (its TESTMODE line in the log) into model space, one TEXT "report: ..."
+        // per line, so that the dump holds it and the expectations can check it. The "check the alignment" line stays with its layout.
+        [CommandMethod("HVACTESTREPORT")]
+        public void Report()
+        {
+            try
+            {
+                const string mark = "TESTMODE copytolayouts HVACCOPYTOLAYOUTS";
+                string report = null;
+                foreach (string line in File.ReadAllLines(Environment.GetEnvironmentVariable("HVACTEST_LOG"), Encoding.UTF8))
+                {
+                    if (line.StartsWith("INFO drawing ", StringComparison.Ordinal))
+                        report = null;
+                    else if (line.StartsWith(mark, StringComparison.Ordinal))
+                        report = line.Substring("TESTMODE copytolayouts ".Length);
+                }
+
+                if (report == null)
+                    throw new InvalidOperationException("no report in the log");
+                string[] parts = report.Replace(" | check the alignment", " / check the alignment").Split(new[] { " | " }, StringSplitOptions.None);
+                Database db = HostApplicationServices.WorkingDatabase;
+                using (Transaction transaction = db.TransactionManager.StartTransaction())
+                {
+                    BlockTable table = (BlockTable)transaction.GetObject(db.BlockTableId, OpenMode.ForRead);
+                    BlockTableRecord model = (BlockTableRecord)transaction.GetObject(table[BlockTableRecord.ModelSpace], OpenMode.ForWrite);
+                    for (int i = 0; i < parts.Length; i++)
+                    {
+                        DBText text = new DBText();
+                        text.SetDatabaseDefaults(db);
+                        text.LayerId = db.LayerZero;
+                        text.Position = new Autodesk.AutoCAD.Geometry.Point3d(0, -10000 - 300 * i, 0);
+                        text.Height = 200;
+                        text.TextString = "report: " + parts[i];
+                        model.AppendEntity(text);
+                        transaction.AddNewlyCreatedDBObject(text, true);
+                    }
+
+                    transaction.Commit();
+                }
+            }
+            catch (System.Exception ex)
+            {
+                Log("FAIL HVACTESTREPORT :: " + ex);
             }
         }
 

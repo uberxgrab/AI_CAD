@@ -140,6 +140,8 @@ namespace ScriptedTests
                 }
             }
 
+            AddXrefs(transaction, db, entities);
+
             // The groups of the drawing: name (an unnamed group is "*A"), selectable, and the layout of every member (sorted).
             DBDictionary groupTable = (DBDictionary)transaction.GetObject(db.GroupDictionaryId, OpenMode.ForRead);
             foreach (DBDictionaryEntry entry in groupTable)
@@ -167,6 +169,27 @@ namespace ScriptedTests
                 };
                 entities.Add(Json.Write(item));
             }
+        }
+
+        // Every external reference of the drawing: name, file name, attachment or overlay, load status (only drawings with an xref get these).
+        private static void AddXrefs(Transaction transaction, Database db, List<string> entities)
+        {
+            foreach (ObjectId id in (BlockTable)transaction.GetObject(db.BlockTableId, OpenMode.ForRead))
+            {
+                BlockTableRecord record = (BlockTableRecord)transaction.GetObject(id, OpenMode.ForRead);
+                if (!record.IsFromExternalReference)
+                    continue;
+                entities.Add(Json.Write(new SortedDictionary<string, object>
+                {
+                    { "type", "XREF" }, { "name", record.Name }, { "file", Path.GetFileName(record.PathName) },
+                    { "xref", XrefKind(record) }, { "status", record.XrefStatus.ToString() }
+                }));
+            }
+        }
+
+        private static string XrefKind(BlockTableRecord record)
+        {
+            return record.IsFromOverlayReference ? "overlay" : "attachment";
         }
 
         private static Layout FirstLayout(Transaction transaction, DBDictionary layouts)
@@ -347,6 +370,9 @@ namespace ScriptedTests
                 }
 
                 item["block"] = name;
+                BlockTableRecord external = transaction.GetObject(block.BlockTableRecord, OpenMode.ForRead) as BlockTableRecord;
+                if (external != null && external.IsFromExternalReference)
+                    item["xref"] = XrefKind(external);
                 item["pos"] = new List<object> { R(block.Position.X), R(block.Position.Y), R(block.Position.Z) };
                 item["rot"] = R(block.Rotation * 180.0 / Math.PI);
                 item["scale"] = new List<object> { R(block.ScaleFactors.X), R(block.ScaleFactors.Y), R(block.ScaleFactors.Z) };
