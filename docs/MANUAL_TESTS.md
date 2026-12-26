@@ -1824,7 +1824,7 @@ Làm trên BẢN SAO một bản vẽ có nhiều layout (khung tên, ghi chú, 
 - Ghi chú:
 
 - Các bước và mong đợi: (1) Đứng ở một layout có khung tên, gõ `HVACCOPYTOLAYOUTS`: hộp thoại liệt kê các layout paper space đúng thứ tự tab (không có Model); nguồn mặc định là layout hiện hành, mọi layout khác được tick; mỗi dòng đích có số "Will erase", "Will copy", "Kept" (viewport, đường bao cắt). Đổi nguồn: dòng nguồn xám, không tick được; "Tick all" / "Tick none" đúng. (2) OK: hộp hỏi Yes/No liệt kê từng layout; No thì quay lại hộp thoại, không đổi gì; Cancel thì dòng lệnh báo "cancelled: nothing was changed". (3) Yes: trên mỗi layout đích mọi đối tượng cũ biến mất trừ viewport (cả viewport chính của layout), bản sao nằm đúng toạ độ, đúng layer, block có thuộc tính giữ giá trị của nguồn; viewport của nguồn KHÔNG bị chép; đối tượng nguồn nằm dưới (draw order) vẫn nằm dưới trong các bản sao. (4) Dòng lệnh: "erased n, copied m" từng layout, số viewport giữ lại, dòng "skipped" (viewport, đường bao cắt). (5) Chạy lại lần hai: không bị nhân đôi. (6) `U` một lần: cả việc xoá lẫn chép trên mọi layout quay lại. (7) Layout nguồn không thay đổi gì.
-- Đã kiểm tự động: `CopyLayoutsTests` (lõi) và các kịch bản `copylayouts`, `copylayouts_twice`, `copylayouts_undo` (AutoCAD 2023 accoreconsole; ZWCAD chưa chạy 25/12).
+- Đã kiểm tự động: `CopyLayoutsTests` (lõi) và các kịch bản `copylayouts`, `copylayouts_twice`, `copylayouts_undo` (AutoCAD 2023 accoreconsole 25/12; ZWCAD 2026 26/12).
 
 ### T157. `HVACCOPYTOLAYOUTS`: layer khoá / đóng băng / tắt, viewport cắt, field, group (AutoCAD 2023 và ZWCAD 2026)
 - [ ] Đạt (AutoCAD)
@@ -1841,3 +1841,11 @@ Làm trên BẢN SAO một bản vẽ có nhiều layout (khung tên, ghi chú, 
 
 - Các bước và mong đợi: (1) Ở layout nguồn chọn trước vài đối tượng (có cả một viewport), rồi gõ lệnh: ô "Only the selected objects (n objects selected on ...)" bật sẵn, số "Will copy" bằng số đã chọn trừ viewport. (2) OK, Yes: chỉ các đối tượng đã chọn được chép, nhưng layout đích vẫn bị xoá hết đối tượng cũ (trừ viewport). (3) Đổi nguồn sang layout khác trong hộp thoại: ô đó tắt và mờ đi (vùng chọn chỉ tính trên layout hiện hành). (4) Không chọn gì trước: ô đó mờ, mọi đối tượng của nguồn được chép. (5) Chọn trong một viewport đang mở (model space): ô đó mờ.
 - Đã kiểm tự động: kịch bản `copylayouts_selected` (chọn TEXT, INSERT và VIEWPORT, chỉ hai đối tượng được chép).
+
+### T159. `HVACCOPYTOLAYOUTS`: không có gì để chép thì không xoá gì; hộp kết quả (AutoCAD 2023 và ZWCAD 2026, lỗi người dùng báo 26/12)
+- [ ] Đạt (AutoCAD)
+- [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) Trên bản sao, đứng ở một layout TRỐNG (hoặc chỉ có viewport) rồi gõ `HVACCOPYTOLAYOUTS`: nguồn mặc định là layout đó, cột "Will copy" là 0, dòng dưới nút OK báo đỏ "Nothing to copy: layout ... (viewports are never copied), so no layout was changed..." và nút OK mờ. (2) Đổi nguồn sang layout có khung tên: dòng đó trở lại bình thường, OK bật. (3) OK, Yes: chép xong hiện hộp "HVACCOPYTOLAYOUTS from ... erased n, copied m" (mỗi layout một dòng); dòng lệnh cũng kết thúc bằng dòng tổng đó. (4) Chuyển sang từng layout đích: bản sao hiện ngay (không cần `REGEN`), các đối tượng cũ đã mất, viewport còn. (5) Nếu lệnh báo "stopped, nothing was changed: ..." (hộp cảnh báo) thì KHÔNG layout nào bị xoá; ghi lại nguyên văn thông báo đó.
+- Đã kiểm tự động: `CopyLayoutsTests` (lõi), kịch bản `copylayouts_nothing`, `copylayouts_nothing_dialog`, `copylayouts_failed` trên cả hai CAD (26/12); trên ZWCAD đường thật (hộp thoại bấm bằng UI Automation, không test mode) chép đúng và hiện bản sao trên layout đích (ảnh chụp), cả trên bản sao một bản vẽ thật (`CAD/C1-DHTG...`, 110 đối tượng sang Layout2).

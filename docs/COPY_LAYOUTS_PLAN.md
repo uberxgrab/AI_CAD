@@ -54,10 +54,28 @@ Core tests (`DuctCoreTests`, en-US, vi-VN, tr-TR). Scripted scenarios on both CA
 `copylayouts` (dialog defaults), `copylayouts_twice` (same_as `copylayouts`: no doubling), `copylayouts_undo` (one U, same_as
 `copylayouts_built`), `copylayouts_selected` (pickfirst only), `copylayouts_env` (`HVACAI_TEST_LAYOUTS`, source not the current layout).
 The scenarios set `HVACTEST_DUMP_LAYOUTS=1` so `HVACTESTDUMP` also writes paper space (layout, draw order, viewports, fields, groups).
-Manual tests T156-T158 (`docs/MANUAL_TESTS.md`).
+Manual tests T156-T159 (`docs/MANUAL_TESTS.md`).
 
 ## 5. Progress
 
 - 25/12: implemented (three files above), core tests 72 checks per culture pass, AutoCAD 2023 scripted 6 scenarios / 144 checks pass,
   both add-in builds compile with 0 errors. Left: run the six scenarios on ZWCAD (not run 25/12: the user's ZWCAD was open, which also
   locked `bin\Zw\Debug\net48\HvacAiCadAddin.dll`, so that copy is older than the sources); manual T156-T158.
+- 26/12, the user's report on ZWCAD "it erases the objects but does not copy them into the layout" (own drawing, no command-line output).
+  Ruled out by runs in own ZWCAD 2026 instances: the real path (no test mode, the dialog and the Yes/No clicked by UI Automation) copies and
+  the copies show at once on the target layouts (screenshots), also with the current layout as a target and on a copy of a real drawing
+  (`CAD/C1-DHTG...`, 110 objects of Layout1 to the never set-up Layout2); a failure before the commit (test hook) is rolled back at once on
+  ZWCAD, and a dialog after the command undoes nothing. The pickfirst made in model space (through a viewport) cannot cause it: "Only the
+  selected objects" is then off and everything is copied. Cause found in the code: with an EMPTY source (the dialog's default is the
+  current layout, so an empty sheet the user stood on, or the first layout when run from Model) the command erased every target and copied
+  0 objects, which matches the report. Fix (approved in spirit by item 5 "nothing changes if a copy fails"): nothing to copy -> OK off with a
+  red "Nothing to copy" line, the command stops before any erase; every target gets its copies FIRST and the old objects are erased only
+  when every copy is in place (a short copy throws, nothing changes); the result in a box and as the last command-line line. Core 87 checks
+  per culture; three new scenarios `copylayouts_nothing`, `copylayouts_nothing_dialog`, `copylayouts_failed`; manual T159.
+- 26/12, ZWCAD: the scenario drawing was not equivalent (all 24 old failures came from it): `Layout.Initialize` is "Unsupported method!"
+  (P4 had no viewport at all), a Field set with `SetField` reads "####", and ZWCAD adds a default viewport to the layout from which the
+  session FIRST returns to Model (P1 then had 4). The builder now makes new layouts P1..P4, emulates `Initialize` on ZWCAD (a viewport appended
+  and erased leaves the layout's own one) and writes the CTAB field code into the contents where `SetField` gives no field; every
+  `copylayouts*` script starts with a prelude that takes that first return to Model and erases the extra viewport (no-op on AutoCAD). Left:
+  ZWCAD evaluates the CTAB field live (it reads "Model" in the dump), 4 checks KNOWN in `known-failures.json`. Results 26/12, the nine
+  scenarios: AutoCAD 2023 172/172, ZWCAD 2026 168 pass + 4 KNOWN, 0 fail. Left: manual T156-T159.

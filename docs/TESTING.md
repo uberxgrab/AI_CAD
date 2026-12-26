@@ -269,6 +269,17 @@ below were checked on 2026-11-28 by `tests\Zw\run-zw-tests.ps1`; "unverified" is
   `-LAYER` keeps the drafts), but on ZWCAD the next dialog that opened (the settings of `HVACREFRIG`) undid the whole `HVACROUTEDRAFT` result:
   drafts gone, the picked trunk back, and `HVACREFRIG` stopped on the pipes it had selected (`eWasErased`; the user saw "Object reference not
   set"). `Commit` fixed it. Rule: commit every transaction before leaving it, read-only ones too. Audit: `docs/ZW_COMMIT_AUDIT_PLAN.md`.
+- **Layouts and fields (26/12, `HVACCOPYTOLAYOUTS`, probes in own instances).** `Layout.Initialize` answers "Unsupported method!" in a side
+  database AND in the document's; ZWCAD adds the layout's own paper space viewport when the first viewport is appended to a layout (a viewport
+  appended and erased leaves just that one: `LayoutScenarios` uses it). A layout gets a default viewport (8.4 x 6.4 at 5.25,4, layer 0) when it is
+  first made current with no viewport but its own, and the layout from which the session FIRST returns to Model gets one too, whatever it holds
+  (`copylayouts*` scripts: prelude). There is no `LAYOUTCREATEVIEWPORT`. Several `Layout` plot properties throw "not implemented". A `Field` set
+  with `MText.SetField` evaluates to "####" (`OtherError`, also `\AcVar Filename` / `Date`, in the document too, `UPDATEFIELD` does not help), but
+  MTEXT contents holding a field code (`%<\AcVar ctab>%`) become a working field (AutoCAD keeps such contents as text). The CTAB field is live:
+  `MText.Text` reads the layout current at the time of reading (AutoCAD: the value cached at the last evaluation). Commands: `DeepCloneObjects`
+  into a non-current or the current layout of the open document, `SetRelativeDrawOrder`, erasing with `forceOpenOnLockedLayer` work as on
+  AutoCAD; an aborted transaction (exception before `Commit`) is rolled back at once, and a message box after the command undoes nothing.
+  Harness for the real dialog path (no test mode, UI Automation clicks OK / Yes, `PrintWindow` screenshot): see `docs/COPY_LAYOUTS_PLAN.md` 26/12.
 
 ## Scripted end-to-end tests
 
