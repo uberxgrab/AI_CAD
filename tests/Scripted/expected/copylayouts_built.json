@@ -83,6 +83,19 @@
    "count": 1
   },
   {
+   "name": "P1: the MTEXT at (20,60) holds a field (on both CADs)",
+   "where": {
+    "layout": "P1",
+    "type": "MTEXT",
+    "fields": true,
+    "pos": [
+     20,
+     60
+    ]
+   },
+   "count": 1
+  },
+  {
    "name": "P1: the CTAB field reads P1",
    "where": {
     "layout": "P1",

@@ -2,6 +2,13 @@
 ; source, has nothing to copy). The dialog keeps OK off and says "Nothing to copy"; test mode then cancels it, so nothing changes. P4 is
 ; made current first, so the marks compare the object counts of every layout from there (on ZWCAD the first activation of a layout adds
 ; viewports to it).
+; Prelude (docs/TESTING.md, ZWCAD): ZWCAD 2026 gives the layout from which a session FIRST returns to Model a default viewport of its own;
+; take that step once and erase that viewport (the layer-0 viewports of P1 but the largest, its paper space viewport), so that both CADs
+; start from the drawing as built. Nothing is erased on AutoCAD.
+(defun hvt-dropdefault (/ s i e big bw w) (if (setq s (ssget "_X" (list (cons 0 "VIEWPORT") (cons 8 "0") (cons 410 "P1")))) (progn (setq i 0 bw -1.0) (while (< i (sslength s)) (setq e (ssname s i) w (cdr (assoc 40 (entget e)))) (if (> w bw) (setq big e bw w)) (setq i (1+ i))) (setq i 0) (while (< i (sslength s)) (setq e (ssname s i)) (if (not (eq e big)) (entdel e)) (setq i (1+ i))))))
+(setvar "CTAB" "P1")
+(setvar "CTAB" "Model")
+(hvt-dropdefault)
 (defun hvt-mark (txt ok) (entmake (list (quote (0 . "TEXT")) (quote (8 . "0")) (quote (10 0.0 -9000.0 0.0)) (quote (40 . 200.0)) (cons 1 (strcat txt (if ok ": yes" ": no"))))))
 (defun hvt-n (lay / s) (if (setq s (ssget "_X" (list (cons 410 lay)))) (sslength s) 0))
 (defun hvt-all () (mapcar (quote hvt-n) (list "P1" "P2" "P3" "P4")))

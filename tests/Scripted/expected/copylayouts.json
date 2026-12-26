@@ -215,6 +215,19 @@
    "count": 1
   },
   {
+   "name": "P2: the MTEXT at (20,60) holds a field (on both CADs)",
+   "where": {
+    "layout": "P2",
+    "type": "MTEXT",
+    "fields": true,
+    "pos": [
+     20,
+     60
+    ]
+   },
+   "count": 1
+  },
+  {
    "name": "P2: MTEXT with the CTAB field, [run-derived] cached value P1 until the layout is regenerated",
    "where": {
     "layout": "P2",
@@ -402,6 +415,19 @@
    "count": 1
   },
   {
+   "name": "P3: the MTEXT at (20,60) holds a field (on both CADs)",
+   "where": {
+    "layout": "P3",
+    "type": "MTEXT",
+    "fields": true,
+    "pos": [
+     20,
+     60
+    ]
+   },
+   "count": 1
+  },
+  {
    "name": "P3: MTEXT with the CTAB field, [run-derived] cached value P1 until the layout is regenerated",
    "where": {
     "layout": "P3",
@@ -585,6 +611,19 @@
      40
     ],
     "order": 6
+   },
+   "count": 1
+  },
+  {
+   "name": "P4: the MTEXT at (20,60) holds a field (on both CADs)",
+   "where": {
+    "layout": "P4",
+    "type": "MTEXT",
+    "fields": true,
+    "pos": [
+     20,
+     60
+    ]
    },
    "count": 1
   },

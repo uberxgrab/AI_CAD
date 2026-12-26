@@ -5,7 +5,8 @@ using Autodesk.AutoCAD.Geometry;
 namespace ScriptedTests
 {
     // The scenario drawing of HVACCOPYTOLAYOUTS (docs/COPY_LAYOUTS_PLAN.md): four paper space layouts P1..P4 in tab order, nothing in model
-    // space. Every layout is initialised here (its own paper space viewport), so making one current in a script adds no default viewport.
+    // space. Every layout is initialised here (its own paper space viewport; on ZWCAD 2026 emulated, see Build), so making one current in a
+    // script adds no default viewport (ZWCAD: see the prelude of the copylayouts*.scr scripts).
     //   P1 (source): a line, a text, an attributed block (SHEET = S-01, the definition says S-00), a line on the LOCKED layer PS-LOCK, a line on
     //       the FROZEN and OFF layer PS-FROZEN, an MTEXT with a CTAB field, two circles in the group PSGROUP, a 2D solid moved to the BOTTOM of
     //       the draw order, a rectangular viewport (300,150) and a viewport (410,130) clipped by a closed polyline on PS-VPCLIP.
@@ -29,14 +30,14 @@ namespace ScriptedTests
             {
                 LayoutManager manager = LayoutManager.Current;
                 string[] names = { "P1", "P2", "P3", "P4" };
-                // A new database has Layout1 (and on some CADs Layout2): the first becomes P1, the rest go.
-                if (manager.LayoutExists("Layout1"))
-                    manager.RenameLayout("Layout1", "P1");
-                if (manager.LayoutExists("Layout2"))
-                    manager.DeleteLayout("Layout2");
+                // A new database has Layout1 (and on some CADs Layout2): P1..P4 are new layouts and those go. (ZWCAD 2026 adds a default
+                // viewport to its Layout1 when it is first made current, even with viewports in it; a new layout with one does not.)
                 foreach (string name in names)
                     if (!manager.LayoutExists(name))
                         manager.CreateLayout(name);
+                foreach (string name in new[] { "Layout1", "Layout2" })
+                    if (manager.LayoutExists(name))
+                        manager.DeleteLayout(name);
 
                 using (Transaction transaction = db.TransactionManager.StartTransaction())
                 {
@@ -45,7 +46,24 @@ namespace ScriptedTests
                         Layout layout = (Layout)transaction.GetObject(manager.GetLayoutId(names[i]), OpenMode.ForWrite);
                         layout.TabOrder = i + 1;
                         if (layout.GetViewports().Count == 0)
-                            layout.Initialize();
+                        {
+                            try
+                            {
+                                layout.Initialize();
+                            }
+                            catch (Autodesk.AutoCAD.Runtime.Exception)
+                            {
+                                // ZWCAD 2026 answers "Unsupported method!" (also in the document's database). It adds the layout's own paper
+                                // space viewport when the first viewport is appended to the layout: a viewport appended and erased again
+                                // leaves exactly that one, as Initialize does (probe 26/12, docs/TESTING.md).
+                                BlockTableRecord space = (BlockTableRecord)transaction.GetObject(layout.BlockTableRecordId, OpenMode.ForWrite);
+                                Viewport temporary = new Viewport { CenterPoint = new Point3d(100, 100, 0), Width = 50, Height = 50 };
+                                temporary.SetDatabaseDefaults(db);
+                                space.AppendEntity(temporary);
+                                transaction.AddNewlyCreatedDBObject(temporary, true);
+                                temporary.Erase();
+                            }
+                        }
                     }
 
                     transaction.Commit();
@@ -123,11 +141,17 @@ namespace ScriptedTests
 
                 add(p1, "PS-LOCK", new Line(new Point3d(10, 30, 0), new Point3d(200, 30, 0)));
                 add(p1, "PS-FROZEN", new Line(new Point3d(10, 40, 0), new Point3d(200, 40, 0)));
-                MText field = (MText)add(p1, "PS-TEXT", new MText { Location = new Point3d(20, 60, 0), TextHeight = 5, Contents = "LAYOUT" });
-                Field ctab = new Field("%<\\AcVar ctab>%");
-                field.SetField(ctab);
-                transaction.AddNewlyCreatedDBObject(ctab, true);
-                ctab.Evaluate();
+                // The CTAB field: ZWCAD 2026 makes a working field from the field code in the contents (a Field set with SetField there only
+                // ever reads "####"); AutoCAD keeps such contents as plain text, so there the Field object is set and evaluated (probe 26/12).
+                MText field = (MText)add(p1, "PS-TEXT", new MText { Location = new Point3d(20, 60, 0), TextHeight = 5, Contents = "%<\\AcVar ctab>%" });
+                if (!field.HasFields)
+                {
+                    field.Contents = "LAYOUT";
+                    Field ctab = new Field("%<\\AcVar ctab>%");
+                    field.SetField(ctab);
+                    transaction.AddNewlyCreatedDBObject(ctab, true);
+                    ctab.Evaluate();
+                }
                 Entity c1 = add(p1, "PS-TEXT", new Circle(new Point3d(100, 100, 0), Vector3d.ZAxis, 5));
                 Entity c2 = add(p1, "PS-TEXT", new Circle(new Point3d(120, 100, 0), Vector3d.ZAxis, 5));
                 DBDictionary groups = (DBDictionary)transaction.GetObject(db.GroupDictionaryId, OpenMode.ForWrite);

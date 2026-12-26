@@ -1,6 +1,13 @@
 ; HVACCOPYTOLAYOUTS failing after it has copied and erased on every target (HVACAI_TEST_LAYOUTS_FAIL=erase, copylayouts_failed.env): the
 ; transaction is not committed, so nothing changes: the drawing equals copylayouts_built (checked on ZWCAD too, where an uncommitted
 ; transaction has undone work later, docs/ZW_COMMIT_AUDIT_PLAN.md).
+; Prelude (docs/TESTING.md, ZWCAD): ZWCAD 2026 gives the layout from which a session FIRST returns to Model a default viewport of its own;
+; take that step once and erase that viewport (the layer-0 viewports of P1 but the largest, its paper space viewport), so that both CADs
+; start from the drawing as built. Nothing is erased on AutoCAD.
+(defun hvt-dropdefault (/ s i e big bw w) (if (setq s (ssget "_X" (list (cons 0 "VIEWPORT") (cons 8 "0") (cons 410 "P1")))) (progn (setq i 0 bw -1.0) (while (< i (sslength s)) (setq e (ssname s i) w (cdr (assoc 40 (entget e)))) (if (> w bw) (setq big e bw w)) (setq i (1+ i))) (setq i 0) (while (< i (sslength s)) (setq e (ssname s i)) (if (not (eq e big)) (entdel e)) (setq i (1+ i))))))
+(setvar "CTAB" "P1")
+(setvar "CTAB" "Model")
+(hvt-dropdefault)
 (setvar "CTAB" "P1")
 HVACCOPYTOLAYOUTS
 (setvar "CTAB" "Model")

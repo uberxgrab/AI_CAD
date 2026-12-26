@@ -1,5 +1,12 @@
 ; HVACCOPYTOLAYOUTS then one U: the erases and the copies of every layout go, the drawing equals copylayouts_built. U follows the command at once
 ; (on ZWCAD a LISP line between them is an undo step of its own).
+; Prelude (docs/TESTING.md, ZWCAD): ZWCAD 2026 gives the layout from which a session FIRST returns to Model a default viewport of its own;
+; take that step once and erase that viewport (the layer-0 viewports of P1 but the largest, its paper space viewport), so that both CADs
+; start from the drawing as built. Nothing is erased on AutoCAD.
+(defun hvt-dropdefault (/ s i e big bw w) (if (setq s (ssget "_X" (list (cons 0 "VIEWPORT") (cons 8 "0") (cons 410 "P1")))) (progn (setq i 0 bw -1.0) (while (< i (sslength s)) (setq e (ssname s i) w (cdr (assoc 40 (entget e)))) (if (> w bw) (setq big e bw w)) (setq i (1+ i))) (setq i 0) (while (< i (sslength s)) (setq e (ssname s i)) (if (not (eq e big)) (entdel e)) (setq i (1+ i))))))
+(setvar "CTAB" "P1")
+(setvar "CTAB" "Model")
+(hvt-dropdefault)
 (setvar "CTAB" "P1")
 HVACCOPYTOLAYOUTS
 _.U
