@@ -10,11 +10,12 @@ namespace HvacAiCadAddin.Commands
     /// <summary>
     /// HVACCOPYTOLAYOUTS dialog: the source layout, the target layouts (ticks) with what will be erased and copied on each, and "Only the
     /// selected objects" when the pickfirst selection lies on the current layout and that layout is the source. OK asks for confirmation
-    /// (not in test mode, where DialogHost presses OK with the defaults); the command then erases and copies.
+    /// (not in test mode, where DialogHost presses OK with the defaults); the command then erases and copies. "Align by" chooses the mark by
+    /// which the kept viewports of a target are moved; the mark and the move of every target are listed, yellow when they need a look.
     /// </summary>
     internal sealed class CopyLayoutsForm : Form
     {
-        private const int ColTick = 0, ColName = 1, ColNow = 2, ColErase = 3, ColCopy = 4, ColKept = 5;
+        private const int ColTick = 0, ColName = 1, ColNow = 2, ColErase = 3, ColCopy = 4, ColKept = 5, ColAlign = 6;
 
         private readonly IList<LayoutContent> paper;
         private readonly string currentLayout;
@@ -34,6 +35,19 @@ namespace HvacAiCadAddin.Commands
             EditMode = DataGridViewEditMode.EditOnEnter
         };
 
+        private static readonly KeyValuePair<LayoutAlign, string>[] AlignChoices =
+        {
+            new KeyValuePair<LayoutAlign, string>(LayoutAlign.Auto, "Auto (frame block, else plot window)"),
+            new KeyValuePair<LayoutAlign, string>(LayoutAlign.Block, "Frame block"),
+            new KeyValuePair<LayoutAlign, string>(LayoutAlign.Window, "Plot window"),
+            new KeyValuePair<LayoutAlign, string>(LayoutAlign.Keep, "Keep coordinates (no move)")
+        };
+
+        private readonly ComboBox alignBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
+        private readonly CheckBox pageSetupBox = new CheckBox
+        {
+            AutoSize = true, Checked = true, Text = "Copy the page setup of the source layout", Margin = new Padding(20, 6, 3, 3)
+        };
         private readonly CheckBox onlySelectedBox = new CheckBox { AutoSize = true };
         private readonly Label summaryLabel = new Label { AutoSize = true, Margin = new Padding(3, 8, 3, 3) };
         private readonly Button okButton = new Button { Text = "OK", AutoSize = true };
@@ -58,12 +72,13 @@ namespace HvacAiCadAddin.Commands
             MinimizeBox = false;
             MaximizeBox = true;
             ShowInTaskbar = false;
-            Size = new Size(860, 560);
+            Size = new Size(1120, 600);
             MinimumSize = new Size(640, 400);
             AcceptButton = okButton;
             CancelButton = cancelButton;
 
-            TableLayoutPanel layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(8) };
+            TableLayoutPanel layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Padding = new Padding(8) };
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -78,29 +93,40 @@ namespace HvacAiCadAddin.Commands
             top.Controls.Add(onlySelectedBox);
             layout.Controls.Add(top, 0, 0);
 
+            FlowLayoutPanel align = Flow();
+            align.Controls.Add(new Label { Text = "Align by:", AutoSize = true, Margin = new Padding(3, 7, 3, 3) });
+            foreach (KeyValuePair<LayoutAlign, string> item in AlignChoices)
+                alignBox.Items.Add(item.Value);
+            alignBox.SelectedIndex = 0;
+            align.Controls.Add(alignBox);
+            align.Controls.Add(pageSetupBox);
+            layout.Controls.Add(align, 0, 1);
+
             BuildGrid();
-            layout.Controls.Add(grid, 0, 1);
+            layout.Controls.Add(grid, 0, 2);
 
             FlowLayoutPanel ticks = Flow();
             ticks.Controls.Add(allButton);
             ticks.Controls.Add(noneButton);
-            layout.Controls.Add(ticks, 0, 2);
+            layout.Controls.Add(ticks, 0, 3);
 
             layout.Controls.Add(new Label
             {
                 AutoSize = true,
-                MaximumSize = new Size(820, 0),
+                MaximumSize = new Size(1070, 0),
                 ForeColor = SystemColors.GrayText,
-                Text = "On every ticked layout ALL objects except the viewports are erased first (also on locked, frozen and off layers; the layers "
-                    + "stay as they are), then the objects of the source are copied at the same place. Viewports and the clip boundaries of "
-                    + "clipped viewports are never erased or copied. Model space is not touched. One U undoes the whole command."
-            }, 0, 3);
+                Text = "On every ticked layout ALL objects except the viewports are erased (also on locked, frozen and off layers; the layers stay as "
+                    + "they are) and the objects of the source are copied at the source's coordinates. The viewports of the target (and their clip "
+                    + "boundaries) are never erased; they are moved so that the target's mark lies on the source's, and their views do not change. "
+                    + "Yellow: no mark, or the frame block and the plot window disagree (for example a layout filled by an older version of this "
+                    + "command: choose Plot window). Model space is not touched. One U undoes the whole command."
+            }, 0, 4);
 
             FlowLayoutPanel buttons = Flow();
             buttons.Controls.Add(okButton);
             buttons.Controls.Add(cancelButton);
             buttons.Controls.Add(summaryLabel);
-            layout.Controls.Add(buttons, 0, 4);
+            layout.Controls.Add(buttons, 0, 5);
             Controls.Add(layout);
 
             loading = true;
@@ -113,6 +139,8 @@ namespace HvacAiCadAddin.Commands
 
             sourceBox.SelectedIndexChanged += (s, e) => OnSourceChanged();
             onlySelectedBox.CheckedChanged += (s, e) => Recalculate();
+            alignBox.SelectedIndexChanged += (s, e) => Recalculate();
+            pageSetupBox.CheckedChanged += (s, e) => Recalculate();
             grid.CurrentCellDirtyStateChanged += (s, e) =>
             {
                 if (grid.IsCurrentCellDirty)
@@ -146,11 +174,14 @@ namespace HvacAiCadAddin.Commands
         private void BuildGrid()
         {
             grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "Target", Width = 60, SortMode = DataGridViewColumnSortMode.NotSortable });
-            grid.Columns.Add(Column("Layout (tab order)", 220, false));
-            grid.Columns.Add(Column("Objects now", 90, false));
-            grid.Columns.Add(Column("Will erase", 120, false));
-            grid.Columns.Add(Column("Will copy", 90, false));
-            grid.Columns.Add(Column("Kept", 200, true));
+            grid.Columns.Add(Column("Layout (tab order)", 190, false));
+            grid.Columns.Add(Column("Objects now", 80, false));
+            grid.Columns.Add(Column("Will erase", 100, false));
+            grid.Columns.Add(Column("Will copy", 70, false));
+            grid.Columns.Add(Column("Kept", 170, false));
+            grid.Columns.Add(Column("Mark and move of the viewports", 300, true));
+            grid.Columns[ColAlign].DefaultCellStyle.WrapMode = DataGridViewTriState.True;
+            grid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.AllCells;
         }
 
         private int SelectionOnSource(string source)
@@ -167,7 +198,7 @@ namespace HvacAiCadAddin.Commands
             foreach (LayoutContent item in paper)
             {
                 bool isSource = string.Equals(item.Name, source, StringComparison.OrdinalIgnoreCase);
-                int row = grid.Rows.Add(!isSource && wanted.Contains(item.Name), item.Name, item.Items.Count, "", "", "");
+                int row = grid.Rows.Add(!isSource && wanted.Contains(item.Name), item.Name, item.Items.Count, "", "", "", "");
                 if (isSource)
                 {
                     grid.Rows[row].Cells[ColTick].ReadOnly = true;
@@ -214,7 +245,9 @@ namespace HvacAiCadAddin.Commands
             {
                 Source = source,
                 Targets = TickedNames().Where(n => !string.Equals(n, source, StringComparison.OrdinalIgnoreCase)).ToList(),
-                OnlySelected = onlySelectedBox.Enabled && onlySelectedBox.Checked
+                OnlySelected = onlySelectedBox.Enabled && onlySelectedBox.Checked,
+                Align = AlignChoices[alignBox.SelectedIndex].Key,
+                PageSetup = pageSetupBox.Checked
             };
         }
 
@@ -228,13 +261,15 @@ namespace HvacAiCadAddin.Commands
                 : "Only the selected objects (select them on the current layout before the command)";
 
             CopyLayoutsChoice choice = CurrentChoice();
-            CopyLayoutsPlan plan = CopyLayouts.Plan(paper, new CopyLayoutsChoice { Source = source, Targets = choice.Targets, OnlySelected = choice.OnlySelected },
+            CopyLayoutsPlan plan = CopyLayouts.Plan(paper, choice,
                 choice.OnlySelected ? selected : null);
             Dictionary<string, TargetPlan> byName = plan.Targets.ToDictionary(t => t.Name, StringComparer.OrdinalIgnoreCase);
             foreach (DataGridViewRow row in grid.Rows)
             {
                 string name = (string)row.Cells[ColName].Value;
                 TargetPlan target;
+                string align = "";
+                bool check = false;
                 if (string.Equals(name, source, StringComparison.OrdinalIgnoreCase))
                 {
                     row.Cells[ColErase].Value = "(source)";
@@ -249,6 +284,8 @@ namespace HvacAiCadAddin.Commands
                     row.Cells[ColCopy].Value = plan.Copy.Count;
                     row.Cells[ColKept].Value = CopyLayouts.Count(target.KeptViewports, "viewport")
                         + (target.KeptBoundaries > 0 ? ", " + CopyLayouts.Count(target.KeptBoundaries, "clip boundary", "clip boundaries") : "");
+                    align = CopyLayouts.AlignmentText(target.Alignment);
+                    check = target.Alignment.Warning != null;
                 }
                 else
                 {
@@ -256,6 +293,12 @@ namespace HvacAiCadAddin.Commands
                     row.Cells[ColCopy].Value = "";
                     row.Cells[ColKept].Value = "";
                 }
+
+                row.Cells[ColAlign].Value = align;
+                row.Cells[ColAlign].ToolTipText = align;
+                row.Cells[ColKept].ToolTipText = (string)row.Cells[ColKept].Value;
+                row.Cells[ColAlign].Style.BackColor = check ? Color.Yellow : Color.Empty;
+                row.Cells[ColAlign].Style.ForeColor = check ? Color.Black : Color.Empty;
             }
 
             // Nothing to copy: OK stays off, since erasing the targets would only empty them (report 26/12).
@@ -266,7 +309,8 @@ namespace HvacAiCadAddin.Commands
             summaryLabel.Text = choice.Targets.Count == 0
                 ? "Tick at least one target layout."
                 : nothing ?? "Copies " + CopyLayouts.Count(plan.Copy.Count, "object") + " of " + source + " to " + CopyLayouts.Count(plan.Targets.Count, "layout")
-                    + " after erasing " + CopyLayouts.Count(plan.TotalErase, "object") + " there.";
+                    + " after erasing " + CopyLayouts.Count(plan.TotalErase, "object") + " there; moves "
+                    + CopyLayouts.Count(plan.Targets.Sum(t => t.MovedViewports), "viewport") + "; page setup " + (plan.PageSetup ? "copied." : "not changed.");
             return plan;
         }
 

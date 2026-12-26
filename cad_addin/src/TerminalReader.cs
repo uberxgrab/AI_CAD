@@ -113,7 +113,7 @@ namespace HvacAiCadAddin.Commands
             return diffusers;
         }
 
-        private static string TrueName(Transaction transaction, BlockReference block)
+        internal static string TrueName(Transaction transaction, BlockReference block)
         {
             try
             {
