@@ -82,6 +82,10 @@ namespace ScriptedTests
                     continue;
                 BlockTableRecord space = (BlockTableRecord)transaction.GetObject(layout.BlockTableRecordId, OpenMode.ForRead);
                 List<ObjectId> ordered = PaperOrder(transaction, space);
+                // Page setups and viewport views too, only for the scenarios of the alignment.
+                bool setups = Environment.GetEnvironmentVariable("HVACTEST_DUMP_PAGESETUP") == "1";
+                if (setups)
+                    entities.Add(Json.Write(DescribeLayout(layout, FirstLayout(transaction, layouts))));
                 for (int i = 0; i < ordered.Count; i++)
                 {
                     Entity entity = transaction.GetObject(ordered[i], OpenMode.ForRead) as Entity;
@@ -100,6 +104,15 @@ namespace ScriptedTests
                             item["clip"] = viewport.NonRectClipOn;
                             if (!viewport.NonRectClipEntityId.IsNull)
                                 item["clipby"] = viewport.NonRectClipEntityId.ObjectClass.DxfName;
+                            if (setups)
+                            {
+                                item["view"] = Pt(viewport.ViewCenter.X, viewport.ViewCenter.Y);
+                                item["viewheight"] = R(viewport.ViewHeight);
+                                item["scale1to"] = viewport.CustomScale > 0 ? R(1 / viewport.CustomScale) : 0;
+                                item["twist"] = R(viewport.TwistAngle * 180 / Math.PI);
+                                item["displaylock"] = viewport.Locked;
+                                item["frozenlayers"] = (double)viewport.GetFrozenLayers().Count;
+                            }
                         }
 
                         int groups = 0;
@@ -154,6 +167,67 @@ namespace ScriptedTests
                 };
                 entities.Add(Json.Write(item));
             }
+        }
+
+        private static Layout FirstLayout(Transaction transaction, DBDictionary layouts)
+        {
+            Layout first = null;
+            foreach (DBDictionaryEntry entry in layouts)
+            {
+                Layout layout = transaction.GetObject(entry.Value, OpenMode.ForRead) as Layout;
+                if (layout != null && !layout.ModelType && (first == null || layout.TabOrder < first.TabOrder))
+                    first = layout;
+            }
+
+            return first;
+        }
+
+        // A layout with its page setup; "differs" = the fields that are not those of the first layout in tab order (the source of the
+        // copylayouts_far* scenarios). A field the CAD cannot read is "!".
+        private static SortedDictionary<string, object> DescribeLayout(Layout layout, Layout first)
+        {
+            SortedDictionary<string, object> setup = PageSetup(layout), other = PageSetup(first);
+            List<string> differs = new List<string>();
+            foreach (KeyValuePair<string, object> field in setup)
+                if (Json.Write(field.Value) != Json.Write(other[field.Key]))
+                    differs.Add(field.Key);
+            return new SortedDictionary<string, object>
+            {
+                { "type", "LAYOUT" }, { "name", layout.LayoutName }, { "tab", (double)layout.TabOrder }, { "setup", setup }, { "differs", differs }
+            };
+        }
+
+        private static SortedDictionary<string, object> PageSetup(PlotSettings s)
+        {
+            SortedDictionary<string, object> setup = new SortedDictionary<string, object>();
+            Action<string, Func<object>> add = (name, read) =>
+            {
+                try
+                {
+                    setup[name] = read() ?? "";
+                }
+                catch (System.Exception)
+                {
+                    setup[name] = "!";
+                }
+            };
+            add("device", () => s.PlotConfigurationName);
+            add("paper", () => s.CanonicalMediaName);
+            add("units", () => s.PlotPaperUnits.ToString());
+            add("area", () => s.PlotType.ToString());
+            add("window", () => new List<object> { R(s.PlotWindowArea.MinPoint.X), R(s.PlotWindowArea.MinPoint.Y), R(s.PlotWindowArea.MaxPoint.X), R(s.PlotWindowArea.MaxPoint.Y) });
+            add("offset", () => Pt(s.PlotOrigin.X, s.PlotOrigin.Y));
+            add("centred", () => s.PlotCentered);
+            add("rotation", () => s.PlotRotation.ToString());
+            add("standardscale", () => s.UseStandardScale);
+            add("scale", () => Pt(s.CustomPrintScale.Numerator, s.CustomPrintScale.Denominator));
+            add("styletable", () => s.CurrentStyleSheet);
+            add("plotstyles", () => s.PlotPlotStyles);
+            add("lineweights", () => s.PrintLineweights);
+            add("transparency", () => s.PlotTransparency);
+            add("paperspacelast", () => s.DrawViewportsFirst);
+            add("setupname", () => s.PlotSettingsName);
+            return setup;
         }
 
         private static List<ObjectId> PaperOrder(Transaction transaction, BlockTableRecord space)

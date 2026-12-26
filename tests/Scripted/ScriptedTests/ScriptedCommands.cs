@@ -34,6 +34,20 @@ namespace ScriptedTests
             get { return Environment.GetEnvironmentVariable("HVACTEST_WORK") ?? Path.GetTempPath(); }
         }
 
+        // The page setup of the source layout of the copylayouts_far* scenarios (LayoutScenarios.SourcePageSetup), on the open drawing.
+        [CommandMethod("HVACTESTPAGESETUP")]
+        public void PageSetup()
+        {
+            try
+            {
+                LayoutScenarios.SourcePageSetup(HostApplicationServices.WorkingDatabase);
+            }
+            catch (System.Exception ex)
+            {
+                Log("FAIL page setup: " + ex);
+            }
+        }
+
         // Builds every scenario drawing (or those named in HVACTEST_ONLY) and saves it as a DWG.
         [CommandMethod("HVACTESTBUILD")]
         public void Build()

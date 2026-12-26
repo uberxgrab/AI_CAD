@@ -1,0 +1,753 @@
+{
+ "scenario": "copylayouts_far_built",
+ "about": "The HVACCOPYTOLAYOUTS drawing with sheets at different places as built (LayoutScenarios.BuildFar).",
+ "checks": [
+  {
+   "name": "S1 unchanged: 3 objects",
+   "where": {
+    "layout": "S1",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 3
+  },
+  {
+   "name": "S1 unchanged: its viewport",
+   "where": {
+    "layout": "S1",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     300,
+     300
+    ],
+    "size": [
+     500,
+     400
+    ],
+    "view": [
+     1000,
+     500
+    ],
+    "scale1to": 50
+   },
+   "count": 1
+  },
+  {
+   "name": "S1 unchanged: its page setup",
+   "where": {
+    "type": "LAYOUT",
+    "name": "S1",
+    "tab": 1,
+    "setup": {
+     "units": "Millimeters",
+     "area": "Window",
+     "window": [
+      0,
+      0,
+      841,
+      594
+     ],
+     "offset": [
+      1.5,
+      2.5
+     ],
+     "scale": [
+      1,
+      1
+     ],
+     "standardscale": false,
+     "styletable": "re:(?i)^monochrome\\.ctb$",
+     "lineweights": false,
+     "transparency": true,
+     "setupname": "A1-PDF"
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "T1: viewport 2 not moved, same view",
+   "where": {
+    "layout": "T1",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     1510,
+     200
+    ],
+    "size": [
+     400,
+     300
+    ],
+    "view": [
+     2000,
+     1000
+    ],
+    "viewheight": 22500,
+    "scale1to": 75,
+    "clip": false,
+    "displaylock": false,
+    "twist": 0,
+    "frozenlayers": 0
+   },
+   "count": 1
+  },
+  {
+   "name": "T2: viewport 3 not moved, same view",
+   "where": {
+    "layout": "T2",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     5320,
+     -500
+    ],
+    "size": [
+     400,
+     300
+    ],
+    "view": [
+     3000,
+     1500
+    ],
+    "viewheight": 30000,
+    "scale1to": 100,
+    "clip": true,
+    "displaylock": false,
+    "twist": 0,
+    "frozenlayers": 0,
+    "clipby": "LWPOLYLINE"
+   },
+   "count": 1
+  },
+  {
+   "name": "T3: viewport 4 not moved, same view",
+   "where": {
+    "layout": "T3",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     -12015.5,
+     8200.25
+    ],
+    "size": [
+     300,
+     300
+    ],
+    "view": [
+     4000,
+     2000
+    ],
+    "viewheight": 37500,
+    "scale1to": 125,
+    "clip": true,
+    "displaylock": false,
+    "twist": 0,
+    "frozenlayers": 0,
+    "clipby": "CIRCLE"
+   },
+   "count": 1
+  },
+  {
+   "name": "T3: viewport 5 not moved, same view",
+   "where": {
+    "layout": "T3",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     -11745.5,
+     8200.25
+    ],
+    "size": [
+     200,
+     300
+    ],
+    "view": [
+     5000,
+     2500
+    ],
+    "viewheight": 45000,
+    "scale1to": 150,
+    "clip": false,
+    "displaylock": true,
+    "twist": 0,
+    "frozenlayers": 0
+   },
+   "count": 1
+  },
+  {
+   "name": "T4: viewport 6 not moved, same view",
+   "where": {
+    "layout": "T4",
+    "type": "VIEWPORT",
+    "layer": "PS-LOCK",
+    "center": [
+     340,
+     20200
+    ],
+    "size": [
+     400,
+     300
+    ],
+    "view": [
+     6000,
+     3000
+    ],
+    "viewheight": 52500,
+    "scale1to": 175,
+    "clip": false,
+    "displaylock": false,
+    "twist": 30,
+    "frozenlayers": 1
+   },
+   "count": 1
+  },
+  {
+   "name": "T5: viewport 7 not moved, same view",
+   "where": {
+    "layout": "T5",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     30350,
+     700
+    ],
+    "size": [
+     400,
+     300
+    ],
+    "view": [
+     7000,
+     3500
+    ],
+    "viewheight": 60000,
+    "scale1to": 200,
+    "clip": false,
+    "displaylock": false,
+    "twist": 0,
+    "frozenlayers": 0
+   },
+   "count": 1
+  },
+  {
+   "name": "T6: viewport 8 not moved, same view",
+   "where": {
+    "layout": "T6",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     40000,
+     200
+    ],
+    "size": [
+     400,
+     300
+    ],
+    "view": [
+     8000,
+     4000
+    ],
+    "viewheight": 67500,
+    "scale1to": 225,
+    "clip": false,
+    "displaylock": false,
+    "twist": 0,
+    "frozenlayers": 0
+   },
+   "count": 1
+  },
+  {
+   "name": "T7: viewport 9 not moved, same view",
+   "where": {
+    "layout": "T7",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     9370,
+     200
+    ],
+    "size": [
+     400,
+     300
+    ],
+    "view": [
+     9000,
+     4500
+    ],
+    "viewheight": 75000,
+    "scale1to": 250,
+    "clip": false,
+    "displaylock": false,
+    "twist": 0,
+    "frozenlayers": 0
+   },
+   "count": 1
+  },
+  {
+   "name": "T8: viewport 10 not moved, same view",
+   "where": {
+    "layout": "T8",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     7380,
+     200
+    ],
+    "size": [
+     400,
+     300
+    ],
+    "view": [
+     10000,
+     5000
+    ],
+    "viewheight": 82500,
+    "scale1to": 275,
+    "clip": false,
+    "displaylock": false,
+    "twist": 0,
+    "frozenlayers": 0
+   },
+   "count": 1
+  },
+  {
+   "name": "T1: no other viewport but its paper space one",
+   "where": {
+    "layout": "T1",
+    "type": "VIEWPORT"
+   },
+   "count": 2
+  },
+  {
+   "name": "T2: no other viewport but its paper space one",
+   "where": {
+    "layout": "T2",
+    "type": "VIEWPORT"
+   },
+   "count": 2
+  },
+  {
+   "name": "T3: no other viewport but its paper space one",
+   "where": {
+    "layout": "T3",
+    "type": "VIEWPORT"
+   },
+   "count": 3
+  },
+  {
+   "name": "T4: no other viewport but its paper space one",
+   "where": {
+    "layout": "T4",
+    "type": "VIEWPORT"
+   },
+   "count": 2
+  },
+  {
+   "name": "T5: no other viewport but its paper space one",
+   "where": {
+    "layout": "T5",
+    "type": "VIEWPORT"
+   },
+   "count": 2
+  },
+  {
+   "name": "T6: no other viewport but its paper space one",
+   "where": {
+    "layout": "T6",
+    "type": "VIEWPORT"
+   },
+   "count": 2
+  },
+  {
+   "name": "T7: no other viewport but its paper space one",
+   "where": {
+    "layout": "T7",
+    "type": "VIEWPORT"
+   },
+   "count": 2
+  },
+  {
+   "name": "T8: no other viewport but its paper space one",
+   "where": {
+    "layout": "T8",
+    "type": "VIEWPORT"
+   },
+   "count": 2
+  },
+  {
+   "name": "T2: clip polyline not moved",
+   "where": {
+    "layout": "T2",
+    "type": "LWPOLYLINE",
+    "layer": "PS-FROZEN",
+    "vertices": [
+     [
+      5120,
+      -650,
+      0
+     ],
+     [
+      5520,
+      -650,
+      0
+     ],
+     [
+      5520,
+      -450,
+      0
+     ],
+     [
+      5320,
+      -350,
+      0
+     ],
+     [
+      5120,
+      -450,
+      0
+     ]
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "T3: clip circle not moved",
+   "where": {
+    "layout": "T3",
+    "type": "CIRCLE",
+    "layer": "PS-LOCK",
+    "center": [
+     -12015.5,
+     8200.25
+    ],
+    "radius": 150
+   },
+   "count": 1
+  },
+  {
+   "name": "T1: its own page setup",
+   "where": {
+    "type": "LAYOUT",
+    "name": "T1",
+    "tab": 2,
+    "setup": {
+     "area": "Window",
+     "window": [
+      1200,
+      0,
+      2041,
+      594
+     ],
+     "scale": [
+      1,
+      2
+     ],
+     "offset": [
+      0,
+      0
+     ],
+     "lineweights": true,
+     "setupname": ""
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "T2: its own page setup",
+   "where": {
+    "type": "LAYOUT",
+    "name": "T2",
+    "tab": 3,
+    "setup": {
+     "area": "Window",
+     "window": [
+      5000,
+      -700,
+      5841,
+      -106
+     ],
+     "scale": [
+      1,
+      2
+     ],
+     "offset": [
+      0,
+      0
+     ],
+     "lineweights": true,
+     "setupname": ""
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "T3: its own page setup",
+   "where": {
+    "type": "LAYOUT",
+    "name": "T3",
+    "tab": 4,
+    "setup": {
+     "area": "Window",
+     "window": [
+      -12345.5,
+      8000.25,
+      -11504.5,
+      8594.25
+     ],
+     "scale": [
+      1,
+      2
+     ],
+     "offset": [
+      0,
+      0
+     ],
+     "lineweights": true,
+     "setupname": ""
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "T4: its own page setup",
+   "where": {
+    "type": "LAYOUT",
+    "name": "T4",
+    "tab": 5,
+    "setup": {
+     "area": "Window",
+     "window": [
+      0,
+      20000,
+      841,
+      20594
+     ],
+     "scale": [
+      1,
+      2
+     ],
+     "offset": [
+      0,
+      0
+     ],
+     "lineweights": true,
+     "setupname": ""
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "T5: its own page setup",
+   "where": {
+    "type": "LAYOUT",
+    "name": "T5",
+    "tab": 6,
+    "setup": {
+     "area": "Window",
+     "window": [
+      30000,
+      500,
+      30841,
+      1094
+     ],
+     "scale": [
+      1,
+      2
+     ],
+     "offset": [
+      0,
+      0
+     ],
+     "lineweights": true,
+     "setupname": ""
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "T6: its own page setup",
+   "where": {
+    "type": "LAYOUT",
+    "name": "T6",
+    "tab": 7,
+    "setup": {
+     "area": "Layout",
+     "setupname": ""
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "T7: its own page setup",
+   "where": {
+    "type": "LAYOUT",
+    "name": "T7",
+    "tab": 8,
+    "setup": {
+     "area": "Window",
+     "window": [
+      9000,
+      0,
+      9841,
+      594
+     ],
+     "scale": [
+      1,
+      2
+     ],
+     "offset": [
+      0,
+      0
+     ],
+     "lineweights": true,
+     "setupname": ""
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "T8: its own page setup",
+   "where": {
+    "type": "LAYOUT",
+    "name": "T8",
+    "tab": 9,
+    "setup": {
+     "area": "Layout",
+     "setupname": ""
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "model space: only the marks",
+   "where": {
+    "layout": null,
+    "type": "TEXT"
+   },
+   "count": 0
+  },
+  {
+   "name": "T1 as built: its old text",
+   "where": {
+    "layout": "T1",
+    "type": "TEXT",
+    "text": "OLD T1"
+   },
+   "count": 1
+  },
+  {
+   "name": "T2 as built: its old text",
+   "where": {
+    "layout": "T2",
+    "type": "TEXT",
+    "text": "OLD T2"
+   },
+   "count": 1
+  },
+  {
+   "name": "T3 as built: its old text",
+   "where": {
+    "layout": "T3",
+    "type": "TEXT",
+    "text": "OLD T3"
+   },
+   "count": 1
+  },
+  {
+   "name": "T4 as built: its old text",
+   "where": {
+    "layout": "T4",
+    "type": "TEXT",
+    "text": "OLD T4"
+   },
+   "count": 1
+  },
+  {
+   "name": "T5 as built: its old text",
+   "where": {
+    "layout": "T5",
+    "type": "TEXT",
+    "text": "OLD T5"
+   },
+   "count": 1
+  },
+  {
+   "name": "T6 as built: its old text",
+   "where": {
+    "layout": "T6",
+    "type": "TEXT",
+    "text": "OLD T6"
+   },
+   "count": 1
+  },
+  {
+   "name": "T1 as built: its frame",
+   "where": {
+    "layout": "T1",
+    "type": "INSERT",
+    "block": "FRAME-A1",
+    "pos": [
+     1200,
+     0,
+     0
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "T2 as built: its frame",
+   "where": {
+    "layout": "T2",
+    "type": "INSERT",
+    "block": "FRAME-A1",
+    "pos": [
+     5000,
+     -700,
+     0
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "T3 as built: its frame",
+   "where": {
+    "layout": "T3",
+    "type": "INSERT",
+    "block": "FRAME-A1",
+    "pos": [
+     -12345.5,
+     8000.25,
+     0
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "T4 as built: its frame",
+   "where": {
+    "layout": "T4",
+    "type": "INSERT",
+    "block": "FRAME-A1",
+    "pos": [
+     0,
+     20000,
+     0
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "T7 as built: its frame",
+   "where": {
+    "layout": "T7",
+    "type": "INSERT",
+    "block": "FRAME-A1",
+    "pos": [
+     0,
+     0,
+     0
+    ]
+   },
+   "count": 1
+  }
+ ]
+}

@@ -19,18 +19,22 @@ namespace ScriptedTests
 
         internal static void Build(ScenarioBuilder b)
         {
+            DefineBlock(b.Db);
+            BuildLayouts(b, new[] { "P1", "P2", "P3", "P4" }, Fill);
+        }
+
+        private static void BuildLayouts(ScenarioBuilder b, string[] names, Action<Database, LayoutManager> fill)
+        {
             Database db = b.Db;
             foreach (string layer in new[] { "PS-TEXT", "PS-LOCK", "PS-FROZEN", "PS-VP", "PS-VPCLIP", "PS-TARGET" })
                 b.PlainLayer(layer);
-            DefineBlock(db);
 
             Database working = HostApplicationServices.WorkingDatabase;
             HostApplicationServices.WorkingDatabase = db;
             try
             {
                 LayoutManager manager = LayoutManager.Current;
-                string[] names = { "P1", "P2", "P3", "P4" };
-                // A new database has Layout1 (and on some CADs Layout2): P1..P4 are new layouts and those go. (ZWCAD 2026 adds a default
+                // A new database has Layout1 (and on some CADs Layout2): the wanted ones are new layouts and those go. (ZWCAD 2026 adds a default
                 // viewport to its Layout1 when it is first made current, even with viewports in it; a new layout with one does not.)
                 foreach (string name in names)
                     if (!manager.LayoutExists(name))
@@ -69,7 +73,7 @@ namespace ScriptedTests
                     transaction.Commit();
                 }
 
-                Fill(db, manager);
+                fill(db, manager);
             }
             finally
             {
@@ -187,6 +191,223 @@ namespace ScriptedTests
                 round.NonRectClipOn = true;
 
                 transaction.Commit();
+            }
+        }
+
+        // ---------------------------------------------------------------- HVACCOPYTOLAYOUTS alignment (26/12): sheets at different places
+        // S1 (source): the block FRAME-A1 (841 x 594, attribute SHEET) at 0,0, the block LOGO at 700,20, a text, a viewport, plot window = the
+        // frame. The targets, each with its own viewport(s) at 300+10n,200 seen from its sheet corner, its own model view and page setup:
+        //   T1 frame at 1200,0: a plain viewport.                    T2 frame at 5000,-700: clipped by a polyline on the frozen, off layer.
+        //   T3 frame at -12345.5,8000.25: one clipped by a circle on the locked layer, one display-locked.
+        //   T4 frame at 0,20000: a twisted viewport on the locked layer with PS-TEXT frozen in it.
+        //   T5 no common block, plot window at 30000,500.            T6 no mark at all, viewport at 40000,200.
+        //   T7 filled by the first version of the command: the frame at 0,0, the viewport and the plot window still at 9000,0.
+        //   T8 two frames (not clear), the LOGO at 7700,20 (the next largest common block).
+        internal static void BuildFar(ScenarioBuilder b)
+        {
+            DefineFrame(b.Db, "FRAME-A1", 841, 594, true);
+            DefineFrame(b.Db, "LOGO", 100, 40, false);
+            DefineFrame(b.Db, "OLD-FRAME", 841, 594, false);
+            BuildLayouts(b, new[] { "S1", "T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8" }, FillFar);
+        }
+
+        private static void DefineFrame(Database db, string name, double width, double height, bool attribute)
+        {
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                BlockTable table = (BlockTable)transaction.GetObject(db.BlockTableId, OpenMode.ForWrite);
+                BlockTableRecord definition = new BlockTableRecord { Name = name, Origin = Point3d.Origin };
+                table.Add(definition);
+                transaction.AddNewlyCreatedDBObject(definition, true);
+                Polyline frame = Outline(new Point2d(0, 0), new Point2d(width, 0), new Point2d(width, height), new Point2d(0, height));
+                frame.SetDatabaseDefaults(db);
+                definition.AppendEntity(frame);
+                transaction.AddNewlyCreatedDBObject(frame, true);
+                if (attribute)
+                {
+                    AttributeDefinition sheet = new AttributeDefinition(new Point3d(720, 80, 0), "A-00", "SHEET", "Sheet number", ObjectId.Null);
+                    sheet.SetDatabaseDefaults(db);
+                    sheet.Height = 10;
+                    definition.AppendEntity(sheet);
+                    transaction.AddNewlyCreatedDBObject(sheet, true);
+                }
+
+                transaction.Commit();
+            }
+        }
+
+        private static Polyline Outline(params Point2d[] points)
+        {
+            Polyline outline = new Polyline();
+            for (int i = 0; i < points.Length; i++)
+                outline.AddVertexAt(i, points[i], 0, 0, 0);
+            outline.Closed = true;
+            return outline;
+        }
+
+        private static void FillFar(Database db, LayoutManager manager)
+        {
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                LayerTable layers = (LayerTable)transaction.GetObject(db.LayerTableId, OpenMode.ForRead);
+                BlockTable blocks = (BlockTable)transaction.GetObject(db.BlockTableId, OpenMode.ForRead);
+                Func<string, string, Entity, Entity> add = (name, layer, entity) =>
+                {
+                    Layout layout = (Layout)transaction.GetObject(manager.GetLayoutId(name), OpenMode.ForRead);
+                    BlockTableRecord space = (BlockTableRecord)transaction.GetObject(layout.BlockTableRecordId, OpenMode.ForWrite);
+                    entity.SetDatabaseDefaults(db);
+                    entity.LayerId = layers[layer];
+                    space.AppendEntity(entity);
+                    transaction.AddNewlyCreatedDBObject(entity, true);
+                    return entity;
+                };
+                Action<string, string, double, double, string> insert = (name, block, x, y, sheet) =>
+                {
+                    BlockReference reference = (BlockReference)add(name, "PS-TEXT", new BlockReference(new Point3d(x, y, 0), blocks[block]));
+                    if (sheet == null)
+                        return;
+                    foreach (ObjectId id in (BlockTableRecord)transaction.GetObject(blocks[block], OpenMode.ForRead))
+                    {
+                        AttributeDefinition definition = transaction.GetObject(id, OpenMode.ForRead) as AttributeDefinition;
+                        if (definition == null)
+                            continue;
+                        AttributeReference attribute = new AttributeReference();
+                        attribute.SetAttributeFromBlock(definition, reference.BlockTransform);
+                        attribute.TextString = sheet;
+                        reference.AttributeCollection.AppendAttribute(attribute);
+                        transaction.AddNewlyCreatedDBObject(attribute, true);
+                    }
+                };
+                Action<string, string, double, double> text = (name, content, x, y) =>
+                    add(name, "PS-TARGET", new DBText { Position = new Point3d(x, y, 0), Height = 10, TextString = content });
+                // Viewport n of the drawing: view centre 1000n,500n and scale 1:25(n+1), so that every view is its own.
+                Func<string, string, double, double, double, double, int, Entity, Viewport> view = (name, layer, x, y, width, height, n, clip) =>
+                {
+                    Viewport viewport = (Viewport)add(name, layer, new Viewport { CenterPoint = new Point3d(x, y, 0), Width = width, Height = height });
+                    viewport.ViewCenter = new Point2d(1000 * n, 500 * n);
+                    viewport.CustomScale = 1.0 / (25 * (n + 1));
+                    if (clip != null)
+                    {
+                        viewport.NonRectClipEntityId = clip.ObjectId;
+                        viewport.NonRectClipOn = true;
+                    }
+
+                    return viewport;
+                };
+
+                insert("S1", "FRAME-A1", 0, 0, "A-01");
+                insert("S1", "LOGO", 700, 20, null);
+                add("S1", "PS-TEXT", new DBText { Position = new Point3d(620, 540, 0), Height = 10, TextString = "NOTES" });
+                view("S1", "PS-VP", 300, 300, 500, 400, 1, null);
+                PageSetup(transaction, manager, "S1", 0, 0, true);
+
+                insert("T1", "FRAME-A1", 1200, 0, "T-1");
+                text("T1", "OLD T1", 1220, 550);
+                view("T1", "PS-VP", 1510, 200, 400, 300, 2, null);
+                PageSetup(transaction, manager, "T1", 1200, 0, false);
+
+                insert("T2", "FRAME-A1", 5000, -700, "T-2");
+                text("T2", "OLD T2", 5020, -150);
+                Entity polygon = add("T2", "PS-FROZEN", Outline(new Point2d(5120, -650), new Point2d(5520, -650), new Point2d(5520, -450), new Point2d(5320, -350), new Point2d(5120, -450)));
+                view("T2", "PS-VP", 5320, -500, 400, 300, 3, polygon);
+                PageSetup(transaction, manager, "T2", 5000, -700, false);
+
+                insert("T3", "FRAME-A1", -12345.5, 8000.25, "T-3");
+                text("T3", "OLD T3", -12325.5, 8550.25);
+                Entity round = add("T3", "PS-LOCK", new Circle(new Point3d(-12015.5, 8200.25, 0), Vector3d.ZAxis, 150));
+                view("T3", "PS-VP", -12015.5, 8200.25, 300, 300, 4, round);
+                view("T3", "PS-VP", -11745.5, 8200.25, 200, 300, 5, null).Locked = true;
+                PageSetup(transaction, manager, "T3", -12345.5, 8000.25, false);
+
+                insert("T4", "FRAME-A1", 0, 20000, "T-4");
+                text("T4", "OLD T4", 20, 20550);
+                Viewport twisted = view("T4", "PS-LOCK", 340, 20200, 400, 300, 6, null);
+                twisted.TwistAngle = Math.PI / 6;
+                twisted.FreezeLayersInViewport(new ObjectIdCollection(new[] { layers["PS-TEXT"] }).GetEnumerator());
+                PageSetup(transaction, manager, "T4", 0, 20000, false);
+
+                insert("T5", "OLD-FRAME", 30000, 500, null);
+                text("T5", "OLD T5", 30020, 1050);
+                view("T5", "PS-VP", 30350, 700, 400, 300, 7, null);
+                PageSetup(transaction, manager, "T5", 30000, 500, false);
+
+                text("T6", "OLD T6", 39700, 550);
+                view("T6", "PS-VP", 40000, 200, 400, 300, 8, null);
+
+                insert("T7", "FRAME-A1", 0, 0, "A-01");
+                insert("T7", "LOGO", 700, 20, null);
+                view("T7", "PS-VP", 9370, 200, 400, 300, 9, null);
+                PageSetup(transaction, manager, "T7", 9000, 0, false);
+
+                insert("T8", "FRAME-A1", 7000, 0, "T-8");
+                insert("T8", "FRAME-A1", 7900, 0, "T-8B");
+                insert("T8", "LOGO", 7700, 20, null);
+                view("T8", "PS-VP", 7380, 200, 400, 300, 10, null);
+                transaction.Commit();
+            }
+        }
+
+        // AutoCAD gives a layout of a drawing built this way, never activated before, a page setup of its own (Extents, scaled to fit) when it
+        // is first activated, S1 already when the drawing is opened: the scripts set the one of S1, and of T7 for the scenario that stands on
+        // it, again (HVACTESTPAGESETUP) before the command.
+        internal static void SourcePageSetup(Database db)
+        {
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                PageSetup(transaction, LayoutManager.Current, "S1", 0, 0, true);
+                PageSetup(transaction, LayoutManager.Current, "T7", 9000, 0, false);
+                transaction.Commit();
+            }
+        }
+
+        // A page setup that plots the 841 x 594 window at x,y; the source's differs from the targets' in every option. The PDF device and its A1
+        // paper are taken when the CAD has them (their names differ per CAD).
+        private static void PageSetup(Transaction transaction, LayoutManager manager, string name, double x, double y, bool source)
+        {
+            Layout layout = (Layout)transaction.GetObject(manager.GetLayoutId(name), OpenMode.ForWrite);
+            PlotSettingsValidator validator = PlotSettingsValidator.Current;
+            Action<string, Action> set = (what, action) =>
+            {
+                try
+                {
+                    action();
+                }
+                catch (System.Exception ex)
+                {
+                    HvacAiCadAddin.TestMode.Log("page setup of " + name + ": " + what + " not set: " + ex.Message);
+                }
+            };
+            if (source)
+                set("device", () =>
+                {
+                    string device = null;
+                    foreach (string item in validator.GetPlotDeviceList())
+                        if (device == null && item.StartsWith("DWG to PDF", StringComparison.OrdinalIgnoreCase))
+                            device = item;
+                    validator.SetPlotConfigurationName(layout, device ?? "None", null);
+                    foreach (string item in validator.GetCanonicalMediaNameList(layout))
+                        if (item.IndexOf("full_bleed_A1", StringComparison.OrdinalIgnoreCase) >= 0 && item.IndexOf("(841", StringComparison.Ordinal) >= 0)
+                        {
+                            validator.SetCanonicalMediaName(layout, item);
+                            break;
+                        }
+                });
+            set("units", () => validator.SetPlotPaperUnits(layout, PlotPaperUnit.Millimeters));
+            set("window", () => validator.SetPlotWindowArea(layout, new Extents2d(x, y, x + 841, y + 594)));
+            set("plot type", () => validator.SetPlotType(layout, Autodesk.AutoCAD.DatabaseServices.PlotType.Window));
+            set("scale", () =>
+            {
+                validator.SetUseStandardScale(layout, false);
+                validator.SetCustomPrintScale(layout, source ? new CustomScale(1, 1) : new CustomScale(1, 2));
+            });
+            set("centred", () => validator.SetPlotCentered(layout, false));
+            if (source)
+            {
+                set("origin", () => validator.SetPlotOrigin(layout, new Point2d(1.5, 2.5)));
+                set("style table", () => validator.SetCurrentStyleSheet(layout, "monochrome.ctb"));
+                set("lineweights", () => layout.PrintLineweights = false);
+                set("transparency", () => layout.PlotTransparency = true);
+                set("setup name", () => layout.PlotSettingsName = "A1-PDF");
             }
         }
 

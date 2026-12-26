@@ -1,0 +1,907 @@
+{
+ "scenario": "copylayouts_far_selected",
+ "about": "Only the selected text is copied; the alignment and the page setup are those of copylayouts_far.",
+ "checks": [
+  {
+   "name": "mark: paper space viewports not moved",
+   "where": {
+    "type": "TEXT",
+    "layer": "0",
+    "text": "paper space viewports not moved: yes",
+    "layout": null
+   },
+   "count": 1
+  },
+  {
+   "name": "mark: PS-LOCK stays locked",
+   "where": {
+    "type": "TEXT",
+    "layer": "0",
+    "text": "PS-LOCK stays locked: yes",
+    "layout": null
+   },
+   "count": 1
+  },
+  {
+   "name": "mark: PS-FROZEN stays frozen",
+   "where": {
+    "type": "TEXT",
+    "layer": "0",
+    "text": "PS-FROZEN stays frozen: yes",
+    "layout": null
+   },
+   "count": 1
+  },
+  {
+   "name": "mark: PS-FROZEN stays off",
+   "where": {
+    "type": "TEXT",
+    "layer": "0",
+    "text": "PS-FROZEN stays off: yes",
+    "layout": null
+   },
+   "count": 1
+  },
+  {
+   "name": "S1 unchanged: 3 objects",
+   "where": {
+    "layout": "S1",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 3
+  },
+  {
+   "name": "S1 unchanged: its viewport",
+   "where": {
+    "layout": "S1",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     300,
+     300
+    ],
+    "size": [
+     500,
+     400
+    ],
+    "view": [
+     1000,
+     500
+    ],
+    "scale1to": 50
+   },
+   "count": 1
+  },
+  {
+   "name": "S1 unchanged: its page setup",
+   "where": {
+    "type": "LAYOUT",
+    "name": "S1",
+    "tab": 1,
+    "setup": {
+     "units": "Millimeters",
+     "area": "Window",
+     "window": [
+      0,
+      0,
+      841,
+      594
+     ],
+     "offset": [
+      1.5,
+      2.5
+     ],
+     "scale": [
+      1,
+      1
+     ],
+     "standardscale": false,
+     "styletable": "re:(?i)^monochrome\\.ctb$",
+     "lineweights": false,
+     "transparency": true,
+     "setupname": "A1-PDF"
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "T1: viewport 2 at its place on the sheet of S1, same view",
+   "where": {
+    "layout": "T1",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     310,
+     200
+    ],
+    "size": [
+     400,
+     300
+    ],
+    "view": [
+     2000,
+     1000
+    ],
+    "viewheight": 22500,
+    "scale1to": 75,
+    "clip": false,
+    "displaylock": false,
+    "twist": 0,
+    "frozenlayers": 0
+   },
+   "count": 1
+  },
+  {
+   "name": "T2: viewport 3 at its place on the sheet of S1, same view",
+   "where": {
+    "layout": "T2",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     320,
+     200
+    ],
+    "size": [
+     400,
+     300
+    ],
+    "view": [
+     3000,
+     1500
+    ],
+    "viewheight": 30000,
+    "scale1to": 100,
+    "clip": true,
+    "displaylock": false,
+    "twist": 0,
+    "frozenlayers": 0,
+    "clipby": "LWPOLYLINE"
+   },
+   "count": 1
+  },
+  {
+   "name": "T3: viewport 4 at its place on the sheet of S1, same view",
+   "where": {
+    "layout": "T3",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     330.0,
+     200.0
+    ],
+    "size": [
+     300,
+     300
+    ],
+    "view": [
+     4000,
+     2000
+    ],
+    "viewheight": 37500,
+    "scale1to": 125,
+    "clip": true,
+    "displaylock": false,
+    "twist": 0,
+    "frozenlayers": 0,
+    "clipby": "CIRCLE"
+   },
+   "count": 1
+  },
+  {
+   "name": "T3: viewport 5 at its place on the sheet of S1, same view",
+   "where": {
+    "layout": "T3",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     600.0,
+     200.0
+    ],
+    "size": [
+     200,
+     300
+    ],
+    "view": [
+     5000,
+     2500
+    ],
+    "viewheight": 45000,
+    "scale1to": 150,
+    "clip": false,
+    "displaylock": true,
+    "twist": 0,
+    "frozenlayers": 0
+   },
+   "count": 1
+  },
+  {
+   "name": "T4: viewport 6 at its place on the sheet of S1, same view",
+   "where": {
+    "layout": "T4",
+    "type": "VIEWPORT",
+    "layer": "PS-LOCK",
+    "center": [
+     340,
+     200
+    ],
+    "size": [
+     400,
+     300
+    ],
+    "view": [
+     6000,
+     3000
+    ],
+    "viewheight": 52500,
+    "scale1to": 175,
+    "clip": false,
+    "displaylock": false,
+    "twist": 30,
+    "frozenlayers": 1
+   },
+   "count": 1
+  },
+  {
+   "name": "T5: viewport 7 at its place on the sheet of S1, same view",
+   "where": {
+    "layout": "T5",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     350,
+     200
+    ],
+    "size": [
+     400,
+     300
+    ],
+    "view": [
+     7000,
+     3500
+    ],
+    "viewheight": 60000,
+    "scale1to": 200,
+    "clip": false,
+    "displaylock": false,
+    "twist": 0,
+    "frozenlayers": 0
+   },
+   "count": 1
+  },
+  {
+   "name": "T6: viewport 8 not moved, same view",
+   "where": {
+    "layout": "T6",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     40000,
+     200
+    ],
+    "size": [
+     400,
+     300
+    ],
+    "view": [
+     8000,
+     4000
+    ],
+    "viewheight": 67500,
+    "scale1to": 225,
+    "clip": false,
+    "displaylock": false,
+    "twist": 0,
+    "frozenlayers": 0
+   },
+   "count": 1
+  },
+  {
+   "name": "T7: viewport 9 not moved, same view",
+   "where": {
+    "layout": "T7",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     9370,
+     200
+    ],
+    "size": [
+     400,
+     300
+    ],
+    "view": [
+     9000,
+     4500
+    ],
+    "viewheight": 75000,
+    "scale1to": 250,
+    "clip": false,
+    "displaylock": false,
+    "twist": 0,
+    "frozenlayers": 0
+   },
+   "count": 1
+  },
+  {
+   "name": "T8: viewport 10 at its place on the sheet of S1, same view",
+   "where": {
+    "layout": "T8",
+    "type": "VIEWPORT",
+    "layer": "PS-VP",
+    "center": [
+     380,
+     200
+    ],
+    "size": [
+     400,
+     300
+    ],
+    "view": [
+     10000,
+     5000
+    ],
+    "viewheight": 82500,
+    "scale1to": 275,
+    "clip": false,
+    "displaylock": false,
+    "twist": 0,
+    "frozenlayers": 0
+   },
+   "count": 1
+  },
+  {
+   "name": "T1: no other viewport but its paper space one",
+   "where": {
+    "layout": "T1",
+    "type": "VIEWPORT"
+   },
+   "count": 2
+  },
+  {
+   "name": "T2: no other viewport but its paper space one",
+   "where": {
+    "layout": "T2",
+    "type": "VIEWPORT"
+   },
+   "count": 2
+  },
+  {
+   "name": "T3: no other viewport but its paper space one",
+   "where": {
+    "layout": "T3",
+    "type": "VIEWPORT"
+   },
+   "count": 3
+  },
+  {
+   "name": "T4: no other viewport but its paper space one",
+   "where": {
+    "layout": "T4",
+    "type": "VIEWPORT"
+   },
+   "count": 2
+  },
+  {
+   "name": "T5: no other viewport but its paper space one",
+   "where": {
+    "layout": "T5",
+    "type": "VIEWPORT"
+   },
+   "count": 2
+  },
+  {
+   "name": "T6: no other viewport but its paper space one",
+   "where": {
+    "layout": "T6",
+    "type": "VIEWPORT"
+   },
+   "count": 2
+  },
+  {
+   "name": "T7: no other viewport but its paper space one",
+   "where": {
+    "layout": "T7",
+    "type": "VIEWPORT"
+   },
+   "count": 2
+  },
+  {
+   "name": "T8: no other viewport but its paper space one",
+   "where": {
+    "layout": "T8",
+    "type": "VIEWPORT"
+   },
+   "count": 2
+  },
+  {
+   "name": "T2: clip polyline moved once",
+   "where": {
+    "layout": "T2",
+    "type": "LWPOLYLINE",
+    "layer": "PS-FROZEN",
+    "vertices": [
+     [
+      120,
+      50,
+      0
+     ],
+     [
+      520,
+      50,
+      0
+     ],
+     [
+      520,
+      250,
+      0
+     ],
+     [
+      320,
+      350,
+      0
+     ],
+     [
+      120,
+      250,
+      0
+     ]
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "T3: clip circle moved once",
+   "where": {
+    "layout": "T3",
+    "type": "CIRCLE",
+    "layer": "PS-LOCK",
+    "center": [
+     330.0,
+     200.0
+    ],
+    "radius": 150
+   },
+   "count": 1
+  },
+  {
+   "name": "T1: the text at the place of S1's",
+   "where": {
+    "layout": "T1",
+    "type": "TEXT",
+    "text": "NOTES",
+    "pos": [
+     620,
+     540
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "T1: nothing else",
+   "where": {
+    "layout": "T1",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 1
+  },
+  {
+   "name": "T2: the text at the place of S1's",
+   "where": {
+    "layout": "T2",
+    "type": "TEXT",
+    "text": "NOTES",
+    "pos": [
+     620,
+     540
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "T2: nothing else but the clip boundary",
+   "where": {
+    "layout": "T2",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 2
+  },
+  {
+   "name": "T3: the text at the place of S1's",
+   "where": {
+    "layout": "T3",
+    "type": "TEXT",
+    "text": "NOTES",
+    "pos": [
+     620,
+     540
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "T3: nothing else but the clip boundary",
+   "where": {
+    "layout": "T3",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 2
+  },
+  {
+   "name": "T4: the text at the place of S1's",
+   "where": {
+    "layout": "T4",
+    "type": "TEXT",
+    "text": "NOTES",
+    "pos": [
+     620,
+     540
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "T4: nothing else",
+   "where": {
+    "layout": "T4",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 1
+  },
+  {
+   "name": "T5: the text at the place of S1's",
+   "where": {
+    "layout": "T5",
+    "type": "TEXT",
+    "text": "NOTES",
+    "pos": [
+     620,
+     540
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "T5: nothing else",
+   "where": {
+    "layout": "T5",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 1
+  },
+  {
+   "name": "T6: the text at the place of S1's",
+   "where": {
+    "layout": "T6",
+    "type": "TEXT",
+    "text": "NOTES",
+    "pos": [
+     620,
+     540
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "T6: nothing else",
+   "where": {
+    "layout": "T6",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 1
+  },
+  {
+   "name": "T7: the text at the place of S1's",
+   "where": {
+    "layout": "T7",
+    "type": "TEXT",
+    "text": "NOTES",
+    "pos": [
+     620,
+     540
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "T7: nothing else",
+   "where": {
+    "layout": "T7",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 1
+  },
+  {
+   "name": "T8: the text at the place of S1's",
+   "where": {
+    "layout": "T8",
+    "type": "TEXT",
+    "text": "NOTES",
+    "pos": [
+     620,
+     540
+    ]
+   },
+   "count": 1
+  },
+  {
+   "name": "T8: nothing else",
+   "where": {
+    "layout": "T8",
+    "type": "re:^(?!VIEWPORT$)"
+   },
+   "count": 1
+  },
+  {
+   "name": "T1: the page setup of S1, name and tab as before",
+   "where": {
+    "type": "LAYOUT",
+    "name": "T1",
+    "tab": 2,
+    "setup": {
+     "units": "Millimeters",
+     "area": "Window",
+     "window": [
+      0,
+      0,
+      841,
+      594
+     ],
+     "offset": [
+      1.5,
+      2.5
+     ],
+     "scale": [
+      1,
+      1
+     ],
+     "standardscale": false,
+     "styletable": "re:(?i)^monochrome\\.ctb$",
+     "lineweights": false,
+     "transparency": true,
+     "setupname": "A1-PDF"
+    },
+    "differs": []
+   },
+   "count": 1
+  },
+  {
+   "name": "T2: the page setup of S1, name and tab as before",
+   "where": {
+    "type": "LAYOUT",
+    "name": "T2",
+    "tab": 3,
+    "setup": {
+     "units": "Millimeters",
+     "area": "Window",
+     "window": [
+      0,
+      0,
+      841,
+      594
+     ],
+     "offset": [
+      1.5,
+      2.5
+     ],
+     "scale": [
+      1,
+      1
+     ],
+     "standardscale": false,
+     "styletable": "re:(?i)^monochrome\\.ctb$",
+     "lineweights": false,
+     "transparency": true,
+     "setupname": "A1-PDF"
+    },
+    "differs": []
+   },
+   "count": 1
+  },
+  {
+   "name": "T3: the page setup of S1, name and tab as before",
+   "where": {
+    "type": "LAYOUT",
+    "name": "T3",
+    "tab": 4,
+    "setup": {
+     "units": "Millimeters",
+     "area": "Window",
+     "window": [
+      0,
+      0,
+      841,
+      594
+     ],
+     "offset": [
+      1.5,
+      2.5
+     ],
+     "scale": [
+      1,
+      1
+     ],
+     "standardscale": false,
+     "styletable": "re:(?i)^monochrome\\.ctb$",
+     "lineweights": false,
+     "transparency": true,
+     "setupname": "A1-PDF"
+    },
+    "differs": []
+   },
+   "count": 1
+  },
+  {
+   "name": "T4: the page setup of S1, name and tab as before",
+   "where": {
+    "type": "LAYOUT",
+    "name": "T4",
+    "tab": 5,
+    "setup": {
+     "units": "Millimeters",
+     "area": "Window",
+     "window": [
+      0,
+      0,
+      841,
+      594
+     ],
+     "offset": [
+      1.5,
+      2.5
+     ],
+     "scale": [
+      1,
+      1
+     ],
+     "standardscale": false,
+     "styletable": "re:(?i)^monochrome\\.ctb$",
+     "lineweights": false,
+     "transparency": true,
+     "setupname": "A1-PDF"
+    },
+    "differs": []
+   },
+   "count": 1
+  },
+  {
+   "name": "T5: the page setup of S1, name and tab as before",
+   "where": {
+    "type": "LAYOUT",
+    "name": "T5",
+    "tab": 6,
+    "setup": {
+     "units": "Millimeters",
+     "area": "Window",
+     "window": [
+      0,
+      0,
+      841,
+      594
+     ],
+     "offset": [
+      1.5,
+      2.5
+     ],
+     "scale": [
+      1,
+      1
+     ],
+     "standardscale": false,
+     "styletable": "re:(?i)^monochrome\\.ctb$",
+     "lineweights": false,
+     "transparency": true,
+     "setupname": "A1-PDF"
+    },
+    "differs": []
+   },
+   "count": 1
+  },
+  {
+   "name": "T6: the page setup of S1, name and tab as before",
+   "where": {
+    "type": "LAYOUT",
+    "name": "T6",
+    "tab": 7,
+    "setup": {
+     "units": "Millimeters",
+     "area": "Window",
+     "window": [
+      0,
+      0,
+      841,
+      594
+     ],
+     "offset": [
+      1.5,
+      2.5
+     ],
+     "scale": [
+      1,
+      1
+     ],
+     "standardscale": false,
+     "styletable": "re:(?i)^monochrome\\.ctb$",
+     "lineweights": false,
+     "transparency": true,
+     "setupname": "A1-PDF"
+    },
+    "differs": []
+   },
+   "count": 1
+  },
+  {
+   "name": "T7: the page setup of S1, name and tab as before",
+   "where": {
+    "type": "LAYOUT",
+    "name": "T7",
+    "tab": 8,
+    "setup": {
+     "units": "Millimeters",
+     "area": "Window",
+     "window": [
+      0,
+      0,
+      841,
+      594
+     ],
+     "offset": [
+      1.5,
+      2.5
+     ],
+     "scale": [
+      1,
+      1
+     ],
+     "standardscale": false,
+     "styletable": "re:(?i)^monochrome\\.ctb$",
+     "lineweights": false,
+     "transparency": true,
+     "setupname": "A1-PDF"
+    },
+    "differs": []
+   },
+   "count": 1
+  },
+  {
+   "name": "T8: the page setup of S1, name and tab as before",
+   "where": {
+    "type": "LAYOUT",
+    "name": "T8",
+    "tab": 9,
+    "setup": {
+     "units": "Millimeters",
+     "area": "Window",
+     "window": [
+      0,
+      0,
+      841,
+      594
+     ],
+     "offset": [
+      1.5,
+      2.5
+     ],
+     "scale": [
+      1,
+      1
+     ],
+     "standardscale": false,
+     "styletable": "re:(?i)^monochrome\\.ctb$",
+     "lineweights": false,
+     "transparency": true,
+     "setupname": "A1-PDF"
+    },
+    "differs": []
+   },
+   "count": 1
+  },
+  {
+   "name": "model space: only the marks",
+   "where": {
+    "layout": null,
+    "type": "TEXT"
+   },
+   "count": 4
+  }
+ ]
+}

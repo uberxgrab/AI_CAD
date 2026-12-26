@@ -676,6 +676,15 @@ namespace ScriptedTests
             new Scenario { Name = "copylayouts_nothing", Build = LayoutScenarios.Build },
             new Scenario { Name = "copylayouts_nothing_dialog", Build = LayoutScenarios.Build },
             new Scenario { Name = "copylayouts_failed", Build = LayoutScenarios.Build },
+            // Sheets at different places (26/12): one source and eight targets, LayoutScenarios.BuildFar.
+            new Scenario { Name = "copylayouts_far_built", Build = LayoutScenarios.BuildFar },
+            new Scenario { Name = "copylayouts_far", Build = LayoutScenarios.BuildFar },
+            new Scenario { Name = "copylayouts_far_twice", Build = LayoutScenarios.BuildFar },
+            new Scenario { Name = "copylayouts_far_undo", Build = LayoutScenarios.BuildFar },
+            new Scenario { Name = "copylayouts_far_failed", Build = LayoutScenarios.BuildFar },
+            new Scenario { Name = "copylayouts_far_window", Build = LayoutScenarios.BuildFar },
+            new Scenario { Name = "copylayouts_far_keep", Build = LayoutScenarios.BuildFar },
+            new Scenario { Name = "copylayouts_far_selected", Build = LayoutScenarios.BuildFar },
         };
 
         // 600 + 1200 + 600 + 300 + 900 + 0.5 = 3600.5 CMH in six texts of one look; the five texts on A-TEXT (first and last in the drawing) are skipped.

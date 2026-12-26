@@ -1,0 +1,12 @@
+; HVACCOPYTOLAYOUTS failing after every change (HVACAI_TEST_LAYOUTS_FAIL=erase): the moves and page setups are rolled back too.
+; Prelude (docs/TESTING.md, ZWCAD): ZWCAD 2026 gives the layout from which a session FIRST returns to Model a default viewport of its own;
+; take that step once and erase that viewport (the layer-0 viewports of S1 but the largest, its paper space viewport), so that both CADs
+; start from the drawing as built. Nothing is erased on AutoCAD.
+(defun hvt-dropdefault (/ s i e big bw w) (if (setq s (ssget "_X" (list (cons 0 "VIEWPORT") (cons 8 "0") (cons 410 "S1")))) (progn (setq i 0 bw -1.0) (while (< i (sslength s)) (setq e (ssname s i) w (cdr (assoc 40 (entget e)))) (if (> w bw) (setq big e bw w)) (setq i (1+ i))) (setq i 0) (while (< i (sslength s)) (setq e (ssname s i)) (if (not (eq e big)) (entdel e)) (setq i (1+ i))))))
+(setvar "CTAB" "S1")
+(setvar "CTAB" "Model")
+(hvt-dropdefault)
+HVACTESTPAGESETUP
+(setvar "CTAB" "S1")
+HVACCOPYTOLAYOUTS
+(setvar "CTAB" "Model")
