@@ -17,6 +17,9 @@ namespace HvacAiCadAddin.Commands
     // the capacity of each indoor unit is read from the drawing (xdata of an earlier run, a block name
     // with "x kW", or an HVAC-NAME OF EQUIPMENTS label), SizingForm shows the units and the pipe
     // segments, and on Apply each segment goes on its EIA_1 RP layer with a %%C<gas>/<liquid> label.
+    // Outdoor units (docs/PIPE_ODU_PLAN.md): a pipe end or the root on an ODU-n HP block takes the module's HP, the
+    // pipes on their side are sized by the sum of the HP, their joints get a kit name instead of a refnet, and the
+    // separate lines that lead from outdoor units to one free end (a roof plan) are sized in the same run.
     // This class only prompts and previews; RefrigCleaner, NetworkTopologyBuilder and RefrigSizer
     // (AutoCAD-free) do the work, RefrigCapacityReader reads the capacities, and RefrigWriter and
     // RefrigSizeWriter write the result in one transaction. It reports the refnet piping rules (R1, R2,
@@ -106,8 +109,10 @@ namespace HvacAiCadAddin.Commands
                 ? Math.Atan2(ucs.CoordinateSystem3d.Xaxis.Y, ucs.CoordinateSystem3d.Xaxis.X)
                 : settings.BaseAngleDegrees * Math.PI / 180.0;
 
-            // 4. Clean.
+            // 4. Clean. The outdoor units are found first: their joints get no refnet.
             List<ExistingRefnet> existing = RefrigWriter.FindRefnets(db);
+            List<OutdoorBlock> outdoor = RefrigCapacityReader.FindOutdoor(db);
+            bool vrv = outdoor.Exists(o => o.Hp > 0);
             RefrigInput input = new RefrigInput
             {
                 Curves = sources.ConvertAll(s => s.Curve),
@@ -117,6 +122,8 @@ namespace HvacAiCadAddin.Commands
                 RootTolerance = Math.Max(PipeTransients.ViewSize() / 20.0, settings.WeldTolerance * 3),
                 ExistingRefnetPorts = RefrigWriter.PortsOf(existing)
             };
+            if (vrv)
+                input.IsOutdoorEnd = p => RefrigCapacityReader.OutdoorAt(outdoor, p, settings.WeldTolerance) != null;
             RefrigResult result = RefrigCleaner.Run(input);
             double elevation = sources[0].Curve.Elevation;
 
@@ -144,7 +151,7 @@ namespace HvacAiCadAddin.Commands
 
             if (topology != null)
             {
-                SizeAndWrite(document, sources, result, settings, topology, existing, elevation);
+                SizeAndWrite(document, sources, result, settings, topology, existing, outdoor, elevation);
                 return;
             }
 
@@ -213,6 +220,8 @@ namespace HvacAiCadAddin.Commands
                 PlannedRefnets = result.Refnets,
                 ExistingRefnets = groups,
                 Root = result.Root,
+                OtherRoots = result.OutdoorLineRoots,
+                OutdoorJoints = result.OutdoorJoints,
                 Tolerance = settings.WeldTolerance
             });
             if (!topology.Ok)
@@ -223,6 +232,13 @@ namespace HvacAiCadAddin.Commands
 
             foreach (string warning in topology.Warnings)
                 editor.WriteMessage("\nWarning: " + warning);
+            if (topology.RootNodes.Count > 1)
+            {
+                editor.WriteMessage(
+                    "\n{0} separate line(s) from outdoor units to one free end are sized in the same run.",
+                    topology.RootNodes.Count - 1);
+            }
+
             return topology;
         }
 
@@ -235,6 +251,7 @@ namespace HvacAiCadAddin.Commands
             RefrigSettings settings,
             NetworkTopology topology,
             IList<ExistingRefnet> existing,
+            IList<OutdoorBlock> outdoor,
             double elevation)
         {
             Database db = document.Database;
@@ -242,19 +259,36 @@ namespace HvacAiCadAddin.Commands
 
             List<Vec2> endPoints = topology.Ends.ConvertAll(e => e.Point);
             UnitReading[] readings = RefrigCapacityReader.Read(
-                db, sources, endPoints, settings.WeldTolerance, settings.LabelSearchRadius);
+                db, sources, endPoints, settings.WeldTolerance, settings.LabelSearchRadius, outdoor);
+            OutdoorBlock rootOutdoor = RefrigCapacityReader.OutdoorAt(outdoor, result.Root, settings.WeldTolerance);
             int read = 0;
+            int outdoorEnds = 0;
             foreach (UnitReading reading in readings)
             {
-                if (reading != null)
+                if (reading != null && reading.IsOutdoor)
+                    outdoorEnds++;
+                else if (reading != null)
                     read++;
             }
 
+            if (outdoorEnds > 0 || rootOutdoor != null)
+            {
+                editor.WriteMessage(
+                    "\n{0} outdoor unit(s) read{1}.",
+                    outdoorEnds + (rootOutdoor != null ? 1 : 0),
+                    rootOutdoor != null ? "; the root is on " + rootOutdoor.Name : "");
+            }
+
             editor.WriteMessage(
-                "\n{0} indoor unit(s) found; a capacity was read for {1}.", endPoints.Count, read);
+                "\n{0} indoor unit(s) found; a capacity was read for {1}.", endPoints.Count - outdoorEnds, read);
+
+            List<string> outdoorWarnings = OutdoorWarnings(outdoor, readings, rootOutdoor, endPoints, result.Root, settings);
+            foreach (string warning in outdoorWarnings)
+                editor.WriteMessage("\nWarning: " + warning);
 
             List<string> dialogWarnings = new List<string>(result.Warnings);
             dialogWarnings.AddRange(topology.Warnings);
+            dialogWarnings.AddRange(outdoorWarnings);
 
             string applyNote = result.Changed
                 ? string.Format(
@@ -266,7 +300,7 @@ namespace HvacAiCadAddin.Commands
 
             RefrigSizingOutcome outcome;
             using (RefrigSizingSession session = new RefrigSizingSession(
-                editor, topology, result, readings, dialogWarnings, elevation))
+                editor, topology, result, readings, rootOutdoor, dialogWarnings, elevation))
             {
                 outcome = session.Run(applyNote);
             }
@@ -387,11 +421,58 @@ namespace HvacAiCadAddin.Commands
             }
         }
 
+        // Pipe ends on the outdoor unit of a local system (its pipe sizes are not in the tables), and an outdoor unit that
+        // two pipe ends touch (its HP is counted at each).
+        private static List<string> OutdoorWarnings(
+            IList<OutdoorBlock> outdoor, UnitReading[] readings, OutdoorBlock rootOutdoor, IList<Vec2> ends, Vec2 root,
+            RefrigSettings settings)
+        {
+            List<string> warnings = new List<string>();
+            Dictionary<OutdoorBlock, string> used = new Dictionary<OutdoorBlock, string>();
+            for (int i = -1; i < ends.Count; i++)
+            {
+                string name = i < 0 ? "The root" : "E" + (i + 1).ToString(CultureInfo.InvariantCulture);
+                OutdoorBlock vrv = i < 0 ? rootOutdoor : readings[i] != null ? readings[i].Outdoor : null;
+                if (vrv != null)
+                {
+                    string first;
+                    if (used.TryGetValue(vrv, out first))
+                        warnings.Add(first + " and " + name + " are on the same outdoor unit " + vrv.Name + ": its HP is counted at each.");
+                    else
+                        used[vrv] = name;
+                    continue;
+                }
+
+                OutdoorBlock local = RefrigCapacityReader.OutdoorAt(
+                    outdoor, i < 0 ? root : ends[i], settings.WeldTolerance, true);
+                if (local != null)
+                {
+                    warnings.Add(
+                        name + " is on the local outdoor unit " + local.Name + ": the tables are for VRV systems, so take "
+                        + "its pipe sizes from the maker's data.");
+                }
+            }
+
+            return warnings;
+        }
+
         // The outdoor unit, one line per segment, and the refnet kits.
         private static void WriteSizingSummary(Editor editor, SizingResult sizing)
         {
+            foreach (OutdoorSystem system in sizing.Outdoor)
+            {
+                editor.WriteMessage(
+                    "\n{0}: {1} outdoor unit(s), {2} HP{3}.",
+                    system.System == 0 ? "Network of the root" : "Separate line " + system.System,
+                    system.Units,
+                    system.Hp,
+                    system.Kit != null ? ", " + system.KitText : "");
+            }
+
             editor.WriteMessage(
-                "\nOutdoor unit {0} HP{1} (index {2}); indoor total {3}; connection {4} %.",
+                sizing.Outdoor.Count > 0 && sizing.SumIndex == 0
+                    ? "\nOutdoor unit {0} HP{1} (index {2}); no indoor units."
+                    : "\nOutdoor unit {0} HP{1} (index {2}); indoor total {3}; connection {4} %.",
                 sizing.Hp,
                 sizing.HpIsDefault ? " (automatic)" : "",
                 sizing.OduIndex,
@@ -401,12 +482,13 @@ namespace HvacAiCadAddin.Commands
             {
                 string kind = row.Kind == SegmentKind.Main
                     ? "main"
-                    : row.Kind == SegmentKind.ToUnit ? "to unit" : "between refnets";
+                    : row.Kind == SegmentKind.ToUnit ? "to unit"
+                    : row.Kind == SegmentKind.ToOutdoor ? "outdoor units" : "between refnets";
                 editor.WriteMessage(
                     "\n  S{0} {1}: total {2}, {3}{4}",
                     row.Index + 1,
                     kind,
-                    row.TotalIndex,
+                    row.TotalText,
                     row.Chosen,
                     row.Manual ? " (set by hand)" : "");
             }

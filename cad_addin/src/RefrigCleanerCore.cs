@@ -26,6 +26,9 @@ namespace HvacAiCadAddin.Pipes
 
         /// <summary>Port points of refnet blocks already in the drawing.</summary>
         public IList<Vec2> ExistingRefnetPorts = new List<Vec2>();
+
+        /// <summary>True for a pipe end that lies on a VRV outdoor unit; null when the drawing has none.</summary>
+        public Func<Vec2, bool> IsOutdoorEnd;
     }
 
     /// <summary>One cleaned pipe run, to be written as one polyline.</summary>
@@ -116,6 +119,14 @@ namespace HvacAiCadAddin.Pipes
         /// <summary>True when a root was given and found; <see cref="Root"/> is then the pipe end it resolved to.</summary>
         public bool HasRoot;
         public Vec2 Root;
+
+        /// <summary>Joints of outdoor units (one pipe at most leads elsewhere): a joint kit goes there, not a refnet.</summary>
+        public readonly List<Vec2> OutdoorJoints = new List<Vec2>();
+        /// <summary>
+        /// The free end of each separate line whose other pipe ends are all outdoor units (a roof plan). These lines are
+        /// sized in the same run, each from its free end.
+        /// </summary>
+        public readonly List<Vec2> OutdoorLineRoots = new List<Vec2>();
 
         /// <summary>False when the network is already clean and no refnet is due: nothing to write.</summary>
         public bool Changed;
@@ -1406,7 +1417,8 @@ namespace HvacAiCadAddin.Pipes
                     }
                 }
 
-                int networks = CountComponents();
+                MarkOutdoorJoints(order, parentEdge);
+                int networks = CountComponents() - FindOutdoorLines(parentEdge);
                 if (networks > 1)
                 {
                     Report(
@@ -1438,6 +1450,123 @@ namespace HvacAiCadAddin.Pipes
                 EvaluateRules(plans);
             }
 
+            // ---- outdoor units
+
+            private readonly HashSet<int> _outdoorJoints = new HashSet<int>();
+
+            private bool IsOutdoor(int node)
+            {
+                return _input.IsOutdoorEnd != null && _nodes[node].Edges.Count == 1
+                    && _input.IsOutdoorEnd(_nodes[node].P);
+            }
+
+            // The joints of outdoor units in the root's network: two or more pipes that lead to outdoor units only,
+            // and at most one that leads anywhere else (the indoor units, the shaft). The first refnet after the
+            // outdoor units has one such pipe, so it stays a refnet.
+            private void MarkOutdoorJoints(List<int> order, Dictionary<int, int> parentEdge)
+            {
+                if (_input.IsOutdoorEnd == null)
+                    return;
+
+                // Pipe ends at or below each node: outdoor units, and all the others. The root counts as an end.
+                Dictionary<int, int> outdoor = new Dictionary<int, int>();
+                Dictionary<int, int> others = new Dictionary<int, int>();
+                for (int i = order.Count - 1; i >= 0; i--)
+                {
+                    int id = order[i];
+                    bool end = _nodes[id].Edges.Count == 1;
+                    int outdoorHere = end && IsOutdoor(id) ? 1 : 0;
+                    int othersHere = end && outdoorHere == 0 ? 1 : 0;
+                    foreach (int edgeId in _nodes[id].Edges)
+                    {
+                        if (edgeId == parentEdge[id])
+                            continue;
+                        int child = _edges[edgeId].OtherNode(id);
+                        outdoorHere += outdoor[child];
+                        othersHere += others[child];
+                    }
+
+                    outdoor[id] = outdoorHere;
+                    others[id] = othersHere;
+                }
+
+                int root = order[0];
+                foreach (int id in order)
+                {
+                    int degree = _nodes[id].Edges.Count;
+                    if (degree < 3)
+                        continue;
+                    int toOutdoorOnly = 0;
+                    foreach (int edgeId in _nodes[id].Edges)
+                    {
+                        bool up = edgeId == parentEdge[id];
+                        int child = up ? id : _edges[edgeId].OtherNode(id);
+                        int far = up ? others[root] - others[id] : others[child];
+                        if (far == 0)
+                            toOutdoorOnly++;
+                    }
+
+                    if (toOutdoorOnly >= 2 && toOutdoorOnly >= degree - 1)
+                    {
+                        _outdoorJoints.Add(id);
+                        _result.OutdoorJoints.Add(_nodes[id].P);
+                    }
+                }
+            }
+
+            // The networks not joined to the root whose pipe ends are outdoor units and exactly one other, free end.
+            // A network that touches a refnet block goes on behind it, so it is not such a line.
+            private int FindOutdoorLines(Dictionary<int, int> reached)
+            {
+                if (_input.IsOutdoorEnd == null)
+                    return 0;
+
+                HashSet<int> seen = new HashSet<int>(reached.Keys);
+                foreach (CNode start in _nodes)
+                {
+                    if (start.Dead || start.Edges.Count == 0 || !seen.Add(start.Id))
+                        continue;
+
+                    List<int> members = new List<int> { start.Id };
+                    int outdoor = 0;
+                    int others = 0;
+                    int free = -1;
+                    for (int i = 0; i < members.Count; i++)
+                    {
+                        CNode node = _nodes[members[i]];
+                        if (IsOutdoor(node.Id))
+                        {
+                            outdoor++;
+                        }
+                        else if (node.Edges.Count == 1)
+                        {
+                            others++;
+                            free = node.Id;
+                        }
+
+                        if (ExistingRefnetAt(node.P))
+                            others += 2;
+                        foreach (int edgeId in node.Edges)
+                        {
+                            int next = _edges[edgeId].OtherNode(node.Id);
+                            if (seen.Add(next))
+                                members.Add(next);
+                        }
+                    }
+
+                    if (outdoor == 0 || others != 1)
+                        continue;
+                    _result.OutdoorLineRoots.Add(_nodes[free].P);
+                    foreach (int id in members)
+                    {
+                        if (_nodes[id].Edges.Count >= 3)
+                            _result.OutdoorJoints.Add(_nodes[id].P);
+                    }
+                }
+
+                return _result.OutdoorLineRoots.Count;
+            }
+
             // Walks the tree from the root and makes a plan for every junction that gets a refnet. The graph
             // is not changed. Cases that get no refnet go into messages.
             private List<Plan> Analyse(
@@ -1454,7 +1583,7 @@ namespace HvacAiCadAddin.Pipes
                     Trail here = trails[id];
                     int upId = parentEdge[id];
                     Plan plan = null;
-                    if (node.Edges.Count >= 3)
+                    if (node.Edges.Count >= 3 && !_outdoorJoints.Contains(id))
                     {
                         if (upId < 0)
                         {
@@ -2151,7 +2280,7 @@ namespace HvacAiCadAddin.Pipes
                     }
 
                     if (node != first.Inlet && node != root && pipes == 1 && bodies == 0
-                        && down[node] > farthestDistance)
+                        && down[node] > farthestDistance && !IsOutdoor(node))
                     {
                         farthest = node;
                         farthestDistance = down[node];

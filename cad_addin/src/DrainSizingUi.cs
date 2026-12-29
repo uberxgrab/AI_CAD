@@ -14,7 +14,10 @@ namespace HvacAiCadAddin.Commands
     {
         public DrainSizingResult Result;
 
-        /// <summary>The capacity in kW of each indoor unit (0 means none).</summary>
+        /// <summary>
+        /// The capacity in kW of each indoor unit (0 means none); 0 for an outdoor unit, so that no HVACAI_UNIT xdata goes on
+        /// its pipe (its block is read again on a rerun).
+        /// </summary>
         public double[] UnitKw;
     }
 
@@ -101,6 +104,7 @@ namespace HvacAiCadAddin.Commands
         private readonly DrainPlan _plan;
         private readonly DrainSettings _settings;
         private readonly UnitReading[] _readings;
+        private readonly bool[] _outdoor;
         private readonly double _elevation;
         private PipeTransients _preview;
         private DrainSizingResult _last;
@@ -112,6 +116,7 @@ namespace HvacAiCadAddin.Commands
             _plan = plan;
             _settings = settings;
             _readings = readings;
+            _outdoor = Array.ConvertAll(readings, r => r != null && r.IsOutdoor);
             _elevation = elevation;
         }
 
@@ -131,7 +136,14 @@ namespace HvacAiCadAddin.Commands
                     DrainSizingResult result = Compute(request);
                     if (!result.CanApply)
                         return null;
-                    return new DrainSizingOutcome { Result = result, UnitKw = (double[])request.Capacities.Clone() };
+                    double[] kw = (double[])request.Capacities.Clone();
+                    for (int i = 0; i < kw.Length; i++)
+                    {
+                        if (_outdoor[i])
+                            kw[i] = 0;
+                    }
+
+                    return new DrainSizingOutcome { Result = result, UnitKw = kw };
                 }
             }
             finally
@@ -156,7 +168,7 @@ namespace HvacAiCadAddin.Commands
             {
                 Title = "HVACDRAIN: size condensate pipes (Daikin Si39)",
                 ApplyNote = applyNote,
-                UnitsTitle = "Indoor units",
+                UnitsTitle = Array.IndexOf(_outdoor, true) >= 0 ? "Indoor and outdoor units" : "Indoor units",
                 CapacityTitle = "Capacity (kW)",
                 SegmentsTitle = "Pipe segments (flow runs toward the drain point, S1)",
                 KindTitle = "Flow L/h",
@@ -197,6 +209,10 @@ namespace HvacAiCadAddin.Commands
                     return "Saved by a previous run (" + kw + ")";
                 case "block":
                     return "Block " + reading.Name;
+                case "odu":
+                    return reading.SourceText + ", counted as "
+                        + reading.Outdoor.Hp.ToString(CultureInfo.InvariantCulture) + " HP × "
+                        + DrainSettings.KwPerHp.ToString(CultureInfo.InvariantCulture) + " kW";
                 default:
                     return "Label " + (string.IsNullOrEmpty(reading.Name) ? "" : reading.Name + " ") + "(" + kw + ")";
             }
@@ -216,7 +232,7 @@ namespace HvacAiCadAddin.Commands
             }
 
             return DrainSizing.Compute(
-                _plan.Tree, request.Capacities, _settings.Slope, _settings.CondensateFactor, manual);
+                _plan.Tree, request.Capacities, _settings.Slope, _settings.CondensateFactor, manual, _outdoor);
         }
 
         private static string Number(double value, string format)
@@ -238,7 +254,10 @@ namespace HvacAiCadAddin.Commands
 
             SizingState state = new SizingState { CanApply = result.CanApply };
             StringBuilder header = new StringBuilder();
-            header.Append(_plan.Tree.Units.Count.ToString(CultureInfo.InvariantCulture)).Append(" indoor unit(s)");
+            int outdoorCount = Array.FindAll(_outdoor, o => o).Length;
+            header.Append((_plan.Tree.Units.Count - outdoorCount).ToString(CultureInfo.InvariantCulture)).Append(" indoor unit(s)");
+            if (outdoorCount > 0)
+                header.Append(" · ").Append(outdoorCount.ToString(CultureInfo.InvariantCulture)).Append(" outdoor unit(s)");
             header.Append(" · total ").Append(Number(totalKw, "0.##")).Append(" kW");
             header.Append(" · ").Append(Number(totalKw * _settings.CondensateFactor, "0.#")).Append(" L/h");
             header.Append(" · slope ").Append(_settings.SlopeText);

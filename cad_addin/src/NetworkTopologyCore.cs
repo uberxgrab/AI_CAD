@@ -47,7 +47,9 @@ namespace HvacAiCadAddin.Pipes
         /// <summary>From one refnet (or junction) to the next.</summary>
         BetweenRefnets,
         /// <summary>From the last refnet (or junction) to an indoor unit.</summary>
-        ToUnit
+        ToUnit,
+        /// <summary>From an outdoor unit to a joint of outdoor units, or between two such joints (set by RefrigSizer).</summary>
+        ToOutdoor
     }
 
     public enum TopologyNodeKind
@@ -89,7 +91,7 @@ namespace HvacAiCadAddin.Pipes
         public int BranchSegment = -1;
     }
 
-    /// <summary>An indoor unit: a pipe end that is not the root.</summary>
+    /// <summary>A unit: a pipe end that is not the root. An indoor unit, or a module of the outdoor unit.</summary>
     public sealed class TopologyEnd
     {
         public int Index;
@@ -101,6 +103,8 @@ namespace HvacAiCadAddin.Pipes
         public double PipeLength;
         /// <summary>How many refnets lie between the root and this end.</summary>
         public int Refnets;
+        /// <summary>The network it belongs to: an index into <see cref="NetworkTopology.RootNodes"/>.</summary>
+        public int System;
     }
 
     /// <summary>One pipe from node to node, as one polyline from upstream to downstream.</summary>
@@ -120,6 +124,8 @@ namespace HvacAiCadAddin.Pipes
         public readonly List<int> Children = new List<int>();
         /// <summary>The indoor units (indexes into <see cref="NetworkTopology.Ends"/>) downstream of this segment.</summary>
         public readonly List<int> DownstreamEnds = new List<int>();
+        /// <summary>The network it belongs to: an index into <see cref="NetworkTopology.RootNodes"/>.</summary>
+        public int System;
     }
 
     public sealed class NetworkTopology
@@ -135,6 +141,8 @@ namespace HvacAiCadAddin.Pipes
         public readonly List<string> Warnings = new List<string>();
         public readonly List<Vec2> WarningPoints = new List<Vec2>();
         public int RootNode = -1;
+        /// <summary><see cref="RootNode"/>, then the root of each separate line of outdoor units.</summary>
+        public readonly List<int> RootNodes = new List<int>();
 
         /// <summary>The segments of one kind, in order.</summary>
         public List<TopologySegment> OfKind(SegmentKind kind)
@@ -153,6 +161,10 @@ namespace HvacAiCadAddin.Pipes
         public IList<RefnetPortGroup> ExistingRefnets = new List<RefnetPortGroup>();
         /// <summary>The root: the outdoor-unit end of the network.</summary>
         public Vec2 Root;
+        /// <summary>The roots of the separate lines of outdoor units (<see cref="RefrigResult.OutdoorLineRoots"/>).</summary>
+        public IList<Vec2> OtherRoots = new List<Vec2>();
+        /// <summary>Junctions that need no refnet (<see cref="RefrigResult.OutdoorJoints"/>).</summary>
+        public IList<Vec2> OutdoorJoints = new List<Vec2>();
         /// <summary>Points closer than this are one node (mm).</summary>
         public double Tolerance = 1.0;
     }
@@ -207,6 +219,7 @@ namespace HvacAiCadAddin.Pipes
             private readonly Dictionary<int, PortOwner> _portOwner = new Dictionary<int, PortOwner>();
             private readonly List<int[]> _refnetPorts = new List<int[]>();
             private readonly Dictionary<int, int> _refnetNode = new Dictionary<int, int>();
+            private int _system;
 
             public Builder(TopologyInput input, NetworkTopology topology)
             {
@@ -288,6 +301,7 @@ namespace HvacAiCadAddin.Pipes
 
                 TopologyNode rootNode = AddNode(TopologyNodeKind.Root, _points[root]);
                 _topology.RootNode = rootNode.Index;
+                _topology.RootNodes.Add(rootNode.Index);
                 if (_adjacent[root].Count > 1)
                 {
                     Warn(
@@ -298,6 +312,17 @@ namespace HvacAiCadAddin.Pipes
 
                 foreach (int pieceIndex in _adjacent[root].ToArray())
                     Trace(rootNode.Index, root, pieceIndex, 0, 0);
+
+                foreach (Vec2 other in _input.OtherRoots)
+                {
+                    int start = NodeAt(other);
+                    if (_adjacent[start].Count != 1 || _pieces[_adjacent[start][0]].Used)
+                        continue;
+                    TopologyNode otherNode = AddNode(TopologyNodeKind.Root, _points[start]);
+                    _system = _topology.RootNodes.Count;
+                    _topology.RootNodes.Add(otherNode.Index);
+                    Trace(otherNode.Index, start, _adjacent[start][0], 0, 0);
+                }
 
                 CollectEnds();
 
@@ -364,7 +389,7 @@ namespace HvacAiCadAddin.Pipes
                 }
             }
 
-            private bool IsSpecial(Vec2 point, List<Vec2> special)
+            private bool IsSpecial(Vec2 point, IList<Vec2> special)
             {
                 foreach (Vec2 s in special)
                 {
@@ -492,7 +517,7 @@ namespace HvacAiCadAddin.Pipes
                     return -1;
                 }
 
-                TopologySegment segment = new TopologySegment { Index = _topology.Segments.Count };
+                TopologySegment segment = new TopologySegment { Index = _topology.Segments.Count, System = _system };
                 _topology.Segments.Add(segment);
                 segment.UpNode = upNode;
 
@@ -543,7 +568,8 @@ namespace HvacAiCadAddin.Pipes
                             Node = down.Index,
                             Segment = segment.Index,
                             PipeLength = distance + segment.Length,
-                            Refnets = refnets
+                            Refnets = refnets,
+                            System = _system
                         };
                         _topology.Ends.Add(end);
                         down.EndIndex = end.Index;
@@ -566,10 +592,14 @@ namespace HvacAiCadAddin.Pipes
                     }
 
                     down = AddNode(TopologyNodeKind.Junction, _points[current]);
-                    Warn(
-                        "There is no refnet at the junction " + At(_points[current])
-                        + "; it is sized like a refnet.",
-                        _points[current]);
+                    if (!IsSpecial(_points[current], _input.OutdoorJoints))
+                    {
+                        Warn(
+                            "There is no refnet at the junction " + At(_points[current])
+                            + "; it is sized like a refnet.",
+                            _points[current]);
+                    }
+
                     break;
                 }
 

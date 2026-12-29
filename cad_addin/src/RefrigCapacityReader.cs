@@ -4,11 +4,14 @@ using System.Globalization;
 using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.Geometry;
 using HvacAiCadAddin.Ducts;
+using HvacAiCadAddin.Takeoff;
+using HvacAiCadAddin.Vrv;
 
 namespace HvacAiCadAddin.Pipes
 {
-    // Non-interactive AutoCAD side of HVACREFRIG sizing: where an indoor unit's capacity comes from.
-    // For each pipe end, in order: (a) the HVACAI_UNIT xdata a previous run stored on the pipe curve that
+    // Non-interactive AutoCAD side of HVACREFRIG and HVACDRAIN sizing: where a unit's capacity comes from.
+    // A pipe end (or the root) that touches a VRV outdoor unit block takes its HP: the module HP of the
+    // HVACAI_ODU xdata, else the block name ODU-n HP. For each other pipe end, in order: (a) the HVACAI_UNIT xdata a previous run stored on the pipe curve that
     // touches the end; (b) a block whose extents contain the end and whose name has "<number> kW"
     // (FCU-CAS-2.8 kW, IU-5.6 kW); (c) the nearest HVAC-NAME OF EQUIPMENTS block within the search radius
     // whose PROPERTIES attribute has "<number> kW" (its TITLE attribute names the unit); (d) nothing. It
@@ -21,10 +24,17 @@ namespace HvacAiCadAddin.Pipes
         public int Index;
         /// <summary>True when <see cref="Kw"/> is within 6 percent of a nominal capacity.</summary>
         public bool Nominal;
-        /// <summary>"xdata", "block" or "label".</summary>
+        /// <summary>"xdata", "block", "label" or "odu".</summary>
         public string Kind;
         /// <summary>The block name, or the label's TITLE.</summary>
         public string Name;
+        /// <summary>The outdoor unit the end touches, or null for an indoor unit. <see cref="Kw"/> is then its HP x 2.64.</summary>
+        public OutdoorBlock Outdoor;
+
+        public bool IsOutdoor
+        {
+            get { return Outdoor != null; }
+        }
 
         /// <summary>The dialog text: where the capacity came from.</summary>
         public string SourceText
@@ -39,9 +49,31 @@ namespace HvacAiCadAddin.Pipes
                         return "Saved by a previous run (" + kw + ")";
                     case "block":
                         return "Block " + Name + note;
+                    case "odu":
+                        return Outdoor.SourceText;
                     default:
                         return "Label " + (string.IsNullOrEmpty(Name) ? "" : Name + " ") + "(" + kw + note + ")";
                 }
+            }
+        }
+    }
+
+    /// <summary>An outdoor unit block in the drawing.</summary>
+    internal sealed class OutdoorBlock
+    {
+        public string Name;
+        /// <summary>The HP of this module; 0 for an outdoor unit of a local system.</summary>
+        public int Hp;
+        public Extents3d Extents;
+        public Vec2 Centre;
+
+        public string SourceText
+        {
+            get
+            {
+                int named;
+                bool same = OduPlanner.TryParseHp(Name, out named) && named == Hp;
+                return "Outdoor unit " + Name + (same ? "" : " (" + Hp.ToString(CultureInfo.InvariantCulture) + " HP)");
             }
         }
     }
@@ -63,6 +95,80 @@ namespace HvacAiCadAddin.Pipes
             public Vec2 Centre;
         }
 
+        // ------------------------------------------------------------------ outdoor units
+
+        /// <summary>The outdoor units of the current space: VRV modules, and local units (HP 0, only for a warning).</summary>
+        internal static List<OutdoorBlock> FindOutdoor(Database db)
+        {
+            List<OutdoorBlock> found = new List<OutdoorBlock>();
+            using (Transaction transaction = db.TransactionManager.StartTransaction())
+            {
+                BlockTableRecord space = (BlockTableRecord)transaction.GetObject(db.CurrentSpaceId, OpenMode.ForRead);
+                foreach (ObjectId id in space)
+                {
+                    if (id.ObjectClass.DxfName != "INSERT")
+                        continue;
+                    BlockReference block = transaction.GetObject(id, OpenMode.ForRead) as BlockReference;
+                    if (block == null || block is Table)
+                        continue;
+
+                    string name = EffectiveName(transaction, block);
+                    int hp = ModuleHp(block, name);
+                    if (hp == 0 && !TakeoffClassifier.IsLocalOutdoorUnit(name))
+                        continue;
+                    try
+                    {
+                        Extents3d extents = block.GeometricExtents;
+                        found.Add(new OutdoorBlock
+                        {
+                            Name = name,
+                            Hp = hp,
+                            Extents = extents,
+                            Centre = CentreOf(extents)
+                        });
+                    }
+                    catch (System.Exception)
+                    {
+                        // A block with no extents has no body a pipe can touch.
+                    }
+                }
+
+                transaction.Commit();
+            }
+
+            return found;
+        }
+
+        // The HP of one module. The tag of a unit placed before the modules existed (five values) describes one block that
+        // is the whole outdoor unit; any other tag without module data says nothing about this block, so the name counts.
+        private static int ModuleHp(BlockReference block, string name)
+        {
+            IList<object> values = VrvUnitReader.ReadValues(block, OduSettings.OduApp);
+            OduModuleTag tag = OduModuleTag.Read(values);
+            if (tag != null && tag.ModuleHp > 0)
+                return tag.ModuleHp;
+            int hp;
+            if (values.Count == 6 && VrvTables.IsHp(hp = OduWriter.ReadHp(block)))
+                return hp;
+            return OduPlanner.TryParseHp(name, out hp) ? hp : 0;
+        }
+
+        /// <summary>The VRV outdoor unit a point touches (or, with <paramref name="local"/>, the local one), or null.</summary>
+        internal static OutdoorBlock OutdoorAt(IList<OutdoorBlock> outdoor, Vec2 point, double tolerance, bool local = false)
+        {
+            OutdoorBlock best = null;
+            foreach (OutdoorBlock block in outdoor)
+            {
+                if ((block.Hp == 0) == local && DistanceToBox(point, block.Extents) <= tolerance
+                    && (best == null || block.Centre.DistanceTo(point) < best.Centre.DistanceTo(point)))
+                    best = block;
+            }
+
+            return best;
+        }
+
+        // ------------------------------------------------------------------ the pipe ends
+
         /// <summary>
         /// Reads a capacity for each pipe end. The result has one entry per end, null where nothing was found.
         /// </summary>
@@ -70,12 +176,26 @@ namespace HvacAiCadAddin.Pipes
         /// <param name="ends">The unit positions (pipe ends other than the root).</param>
         /// <param name="tolerance">How near an end must be to a curve end or a block (the weld tolerance).</param>
         /// <param name="radius">How far from an end an equipment label may be.</param>
+        /// <param name="outdoor">The outdoor units (<see cref="FindOutdoor"/>): they win over every other source.</param>
         internal static UnitReading[] Read(
-            Database db, IList<PipeSource> sources, IList<Vec2> ends, double tolerance, double radius)
+            Database db, IList<PipeSource> sources, IList<Vec2> ends, double tolerance, double radius,
+            IList<OutdoorBlock> outdoor)
         {
             UnitReading[] readings = new UnitReading[ends.Count];
             if (ends.Count == 0)
                 return readings;
+
+            for (int i = 0; i < ends.Count; i++)
+            {
+                OutdoorBlock block = OutdoorAt(outdoor, ends[i], tolerance);
+                if (block != null)
+                {
+                    readings[i] = new UnitReading
+                    {
+                        Kind = "odu", Name = block.Name, Outdoor = block, Kw = block.Hp * DrainSettings.KwPerHp, Nominal = true
+                    };
+                }
+            }
 
             using (Transaction transaction = db.TransactionManager.StartTransaction())
             {
@@ -103,9 +223,7 @@ namespace HvacAiCadAddin.Pipes
                     {
                         candidate.Extents = block.GeometricExtents;
                         candidate.HasExtents = true;
-                        candidate.Centre = new Vec2(
-                            (candidate.Extents.MinPoint.X + candidate.Extents.MaxPoint.X) / 2,
-                            (candidate.Extents.MinPoint.Y + candidate.Extents.MaxPoint.Y) / 2);
+                        candidate.Centre = CentreOf(candidate.Extents);
                     }
                     catch (System.Exception)
                     {
@@ -165,6 +283,11 @@ namespace HvacAiCadAddin.Pipes
             {
                 return null;
             }
+        }
+
+        private static Vec2 CentreOf(Extents3d extents)
+        {
+            return new Vec2((extents.MinPoint.X + extents.MaxPoint.X) / 2, (extents.MinPoint.Y + extents.MaxPoint.Y) / 2);
         }
 
         private static UnitReading MakeReading(string kind, string name, double kw)

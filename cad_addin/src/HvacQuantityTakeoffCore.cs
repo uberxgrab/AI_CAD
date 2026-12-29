@@ -703,6 +703,13 @@ namespace HvacAiCadAddin.Takeoff
             return value.ToString("0.##", CultureInfo.InvariantCulture);
         }
 
+        /// <summary>A plan-view outdoor unit of the local families: OU-NIV / OU-HP n kW-Plan view, OU-n BTUH.</summary>
+        public static bool IsLocalOutdoorUnit(string blockName)
+        {
+            string name = blockName ?? "";
+            return LocalNivBlock.IsMatch(name) || LocalHeatPumpBlock.IsMatch(name) || LocalPackagedOutdoorBlock.IsMatch(name);
+        }
+
         public static PipeLayerClassification ClassifyPipeLayer(string layer)
         {
             string name = layer ?? "";

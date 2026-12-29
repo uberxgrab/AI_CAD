@@ -34,6 +34,8 @@ namespace HvacAiCadAddin.Commands
         public string Source;
         /// <summary>0 means none yet.</summary>
         public double Capacity;
+        /// <summary>The capacities this row offers when they are not the form's (an outdoor unit: HP); null for the form's.</summary>
+        public IList<SizingCapacityChoice> Choices;
     }
 
     /// <summary>What the form asks the caller to work out.</summary>
@@ -121,7 +123,6 @@ namespace HvacAiCadAddin.Commands
         private readonly double[] _capacities;
         private readonly Dictionary<int, string> _overrides = new Dictionary<int, string>();
         private readonly Dictionary<string, double> _capacityByText = new Dictionary<string, double>();
-        private readonly Dictionary<double, string> _textByCapacity = new Dictionary<double, string>();
 
         private readonly ComboBox _headerBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
         private readonly Label _headerText = new Label { AutoSize = true, Margin = new Padding(8, 6, 3, 3) };
@@ -248,12 +249,36 @@ namespace HvacAiCadAddin.Commands
                 return;
 
             _capacityByText[NoneText] = 0;
-            _textByCapacity[0] = NoneText;
-            foreach (SizingCapacityChoice choice in _setup.CapacityChoices)
+            foreach (IList<SizingCapacityChoice> choices in ChoiceLists())
             {
-                _capacityByText[choice.Text] = choice.Value;
-                _textByCapacity[choice.Value] = choice.Text;
+                foreach (SizingCapacityChoice choice in choices)
+                    _capacityByText[choice.Text] = choice.Value;
             }
+        }
+
+        // The form's own capacities, then each other list a row brings (each once).
+        private List<IList<SizingCapacityChoice>> ChoiceLists()
+        {
+            List<IList<SizingCapacityChoice>> lists = new List<IList<SizingCapacityChoice>> { _setup.CapacityChoices };
+            foreach (SizingUnitRow unit in _setup.Units)
+            {
+                if (unit.Choices != null && !lists.Contains(unit.Choices))
+                    lists.Add(unit.Choices);
+            }
+
+            return lists;
+        }
+
+        // The text of a capacity in the row's own list; "(none)" for 0 and for a value the row does not offer.
+        private string CapacityText(int row, double capacity)
+        {
+            foreach (SizingCapacityChoice choice in _setup.Units[row].Choices ?? _setup.CapacityChoices)
+            {
+                if (choice.Value == capacity)
+                    return choice.Text;
+            }
+
+            return NoneText;
         }
 
         private Control BuildHeader()
@@ -352,6 +377,15 @@ namespace HvacAiCadAddin.Commands
                 int row = _unitGrid.Rows.Add();
                 _unitGrid.Rows[row].Cells[0].Value = unit.Name;
                 _unitGrid.Rows[row].Cells[1].Value = string.IsNullOrEmpty(unit.Source) ? "—" : unit.Source;
+                DataGridViewComboBoxCell own = _unitGrid.Rows[row].Cells[CapacityColumn] as DataGridViewComboBoxCell;
+                if (own != null && unit.Choices != null)
+                {
+                    own.Items.Clear();
+                    own.Items.Add(NoneText);
+                    foreach (SizingCapacityChoice choice in unit.Choices)
+                        own.Items.Add(choice.Text);
+                }
+
                 SetCapacityCell(row, unit.Capacity);
             }
 
@@ -367,8 +401,12 @@ namespace HvacAiCadAddin.Commands
             if (_setup.CapacityChoices != null)
             {
                 _bulkCombo.Items.Add(NoneText);
-                foreach (SizingCapacityChoice choice in _setup.CapacityChoices)
-                    _bulkCombo.Items.Add(choice.Text);
+                foreach (IList<SizingCapacityChoice> choices in ChoiceLists())
+                {
+                    foreach (SizingCapacityChoice choice in choices)
+                        _bulkCombo.Items.Add(choice.Text);
+                }
+
                 _bulkCombo.SelectedIndex = 0;
                 bulk.Controls.Add(_bulkCombo);
             }
@@ -500,8 +538,7 @@ namespace HvacAiCadAddin.Commands
             DataGridViewCell cell = _unitGrid.Rows[row].Cells[CapacityColumn];
             if (_setup.CapacityChoices != null)
             {
-                string text;
-                cell.Value = _textByCapacity.TryGetValue(capacity, out text) ? text : NoneText;
+                cell.Value = CapacityText(row, capacity);
             }
             else
             {
@@ -551,9 +588,10 @@ namespace HvacAiCadAddin.Commands
         private void OnApplyToSelected(object sender, EventArgs e)
         {
             double capacity;
+            string text = null;
             if (_setup.CapacityChoices != null)
             {
-                string text = Convert.ToString(_bulkCombo.SelectedItem, CultureInfo.InvariantCulture);
+                text = Convert.ToString(_bulkCombo.SelectedItem, CultureInfo.InvariantCulture);
                 if (!_capacityByText.TryGetValue(text ?? "", out capacity))
                     capacity = 0;
             }
@@ -567,6 +605,9 @@ namespace HvacAiCadAddin.Commands
             {
                 foreach (DataGridViewRow row in _unitGrid.SelectedRows)
                 {
+                    // A row takes only what its own list offers: no index on an outdoor unit, no HP on an indoor unit.
+                    if (text != null && capacity > 0 && CapacityText(row.Index, capacity) != text)
+                        continue;
                     _capacities[row.Index] = capacity;
                     SetCapacityCell(row.Index, capacity);
                 }

@@ -12,6 +12,8 @@ namespace HvacAiCadAddin.Pipes
     // this file without AutoCAD. The tables and their sources are in AGENTS.md, "HVACREFRIG", "Pipe sizing".
     // Cells marked "unconfirmed" were not found in the sources the user gave; check them against the
     // Daikin data book before relying on them.
+    // Outdoor units at the pipe ends (docs/PIPE_ODU_PLAN.md): every pipe splits its network in two, and a side
+    // that holds only outdoor units sizes the pipe by the sum of their HP (MainByHp).
 
     /// <summary>A refrigerant pipe pair: gas and liquid outer diameters in millimetres.</summary>
     public struct PipePair : IEquatable<PipePair>
@@ -345,6 +347,9 @@ namespace HvacAiCadAddin.Pipes
             return hp == 4 || hp == 6;
         }
 
+        /// <summary>The largest outdoor unit whose pipe size the Daikin manuals confirm (4P543426-1D).</summary>
+        public const int LargestConfirmedHp = 42;
+
         // ------------------------------------------------------------------ main pipe upsizing
 
         // The next size up. The starred sizes (25.4, 31.8, 38.1) are not in the template's layer list.
@@ -448,6 +453,12 @@ namespace HvacAiCadAddin.Pipes
                 return "KHRQ22M64T";
             return "KHRQ22M75T";
         }
+
+        /// <summary>The kit that joins the modules of one outdoor unit: 2 or 3 modules; null for any other number.</summary>
+        public static string OutdoorKit(int modules)
+        {
+            return modules == 2 ? "BHFQ22P1007" : modules == 3 ? "BHFQ22P1517" : null;
+        }
     }
 
     /// <summary>Reads a capacity written as text: <c>FCU-CAS-2.8 kW</c>, <c>2.8kW</c>, <c>IU-5,6 kW</c>.</summary>
@@ -480,9 +491,20 @@ namespace HvacAiCadAddin.Pipes
     public sealed class SizingRequest
     {
         public NetworkTopology Topology;
-        /// <summary>Capacity index of each indoor unit (an index into <see cref="NetworkTopology.Ends"/>); 0 or less means none yet.</summary>
+        /// <summary>
+        /// Capacity index of each indoor unit (an index into <see cref="NetworkTopology.Ends"/>), or the HP of an end that
+        /// is an outdoor unit; 0 or less means none yet.
+        /// </summary>
         public IList<int> UnitIndexes = new List<int>();
-        /// <summary>The outdoor unit HP; 0 takes the smallest HP that covers the indoor total.</summary>
+        /// <summary>True for each end that is an outdoor unit (one module); null or short means indoor units.</summary>
+        public IList<bool> Outdoor;
+        /// <summary>True when the root lies on an outdoor unit; <see cref="RootHp"/> is then its HP (0: none yet).</summary>
+        public bool RootOutdoor;
+        public int RootHp;
+        /// <summary>
+        /// The outdoor unit HP the user chose; 0 takes the sum of the outdoor units read, or without any the smallest HP
+        /// that covers the indoor total. It holds for the network of the picked root only.
+        /// </summary>
         public int Hp;
         public bool UpsizeMain;
         /// <summary>Sizes the user set by hand: segment index to catalogue size text. They are kept.</summary>
@@ -497,6 +519,8 @@ namespace HvacAiCadAddin.Pipes
         public SegmentKind Kind;
         /// <summary>Sum of the capacity indexes of the units downstream.</summary>
         public int TotalIndex;
+        /// <summary>The HP of the outdoor units this pipe is sized by (their side of the pipe); 0 for an indoor-side pipe.</summary>
+        public int OutdoorHp;
         public int UnitCount;
         public int UnitsWithoutCapacity;
         public bool HasAuto;
@@ -509,6 +533,38 @@ namespace HvacAiCadAddin.Pipes
         public bool HasChosen;
         public bool Manual;
         public string Warning;
+
+        /// <summary>The total the pipe is sized by: the capacity index, or the HP on the outdoor side.</summary>
+        public string TotalText
+        {
+            get
+            {
+                return OutdoorHp > 0 && (Kind == SegmentKind.ToOutdoor || TotalIndex == 0)
+                    ? OutdoorHp.ToString(CultureInfo.InvariantCulture) + " HP"
+                    : TotalIndex.ToString(CultureInfo.InvariantCulture);
+            }
+        }
+    }
+
+    /// <summary>The outdoor units of one network: the picked root's, or a separate line of outdoor units.</summary>
+    public sealed class OutdoorSystem
+    {
+        /// <summary>Its index in <see cref="NetworkTopology.RootNodes"/>.</summary>
+        public int System;
+        public int Units;
+        /// <summary>The sum of their HP as read or edited.</summary>
+        public int Hp;
+        /// <summary>The kit that joins them, or null (one unit, or more than three).</summary>
+        public string Kit;
+
+        public string KitText
+        {
+            get
+            {
+                return "outdoor kit " + Kit + " (" + Units.ToString(CultureInfo.InvariantCulture) + " modules, "
+                    + Hp.ToString(CultureInfo.InvariantCulture) + " HP)";
+            }
+        }
     }
 
     public sealed class RefnetKit
@@ -530,11 +586,15 @@ namespace HvacAiCadAddin.Pipes
         public PipePair StandardMain;
         public readonly List<SegmentSizing> Segments = new List<SegmentSizing>();
         public readonly List<RefnetKit> Kits = new List<RefnetKit>();
+        /// <summary>The networks that have outdoor units at their pipe ends.</summary>
+        public readonly List<OutdoorSystem> Outdoor = new List<OutdoorSystem>();
         /// <summary>Things to check: a rule or an unusable size.</summary>
         public readonly List<string> Warnings = new List<string>();
         /// <summary>Things to know: unconfirmed table cells and upsizing.</summary>
         public readonly List<string> Notes = new List<string>();
         public int UnitsWithoutCapacity;
+        /// <summary>Outdoor units without an HP.</summary>
+        public int OutdoorWithoutHp;
         /// <summary>False while a unit has no capacity or a segment has no size.</summary>
         public bool CanApply;
         /// <summary>Pipe length (mm) from the root to the farthest unit by equivalent length, and that equivalent length (pipe plus 0.5 m per refnet).</summary>
@@ -545,6 +605,38 @@ namespace HvacAiCadAddin.Pipes
 
     public static class RefrigSizer
     {
+        // The pipe ends on one side of a pipe, or of a whole network; the root counts as an end.
+        private struct Side
+        {
+            public int Outdoor;
+            public int Hp;
+            /// <summary>Outdoor units without an HP.</summary>
+            public int NoHp;
+            /// <summary>Indoor units and free ends.</summary>
+            public int Others;
+
+            public bool OnlyOutdoor
+            {
+                get { return Outdoor > 0 && Others == 0; }
+            }
+
+            public void AddOutdoor(int hp)
+            {
+                Outdoor++;
+                Hp += hp;
+                if (hp == 0)
+                    NoHp++;
+            }
+
+            public Side Without(Side part)
+            {
+                return new Side
+                {
+                    Outdoor = Outdoor - part.Outdoor, Hp = Hp - part.Hp, NoHp = NoHp - part.NoHp, Others = Others - part.Others
+                };
+            }
+        }
+
         public static SizingResult Compute(SizingRequest request)
         {
             SizingResult result = new SizingResult();
@@ -554,14 +646,47 @@ namespace HvacAiCadAddin.Pipes
             // Units.
             int endCount = topology.Ends.Count;
             int[] index = new int[endCount];
-            int sum = 0;
-            int missing = 0;
+            int[] outdoorHp = new int[endCount];
+            bool[] outdoor = new bool[endCount];
+            Side[] systems = new Side[Math.Max(1, topology.RootNodes.Count)];
             for (int i = 0; i < endCount; i++)
             {
-                int value = i < request.UnitIndexes.Count ? request.UnitIndexes[i] : 0;
-                index[i] = value > 0 ? value : 0;
-                if (index[i] == 0)
+                int value = i < request.UnitIndexes.Count ? Math.Max(request.UnitIndexes[i], 0) : 0;
+                outdoor[i] = request.Outdoor != null && i < request.Outdoor.Count && request.Outdoor[i];
+                if (outdoor[i])
+                {
+                    outdoorHp[i] = value;
+                    systems[topology.Ends[i].System].AddOutdoor(value);
+                }
+                else
+                {
+                    index[i] = value;
+                    systems[topology.Ends[i].System].Others++;
+                }
+            }
+
+            for (int s = 0; s < systems.Length; s++)
+            {
+                if (s == 0 && request.RootOutdoor)
+                    systems[s].AddOutdoor(Math.Max(request.RootHp, 0));
+                else
+                    systems[s].Others++;
+                result.OutdoorWithoutHp += systems[s].NoHp;
+            }
+
+            int sum = 0;
+            int missing = 0;
+            bool[] needsCapacity = new bool[endCount];
+            for (int i = 0; i < endCount; i++)
+            {
+                // The one free end of a line of outdoor units (the shaft) takes no part in the sizes.
+                Side system = systems[topology.Ends[i].System];
+                bool freeEnd = !outdoor[i] && system.Outdoor > 0 && system.Others == 1;
+                needsCapacity[i] = !outdoor[i] && index[i] == 0 && !freeEnd;
+                if (needsCapacity[i])
                     missing++;
+                else if (freeEnd && index[i] == 0)
+                    result.Notes.Add("E" + (i + 1) + " has no capacity: it is taken as the free end of the line (the shaft).");
                 sum += index[i];
             }
 
@@ -570,19 +695,31 @@ namespace HvacAiCadAddin.Pipes
 
             // Outdoor unit.
             result.HpIsDefault = !VrvTables.IsHp(request.Hp);
-            result.Hp = result.HpIsDefault ? VrvTables.DefaultHp(sum) : request.Hp;
+            result.Hp = !result.HpIsDefault ? request.Hp : systems[0].Hp > 0 ? systems[0].Hp : VrvTables.DefaultHp(sum);
             result.OduIndex = VrvTables.OduIndex(result.Hp);
             result.Ratio = result.OduIndex > 0 ? 100.0 * sum / result.OduIndex : 0;
             result.StandardMain = VrvTables.MainByHp(result.Hp);
 
-            PipePair mainPair = result.StandardMain;
-            if (request.UpsizeMain)
+            // The main pipe of each network: the picked root's by the HP above, a separate line's by its own units.
+            PipePair[] mainPairs = new PipePair[systems.Length];
+            int[] mainHp = new int[systems.Length];
+            for (int s = 0; s < systems.Length; s++)
             {
+                mainHp[s] = s == 0 ? result.Hp : systems[s].Hp;
+                mainPairs[s] = VrvTables.MainByHp(mainHp[s]);
+                if (!request.UpsizeMain)
+                    continue;
                 string note;
-                mainPair = VrvTables.UpsizeMain(result.StandardMain, result.Hp, available, out note);
-                if (note != null)
+                mainPairs[s] = VrvTables.UpsizeMain(mainPairs[s], mainHp[s], available, out note);
+                if (note != null && !result.Warnings.Contains(note))
                     result.Warnings.Add(note);
             }
+
+            // Per segment: the side beyond its downstream end, and the side before it.
+            Side[] below = new Side[topology.Segments.Count];
+            Side[] above = new Side[topology.Segments.Count];
+            bool[] mixed = new bool[systems.Length];
+            bool[] rootNotOutdoor = new bool[systems.Length];
 
             // Segments.
             foreach (TopologySegment segment in topology.Segments)
@@ -596,15 +733,56 @@ namespace HvacAiCadAddin.Pipes
                 foreach (int end in segment.DownstreamEnds)
                 {
                     row.TotalIndex += index[end];
-                    if (index[end] == 0)
+                    if (needsCapacity[end])
                         row.UnitsWithoutCapacity++;
+                    if (outdoor[end])
+                        below[segment.Index].AddOutdoor(outdoorHp[end]);
+                    else
+                        below[segment.Index].Others++;
                 }
 
-                switch (segment.Kind)
+                Side all = systems[segment.System];
+                Side down = below[segment.Index];
+                Side up = above[segment.Index] = all.Without(down);
+                SegmentKind rule = segment.Kind;
+                if (down.OnlyOutdoor || up.OnlyOutdoor)
                 {
+                    // Outdoor units on both sides and nothing else: the smaller side (a warning says what is missing).
+                    Side side = !up.OnlyOutdoor || (down.OnlyOutdoor && down.Hp <= up.Hp) ? down : up;
+                    row.OutdoorHp = side.Hp;
+                    if (side.Outdoor == all.Outdoor)
+                    {
+                        row.Kind = rule = SegmentKind.Main;
+                    }
+                    else
+                    {
+                        row.Kind = rule = SegmentKind.ToOutdoor;
+                        row.UnitCount = side.Outdoor;
+                        row.UnitsWithoutCapacity = 0;
+                        row.HasAuto = side.NoHp == 0;
+                        row.Auto = VrvTables.MainByHp(side.Hp);
+                    }
+                }
+                else if (down.Outdoor > 0)
+                {
+                    // Outdoor units and others beyond this pipe: with outdoor units before it too, the indoor units stand
+                    // on both sides of an outdoor unit; without, the root is not at the outdoor units and what it serves
+                    // is not known. Neither has a size that can be worked out.
+                    if (up.Outdoor > 0)
+                        mixed[segment.System] = true;
+                    else
+                        rootNotOutdoor[segment.System] = true;
+                    row.Kind = SegmentKind.BetweenRefnets;
+                    rule = SegmentKind.ToOutdoor;
+                }
+
+                switch (rule)
+                {
+                    case SegmentKind.ToOutdoor:
+                        break; // sized above, or left without a size
                     case SegmentKind.Main:
-                        row.HasAuto = true;
-                        row.Auto = mainPair;
+                        row.HasAuto = mainHp[segment.System] > 0;
+                        row.Auto = mainPairs[segment.System];
                         break;
                     case SegmentKind.BetweenRefnets:
                         if (row.TotalIndex > 0)
@@ -655,9 +833,11 @@ namespace HvacAiCadAddin.Pipes
             }
 
             // Rules and warnings.
-            SegmentSizing mainRow = result.Segments.Find(s => s.Kind == SegmentKind.Main && s.HasChosen);
             foreach (SegmentSizing row in result.Segments)
             {
+                int system = topology.Segments[row.Index].System;
+                SegmentSizing mainRow = result.Segments.Find(
+                    s => s.Kind == SegmentKind.Main && s.HasChosen && topology.Segments[s.Index].System == system);
                 List<string> parts = new List<string>();
                 if (row.UnitsWithoutCapacity > 0)
                     parts.Add(row.UnitsWithoutCapacity + " unit(s) without capacity");
@@ -665,18 +845,25 @@ namespace HvacAiCadAddin.Pipes
                 if (!row.HasChosen && row.UnitsWithoutCapacity == 0)
                     parts.Add("no size");
 
-                if (row.Kind == SegmentKind.BetweenRefnets && row.HasChosen && mainRow != null
+                if ((row.Kind == SegmentKind.BetweenRefnets || row.Kind == SegmentKind.ToOutdoor)
+                    && row.HasChosen && mainRow != null
                     && (row.Chosen.Gas > mainRow.Chosen.Gas + 0.05 || row.Chosen.Liquid > mainRow.Chosen.Liquid + 0.05))
                     parts.Add("larger than the main pipe (" + mainRow.Chosen + ")");
 
                 if (row.Kind == SegmentKind.ToUnit && row.HasChosen && row.HasAuto && row.Chosen != row.Auto)
                     parts.Add("differs from the unit's connection size (" + row.Auto + ")");
 
+                if (row.Kind == SegmentKind.ToOutdoor && row.HasChosen && row.HasAuto && row.Chosen != row.Auto)
+                    parts.Add("differs from the size of " + row.OutdoorHp + " HP (" + row.Auto + ")");
+
                 row.Warning = parts.Count == 0 ? null : string.Join("; ", parts);
             }
 
             if (missing > 0)
                 result.Warnings.Add(missing + " indoor unit(s) have no capacity yet.");
+            if (result.OutdoorWithoutHp > 0)
+                result.Warnings.Add(result.OutdoorWithoutHp + " outdoor unit(s) have no HP yet.");
+            AddOutdoorSystems(result, systems, mixed, rootNotOutdoor);
 
             if (sum > 0 && (result.Ratio < VrvTables.MinRatio - 1e-9 || result.Ratio > VrvTables.MaxRatio + 1e-9))
             {
@@ -689,7 +876,7 @@ namespace HvacAiCadAddin.Pipes
                     + result.Hp.ToString(CultureInfo.InvariantCulture) + " HP).");
             }
 
-            if (result.HpIsDefault && sum > VrvTables.OduIndex(result.Hp))
+            if (result.HpIsDefault && systems[0].Hp == 0 && sum > VrvTables.OduIndex(result.Hp))
                 result.Warnings.Add("The indoor total is above the largest outdoor unit (" + result.Hp + " HP).");
 
             foreach (SegmentSizing row in result.Segments)
@@ -699,8 +886,9 @@ namespace HvacAiCadAddin.Pipes
             }
 
             AddNotes(result, index, topology);
-            AddKits(result, topology);
-            AddLongest(result, topology);
+            AddOutdoorNotes(result, topology, mainHp);
+            AddKits(result, topology, below, above, mixed[0] || rootNotOutdoor[0]);
+            AddLongest(result, topology, outdoor);
 
             bool allSized = result.Segments.Count > 0;
             foreach (SegmentSizing row in result.Segments)
@@ -709,8 +897,75 @@ namespace HvacAiCadAddin.Pipes
                     allSized = false;
             }
 
-            result.CanApply = missing == 0 && allSized && endCount > 0;
+            result.CanApply = missing == 0 && result.OutdoorWithoutHp == 0 && allSized && endCount > 0;
             return result;
+        }
+
+        // The outdoor units and the joint kit of each network, and the networks that cannot be right.
+        private static void AddOutdoorSystems(SizingResult result, Side[] systems, bool[] mixed, bool[] rootNotOutdoor)
+        {
+            for (int s = 0; s < systems.Length; s++)
+            {
+                Side side = systems[s];
+                if (side.Outdoor == 0)
+                    continue;
+
+                OutdoorSystem system = new OutdoorSystem { System = s, Units = side.Outdoor, Hp = side.Hp };
+                system.Kit = VrvTables.OutdoorKit(side.Outdoor);
+                result.Outdoor.Add(system);
+
+                if (mixed[s])
+                {
+                    system.Kit = null;
+                    result.Warnings.Add(
+                        "Indoor units or free ends stand on both sides of the outdoor units: this is not one system. The "
+                        + "pipes between the outdoor units have no automatic size; check the drawing.");
+                }
+                else if (rootNotOutdoor[s])
+                {
+                    result.Warnings.Add(
+                        "The root is not on an outdoor unit, but another pipe end is, and there are indoor units or free "
+                        + "ends too: run again and pick the outdoor unit as the root. The pipes toward the root have no "
+                        + "automatic size.");
+                }
+                else if (side.Others == 0)
+                {
+                    result.Warnings.Add(
+                        "Every pipe end is on an outdoor unit: no pipe leads to the indoor units or the shaft. The pipes "
+                        + "are sized by the smaller side only.");
+                }
+
+                if (side.Outdoor > 3)
+                {
+                    result.Warnings.Add(
+                        side.Outdoor + " outdoor units (" + side.Hp + " HP) are joined in one system: Daikin joins at most "
+                        + "3 modules, so no outdoor kit is named.");
+                }
+            }
+        }
+
+        // Pipe sizes taken by an HP the Daikin manuals do not confirm. The HP of the header has its own note at 4 and 6 HP.
+        private static void AddOutdoorNotes(SizingResult result, NetworkTopology topology, int[] mainHp)
+        {
+            HashSet<int> seen = new HashSet<int>();
+            foreach (SegmentSizing row in result.Segments)
+            {
+                if (row.OutdoorHp == 0)
+                    continue;
+                int hp = row.Kind == SegmentKind.Main ? mainHp[topology.Segments[row.Index].System] : row.OutdoorHp;
+                if (!seen.Add(hp))
+                    continue;
+                if (hp > VrvTables.LargestConfirmedHp)
+                {
+                    result.Notes.Add(
+                        "The pipe size of " + hp + " HP is unconfirmed: the Daikin manuals used here end at "
+                        + VrvTables.LargestConfirmedHp + " HP.");
+                }
+                else if (VrvTables.IsMainUnconfirmed(hp) && hp != result.Hp)
+                {
+                    result.Notes.Add("The pipe size of " + hp + " HP is unconfirmed in the tables.");
+                }
+            }
         }
 
         private static void AddNotes(SizingResult result, int[] index, NetworkTopology topology)
@@ -739,12 +994,25 @@ namespace HvacAiCadAddin.Pipes
             }
         }
 
-        private static void AddKits(SizingResult result, NetworkTopology topology)
+        private static void AddKits(SizingResult result, NetworkTopology topology, Side[] below, Side[] above, bool notOneSystem)
         {
             foreach (TopologyRefnet refnet in topology.Refnets)
             {
-                if (refnet.UpSegment < 0 || refnet.UpSegment >= result.Segments.Count)
+                if (refnet.UpSegment < 0 || refnet.UpSegment >= result.Segments.Count || notOneSystem)
                     continue;
+
+                // A refnet block of an earlier run between outdoor units: the outdoor kit belongs there.
+                int toOutdoorOnly = above[refnet.UpSegment].OnlyOutdoor ? 1 : 0;
+                foreach (int child in topology.Segments[refnet.UpSegment].Children)
+                    toOutdoorOnly += below[child].OnlyOutdoor ? 1 : 0;
+                if (toOutdoorOnly >= 2)
+                {
+                    result.Warnings.Add(
+                        "R" + (refnet.Index + 1) + " is a refnet that joins outdoor units: an outdoor kit belongs there. "
+                        + "Replace the block.");
+                    continue;
+                }
+
                 SegmentSizing up = result.Segments[refnet.UpSegment];
                 bool first = up.Kind == SegmentKind.Main;
                 result.Kits.Add(new RefnetKit
@@ -757,10 +1025,14 @@ namespace HvacAiCadAddin.Pipes
             }
         }
 
-        private static void AddLongest(SizingResult result, NetworkTopology topology)
+        // From the picked root; to the outdoor units only when there is no other end (a line from the shaft).
+        private static void AddLongest(SizingResult result, NetworkTopology topology, bool[] outdoor)
         {
+            bool toOutdoor = !topology.Ends.Exists(e => e.System == 0 && !outdoor[e.Index]);
             foreach (TopologyEnd end in topology.Ends)
             {
+                if (end.System != 0 || (outdoor[end.Index] && !toOutdoor))
+                    continue;
                 double equivalent = end.PipeLength + VrvTables.RefnetEquivalentLength * end.Refnets;
                 if (equivalent > result.LongestEquivalent)
                 {

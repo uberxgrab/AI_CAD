@@ -17,7 +17,8 @@ namespace HvacAiCadAddin.Commands
     // drain point, cuts every 90 degree bend and every right-angle T with 45 degree pieces (a 300 mm slant,
     // the branch landing downstream of the T point), and sizes each pipe from the indoor-unit capacities
     // (6 L/h per HP = 2.273 L/h per kW by default, Daikin Si39 pipe flows, D27 for one unit, D34 to D110 by the total kW and the slope, never
-    // smaller toward the drain). The capacity of each unit is read from the drawing (HVACAI_UNIT xdata, a
+    // smaller toward the drain). An outdoor unit (ODU-n HP) at a pipe end counts as its HP x 2.64 kW, D34 at
+    // least (docs/PIPE_ODU_PLAN.md). The capacity of each other unit is read from the drawing (HVACAI_UNIT xdata, a
     // block name with "x kW", or an HVAC-NAME OF EQUIPMENTS label) and edited in SizingForm, the shared
     // sizing dialog; on Apply each pipe goes on its EIA_1 Pipe condensated layer with a D<size>-<slope>%
     // label. With "Size pipes" off it only straightens and draws the joints, after a Yes/No preview.
@@ -128,13 +129,17 @@ namespace HvacAiCadAddin.Commands
                 editor.WriteMessage("\nWarning: " + report);
 
             DrainGeometryResult geometry = plan.Geometry;
+            List<OutdoorBlock> outdoor = RefrigCapacityReader.FindOutdoor(db);
+            int outdoorUnits = plan.Tree.Units.FindAll(
+                u => RefrigCapacityReader.OutdoorAt(outdoor, u.Point, settings.WeldTolerance) != null).Count;
             editor.WriteMessage(
-                "\nDrain network: {0} pipe segment(s), {1} indoor unit(s). {2} bend(s) chamfered, "
+                "\nDrain network: {0} pipe segment(s), {1} indoor unit(s){5}. {2} bend(s) chamfered, "
                 + "{3} branch(es) slanted, {4} corner(s) or joint(s) kept as drawn.",
-                plan.Tree.Segments.Count, plan.Tree.Units.Count, geometry.Chamfers, geometry.Slants, geometry.Kept);
+                plan.Tree.Segments.Count, plan.Tree.Units.Count - outdoorUnits, geometry.Chamfers, geometry.Slants, geometry.Kept,
+                outdoorUnits > 0 ? ", " + outdoorUnits + " outdoor unit(s)" : "");
 
             if (settings.SizePipes)
-                SizeAndWrite(document, sources, plan, settings, elevation);
+                SizeAndWrite(document, sources, plan, settings, outdoor, elevation);
             else
                 ConfirmAndWrite(document, sources, plan, settings, elevation);
         }
@@ -144,23 +149,35 @@ namespace HvacAiCadAddin.Commands
         // Sizing: read the capacities, show the dialog, and on Apply write the straightened and sized network.
         // Cancel in the dialog writes nothing.
         private static void SizeAndWrite(
-            Document document, List<PipeSource> sources, DrainPlan plan, DrainSettings settings, double elevation)
+            Document document, List<PipeSource> sources, DrainPlan plan, DrainSettings settings,
+            IList<OutdoorBlock> outdoor, double elevation)
         {
             Database db = document.Database;
             Editor editor = document.Editor;
 
             List<Vec2> endPoints = plan.Tree.Units.ConvertAll(u => u.Point);
             UnitReading[] readings = RefrigCapacityReader.Read(
-                db, sources, endPoints, settings.WeldTolerance, settings.CapacityRadius);
+                db, sources, endPoints, settings.WeldTolerance, settings.CapacityRadius, outdoor);
             int read = 0;
+            int outdoorUnits = 0;
             foreach (UnitReading reading in readings)
             {
-                if (reading != null)
+                if (reading != null && reading.IsOutdoor)
+                    outdoorUnits++;
+                else if (reading != null)
                     read++;
             }
 
             editor.WriteMessage(
-                "\n{0} indoor unit(s) found; a capacity was read for {1}.", endPoints.Count, read);
+                "\n{0} indoor unit(s) found; a capacity was read for {1}.", endPoints.Count - outdoorUnits, read);
+            if (outdoorUnits > 0)
+            {
+                editor.WriteMessage(
+                    "\n{0} outdoor unit(s) found, each counted as its HP x {1} kW (6 L/h per HP at the default factor; an "
+                    + "assumption, Daikin gives no drain flow for outdoor units).",
+                    outdoorUnits,
+                    DrainSettings.KwPerHp.ToString(CultureInfo.InvariantCulture));
+            }
 
             string applyNote = string.Format(
                 CultureInfo.InvariantCulture,

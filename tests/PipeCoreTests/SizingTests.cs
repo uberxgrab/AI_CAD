@@ -39,6 +39,16 @@ namespace PipeCoreTests
             UnconfirmedNotes();
             LongestPipe();
             LabelPlacement();
+            OutdoorSingle();
+            OutdoorTwoModules();
+            OutdoorThreeModules();
+            OutdoorSums();
+            OutdoorEditedHp();
+            OutdoorRoofLines();
+            OutdoorOtherNetworks();
+            OutdoorWrongTrees();
+            OutdoorRefnetBlock();
+            OutdoorNoneIsUnchanged();
         }
 
         // ------------------------------------------------------------------ helpers
@@ -119,6 +129,431 @@ namespace PipeCoreTests
         private static bool AnyContains(List<string> lines, string fragment)
         {
             return lines.Exists(l => l.IndexOf(fragment, StringComparison.Ordinal) >= 0);
+        }
+
+        // ------------------------------------------------------------------ outdoor units (docs/PIPE_ODU_PLAN.md)
+
+        private const string S8 = "19.1-9.5 (22.4)";
+        private const string S10 = "22.2-9.5 (28)";
+        private const string S14 = "28.6-12.7 (33.6-44.8)";
+        private const string S20 = "28.6-15.9 (50.4-61.6)";
+        private const string S26 = "34.9-19.1 (72.8-95.2)";
+
+        // Points with a value: the HP of an outdoor unit or the capacity index of an indoor unit.
+        private sealed class At
+        {
+            public double X;
+            public double Y;
+            public int Value;
+
+            public static At[] List(params double[] xyv)
+            {
+                At[] list = new At[xyv.Length / 3];
+                for (int i = 0; i < list.Length; i++)
+                    list[i] = new At { X = xyv[3 * i], Y = xyv[3 * i + 1], Value = (int)xyv[3 * i + 2] };
+                return list;
+            }
+
+            public static int Of(At[] list, Vec2 point)
+            {
+                foreach (At at in list)
+                {
+                    if (Near(V(at.X, at.Y), point, 50))
+                        return at.Value;
+                }
+
+                return -1;
+            }
+        }
+
+        private sealed class OduRun
+        {
+            public RefrigResult Clean;
+            public NetworkTopology Topology;
+            public SizingRequest Request;
+            public SizingResult Sizing;
+
+            /// <summary>The row of the pipe that has this point on it.</summary>
+            public SegmentSizing Row(double x, double y)
+            {
+                foreach (TopologySegment s in Topology.Segments)
+                {
+                    for (int i = 0; i + 1 < s.Points.Count; i++)
+                    {
+                        if (Math.Abs(s.Points[i].DistanceTo(V(x, y)) + s.Points[i + 1].DistanceTo(V(x, y))
+                            - s.Points[i].DistanceTo(s.Points[i + 1])) < 0.01)
+                            return Sizing.Segments[s.Index];
+                    }
+                }
+
+                Check.True("a pipe at " + x + ", " + y, false);
+                return new SegmentSizing();
+            }
+
+            public void Is(string what, double x, double y, SegmentKind kind, string size)
+            {
+                SegmentSizing row = Row(x, y);
+                Check.Equal(what + ": kind", kind, row.Kind);
+                Check.Equal(what + ": size", size, row.HasChosen ? row.ChosenText : "none");
+            }
+        }
+
+        // The command's order: clean with the outdoor units known, build the tree, size. Lines are x1, y1, x2, y2.
+        private static OduRun Odu(Vec2 root, At[] outdoor, At[] indoor, int hp, params double[] lines)
+        {
+            List<PipeCurve> curves = new List<PipeCurve>();
+            for (int i = 0; i + 3 < lines.Length; i += 4)
+                curves.Add(Line(i / 4, Rp, lines[i], lines[i + 1], lines[i + 2], lines[i + 3]));
+            OduRun run = new OduRun();
+            run.Clean = CleanWithRoot(curves, root, input => input.IsOutdoorEnd = p => At.Of(outdoor, p) >= 0);
+            Check.True("cleaner ok", run.Clean.Ok && run.Clean.HasRoot);
+            run.Topology = NetworkTopologyBuilder.Build(new TopologyInput
+            {
+                Paths = run.Clean.Paths, PlannedRefnets = run.Clean.Refnets, Root = run.Clean.Root,
+                OtherRoots = run.Clean.OutdoorLineRoots, OutdoorJoints = run.Clean.OutdoorJoints, Tolerance = 50
+            });
+            Check.True("topology ok", run.Topology.Ok);
+            run.Request = new SizingRequest
+            {
+                Topology = run.Topology,
+                UnitIndexes = run.Topology.Ends.ConvertAll(
+                    e => Math.Max(At.Of(outdoor, e.Point) >= 0 ? At.Of(outdoor, e.Point) : At.Of(indoor, e.Point), 0)),
+                Outdoor = run.Topology.Ends.ConvertAll(e => At.Of(outdoor, e.Point) >= 0),
+                RootOutdoor = At.Of(outdoor, run.Clean.Root) >= 0,
+                RootHp = Math.Max(At.Of(outdoor, run.Clean.Root), 0),
+                Hp = hp
+            };
+            run.Sizing = RefrigSizer.Compute(run.Request);
+            return run;
+        }
+
+        private static void OutdoorSingle()
+        {
+            Check.Case("one outdoor unit at the root: the main pipe takes its HP", () =>
+            {
+                // 10 HP with 100 + 80: a refnet at 5000 stays a refnet.
+                double[] tee = { 0, 0, 5000, 0, 5000, 0, 9000, 0, 5000, 0, 5000, 3000 };
+                OduRun r = Odu(V(0, 0), At.List(0, 0, 10), At.List(9000, 0, 100, 5000, 3000, 80), 0, tee);
+                Check.Equal("one refnet", 1, r.Clean.Refnets.Count);
+                Check.Equal("no outdoor joint", 0, r.Clean.OutdoorJoints.Count);
+                Check.Equal("10 HP although the indoor total asks for 8", 10, r.Sizing.Hp);
+                Check.True("read, not chosen", r.Sizing.HpIsDefault);
+                r.Is("main", 2000, 0, SegmentKind.Main, S10);
+                r.Is("to a unit", 8000, 0, SegmentKind.ToUnit, "15.9-9.5 (14)");
+                Check.Near("connection ratio", 72, r.Sizing.Ratio);
+                Check.Equal("one refnet kit", 1, r.Sizing.Kits.Count);
+                Check.Equal("no warnings", 0, r.Sizing.Warnings.Count);
+                Check.True("no outdoor kit", r.Sizing.Outdoor.Count == 1 && r.Sizing.Outdoor[0].Kit == null);
+                Check.True("can apply", r.Sizing.CanApply);
+
+                // The HP the user chooses wins for the main pipe and the ratio.
+                OduRun chosen = Odu(V(0, 0), At.List(0, 0, 10), At.List(9000, 0, 100, 5000, 3000, 80), 14, tee);
+                Check.Equal("14 HP", 14, chosen.Sizing.Hp);
+                chosen.Is("main by the chosen HP", 2000, 0, SegmentKind.Main, S14);
+                Check.Near("its ratio", 100.0 * 180 / 350, chosen.Sizing.Ratio, 1e-6);
+
+                // One outdoor unit at an end, the root at the shaft: a single pipe.
+                OduRun end = Odu(V(0, 0), At.List(6000, 0, 8), At.List(), 0, 0, 0, 6000, 0);
+                end.Is("the pipe", 3000, 0, SegmentKind.Main, S8);
+                Check.Equal("no warnings: no ratio without indoor units", 0, end.Sizing.Warnings.Count);
+                Check.True("can apply", end.Sizing.CanApply);
+
+                // The other way round: the root on the unit, a free end without capacity.
+                OduRun start = Odu(V(0, 0), At.List(0, 0, 8), At.List(), 0, 0, 0, 6000, 0);
+                start.Is("the pipe", 3000, 0, SegmentKind.Main, S8);
+                Check.Equal("no warnings", 0, start.Sizing.Warnings.Count);
+                Check.True("the free end is in the notes", AnyContains(start.Sizing.Notes, "free end"));
+                Check.True("can apply", start.Sizing.CanApply);
+            });
+        }
+
+        private static void OutdoorTwoModules()
+        {
+            double[] lines = { 0, 0, 5000, 0, 5000, 0, 9000, 0, 5000, 0, 5000, 3000 };
+            Check.Case("two modules (14 + 10 HP), the root at the shaft and at a module", () =>
+            {
+                RefrigResult plain = CleanWithRoot(new List<PipeCurve>
+                {
+                    Line(0, Rp, 0, 0, 5000, 0), Line(1, Rp, 5000, 0, 9000, 0), Line(2, Rp, 5000, 0, 5000, 3000)
+                }, V(0, 0));
+                Check.Equal("the same lines without outdoor units get a refnet", 1, plain.Refnets.Count);
+
+                OduRun shaft = Odu(V(0, 0), At.List(9000, 0, 14, 5000, 3000, 10), At.List(), 0, lines);
+                OduRun module = Odu(V(9000, 0), At.List(9000, 0, 14, 5000, 3000, 10), At.List(), 0, lines);
+                foreach (OduRun r in new[] { shaft, module })
+                {
+                    Check.Equal("no refnet", 0, r.Clean.Refnets.Count);
+                    Check.Equal("one outdoor joint", 1, r.Clean.OutdoorJoints.Count);
+                    Check.Equal("no refnet rules", 0, r.Clean.RuleChecks.Count);
+                    Check.Equal("no topology warnings", 0, r.Topology.Warnings.Count);
+                    Check.Equal("24 HP", 24, r.Sizing.Hp);
+                    r.Is("the common pipe", 2000, 0, SegmentKind.Main, "34.9-15.9 (67.2)");
+                    r.Is("the 14 HP module", 8000, 0, SegmentKind.ToOutdoor, S14);
+                    r.Is("the 10 HP module", 5000, 1500, SegmentKind.ToOutdoor, S10);
+                    Check.Equal("total of the module's pipe", "14 HP", r.Row(8000, 0).TotalText);
+                    Check.Equal("the kit", "outdoor kit BHFQ22P1007 (2 modules, 24 HP)", r.Sizing.Outdoor[0].KitText);
+                    Check.Equal("no refnet kit", 0, r.Sizing.Kits.Count);
+                    Check.Equal("no warnings", 0, r.Sizing.Warnings.Count);
+                    Check.True("can apply", r.Sizing.CanApply);
+                }
+            });
+
+            Check.Case("a root at one module, the other module and indoor units at the ends", () =>
+            {
+                // Root 14 HP at (0, 0), 10 HP at (2000, 3000); a refnet at 10000: 200 and 250.
+                OduRun r = Odu(
+                    V(0, 0), At.List(0, 0, 14, 2000, 3000, 10), At.List(10000, 4000, 200, 15000, 0, 250), 0,
+                    0, 0, 2000, 0, 2000, 0, 2000, 3000, 2000, 0, 10000, 0, 10000, 0, 10000, 4000, 10000, 0, 15000, 0);
+                Check.Equal("one refnet", 1, r.Clean.Refnets.Count);
+                Check.Equal("one outdoor joint", 1, r.Clean.OutdoorJoints.Count);
+                r.Is("root module", 1000, 0, SegmentKind.ToOutdoor, S14);
+                r.Is("other module", 2000, 1500, SegmentKind.ToOutdoor, S10);
+                r.Is("main", 5000, 0, SegmentKind.Main, "34.9-15.9 (67.2)");
+                Check.Equal("24 HP", 24, r.Sizing.Hp);
+                Check.Equal("the refnet after the modules is the first one", "KHRQ22M75T",
+                    r.Sizing.Kits.Count == 1 ? r.Sizing.Kits[0].Kit : "none");
+                Check.True("first", r.Sizing.Kits.Count == 1 && r.Sizing.Kits[0].First);
+                Check.Equal("kit of the modules", "BHFQ22P1007", r.Sizing.Outdoor[0].Kit);
+                Check.Near("ratio", 100.0 * 450 / 600, r.Sizing.Ratio);
+                Check.Equal("no warnings", 0, r.Sizing.Warnings.Count);
+                Check.True("can apply", r.Sizing.CanApply);
+            });
+        }
+
+        private static void OutdoorThreeModules()
+        {
+            // 16 HP at (12000, 0), 12 HP at (9000, 3000), 8 HP at (6000, 3000), the shaft at (0, 0).
+            double[] lines =
+            {
+                0, 0, 6000, 0, 6000, 0, 6000, 3000, 6000, 0, 9000, 0, 9000, 0, 9000, 3000, 9000, 0, 12000, 0
+            };
+            At[] units = At.List(12000, 0, 16, 9000, 3000, 12, 6000, 3000, 8);
+            Check.Case("three modules (16 + 12 + 8 HP) from the shaft, the far module and the middle one", () =>
+            {
+                foreach (Vec2 root in new[] { V(0, 0), V(12000, 0), V(9000, 3000) })
+                {
+                    OduRun r = Odu(root, units, At.List(), 0, lines);
+                    Check.Equal("no refnets", 0, r.Clean.Refnets.Count);
+                    Check.Equal("two joints", 2, r.Clean.OutdoorJoints.Count);
+                    Check.Equal("36 HP", 36, r.Sizing.Hp);
+                    r.Is("common pipe", 3000, 0, SegmentKind.Main, "41.3-19.1 (100.8-151.2)");
+                    r.Is("28 HP between the joints", 7500, 0, SegmentKind.ToOutdoor, S26);
+                    r.Is("16 HP", 11000, 0, SegmentKind.ToOutdoor, S14);
+                    r.Is("12 HP", 9000, 1500, SegmentKind.ToOutdoor, S14);
+                    r.Is("8 HP", 6000, 1500, SegmentKind.ToOutdoor, S8);
+                    Check.Equal("kit", "BHFQ22P1517", r.Sizing.Outdoor[0].Kit);
+                    Check.Equal("no warnings", 0, r.Sizing.Warnings.Count);
+                    Check.False("36 HP is confirmed", AnyContains(r.Sizing.Notes, "unconfirmed"));
+                    Check.True("can apply", r.Sizing.CanApply);
+                }
+            });
+
+            Check.Case("more than three modules: a warning and no kit", () =>
+            {
+                OduRun r = Odu(
+                    V(0, 0), At.List(12000, 0, 8, 9000, 3000, 8, 6000, 3000, 8, 3000, 3000, 8), At.List(), 0,
+                    0, 0, 3000, 0, 3000, 0, 3000, 3000, 3000, 0, 6000, 0, 6000, 0, 6000, 3000, 6000, 0, 9000, 0,
+                    9000, 0, 9000, 3000, 9000, 0, 12000, 0);
+                Check.True("no kit", r.Sizing.Outdoor[0].Kit == null);
+                Check.True("a warning", AnyContains(r.Sizing.Warnings, "at most 3 modules"));
+                r.Is("32 HP", 1000, 0, SegmentKind.Main, S26);
+                Check.True("still sized", r.Sizing.CanApply);
+            });
+        }
+
+        private static void OutdoorSums()
+        {
+            Check.Case("sums of 26 to 60 HP, also ones that are not in the HP list", () =>
+            {
+                object[][] cases =
+                {
+                    // two modules, the pipe
+                    new object[] { 5, 6, S14 }, new object[] { 10, 13, "34.9-15.9 (67.2)" }, new object[] { 12, 14, S26 },
+                    new object[] { 13, 14, S26 }, new object[] { 16, 18, S26 }, new object[] { 17, 18, "41.3-19.1 (100.8-151.2)" },
+                    new object[] { 20, 22, "41.3-19.1 (100.8-151.2)" }, new object[] { 21, 22, "41.3-19.1 (100.8-151.2)" },
+                    new object[] { 40, 20, "41.3-19.1 (100.8-151.2)" }
+                };
+                foreach (object[] c in cases)
+                {
+                    int sum = (int)c[0] + (int)c[1];
+                    OduRun r = Odu(
+                        V(0, 0), At.List(9000, 0, (int)c[0], 5000, 3000, (int)c[1]), At.List(), 0,
+                        0, 0, 5000, 0, 5000, 0, 9000, 0, 5000, 0, 5000, 3000);
+                    Check.Equal(sum + " HP is the sum", sum, r.Sizing.Hp);
+                    r.Is(sum + " HP", 2000, 0, SegmentKind.Main, (string)c[2]);
+                    Check.Equal(sum + " HP: note above 42 only", sum > 42,
+                        AnyContains(r.Sizing.Notes, "The pipe size of " + sum + " HP is unconfirmed"));
+                }
+            });
+        }
+
+        private static void OutdoorEditedHp()
+        {
+            Check.Case("an HP edited in the dialog changes its pipe and the main pipe", () =>
+            {
+                OduRun r = Odu(
+                    V(0, 0), At.List(9000, 0, 8, 5000, 3000, 8), At.List(), 0,
+                    0, 0, 5000, 0, 5000, 0, 9000, 0, 5000, 0, 5000, 3000);
+                r.Is("16 HP", 2000, 0, SegmentKind.Main, S14);
+                int far = r.Topology.Ends.FindIndex(e => Near(e.Point, V(9000, 0)));
+                r.Request.UnitIndexes[far] = 12;
+                r.Sizing = RefrigSizer.Compute(r.Request);
+                r.Is("20 HP", 2000, 0, SegmentKind.Main, S20);
+                r.Is("12 HP", 8000, 0, SegmentKind.ToOutdoor, S14);
+                r.Is("8 HP", 5000, 1500, SegmentKind.ToOutdoor, S8);
+
+                r.Request.UnitIndexes[far] = 0;
+                r.Sizing = RefrigSizer.Compute(r.Request);
+                Check.True("no HP", AnyContains(r.Sizing.Warnings, "1 outdoor unit(s) have no HP"));
+                Check.Equal("it is not an indoor unit without capacity", 0, r.Sizing.UnitsWithoutCapacity);
+                Check.False("cannot apply", r.Sizing.CanApply);
+            });
+        }
+
+        // The roof: line A from the shaft (0, 0) to 14 + 10 HP, line B from (0, 20000) to 16 + 12 + 8 HP, line C from
+        // (0, 40000) to one unit of 10 HP.
+        private static readonly double[] Roof =
+        {
+            0, 0, 5000, 0, 5000, 0, 9000, 0, 5000, 0, 5000, 3000,
+            0, 20000, 6000, 20000, 6000, 20000, 6000, 23000, 6000, 20000, 9000, 20000, 9000, 20000, 9000, 23000,
+            9000, 20000, 12000, 20000,
+            0, 40000, 7000, 40000
+        };
+
+        private static void OutdoorRoofLines()
+        {
+            Check.Case("a roof plan: the separate lines are sized in the same run, each by its own HP", () =>
+            {
+                At[] units = At.List(
+                    9000, 0, 14, 5000, 3000, 10, 12000, 20000, 16, 9000, 23000, 12, 6000, 23000, 8, 7000, 40000, 10);
+                // From the shaft end of A, from a module of A and from the shaft end of B.
+                foreach (Vec2 root in new[] { V(0, 0), V(9000, 0), V(0, 20000) })
+                {
+                    OduRun r = Odu(root, units, At.List(), 0, Roof);
+                    Check.Equal("two more roots", 2, r.Clean.OutdoorLineRoots.Count);
+                    Check.False("no warning about other networks", r.Clean.Reports.Exists(w => w.Contains("other pipe network")));
+                    Check.Equal("no refnets", 0, r.Clean.Refnets.Count);
+                    Check.Equal("three systems", 3, r.Topology.RootNodes.Count);
+                    Check.Equal("nothing unreached", 0, r.Topology.Unreached.Count);
+                    Check.Equal("no topology warnings", 0, r.Topology.Warnings.Count);
+                    r.Is("A common", 2000, 0, SegmentKind.Main, "34.9-15.9 (67.2)");
+                    r.Is("A 14", 8000, 0, SegmentKind.ToOutdoor, S14);
+                    r.Is("A 10", 5000, 1500, SegmentKind.ToOutdoor, S10);
+                    r.Is("B common", 3000, 20000, SegmentKind.Main, "41.3-19.1 (100.8-151.2)");
+                    r.Is("B 28", 7500, 20000, SegmentKind.ToOutdoor, S26);
+                    r.Is("C", 3000, 40000, SegmentKind.Main, S10);
+                    Check.Equal("three outdoor systems", "10,24,36", string.Join(",", Sorted(r.Sizing.Outdoor.ConvertAll(o => o.Hp))));
+                    Check.Equal("no warnings", 0, r.Sizing.Warnings.Count);
+                    Check.True("can apply", r.Sizing.CanApply);
+                }
+
+                // The HP of the header is for the picked root's line only.
+                OduRun chosen = Odu(V(0, 0), units, At.List(), 8, Roof);
+                chosen.Is("A by the chosen 8 HP", 2000, 0, SegmentKind.Main, S8);
+                chosen.Is("B by its own", 3000, 20000, SegmentKind.Main, "41.3-19.1 (100.8-151.2)");
+            });
+        }
+
+        private static List<int> Sorted(List<int> values)
+        {
+            values.Sort();
+            return values;
+        }
+
+        private static void OutdoorOtherNetworks()
+        {
+            Check.Case("other networks that are not such a line stay as today", () =>
+            {
+                // No outdoor unit; and an outdoor unit with two other ends.
+                OduRun r = Odu(
+                    V(0, 0), At.List(6000, 0, 8, 6000, 20000, 8), At.List(), 0,
+                    0, 0, 6000, 0,
+                    0, 10000, 6000, 10000,
+                    0, 20000, 3000, 20000, 3000, 20000, 6000, 20000, 3000, 20000, 3000, 23000);
+                Check.Equal("no other roots", 0, r.Clean.OutdoorLineRoots.Count);
+                Check.True("the cleaner reports them", r.Clean.Reports.Exists(w => w.StartsWith("2 other pipe network")));
+                Check.Equal("only the picked line is sized", 1, r.Sizing.Segments.Count);
+                Check.True("the rest is unreached", r.Topology.Unreached.Count > 0);
+            });
+        }
+
+        private static void OutdoorWrongTrees()
+        {
+            Check.Case("indoor units on both sides of the outdoor units: a warning and no size, never a wrong one", () =>
+            {
+                // Root 10 HP, an indoor unit at the first joint, 8 HP and an indoor unit beyond it.
+                OduRun r = Odu(
+                    V(0, 0), At.List(0, 0, 10, 8000, 4000, 8), At.List(4000, 4000, 100, 14000, 0, 100), 0,
+                    0, 0, 4000, 0, 4000, 0, 4000, 4000, 4000, 0, 8000, 0, 8000, 0, 8000, 4000, 8000, 0, 14000, 0);
+                Check.True("a warning", AnyContains(r.Sizing.Warnings, "both sides of the outdoor units"));
+                Check.True("no outdoor kit", r.Sizing.Outdoor[0].Kit == null);
+                Check.True("some pipe has no size", r.Sizing.Segments.Exists(s => !s.HasChosen));
+                Check.False("cannot apply", r.Sizing.CanApply);
+                Check.Equal("no refnet kits either", 0, r.Sizing.Kits.Count);
+
+                // By hand it can still be written.
+                foreach (SegmentSizing s in r.Sizing.Segments)
+                {
+                    if (!s.HasChosen)
+                        r.Request.Overrides[s.Index] = S14;
+                }
+
+                Check.True("sizes set by hand can be applied", RefrigSizer.Compute(r.Request).CanApply);
+            });
+
+            Check.Case("the root at an indoor unit while an outdoor unit is an end", () =>
+            {
+                OduRun r = Odu(
+                    V(0, 0), At.List(9000, 0, 10), At.List(5000, 3000, 100), 0,
+                    0, 0, 5000, 0, 5000, 0, 9000, 0, 5000, 0, 5000, 3000);
+                Check.True("a warning", AnyContains(r.Sizing.Warnings, "pick the outdoor unit as the root"));
+                Check.False("cannot apply", r.Sizing.CanApply);
+            });
+
+            Check.Case("every end on an outdoor unit", () =>
+            {
+                OduRun r = Odu(V(0, 0), At.List(0, 0, 10, 6000, 0, 8), At.List(), 0, 0, 0, 6000, 0);
+                Check.True("a warning", AnyContains(r.Sizing.Warnings, "Every pipe end is on an outdoor unit"));
+                r.Is("the smaller side", 3000, 0, SegmentKind.ToOutdoor, S8);
+            });
+        }
+
+        private static void OutdoorRefnetBlock()
+        {
+            Check.Case("a refnet that already stands between outdoor units: a warning, no refnet kit", () =>
+            {
+                NetworkTopology t = Tee();
+                SizingResult r = RefrigSizer.Compute(new SizingRequest
+                {
+                    Topology = t, UnitIndexes = new[] { 14, 10 }, Outdoor = new[] { true, true }
+                });
+                Check.Equal("no kit", 0, r.Kits.Count);
+                Check.True("a warning", AnyContains(r.Warnings, "R1 is a refnet that joins outdoor units"));
+                Check.Equal("the pipes are sized", "34.9-15.9 (67.2)", r.Segments[0].ChosenText);
+            });
+        }
+
+        private static void OutdoorNoneIsUnchanged()
+        {
+            Check.Case("without outdoor units the result does not depend on the new inputs", () =>
+            {
+                NetworkTopology t = Series();
+                SizingResult before = Size(t, new[] { 100, 63, 40 });
+                SizingResult after = RefrigSizer.Compute(new SizingRequest
+                {
+                    Topology = t, UnitIndexes = new[] { 100, 63, 40 }, Outdoor = new[] { false, false, false }
+                });
+                Check.Equal("HP", before.Hp, after.Hp);
+                Check.Equal("no outdoor systems", 0, before.Outdoor.Count + after.Outdoor.Count);
+                Check.Equal("warnings", string.Join("|", before.Warnings), string.Join("|", after.Warnings));
+                Check.Equal("notes", string.Join("|", before.Notes), string.Join("|", after.Notes));
+                for (int i = 0; i < before.Segments.Count; i++)
+                {
+                    Check.Equal("S" + (i + 1), before.Segments[i].ChosenText, after.Segments[i].ChosenText);
+                    Check.Equal("kind " + (i + 1), t.Segments[i].Kind, after.Segments[i].Kind);
+                    Check.Equal("total " + (i + 1), before.Segments[i].TotalIndex.ToString(), after.Segments[i].TotalText);
+                }
+            });
         }
 
         // ------------------------------------------------------------------ tables

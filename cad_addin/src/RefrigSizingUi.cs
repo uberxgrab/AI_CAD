@@ -13,7 +13,10 @@ namespace HvacAiCadAddin.Commands
     internal sealed class RefrigSizingOutcome
     {
         public SizingResult Result;
-        /// <summary>The capacity index of each indoor unit (indexes into <see cref="NetworkTopology.Ends"/>).</summary>
+        /// <summary>
+        /// The capacity index of each indoor unit (indexes into <see cref="NetworkTopology.Ends"/>); 0 for an outdoor unit,
+        /// so that no HVACAI_UNIT xdata goes on its pipe (its block is read again on a rerun).
+        /// </summary>
         public int[] UnitIndexes;
         /// <summary>The capacity in kW of each indoor unit, as read or nominal.</summary>
         public double[] UnitKw;
@@ -34,6 +37,8 @@ namespace HvacAiCadAddin.Commands
         private readonly NetworkTopology _topology;
         private readonly RefrigResult _clean;
         private readonly UnitReading[] _readings;
+        private readonly OutdoorBlock _rootOutdoor;
+        private readonly bool[] _outdoor;
         private readonly List<string> _extraWarnings;
         private readonly double _elevation;
         private PipeTransients _preview;
@@ -44,6 +49,7 @@ namespace HvacAiCadAddin.Commands
             NetworkTopology topology,
             RefrigResult clean,
             UnitReading[] readings,
+            OutdoorBlock rootOutdoor,
             List<string> extraWarnings,
             double elevation)
         {
@@ -51,6 +57,8 @@ namespace HvacAiCadAddin.Commands
             _topology = topology;
             _clean = clean;
             _readings = readings;
+            _rootOutdoor = rootOutdoor;
+            _outdoor = Array.ConvertAll(readings, r => r != null && r.IsOutdoor);
             _extraWarnings = extraWarnings;
             _elevation = elevation;
         }
@@ -72,10 +80,12 @@ namespace HvacAiCadAddin.Commands
                     {
                         Result = Compute(request),
                         UnitIndexes = ToIndexes(request.Capacities),
-                        UnitKw = new double[request.Capacities.Length]
+                        UnitKw = new double[_topology.Ends.Count]
                     };
                     for (int i = 0; i < outcome.UnitKw.Length; i++)
                     {
+                        if (_outdoor[i])
+                            outcome.UnitIndexes[i] = 0;
                         outcome.UnitKw[i] = outcome.UnitIndexes[i] > 0
                             ? KwFor(i, outcome.UnitIndexes[i])
                             : 0;
@@ -116,16 +126,19 @@ namespace HvacAiCadAddin.Commands
                 Title = "HVACREFRIG: size refrigerant pipes (Daikin VRV IV)",
                 HeaderLabel = "Outdoor unit",
                 HeaderValue = 0,
-                UpsizeText = "Upsize main pipe (equivalent length ≥ 90 m)",
+                UpsizeText = _topology.RootNodes.Count > 1
+                    ? "Upsize the main pipe of every system (equivalent length ≥ 90 m)"
+                    : "Upsize main pipe (equivalent length ≥ 90 m)",
                 Upsize = false,
                 ApplyNote = applyNote,
-                UnitsTitle = "Indoor units",
+                UnitsTitle = HasOutdoor ? "Indoor and outdoor units" : "Indoor units",
                 CapacityTitle = "Capacity",
                 SegmentsTitle = "Pipe segments",
                 Recompute = Recompute,
                 ViewChanged = UpdatePreview
             };
 
+            List<SizingCapacityChoice> outdoorChoices = new List<SizingCapacityChoice>();
             List<SizingChoice> headers = new List<SizingChoice> { new SizingChoice { Value = 0, Text = "Auto" } };
             foreach (int hp in VrvTables.HpChoices)
             {
@@ -134,6 +147,7 @@ namespace HvacAiCadAddin.Commands
                     Value = hp,
                     Text = hp.ToString(CultureInfo.InvariantCulture) + " HP"
                 });
+                outdoorChoices.Add(new SizingCapacityChoice { Value = hp, Text = headers[headers.Count - 1].Text });
             }
 
             setup.HeaderChoices = headers;
@@ -154,12 +168,27 @@ namespace HvacAiCadAddin.Commands
                 {
                     Name = "E" + (i + 1).ToString(CultureInfo.InvariantCulture),
                     Source = reading == null ? "" : reading.SourceText,
-                    Capacity = reading == null ? 0 : reading.Index
+                    Capacity = reading == null ? 0 : reading.IsOutdoor ? reading.Outdoor.Hp : reading.Index,
+                    Choices = _outdoor[i] ? outdoorChoices : null
+                });
+            }
+
+            // The root is no pipe end of the topology: its outdoor unit gets the last row.
+            if (_rootOutdoor != null)
+            {
+                units.Add(new SizingUnitRow
+                {
+                    Name = "Root", Source = _rootOutdoor.SourceText, Capacity = _rootOutdoor.Hp, Choices = outdoorChoices
                 });
             }
 
             setup.Units = units;
             return setup;
+        }
+
+        private bool HasOutdoor
+        {
+            get { return _rootOutdoor != null || Array.IndexOf(_outdoor, true) >= 0; }
         }
 
         private static int[] ToIndexes(double[] capacities)
@@ -172,10 +201,14 @@ namespace HvacAiCadAddin.Commands
 
         private SizingResult Compute(SizingRequestView request)
         {
+            int[] indexes = ToIndexes(request.Capacities);
             return RefrigSizer.Compute(new SizingRequest
             {
                 Topology = _topology,
-                UnitIndexes = ToIndexes(request.Capacities),
+                UnitIndexes = indexes,
+                Outdoor = _outdoor,
+                RootOutdoor = _rootOutdoor != null,
+                RootHp = _rootOutdoor != null ? indexes[_topology.Ends.Count] : 0,
                 Hp = request.HeaderValue,
                 UpsizeMain = request.Upsize,
                 Overrides = request.Overrides
@@ -188,6 +221,7 @@ namespace HvacAiCadAddin.Commands
             {
                 case SegmentKind.Main: return "Main";
                 case SegmentKind.BetweenRefnets: return "Between refnets";
+                case SegmentKind.ToOutdoor: return "Outdoor units";
                 default: return "To unit";
             }
         }
@@ -211,24 +245,35 @@ namespace HvacAiCadAddin.Commands
                 header.Append(" · connection ").Append(Number(result.Ratio, "0")).Append(" %");
             state.HeaderText = header.ToString();
 
+            StringBuilder info = new StringBuilder();
+            foreach (OutdoorSystem system in result.Outdoor)
+            {
+                if (system.System > 0)
+                {
+                    info.Append(info.Length == 0 ? "Separate lines, each by its own outdoor units: " : ", ")
+                        .Append(system.Hp.ToString(CultureInfo.InvariantCulture)).Append(" HP");
+                }
+            }
+
+            if (info.Length > 0)
+                info.Append(". ");
             if (result.LongestUnit >= 0)
             {
-                StringBuilder info = new StringBuilder();
                 info.Append("Longest pipe from the root: ").Append(Number(result.LongestPipe / 1000.0, "0.0"));
                 info.Append(" m (equivalent ").Append(Number(result.LongestEquivalent / 1000.0, "0.0"));
                 info.Append(" m, refnets at 0.5 m each).");
                 if (result.LongestEquivalent >= VrvTables.UpsizeEquivalentLength && !request.Upsize)
                     info.Append(" Equivalent length is 90 m or more: consider upsizing the main pipe.");
-                state.InfoText = info.ToString();
             }
 
+            state.InfoText = info.ToString();
             foreach (SegmentSizing row in result.Segments)
             {
                 state.Segments.Add(new SizingSegmentView
                 {
                     Name = "S" + (row.Index + 1).ToString(CultureInfo.InvariantCulture),
                     Kind = KindText(row.Kind),
-                    Total = row.TotalIndex.ToString(CultureInfo.InvariantCulture),
+                    Total = row.TotalText,
                     Units = row.UnitCount.ToString(CultureInfo.InvariantCulture),
                     AutoText = row.AutoText ?? "",
                     SizeText = row.ChosenText ?? "",
@@ -254,6 +299,12 @@ namespace HvacAiCadAddin.Commands
             else
             {
                 state.RefnetText = "No refnets.";
+            }
+
+            foreach (OutdoorSystem system in result.Outdoor)
+            {
+                if (system.Kit != null)
+                    state.RefnetText += "   " + system.KitText;
             }
 
             foreach (string warning in _extraWarnings)
@@ -354,6 +405,15 @@ namespace HvacAiCadAddin.Commands
                     text,
                     selected ? HighlightColour : (short)3,
                     _elevation);
+            }
+
+            if (_rootOutdoor != null)
+            {
+                bool selected = selectedUnits.Contains(_topology.Ends.Count);
+                _preview.AddCircle(
+                    _clean.Root, selected ? scale / 45.0 : scale / 90.0, _elevation, selected ? HighlightColour : (short)3);
+                _preview.AddText(
+                    _clean.Root + new Vec2(text * 0.8, text * 0.8), "Root", text, selected ? HighlightColour : (short)3, _elevation);
             }
 
             foreach (Vec2 point in _clean.ReportPoints)
