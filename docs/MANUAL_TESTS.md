@@ -1873,3 +1873,43 @@ Làm trên BẢN SAO một bản vẽ có nhiều layout (khung tên, ghi chú, 
 
 - Các bước và mong đợi: (1) Trên bản sao bản vẽ có khung tên là xref (chép cả file khung tên), layout nguồn có khung ở (0,0,0), các layout khác có cùng xref ở chỗ khác: gõ lệnh, cột mốc ghi "Frame block <tên xref>, move viewports ...". (2) OK, Yes, rồi mở từng layout đích: khung tên hiện đúng ở (0,0,0), viewport nằm đúng trong khung; `XREF` vẫn liệt kê khung tên một lần, trạng thái Loaded, không bị bind. (3) Lưu, đóng, mở lại: khung tên vẫn hiện. (4) Layout dùng cùng file khung nhưng tên xref khác (ví dụ KHUNG-1): lệnh lấy cửa sổ in làm mốc; nếu không in theo Window thì ô vàng "No mark". (5) `Unload` xref khung tên rồi gõ lệnh: không được lấy làm mốc (cửa sổ in, hoặc ô vàng "No mark"); nên `Reload` trước khi chạy. (6) Xref báo "Not Found": vẫn được lấy làm mốc theo điểm chèn, không có ô vàng; xem độ dời có đúng ý không.
 - Đã kiểm tự động: bốn kịch bản `copylayouts_xref*` trên AutoCAD 2023 và ZWCAD 2026 (26/12); chưa kiểm hình hiển thị và lưu / mở lại.
+
+### T163. `HVACREFRIG`: một dàn nóng ở gốc (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)
+- [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) Đặt block `ODU-10 HP`, vẽ nháp ống từ dàn nóng tới vài dàn lạnh, gõ `HVACREFRIG`, pick gốc ở đầu ống nằm trên dàn nóng. Bảng cỡ có thêm dòng "Root" với nguồn "Outdoor unit ODU-10 HP" và 10 HP; tiêu đề bảng là "Indoor and outdoor units"; ống chính (Main) là 22.2/9.5 theo 10 HP. (2) Đổi HP ở dòng Root: ống chính đổi theo. Đổi HP ở ô "Outdoor unit" phía trên: HP này thắng cho ống chính và tỉ lệ kết nối. (3) Chọn cả dàn nóng lẫn dàn lạnh rồi dùng ô gán hàng loạt: chọn một HP thì chỉ dòng dàn nóng đổi, chọn một chỉ số thì chỉ dòng dàn lạnh đổi. (4) Apply: refnet, layer, nhãn như trước; chạy lại lần hai không đổi gì.
+- Đã kiểm tự động: kịch bản `refrig_odu_root` trên AutoCAD 2023 (29/12); danh sách HP theo dòng và gán hàng loạt đã thử trên hộp thoại dựng ngoài CAD. Chưa chạy trên ZWCAD, chưa kiểm hình xem trước.
+
+### T164. `HVACREFRIG`: dàn nóng ghép 2-3 module (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)
+- [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) Dùng `HVACPLACEODU` đặt một dàn nóng trên 24 HP (2-3 module), vẽ nháp ống nối các module rồi tới dàn lạnh, pick gốc ở một module. Mỗi ống module theo HP của module đó, ống giữa hai chỗ nối theo tổng HP, ống tới refnet đầu theo tổng cả hệ. (2) Chỗ nối các module KHÔNG có block refnet và không có cảnh báo R1-R3; dòng kit và dòng lệnh ghi "outdoor kit BHFQ22P1007 (2 modules, ...)" hoặc "BHFQ22P1517 (3 modules, ...)". (3) Pick gốc ở đầu trục thay vì ở module (chỉ vẽ phần dàn nóng): cỡ ống giống hệt. (4) Tổng trên 42 HP: có ghi chú cỡ ống chưa được xác nhận.
+- Đã kiểm tự động: kịch bản `refrig_odu_modules` trên AutoCAD 2023 (29/12), test lõi cho cả hai chiều. Chưa chạy trên ZWCAD.
+
+### T165. `HVACREFRIG`: mặt bằng mái nhiều tuyến dàn nóng (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)
+- [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) Trên bản sao mặt bằng mái có vài tuyến riêng, mỗi tuyến từ dàn nóng về một đầu tự do ở trục: chọn tất cả, pick gốc ở một tuyến. Mọi tuyến được tính trong cùng một lần, mỗi tuyến theo HP của nó; dòng lệnh liệt kê "Separate line n: ... HP". (2) Bấm từng dòng S trong bảng: ống tương ứng sáng lên đúng tuyến. (3) Tuyến không có dàn nóng, hoặc có hai đầu tự do, vẫn được báo là không nối với gốc và giữ nguyên layer. (4) Một lần U trả lại tất cả.
+- Đã kiểm tự động: kịch bản `refrig_odu_roof` trên AutoCAD 2023 (29/12). Chưa kiểm xem trước, U, và ZWCAD.
+
+### T166. `HVACREFRIG`: sơ đồ sai và dàn nóng cục bộ (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)
+- [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) Vẽ dàn lạnh ở cả hai phía của một dàn nóng: có cảnh báo "both sides of the outdoor units", các ống đó không có cỡ và nút Apply bị khoá cho tới khi chọn cỡ bằng tay. (2) Pick gốc ở dàn lạnh trong khi dàn nóng nằm ở đầu khác: cảnh báo nhắc chọn dàn nóng làm gốc. (3) Đầu ống nằm trên `OU-NIV ...` / `OU-HP ...` / `OU-n BTUH`: có cảnh báo lấy cỡ ống theo dữ liệu của hãng.
+- Đã kiểm tự động: (1) và (2) bằng test lõi; (3) đã chạy thử một lần trên AutoCAD 2023 (29/12), không thành kịch bản.
+
+### T167. `HVACDRAIN`: dàn nóng và dàn lạnh 22.4 / 28 kW (AutoCAD 2023 và ZWCAD 2026)
+- [ ] Đạt (AutoCAD)
+- [ ] Đạt (ZWCAD)
+- Ghi chú:
+
+- Các bước và mong đợi: (1) Vẽ nháp ống nước ngưng có dàn nóng `ODU-8 HP`, `ODU-20 HP` và một dàn lạnh 28 kW, độ dốc 1/100. Bảng ghi "Outdoor unit ODU-20 HP, counted as 20 HP × 2.64 kW" (52.8 kW). Ống 8 HP là D34, 20 HP là D48, dàn lạnh 28 kW là D34, các ống về điểm xả không nhỏ hơn. (2) Dàn lạnh 16 kW trở xuống vẫn D27. (3) Sửa kW của dàn nóng trong bảng: cỡ đổi theo; chạy lại lệnh thì kW đọc lại từ block. (4) `HVACMEPRISER` ống nước ngưng: tầng chỉ có một dàn 22.4 / 28 kW cho D34. Lưu ý: 6 L/h mỗi HP cho dàn nóng là GIẢ ĐỊNH.
+- Đã kiểm tự động: kịch bản `drain_odu` trên AutoCAD 2023 (29/12) và test lõi; chưa chạy trên ZWCAD.

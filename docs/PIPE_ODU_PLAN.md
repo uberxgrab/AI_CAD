@@ -43,3 +43,20 @@ be edited there.
 ## 4. Progress
 
 - 29/12: plan approved (all three proposals).
+- 29/12: P1-P3 built, P4 done on AutoCAD.
+  - Reader: `RefrigCapacityReader.FindOutdoor` / `OutdoorAt`; `UnitReading` has the kind `odu`. HP order: module HP of the `HVACAI_ODU` tag,
+    the HP of an old tag without module data (one block = the whole unit), the block name.
+  - `RefrigCleaner`: joints of outdoor units (two or more pipes that lead to outdoor units only) get no refnet; the free ends of separate roof
+    lines go to `OutdoorLineRoots`. `NetworkTopologyBuilder` traces them as further systems, so one writer and one preview serve all.
+  - `RefrigSizer`: every pipe is judged by its two sides. No automatic size, so Apply waits, when indoor units or free ends stand on both
+    sides of the outdoor units, or when the root is not on the outdoor unit and other units exist.
+  - `DrainSizing.TableSize`: one unit of 22 kW or more goes by the table. `HVACMEPRISER` drain risers call the same method, so a floor
+    with one 22.4 / 28 kW unit is D34 there too (accepted with the plan).
+  - Decisions the plan left open: the free end of a line needs no capacity (a note says so); the upsize box holds for the main pipe of every
+    system, the header HP for the picked network only; a drain kW edited for an outdoor unit is not remembered (the block is read again).
+  - Checks: core tests Pipe 25,974, Qto 19,575, OduRiser 1,806, Route 160,887, all pass. AutoCAD scenarios `refrig_odu_root`,
+    `refrig_odu_modules`, `refrig_odu_roof`, `drain_odu`: 57 checks pass; `refrig`, `drain`, `odu_local`, `riser_csec` pass and, like
+    `mepriser_drain` (4 failures older than this plan, `docs/TEST_REPAIR_PLAN.md`), give the same dumps as before the change. A second run of
+    each command on its own result changes nothing. The ZWCAD project compiles (0 warnings), built outside `bin\Zw`.
+  - Left: the four new scenarios plus `refrig`, `drain` on ZWCAD (the user's ZWCAD was open); manual T163-T167; the pipe tables of local
+    outdoor units (from the user).
