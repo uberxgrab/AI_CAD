@@ -54,6 +54,8 @@ namespace PipeCoreTests
             SizingMissingCapacity();
             SizingExtrapolated();
             SizingLeafIsD27();
+            SizingLargeIndoorUnit();
+            SizingOutdoorUnits();
             PreviewColours();
 
             PlannerEndToEnd();
@@ -771,7 +773,7 @@ namespace PipeCoreTests
 
         private static void SizingOfAComb()
         {
-            Check.Case("sizes of a comb: leaves D27, then by the total kW", () =>
+            Check.Case("sizes of a comb: leaves of 40 kW D34, then by the total kW", () =>
             {
                 DrainTree tree = Comb();
                 DrainSizingResult sizing = DrainSizing.Compute(tree, Uniform(tree, 40), DrainSlope.OneIn100, 0.71, null);
@@ -785,7 +787,7 @@ namespace PipeCoreTests
                 Check.Near("80 kW", 80, middle.TotalKw);
                 Check.Equal("D34", 34, middle.Size);
                 foreach (DrainUnit unit in tree.Units)
-                    Check.Equal("a pipe from a unit is D27", 27, sizing.Segments[unit.Segment].Size);
+                    Check.Equal("a pipe from a unit of 22 kW or more is D34", 34, sizing.Segments[unit.Segment].Size);
                 Check.True("ready to apply", sizing.CanApply);
                 Check.Equal("no warnings", 0, sizing.Warnings.Count);
 
@@ -944,10 +946,10 @@ namespace PipeCoreTests
 
         private static void SizingLeafIsD27()
         {
-            Check.Case("a pipe that drains one unit is D27 whatever the capacity", () =>
+            Check.Case("a pipe that drains one unit below 22 kW is D27", () =>
             {
                 DrainTree tree = Tree(V(0, 0), P(0, 0, 5000, 0));
-                foreach (double kw in new[] { 2.8, 14, 500 })
+                foreach (double kw in new[] { 2.8, 14, 16, 21.9 })
                 {
                     DrainSizingResult sizing = DrainSizing.Compute(tree, new[] { kw }, DrainSlope.OneIn100, 0.71, null);
                     Check.Equal("D27 for " + kw + " kW", 27, sizing.Segments[0].Size);
@@ -955,8 +957,92 @@ namespace PipeCoreTests
                 }
 
                 bool e;
-                Check.Equal("the table", 27, DrainSizing.TableSize(1, 1000, DrainSlope.OneIn50, 0.71, out e));
+                Check.Equal("the table below 22 kW", 27, DrainSizing.TableSize(1, 21.9, DrainSlope.OneIn50, 0.71, out e));
+                Check.Equal("no kW yet", 27, DrainSizing.TableSize(1, 0, DrainSlope.OneIn100, 0.71, out e));
+                Check.Equal("not a number", 27, DrainSizing.TableSize(1, double.NaN, DrainSlope.OneIn100, 0.71, out e));
                 Check.Equal("two units with no kW are D34", 34, DrainSizing.TableSize(2, 0, DrainSlope.OneIn100, 0.71, out e));
+            });
+        }
+
+        // docs/PIPE_ODU_PLAN.md: one indoor unit of 22 kW or more goes by the table, D34 at least, at either slope.
+        private static void SizingLargeIndoorUnit()
+        {
+            Check.Case("one indoor unit of 22.4 or 28 kW is D34 at 1/100 and 1/50", () =>
+            {
+                DrainTree tree = Tree(V(0, 0), P(0, 0, 5000, 0));
+                foreach (DrainSlope slope in new[] { DrainSlope.OneIn100, DrainSlope.OneIn50 })
+                {
+                    foreach (double[] pair in new[] { new[] { 16.0, 27 }, new[] { 22.0, 34 }, new[] { 22.4, 34 }, new[] { 28.0, 34 } })
+                    {
+                        DrainSizingResult sizing = DrainSizing.Compute(
+                            tree, new[] { pair[0] }, slope, DrainSettings.DefaultCondensateFactor, null);
+                        Check.Equal(pair[0] + " kW at " + slope, (int)pair[1], sizing.Segments[0].Size);
+                        Check.True("no warning", sizing.Segments[0].Warning == null);
+                    }
+                }
+
+                // Above the D34 limit the table goes on: 500 kW at 0.71 L/h per kW is D90 at 1/100 (465-900).
+                Check.Equal("500 kW", 90,
+                    DrainSizing.Compute(tree, new[] { 500.0 }, DrainSlope.OneIn100, 0.71, null).Segments[0].Size);
+            });
+        }
+
+        // An outdoor unit counts as HP x 2.64 kW = 6 L/h per HP, so the flow is 6 x HP L/h: 1/100 takes 88 L/h in D34,
+        // 175 in D48 and 334 in D60; 1/50 takes 125, 247 and 473.
+        private static void SizingOutdoorUnits()
+        {
+            Check.Case("outdoor units drain by their HP, D34 at least", () =>
+            {
+                Check.Near("one constant", 6.0, DrainSettings.DefaultCondensateFactor * DrainSettings.KwPerHp, 1e-9);
+
+                DrainTree one = Tree(V(0, 0), P(0, 0, 5000, 0));
+                int[][] sizes =
+                {
+                    // HP, 1/100, 1/50
+                    new[] { 6, 34, 34 }, new[] { 8, 34, 34 }, new[] { 14, 34, 34 }, new[] { 16, 48, 34 }, new[] { 20, 48, 34 },
+                    new[] { 22, 48, 48 }, new[] { 28, 48, 48 }, new[] { 30, 60, 48 }
+                };
+                foreach (int[] row in sizes)
+                {
+                    double[] kw = { row[0] * DrainSettings.KwPerHp };
+                    DrainSizingResult slow = DrainSizing.Compute(
+                        one, kw, DrainSlope.OneIn100, DrainSettings.DefaultCondensateFactor, null, new[] { true });
+                    DrainSizingResult steep = DrainSizing.Compute(
+                        one, kw, DrainSlope.OneIn50, DrainSettings.DefaultCondensateFactor, null, new[] { true });
+                    Check.Near(row[0] + " HP flow", 6.0 * row[0], slow.Segments[0].FlowLh, 1e-9);
+                    Check.Equal(row[0] + " HP at 1/100", row[1], slow.Segments[0].Size);
+                    Check.Equal(row[0] + " HP at 1/50", row[2], steep.Segments[0].Size);
+                }
+
+                // The comb: units E1 (12000, 0) and the two branches. 20 HP, 8 HP and an indoor unit of 2.8 kW.
+                DrainTree tree = Comb();
+                double[] mixed = new double[3];
+                bool[] outdoor = new bool[3];
+                int far = tree.Units.FindIndex(u => u.Segment == SegmentFrom(tree, V(12000, 0)));
+                Check.True("the far unit", far >= 0);
+                if (far < 0)
+                    return;
+                for (int i = 0; i < 3; i++)
+                {
+                    mixed[i] = i == far ? 20 * DrainSettings.KwPerHp : 2.8;
+                    outdoor[i] = i == far;
+                }
+
+                DrainSizingResult sizing = DrainSizing.Compute(
+                    tree, mixed, DrainSlope.OneIn100, DrainSettings.DefaultCondensateFactor, null, outdoor);
+                Check.Equal("20 HP is D48", 48, sizing.Segments[tree.Units[far].Segment].Size);
+                Check.Equal("the root pipe is not smaller", 48, sizing.Segments[tree.RootSegment].Size);
+                for (int i = 0; i < 3; i++)
+                {
+                    if (i != far)
+                        Check.Equal("a small indoor unit is still D27", 27, sizing.Segments[tree.Units[i].Segment].Size);
+                }
+
+                mixed[far] = 0;
+                Check.True(
+                    "an outdoor unit without kW is named so",
+                    DrainSizing.Compute(tree, mixed, DrainSlope.OneIn100, 2, null, outdoor)
+                        .Warnings.Exists(w => w.StartsWith("Outdoor unit E" + (far + 1))));
             });
         }
 

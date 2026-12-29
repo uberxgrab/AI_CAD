@@ -9,8 +9,9 @@ namespace HvacAiCadAddin.Pipes
     // 06/12 the default factor is 6 L/h per HP, 1 HP = 2.64 kW (DrainSettings.DefaultCondensateFactor, about
     // 2.273 L/h per kW), so the default limits are 0.312 times the table. The allowable flow of a horizontal drain at a slope of
     // 1/100 is 88 L/h for VP30, 175 for VP40 and 334 for VP50; at 1/50 it is 125, 247 and 473. A pipe that
-    // drains one unit is the smallest size (D27); otherwise the size comes from the total kW below. A pipe
-    // never gets smaller toward the root. See AGENTS.md, "HVACDRAIN: draw and size a condensate network".
+    // drains one unit is the smallest size (D27), except one of 22 kW or more (user decision 29/12: 51-64 L/h,
+    // and VP25 takes 50 L/h at 1/100) or an outdoor unit; otherwise the size comes from the total kW below,
+    // D34 at least. A pipe never gets smaller toward the root. See AGENTS.md, "HVACDRAIN: draw and size a condensate network".
 
     /// <summary>One row of the sizing table: the largest total kW a size takes, at each slope.</summary>
     public sealed class DrainSizeBand
@@ -46,8 +47,11 @@ namespace HvacAiCadAddin.Pipes
         /// <summary>The condensate factor (L/h per kW) the table limits are written for.</summary>
         public const double ReferenceFactor = 0.71;
 
-        /// <summary>The size of a pipe that drains one indoor unit.</summary>
+        /// <summary>The size of a pipe that drains one indoor unit below <see cref="LargeUnitKw"/>.</summary>
         public const int LeafSize = 27;
+
+        /// <summary>One indoor unit of this capacity or more (the 22.4 and 28 kW models) is sized by the table, D34 at least.</summary>
+        public const double LargeUnitKw = 22;
 
         // Daikin Si39 basis. The kW limits are the allowable flows over 0.71 L/h per kW, rounded as the user
         // approved: VP30 (D34) 120, VP40 (D48) 245, VP50 (D60) 465 kW at 1/100; 175, 346, 662 kW at 1/50.
@@ -98,13 +102,14 @@ namespace HvacAiCadAddin.Pipes
         }
 
         /// <summary>
-        /// The table size for a pipe that drains the given units and kW. One unit gives <see cref="LeafSize"/>.
+        /// The table size for a pipe that drains the given units and kW. One unit below <see cref="LargeUnitKw"/> gives
+        /// <see cref="LeafSize"/>.
         /// A condensate factor other than the reference scales the limits (more litres per kW, lower limits).
         /// </summary>
         public static int TableSize(int unitCount, double kw, DrainSlope slope, double factor, out bool extrapolated)
         {
             extrapolated = false;
-            if (unitCount <= 1)
+            if (unitCount <= 1 && !(kw >= LargeUnitKw))
                 return LeafSize;
 
             double scale = ReferenceFactor / (factor > 0 ? factor : ReferenceFactor);
@@ -145,7 +150,8 @@ namespace HvacAiCadAddin.Pipes
             IList<double> unitKw,
             DrainSlope slope,
             double factor,
-            IDictionary<int, int> manual)
+            IDictionary<int, int> manual,
+            IList<bool> outdoor = null)
         {
             DrainSizingResult result = new DrainSizingResult();
             int count = tree.Segments.Count;
@@ -161,7 +167,7 @@ namespace HvacAiCadAddin.Pipes
                 {
                     result.MissingCapacity++;
                     result.Warnings.Add(
-                        "Indoor unit E" + (u + 1).ToString(CultureInfo.InvariantCulture)
+                        (IsOutdoor(outdoor, u) ? "Outdoor" : "Indoor") + " unit E" + (u + 1).ToString(CultureInfo.InvariantCulture)
                         + " has no capacity: its pipes cannot be sized yet.");
                 }
             }
@@ -171,8 +177,12 @@ namespace HvacAiCadAddin.Pipes
             {
                 DrainSegment segment = tree.Segments[s];
                 DrainSegmentSizing row = new DrainSegmentSizing { Index = s, UnitCount = segment.Units.Count };
+                // The leaf size is for one indoor unit; an outdoor unit goes by the table, D34 at least.
+                int tableUnits = segment.Units.Count;
                 foreach (int u in segment.Units)
                 {
+                    if (IsOutdoor(outdoor, u))
+                        tableUnits = Math.Max(tableUnits, 2);
                     if (missing[u])
                         row.MissingCapacity++;
                     else
@@ -181,7 +191,7 @@ namespace HvacAiCadAddin.Pipes
 
                 row.FlowLh = row.TotalKw * factor;
                 bool ownExtrapolated;
-                row.TableSize = TableSize(row.UnitCount, row.TotalKw, slope, factor, out ownExtrapolated);
+                row.TableSize = TableSize(tableUnits, row.TotalKw, slope, factor, out ownExtrapolated);
 
                 int upstream = 0;
                 foreach (int child in segment.Children)
@@ -223,6 +233,11 @@ namespace HvacAiCadAddin.Pipes
             }
 
             return result;
+        }
+
+        private static bool IsOutdoor(IList<bool> outdoor, int unit)
+        {
+            return outdoor != null && unit < outdoor.Count && outdoor[unit];
         }
 
         private static string WarningFor(DrainSegmentSizing row)
