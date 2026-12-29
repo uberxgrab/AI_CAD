@@ -426,6 +426,84 @@ namespace ScriptedTests
                 b.Insert("FCU-CAS-7.1 kW", ScenarioBuilder.EquipmentLayer, 9000, 300);
             }},
 
+            // HVACREFRIG with outdoor units (docs/PIPE_ODU_PLAN.md): the tree of refrig with the root on an ODU-10 HP block.
+            new Scenario { Name = "refrig_odu_root", Build = b =>
+            {
+                b.ImportBlocks("FCU-CAS-2.8 kW", "FCU-CAS-5.6 kW", "FCU-CAS-7.1 kW", "ODU-10 HP");
+                b.ImportLayers(ScenarioBuilder.EquipmentLayer);
+                b.PlainLayer(ScenarioBuilder.RoughLayer);
+                b.Line(ScenarioBuilder.RoughLayer, 0, 0, 3000, 20);
+                b.Line(ScenarioBuilder.RoughLayer, 3000, 20, 6000, -15);
+                b.Line(ScenarioBuilder.RoughLayer, 6000, -15, 9000, 0);
+                b.Line(ScenarioBuilder.RoughLayer, 3000, 20, 3010, -2600);
+                b.Line(ScenarioBuilder.RoughLayer, 6000, -15, 5990, -2600);
+                b.Insert("FCU-CAS-2.8 kW", ScenarioBuilder.EquipmentLayer, 3010, -2300);
+                b.Insert("FCU-CAS-5.6 kW", ScenarioBuilder.EquipmentLayer, 5990, -2300);
+                b.Insert("FCU-CAS-7.1 kW", ScenarioBuilder.EquipmentLayer, 9000, 300);
+                b.Insert("ODU-10 HP", ScenarioBuilder.EquipmentLayer, -400, 383);
+            }},
+
+            // Two modules (14 HP at the root, 12 HP on a branch), then one refnet with a 14 kW and a 28 kW indoor unit.
+            new Scenario { Name = "refrig_odu_modules", Build = b =>
+            {
+                b.ImportBlocks("FCU-CAS-14 kW", "FCU-28.0 kW", "ODU-14 HP", "ODU-12 HP");
+                b.ImportLayers(ScenarioBuilder.EquipmentLayer);
+                b.PlainLayer(ScenarioBuilder.RoughLayer);
+                b.Line(ScenarioBuilder.RoughLayer, 0, 0, 2000, 10);
+                b.Line(ScenarioBuilder.RoughLayer, 2000, 10, 2005, 1500);
+                b.Line(ScenarioBuilder.RoughLayer, 2000, 10, 7000, -15);
+                b.Line(ScenarioBuilder.RoughLayer, 7000, -15, 7010, -2600);
+                b.Line(ScenarioBuilder.RoughLayer, 7000, -15, 12000, 0);
+                b.Insert("ODU-14 HP", ScenarioBuilder.EquipmentLayer, -500, 383);
+                b.Insert("ODU-12 HP", ScenarioBuilder.EquipmentLayer, 2005, 2200);
+                b.Insert("FCU-CAS-14 kW", ScenarioBuilder.EquipmentLayer, 7010, -2300);
+                b.Insert("FCU-28.0 kW", ScenarioBuilder.EquipmentLayer, 12600, 300);
+            }},
+
+            // A roof plan, the root picked at the shaft end of line A: A = 14 + 10 HP, B = 16 + 12 + 8 HP, C = one 8 HP unit,
+            // and a pipe with no outdoor unit at all.
+            new Scenario { Name = "refrig_odu_roof", Build = b =>
+            {
+                b.ImportBlocks("ODU-8 HP", "ODU-10 HP", "ODU-12 HP", "ODU-14 HP", "ODU-16 HP");
+                b.ImportLayers(ScenarioBuilder.EquipmentLayer);
+                b.PlainLayer(ScenarioBuilder.RoughLayer);
+                b.Line(ScenarioBuilder.RoughLayer, 0, 0, 5000, 15);
+                b.Line(ScenarioBuilder.RoughLayer, 5000, 15, 9000, 0);
+                b.Line(ScenarioBuilder.RoughLayer, 5000, 15, 5008, 3000);
+                b.Insert("ODU-14 HP", ScenarioBuilder.EquipmentLayer, 9500, 383);
+                b.Insert("ODU-10 HP", ScenarioBuilder.EquipmentLayer, 5000, 3700);
+
+                b.Line(ScenarioBuilder.RoughLayer, 0, -20000, 6000, -19990);
+                b.Line(ScenarioBuilder.RoughLayer, 6000, -19990, 6005, -17000);
+                b.Line(ScenarioBuilder.RoughLayer, 6000, -19990, 9000, -20005);
+                b.Line(ScenarioBuilder.RoughLayer, 9000, -20005, 9000, -17000);
+                b.Line(ScenarioBuilder.RoughLayer, 9000, -20005, 12000, -20000);
+                b.Insert("ODU-16 HP", ScenarioBuilder.EquipmentLayer, 12500, -19617);
+                b.Insert("ODU-12 HP", ScenarioBuilder.EquipmentLayer, 9000, -16300);
+                b.Insert("ODU-8 HP", ScenarioBuilder.EquipmentLayer, 6000, -16300);
+
+                b.Line(ScenarioBuilder.RoughLayer, 0, -30000, 7000, -30000);
+                b.Insert("ODU-8 HP", ScenarioBuilder.EquipmentLayer, 7400, -29617);
+
+                b.Line(ScenarioBuilder.RoughLayer, 0, -40000, 5000, -40000);
+            }},
+
+            // HVACDRAIN with outdoor units: one 28 kW indoor unit, an ODU-8 HP and an ODU-20 HP drain to the left end.
+            new Scenario { Name = "drain_odu", Build = b =>
+            {
+                b.ImportBlocks("FCU-28.0 kW", "ODU-8 HP", "ODU-20 HP");
+                b.ImportLayers(ScenarioBuilder.EquipmentLayer);
+                b.PlainLayer(ScenarioBuilder.RoughLayer);
+                b.Line(ScenarioBuilder.RoughLayer, 0, 0, 3000, 20);
+                b.Line(ScenarioBuilder.RoughLayer, 3000, 20, 6000, -15);
+                b.Line(ScenarioBuilder.RoughLayer, 6000, -15, 9000, 0);
+                b.Line(ScenarioBuilder.RoughLayer, 3000, 20, 3010, -2600);
+                b.Line(ScenarioBuilder.RoughLayer, 6000, -15, 5990, -2600);
+                b.Insert("FCU-28.0 kW", ScenarioBuilder.EquipmentLayer, 3010, -2900);
+                b.Insert("ODU-8 HP", ScenarioBuilder.EquipmentLayer, 5990, -2300);
+                b.Insert("ODU-20 HP", ScenarioBuilder.EquipmentLayer, 9500, 383);
+            }},
+
             // HVACPOWERWIRE: a rough trunk with two side branches and a unit at the trunk end.
             new Scenario { Name = "powerwire", Build = b =>
             {

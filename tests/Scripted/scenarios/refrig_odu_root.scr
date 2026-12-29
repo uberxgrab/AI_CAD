@@ -1,0 +1,5 @@
+; HVACREFRIG, select everything, pick the end on the outdoor unit; dialog and sizing dialog are accepted with defaults.
+HVACREFRIG
+ALL
+
+0,0

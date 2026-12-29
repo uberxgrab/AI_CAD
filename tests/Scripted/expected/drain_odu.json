@@ -1,0 +1,109 @@
+{
+ "scenario": "drain_odu",
+ "about": "HVACDRAIN with outdoor units (docs/PIPE_ODU_PLAN.md), default slope 1/100 and 6 L/h per HP. Rule-derived: 28 kW indoor (63.6 L/h) = D34, not D27; ODU-8 HP (48 L/h) = D34; ODU-20 HP (120 L/h, above the 88 of D34) = D48; 20 + 8 HP (168 L/h, D48 takes 175) = D48; all three (231.6 L/h, above 175) = D60. HVACAI_UNIT only on the pipe of the indoor unit.",
+ "checks": [
+  {
+   "name": "no source line is left",
+   "where": {
+    "type": "LINE"
+   },
+   "count": 0
+  },
+  {
+   "name": "five pipes",
+   "where": {
+    "type": "LWPOLYLINE"
+   },
+   "count": 5
+  },
+  {
+   "name": "28 kW indoor unit: D34",
+   "where": {
+    "type": "LWPOLYLINE",
+    "layer": "EIA_1 Pipe condensated DN34",
+    "xdata": {
+     "HVACAI_UNIT": [
+      "UNIT",
+      250,
+      28
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "8 HP: D34, no unit xdata",
+   "where": {
+    "type": "LWPOLYLINE",
+    "layer": "EIA_1 Pipe condensated DN34",
+    "xdata": null
+   },
+   "count": 1
+  },
+  {
+   "name": "20 HP, and 20 + 8 HP: D48",
+   "where": {
+    "type": "LWPOLYLINE",
+    "layer": "EIA_1 Pipe condensated DN48",
+    "xdata": null
+   },
+   "count": 2
+  },
+  {
+   "name": "all: D60",
+   "where": {
+    "type": "LWPOLYLINE",
+    "layer": "EIA_1 Pipe condensated DN60",
+    "xdata": null
+   },
+   "count": 1
+  },
+  {
+   "name": "no D27",
+   "where": {
+    "type": "LWPOLYLINE",
+    "layer": "EIA_1 Pipe condensated DN27"
+   },
+   "count": 0
+  },
+  {
+   "name": "D34 labels",
+   "where": {
+    "type": "TEXT",
+    "text": "D34-1%"
+   },
+   "count": 2
+  },
+  {
+   "name": "D48 labels",
+   "where": {
+    "type": "TEXT",
+    "text": "D48-1%"
+   },
+   "count": 2
+  },
+  {
+   "name": "D60 label",
+   "where": {
+    "type": "TEXT",
+    "text": "D60-1%"
+   },
+   "count": 1
+  },
+  {
+   "name": "units untouched",
+   "where": {
+    "type": "INSERT",
+    "block": "re:^(ODU-|FCU-28)"
+   },
+   "count": 3
+  },
+  {
+   "name": "every segment is axis-parallel or at 45 degrees",
+   "orthogonal": {
+    "type": "LWPOLYLINE"
+   },
+   "allow_45": true
+  }
+ ]
+}

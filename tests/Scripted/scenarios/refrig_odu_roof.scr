@@ -1,0 +1,5 @@
+; HVACREFRIG, select everything, pick the shaft end of the first line; dialogs accepted with defaults.
+HVACREFRIG
+ALL
+
+0,0

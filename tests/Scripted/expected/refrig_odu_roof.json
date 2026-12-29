@@ -1,0 +1,171 @@
+{
+ "scenario": "refrig_odu_roof",
+ "about": "HVACREFRIG on a roof plan (docs/PIPE_ODU_PLAN.md), the root picked at the shaft end of line A. Rule-derived, each line by its own outdoor units: A 14 + 10 HP: 28.6/12.7, 22.2/9.5 and 24 HP = 34.9/15.9; B 16 + 12 + 8 HP: 28.6/12.7 twice, 19.1/9.5, 28 HP between the joints = 34.9/19.1 and 36 HP = 41.3/19.1; C 8 HP = 19.1/9.5. No refnet anywhere and no HVACAI_UNIT xdata. The pipe with no outdoor unit keeps its layer.",
+ "checks": [
+  {
+   "name": "no refnets",
+   "where": {
+    "type": "INSERT",
+    "block": "Branch Connection (1)"
+   },
+   "count": 0
+  },
+  {
+   "name": "the outdoor units are untouched",
+   "where": {
+    "type": "INSERT",
+    "block": "re:^ODU-"
+   },
+   "count": 6
+  },
+  {
+   "name": "A: common pipe, 24 HP",
+   "where": {
+    "type": "LWPOLYLINE",
+    "layer": "EIA_1 RP 34.9-15.9 (67.2)",
+    "xdata": null
+   },
+   "count": 1
+  },
+  {
+   "name": "A: 10 HP module",
+   "where": {
+    "type": "LWPOLYLINE",
+    "layer": "EIA_1 RP 22.2-9.5 (28)",
+    "xdata": null
+   },
+   "count": 1
+  },
+  {
+   "name": "14, 16 and 12 HP modules",
+   "where": {
+    "type": "LWPOLYLINE",
+    "layer": "EIA_1 RP 28.6-12.7 (33.6-44.8)",
+    "xdata": null
+   },
+   "count": 3
+  },
+  {
+   "name": "B: between the joints, 28 HP",
+   "where": {
+    "type": "LWPOLYLINE",
+    "layer": "EIA_1 RP 34.9-19.1 (72.8-95.2)",
+    "xdata": null
+   },
+   "count": 1
+  },
+  {
+   "name": "B: common pipe, 36 HP",
+   "where": {
+    "type": "LWPOLYLINE",
+    "layer": "EIA_1 RP 41.3-19.1 (100.8-151.2)",
+    "xdata": null
+   },
+   "count": 1
+  },
+  {
+   "name": "B: 8 HP module, and C",
+   "where": {
+    "type": "LWPOLYLINE",
+    "layer": "EIA_1 RP 19.1-9.5 (22.4)",
+    "xdata": null
+   },
+   "count": 2
+  },
+  {
+   "name": "nine sized pipes",
+   "where": {
+    "type": "LWPOLYLINE",
+    "layer": "re:^EIA_1 RP "
+   },
+   "count": 9
+  },
+  {
+   "name": "the pipe with no outdoor unit stays on its layer",
+   "where": {
+    "type": "re:^(LINE|LWPOLYLINE)$",
+    "layer": "ROUGH"
+   },
+   "count": 1
+  },
+  {
+   "name": "no unit xdata",
+   "where": {
+    "type": "LWPOLYLINE",
+    "xdata": {
+     "HVACAI_UNIT": [
+      "UNIT"
+     ]
+    }
+   },
+   "count": 0
+  },
+  {
+   "name": "1 label(s) 34.9/15.9",
+   "where": {
+    "type": "TEXT",
+    "text": "%%C34.9/15.9",
+    "layer": "EIA_1 GAS ANNOTATIONS"
+   },
+   "count": 1
+  },
+  {
+   "name": "1 label(s) 22.2/9.5",
+   "where": {
+    "type": "TEXT",
+    "text": "%%C22.2/9.5",
+    "layer": "EIA_1 GAS ANNOTATIONS"
+   },
+   "count": 1
+  },
+  {
+   "name": "3 label(s) 28.6/12.7",
+   "where": {
+    "type": "TEXT",
+    "text": "%%C28.6/12.7",
+    "layer": "EIA_1 GAS ANNOTATIONS"
+   },
+   "count": 3
+  },
+  {
+   "name": "1 label(s) 34.9/19.1",
+   "where": {
+    "type": "TEXT",
+    "text": "%%C34.9/19.1",
+    "layer": "EIA_1 GAS ANNOTATIONS"
+   },
+   "count": 1
+  },
+  {
+   "name": "1 label(s) 41.3/19.1",
+   "where": {
+    "type": "TEXT",
+    "text": "%%C41.3/19.1",
+    "layer": "EIA_1 GAS ANNOTATIONS"
+   },
+   "count": 1
+  },
+  {
+   "name": "2 label(s) 19.1/9.5",
+   "where": {
+    "type": "TEXT",
+    "text": "%%C19.1/9.5",
+    "layer": "EIA_1 GAS ANNOTATIONS"
+   },
+   "count": 2
+  },
+  {
+   "name": "nine labels",
+   "where": {
+    "type": "TEXT"
+   },
+   "count": 9
+  },
+  {
+   "name": "every pipe segment is parallel to an axis",
+   "orthogonal": {
+    "type": "LWPOLYLINE"
+   }
+  }
+ ]
+}

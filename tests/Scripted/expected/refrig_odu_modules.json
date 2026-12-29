@@ -1,0 +1,126 @@
+{
+ "scenario": "refrig_odu_modules",
+ "about": "HVACREFRIG on two joined modules, then indoor units (docs/PIPE_ODU_PLAN.md): the root on ODU-14 HP, ODU-12 HP on a branch, one refnet, 14 kW (index 125) and 28 kW (index 250). Rule-derived: each module's pipe by its own HP (14 and 12 HP = 28.6/12.7), the pipe from the module joint to the first refnet by 26 HP = 34.9/19.1; the module joint gets no refnet, the indoor joint does; units 15.9/9.5 and 22.2/9.5; HVACAI_UNIT only on the pipes of the indoor units.",
+ "checks": [
+  {
+   "name": "one refnet, not at the module joint",
+   "where": {
+    "type": "INSERT",
+    "block": "Branch Connection (1)"
+   },
+   "count": 1
+  },
+  {
+   "name": "the outdoor units are untouched",
+   "where": {
+    "type": "INSERT",
+    "block": "re:^ODU-1[24] HP$"
+   },
+   "count": 2
+  },
+  {
+   "name": "no source line is left",
+   "where": {
+    "type": "LINE"
+   },
+   "count": 0
+  },
+  {
+   "name": "five pipes",
+   "where": {
+    "type": "LWPOLYLINE"
+   },
+   "count": 5
+  },
+  {
+   "name": "the pipes of the 14 HP and 12 HP modules, no unit xdata",
+   "where": {
+    "type": "LWPOLYLINE",
+    "layer": "EIA_1 RP 28.6-12.7 (33.6-44.8)",
+    "xdata": null
+   },
+   "count": 2
+  },
+  {
+   "name": "main pipe by 26 HP",
+   "where": {
+    "type": "LWPOLYLINE",
+    "layer": "EIA_1 RP 34.9-19.1 (72.8-95.2)",
+    "xdata": null
+   },
+   "count": 1
+  },
+  {
+   "name": "14 kW",
+   "where": {
+    "type": "LWPOLYLINE",
+    "layer": "EIA_1 RP 15.9-9.5 (14)",
+    "xdata": {
+     "HVACAI_UNIT": [
+      "UNIT",
+      125,
+      14
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "28 kW",
+   "where": {
+    "type": "LWPOLYLINE",
+    "layer": "EIA_1 RP 22.2-9.5 (28)",
+    "xdata": {
+     "HVACAI_UNIT": [
+      "UNIT",
+      250,
+      28
+     ]
+    }
+   },
+   "count": 1
+  },
+  {
+   "name": "2 label(s) 28.6/12.7",
+   "where": {
+    "type": "TEXT",
+    "text": "%%C28.6/12.7",
+    "layer": "EIA_1 GAS ANNOTATIONS"
+   },
+   "count": 2
+  },
+  {
+   "name": "1 label(s) 34.9/19.1",
+   "where": {
+    "type": "TEXT",
+    "text": "%%C34.9/19.1",
+    "layer": "EIA_1 GAS ANNOTATIONS"
+   },
+   "count": 1
+  },
+  {
+   "name": "1 label(s) 15.9/9.5",
+   "where": {
+    "type": "TEXT",
+    "text": "%%C15.9/9.5",
+    "layer": "EIA_1 GAS ANNOTATIONS"
+   },
+   "count": 1
+  },
+  {
+   "name": "1 label(s) 22.2/9.5",
+   "where": {
+    "type": "TEXT",
+    "text": "%%C22.2/9.5",
+    "layer": "EIA_1 GAS ANNOTATIONS"
+   },
+   "count": 1
+  },
+  {
+   "name": "every pipe segment is parallel to an axis",
+   "orthogonal": {
+    "type": "LWPOLYLINE"
+   }
+  }
+ ]
+}
