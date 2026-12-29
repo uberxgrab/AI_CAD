@@ -58,5 +58,5 @@ be edited there.
     `refrig_odu_modules`, `refrig_odu_roof`, `drain_odu`: 57 checks pass; `refrig`, `drain`, `odu_local`, `riser_csec` pass and, like
     `mepriser_drain` (4 failures older than this plan, `docs/TEST_REPAIR_PLAN.md`), give the same dumps as before the change. A second run of
     each command on its own result changes nothing. The ZWCAD project compiles (0 warnings), built outside `bin\Zw`.
-  - Left: the four new scenarios plus `refrig`, `drain` on ZWCAD (the user's ZWCAD was open); manual T163-T167; the pipe tables of local
-    outdoor units (from the user).
+  - ZWCAD 2026, 29/12: the four new scenarios plus `refrig`, `drain` pass (89 checks, 0 known failures); `bin\Zw` rebuilt.
+  - Left: manual T163-T167; the pipe tables of local outdoor units (from the user).
